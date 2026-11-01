@@ -1399,6 +1399,7 @@ namespace SailwindVirtualCrew
                         Transform root = _visualAgent.VisualRoot.transform;
                         _heldProp.Transform.SetPositionAndRotation(root.position + root.forward * 0.45f + root.up * 1f, root.rotation);
                     }
+                    _heldProp.KeepCollidersOff();
                     _heldProp.TickSweep(speed, deltaTime);
                 }
             }

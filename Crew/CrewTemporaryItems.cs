@@ -91,6 +91,7 @@ namespace SailwindVirtualCrew
                 copy.name = NamePrefix + label;
                 copy.AddComponent<CrewTemporaryItemMarker>();
                 Strip(copy);
+                AttachStandInBody(copy, label);
 
                 // The holder sits at the origin with no rotation or scale, so the copy keeps the prefab's own
                 // scale, which is the size the game spawns the item at.
@@ -149,9 +150,14 @@ namespace SailwindVirtualCrew
                 Object.DestroyImmediate(behaviour);
             }
 
-            // ShipItem requires a collider and a rigidbody, so they are switched off rather than removed.
+            // ShipItem requires a collider and a rigidbody, so they are switched off rather than removed. They are
+            // also made triggers, as ShipItem.Awake would have, in case a mod switches one back on.
             foreach (var collider in copy.GetComponentsInChildren<Collider>(true))
+            {
+                if (!(collider is MeshCollider mesh) || mesh.convex)
+                    collider.isTrigger = true;
                 collider.enabled = false;
+            }
 
             foreach (var body in copy.GetComponentsInChildren<Rigidbody>(true))
             {
@@ -186,6 +192,29 @@ namespace SailwindVirtualCrew
                 ShowHeldBroom(broom);
         }
 
+        /// <summary>
+        /// A real item's physics lives on a separate ItemRigidbody object that ShipItem.Awake creates, and code that
+        /// walks a boat's items reaches it without checking: FreezeItem hides it, and mods that freeze items while
+        /// the player sleeps (BetterDrag) unfreeze them through GetItemRigidbody. A copy skips Awake, so it gets an
+        /// inert stand-in instead: a child object holding a disabled ItemRigidbody. Its Start never runs, so no
+        /// physics body is made, and freezing or unfreezing it only toggles an empty object.
+        /// </summary>
+        private static void AttachStandInBody(GameObject copy, string label)
+        {
+            var standIn = new GameObject(NamePrefix + label + "_Body");
+            standIn.transform.SetParent(copy.transform, false);
+            var body = standIn.AddComponent<ItemRigidbody>();
+            body.enabled = false;
+
+            var item = copy.GetComponent<ShipItem>();
+            if (item == null)
+                return;
+
+            body.RegisterItem(item);
+            item.itemRigidbodyC = body;
+            Traverse.Create(item).Field("itemRigidbody").SetValue(standIn.transform);
+        }
+
         // The Cleaner shows the bending skinned broom while held and a static one otherwise. It is disabled on the
         // copy, so pick the held look once.
         private static void ShowHeldBroom(ShipItemBroom broom)
@@ -212,6 +241,7 @@ namespace SailwindVirtualCrew
         private const float SweepLerpRate = 5f;
         private const float SweepMinSpeed = 0.25f;
 
+        private readonly Collider[] _colliders;
         private readonly Transform _sweepFrame;
         private readonly float _sweepRotation;
         private readonly float _sweepOffset;
@@ -226,6 +256,7 @@ namespace SailwindVirtualCrew
         {
             Object = copy;
             Task = task;
+            _colliders = copy.GetComponentsInChildren<Collider>(true);
 
             var broom = copy.GetComponent<ShipItemBroom>();
             var cleaner = broom != null ? Traverse.Create(broom).Field("cleaner").GetValue<Cleaner>() : null;
@@ -241,6 +272,19 @@ namespace SailwindVirtualCrew
         {
             var copy = CrewTemporaryItems.Spawn(prefab, parent, position, rotation, label);
             return copy ? new CrewHeldProp(copy, task) : null;
+        }
+
+        /// <summary>
+        /// Switch the copy's colliders back off if anything turned them on. Mods that unfreeze a boat's items
+        /// re-enable each item's collider, and a live collider on a held prop would block the player's pointer.
+        /// </summary>
+        internal void KeepCollidersOff()
+        {
+            foreach (var collider in _colliders)
+            {
+                if (collider && collider.enabled)
+                    collider.enabled = false;
+            }
         }
 
         /// <summary>
