@@ -502,6 +502,13 @@ namespace SailwindVirtualCrew
             return TryHeadingFromForward(hullForward, out heading);
         }
 
+        // For the diagnostic log: the player's standing order to the pilot, or null when the helm
+        // is not being held. When holding a wind angle this is the wind angle, not a heading.
+        internal float? DiagnosticOrderedHeading => controller.TargetHeading.HasValue
+            ? (holdWindAngle ? playerSelectedWindAngle : playerSelectedHeading)
+            : (float?)null;
+        internal bool DiagnosticHoldsWindAngle => controller.TargetHeading.HasValue && holdWindAngle;
+
         public bool HasDestination => holdDestination;
         public string DestinationName => destinationName;
 

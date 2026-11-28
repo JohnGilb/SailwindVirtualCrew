@@ -33,6 +33,7 @@ namespace SailwindVirtualCrew
             new LauncherEntry("CrewRosterWindow", "Crew Roster", "CR"),
             new LauncherEntry("LookoutWindow", "Lookout", "LO"),
             new LauncherEntry("FavoriteActionsWindow", "Favorites", "FA"),
+            new LauncherEntry("DiagnosticsWindow", "Diagnostics", "DG"),
             new LauncherEntry("DeveloperWindow", "Developer Tools", "DV"),
         };
 

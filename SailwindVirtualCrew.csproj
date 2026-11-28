@@ -154,6 +154,9 @@
     <Compile Include="Debug\CrewDebugLocalMarker.cs" />
     <Compile Include="Debug\CrewDebugLog.cs" />
     <Compile Include="Debug\CrewDebugObjects.cs" />
+    <Compile Include="Diagnostics\DiagJson.cs" />
+    <Compile Include="Diagnostics\DiagnosticLog.cs" />
+    <Compile Include="Diagnostics\DiagnosticRecorder.cs" />
     <Compile Include="Mooring\MooringDebugVisualizer.cs" />
     <Compile Include="Mooring\MooringLocator.cs" />
     <Compile Include="Mooring\MooringRopeThrowAnimator.cs" />
@@ -186,6 +189,7 @@
     <Compile Include="Utilities\WeatherUtils.cs" />
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
+    <Compile Include="Windows\DiagnosticsWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
     <Compile Include="Windows\CrewAppearanceWindow.cs" />
     <Compile Include="Windows\CrewRosterWindow.cs" />

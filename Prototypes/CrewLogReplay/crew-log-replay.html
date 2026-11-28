@@ -1,0 +1,966 @@
+<title>Crew Log Replay</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: chart-room instrument panel. Transport bar; compass + course trace; sail diagram grid; session strip; two event logs; design notes. */
+:root {
+  --bg: #e9eef0; --surface: #fafcfc; --sunk: #dfe6e9; --ink: #13232b; --muted: #56676f; --line: #c9d3d7;
+  --player: #3552b8; --standing: #a86a12; --autotrim: #20806f; --pilot: #7b4aa8; --crew: #4f6f7d; --note: #7c8b92;
+  --truewind: #1f86b5; --appwind: #cf5a1f; --hull: #13232b; --ok: #2e7d4f; --warn: #b5541c; --crit: #c0283a; --water: #2a6fb0;
+  --sailcloth: rgba(19,35,43,.10); --window: rgba(53,82,184,.10);
+  --zone-close: rgba(207,90,31,.10); --zone-beam: rgba(31,134,181,.08); --zone-broad: rgba(32,128,111,.09); --zone-run: rgba(123,74,168,.08);
+  --f-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d161b; --surface: #142128; --sunk: #0f1a20; --ink: #dce7eb; --muted: #8b9ea7; --line: #26363f;
+  --player: #8ea3f2; --standing: #e2a94e; --autotrim: #4cc2ad; --pilot: #b88ee3; --crew: #8fb2c0; --note: #7d9099;
+  --truewind: #5ec3ea; --appwind: #f28b52; --hull: #dce7eb; --ok: #5cc48a; --warn: #f0905a; --crit: #ff6b7a; --water: #6aa8e8;
+  --sailcloth: rgba(220,231,235,.12); --window: rgba(142,163,242,.13);
+  --zone-close: rgba(242,139,82,.10); --zone-beam: rgba(94,195,234,.08); --zone-broad: rgba(76,194,173,.08); --zone-run: rgba(184,142,227,.09);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0d161b; --surface: #142128; --sunk: #0f1a20; --ink: #dce7eb; --muted: #8b9ea7; --line: #26363f;
+  --player: #8ea3f2; --standing: #e2a94e; --autotrim: #4cc2ad; --pilot: #b88ee3; --crew: #8fb2c0; --note: #7d9099;
+  --truewind: #5ec3ea; --appwind: #f28b52; --hull: #dce7eb; --ok: #5cc48a; --warn: #f0905a; --crit: #ff6b7a; --water: #6aa8e8;
+  --sailcloth: rgba(220,231,235,.12); --window: rgba(142,163,242,.13);
+  --zone-close: rgba(242,139,82,.10); --zone-beam: rgba(94,195,234,.08); --zone-broad: rgba(76,194,173,.08); --zone-run: rgba(184,142,227,.09);
+  color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 14px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 600; letter-spacing: .01em; text-wrap: balance; margin: 0; }
+h1 { font-size: 30px; line-height: 1.1; }
+h2 { font-size: 22px; }
+h3 { font-size: 17px; }
+.label { font-family: var(--f-display); font-weight: 600; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+.panel > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.intro { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: end; justify-content: space-between; }
+.intro p { margin: 4px 0 0; color: var(--muted); max-width: 72ch; }
+.sample-tag { font-family: var(--f-display); font-weight: 600; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border: 1px dashed var(--standing); color: var(--standing); border-radius: 3px; }
+
+/* transport */
+.transport { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.transport .file { display: grid; min-width: 0; }
+.transport .file .mono { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transport .grow { flex: 1 1 240px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.transport input[type=range] { flex: 1; min-width: 0; accent-color: var(--player); }
+button, select, .filebtn { font: 500 13px var(--f-body); color: var(--ink); background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+button:hover, .filebtn:hover { border-color: var(--muted); }
+button:focus-visible, select:focus-visible, input:focus-visible, .filebtn:focus-within { outline: 2px solid var(--player); outline-offset: 1px; }
+button.on { background: var(--player); color: var(--surface); border-color: var(--player); }
+.filebtn { position: relative; }
+.filebtn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.clock { font-family: var(--f-mono); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-dot { display: inline-flex; align-items: center; gap: 6px; font-family: var(--f-display); font-weight: 600; letter-spacing: .08em; font-size: 12.5px; color: var(--ok); }
+.live-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .live-dot::before { animation: none; } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 3px 8px; font-size: 12px; }
+
+/* top row */
+.top { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 14px; }
+@media (max-width: 860px) { .top { grid-template-columns: 1fr; } }
+.compass-row { display: grid; gap: 10px; justify-items: center; }
+.compass-row svg { width: 100%; max-width: 230px; height: auto; }
+.readouts { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.readout { display: grid; }
+.readout .v { font-family: var(--f-mono); font-size: 16px; font-variant-numeric: tabular-nums; }
+.readout .v small { font-size: 12px; color: var(--muted); }
+.swatch { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+.flags { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--sunk); white-space: nowrap; }
+.chip.off { color: var(--muted); text-decoration: line-through; }
+.state-chip { font-family: var(--f-display); font-weight: 600; letter-spacing: .05em; font-size: 14px; padding: 2px 10px; border-radius: 3px; background: var(--sunk); border: 1px solid var(--line); }
+#course { width: 100%; height: auto; display: block; background: var(--sunk); border-radius: 4px; }
+
+/* sail diagrams */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.tile { border: 1px solid var(--line); border-radius: 5px; background: var(--surface); display: grid; overflow: hidden; position: relative; }
+.tile::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--st, var(--line)); }
+.tile-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 8px 0 12px; }
+.tile-h b { font-family: var(--f-display); font-weight: 600; font-size: 16px; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-family: var(--f-display); font-weight: 600; font-size: 11.5px; letter-spacing: .07em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; color: var(--st); border: 1px solid var(--st); white-space: nowrap; }
+.tile svg { width: 100%; height: auto; display: block; }
+.tile-f { padding: 0 8px 8px 12px; display: grid; gap: 4px; }
+.vals { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.drive { position: relative; height: 6px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.drive span { position: absolute; top: 0; bottom: 0; left: 25%; background: var(--ok); }
+.drive span.neg { background: var(--crit); }
+.drive::after { content: ""; position: absolute; left: 25%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.order-line { font-size: 12px; min-height: 18px; }
+.order-line .neq { color: var(--standing); font-weight: 600; }
+.order-line .adj { color: var(--player); font-weight: 600; }
+.order-line .ok { color: var(--muted); }
+.st-drawing { --st: var(--ok); } .st-weak { --st: var(--warn); } .st-luffing { --st: var(--warn); } .st-aback { --st: var(--crit); } .st-crossed { --st: var(--crit); } .st-furled { --st: var(--muted); }
+.tile.st-furled svg { opacity: .55; }
+.statuskey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.statuskey span { display: inline-flex; gap: 5px; align-items: center; }
+.statuskey i { width: 10px; height: 10px; border-radius: 2px; background: var(--st); display: inline-block; }
+.caption { font-size: 12px; color: var(--muted); margin: 10px 0 0; max-width: 110ch; }
+
+/* numbers view */
+.tablewrap { overflow-x: auto; }
+table.sails { width: 100%; border-collapse: collapse; min-width: 560px; }
+table.sails th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+table.sails td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; font-family: var(--f-mono); font-size: 12.5px; }
+
+/* strip */
+#strip { width: 100%; display: block; cursor: crosshair; touch-action: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+/* logs */
+.logs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 860px) { .logs { grid-template-columns: 1fr; } }
+.log { height: 330px; overflow-y: auto; border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.row:hover { background: var(--sunk); }
+.row.future { opacity: .35; }
+.row.current { background: var(--sunk); box-shadow: inset 3px 0 0 var(--player); }
+.row .t { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.row .main { min-width: 0; }
+.row .title { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.row .sub { font-size: 12px; color: var(--muted); }
+.row.mark .sub { color: var(--crit); font-weight: 600; }
+.row ul { margin: 3px 0 0; padding: 0 0 0 14px; font-size: 12.5px; }
+.src { font-family: var(--f-display); font-weight: 600; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.ph { font-family: var(--f-display); font-weight: 600; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); }
+.ph.queue, .ph.cancel { color: var(--warn); border-color: var(--warn); }
+.ph.cancel { text-decoration: line-through; }
+.ph.done { color: var(--ok); border-color: var(--ok); }
+.ph.work { background: var(--player); color: var(--surface); border-color: var(--player); }
+.filter { display: flex; gap: 4px; flex-wrap: wrap; }
+.filter button { padding: 2px 8px; font-size: 12px; }
+
+/* notes */
+.notes { display: grid; gap: 14px; margin-top: 18px; }
+.notes .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 860px) { .notes .cols { grid-template-columns: 1fr; } }
+.notes p, .notes li { max-width: 74ch; }
+.notes ul, .notes ol { padding-left: 20px; margin: 6px 0; }
+.notes li { margin: 3px 0; }
+pre { background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 10px; overflow-x: auto; font: 12px/1.5 var(--f-mono); margin: 8px 0 0; }
+code { font-family: var(--f-mono); font-size: 12.5px; }
+table.kv { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.kv td, table.kv th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.decided { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+</style>
+
+<div class="wrap">
+  <div class="intro">
+    <div>
+      <h1>Crew Log Replay</h1>
+      <p>Prototype viewer for a VirtualCrew session log. The sample is a generated passage on a brig, written in the proposed log format and parsed back. All times are game time. Scrub the session strip, press play, or open a <code>.log</code> file in the same format. It opens at the player's mark.</p>
+    </div>
+    <span class="sample-tag">Sample data</span>
+  </div>
+
+  <section class="panel transport" aria-label="Playback">
+    <div class="file"><span class="label">Log</span><span class="mono" id="fileName">VirtualCrew-sample.log</span></div>
+    <button id="playBtn" type="button" aria-label="Play">▶ Play</button>
+    <select id="speed" aria-label="Playback speed">
+      <option value="0.5">½ game min/s</option><option value="2">2 game min/s</option><option value="5" selected>5 game min/s</option><option value="15">15 game min/s</option>
+    </select>
+    <div class="grow">
+      <span class="clock" id="clock">—</span>
+      <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="Playhead">
+      <span class="clock" id="total" style="color:var(--muted)">—</span>
+    </div>
+    <button id="liveBtn" type="button" title="Simulates tailing a log that is still being written">Follow live</button>
+    <span id="liveInd" class="live-dot" hidden>LIVE</span>
+    <label class="filebtn">Open log…<input id="fileIn" type="file" accept=".log,.jsonl,.ndjson,.txt"></label>
+    <button id="sampleBtn" type="button">Load sample</button>
+  </section>
+
+  <div class="top">
+    <section class="panel">
+      <header><h2>Wind &amp; heading</h2>
+        <div class="seg" role="group" aria-label="Compass orientation"><button id="northUp" class="on" type="button">North up</button><button id="headUp" type="button">Head up</button></div>
+      </header>
+      <div class="compass-row">
+        <svg id="compass" viewBox="-130 -130 260 260" role="img" aria-label="Compass showing heading, true wind and apparent wind"></svg>
+        <div class="readouts" id="readouts"></div>
+        <div style="display:flex;gap:8px;align-items:center;width:100%;flex-wrap:wrap"><span class="label">Wind state</span><span class="state-chip" id="wstate">—</span></div>
+        <div class="flags" id="flags"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <header><h2>Course</h2><span class="label">North up · dots are orders · ⚑ player marks</span></header>
+      <svg id="course" viewBox="0 0 600 380" role="img" aria-label="Course trace of the ship"></svg>
+    </section>
+  </div>
+
+  <section class="panel">
+    <header>
+      <h2>Sails</h2>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div class="statuskey">
+          <span class="st-drawing"><i></i>Drawing</span><span class="st-weak"><i></i>Weak / luffing</span><span class="st-aback"><i></i>Aback / braces crossed</span><span class="st-furled"><i></i>Furled</span>
+        </div>
+        <div class="seg" role="group" aria-label="Sail view"><button id="viewTiles" class="on" type="button">Diagrams</button><button id="viewTable" type="button">Numbers</button></div>
+      </div>
+    </header>
+    <div class="tiles" id="tiles"></div>
+    <div class="tablewrap" id="tableWrap" hidden><table class="sails" id="sailTable"></table></div>
+    <p class="caption">Bow up. Shaded wedge = how far the sheets let the sail swing. Solid sail = where the wind holds it. Dashed amber outline = where orders say it should be. Dotted line = the game's actual sail angle (flagged in red when it is more than 12° from the model). Orange arrow = apparent wind. Bar = drive from the game's force formula (left of the tick = pushing the ship backwards).</p>
+  </section>
+
+  <section class="panel">
+    <header><h2>Session</h2>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--appwind)"></i>Apparent wind angle</span>
+        <span><i class="swatch" style="background:var(--truewind)"></i>True wind speed</span>
+        <span><i class="swatch" style="background:var(--water)"></i>Bilge water</span>
+        <span><i class="dot" style="background:var(--player)"></i>Player</span>
+        <span><i class="dot" style="background:var(--standing)"></i>Standing orders</span>
+        <span><i class="dot" style="background:var(--autotrim)"></i>FO auto-trim</span>
+        <span><i class="dot" style="background:var(--pilot)"></i>Pilot</span>
+        <span><i class="dot" style="background:var(--crew)"></i>Crew routine</span>
+        <span>Crew lanes: pale = walking, solid = working</span>
+      </div>
+    </header>
+    <canvas id="strip" aria-label="Session timeline; click to seek"></canvas>
+  </section>
+
+  <div class="logs">
+    <section class="panel">
+      <header><h2>Orders</h2><div class="filter" id="orderFilter"></div></header>
+      <div class="log" id="orderLog"></div>
+    </section>
+    <section class="panel">
+      <header><h2>Crew actions</h2><div class="filter" id="crewFilter"></div></header>
+      <div class="log" id="actionLog"></div>
+    </section>
+  </div>
+
+  <div class="notes">
+    <h2 style="font-size:26px">Design notes</h2>
+
+    <section class="panel">
+      <h3>Decided</h3>
+      <div class="decided">
+        <span class="chip">Game time is the main clock</span><span class="chip">No crew positions yet</span><span class="chip">Course trace</span><span class="chip">Logging toggled in-game</span><span class="chip">Bailing is the only extra system in v1</span><span class="chip">Sail diagrams instead of a table</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Sail diagram model</h3>
+      <p>Each diagram is computed from the apparent wind angle and the logged halyard and sheet values, using the same rules the game uses (<code>RopeControllerSailAngle</code>, <code>RopeControllerSailAngleJib</code>, <code>RopeControllerSailAngleSquare</code>, <code>Sail.UpdateWindForceOnSail</code>):</p>
+      <ol>
+        <li><strong>Halyard under 1%:</strong> the sail is furled and not drawn.</li>
+        <li><strong>Sheets set a window, not an angle.</strong> Single-sheet sails can swing ±<code>lerp(closest, max, sheet)</code>. Jibs take each side's limit from that side's sheet. Square yards are held between <code>lerp(max, min, stbd)</code> and <code>lerp(min, max, port)</code>, so the yard is pinned when the two braces add up to 100%, free to swing when they add up to more, and fighting each other when they add up to less.</li>
+        <li><strong>The wind picks the angle.</strong> The sail goes as far toward lining up with the wind as the window allows. If the window reaches that line, the sail weathervanes and luffs.</li>
+        <li><strong>Angle of attack</strong> is the angle between the sail and the apparent wind. The game gives no force below 13° and full force from 16°. That is where <em>Luffing</em> and <em>Weak</em> come from.</li>
+        <li><strong>Aback:</strong> the force points aft, which the game scales by −0.33.</li>
+        <li><strong>Drive</strong> = force × forward share × halyard, with the game's <code>upwindEfficiency</code> blend.</li>
+        <li><strong>Not as ordered</strong> compares the sail's values with the target of any request in progress, or else the standing order for the current wind state. Differences over 5% show the ordered position as a dashed outline.</li>
+      </ol>
+      <p>For the logger, the header records each sail's <code>minAngle</code>, <code>maxAngle</code>, jib <code>closestAngle</code>, <code>upwindEfficiency</code>, its position on the hull, and the standing-orders table, so the viewer doesn't need any game data. The game's force model is flat above 16°, so there is no reliable "over-trimmed" signal. The diagrams flag only what the game punishes. The angle limits and efficiencies in the sample are placeholders until the logger reads the real ones.</p>
+    </section>
+
+    <div class="cols">
+      <section class="panel">
+        <h3>Log file</h3>
+        <ul>
+          <li><code>VirtualCrew.log</code> beside <code>Player.log</code> (from <code>Application.consoleLogPath</code>). One JSON object per line, so a crash only loses the line being written.</li>
+          <li>Every record carries <code>g</code>, game hours since day 0, which is the clock everywhere in the viewer. Snapshots also carry <code>rt</code> (real seconds) so gaps from sleep or time acceleration can be told apart from a stalled game.</li>
+          <li>Snapshots carry the ship's world position (<code>pos</code>, metres east/north, corrected for the game's floating origin) for the course trace, and bilge water (<code>wl</code>, %).</li>
+          <li>Rolls over at the size cap. Each file starts with its own header, so any single file replays on its own. Writes go through a background thread.</li>
+        </ul>
+        <p id="sizeEst" class="mono" style="font-size:12.5px"></p>
+      </section>
+      <section class="panel">
+        <h3>In-game controls</h3>
+        <ul>
+          <li>A <strong>Diagnostics</strong> section with a <em>Record diagnostic log</em> toggle, the snapshot interval and size cap, and <em>Copy log path</em> / <em>Open folder</em> buttons.</li>
+          <li>A <strong>Mark</strong> button (plus an optional hotkey) that writes a <code>mk</code> record with a short typed note, e.g. "main course still squared?". Marks show as ⚑ on the strip and the course, and the viewer opens on the first mark, so players can say "look at my mark".</li>
+          <li>Values still live in the BepInEx config, so the window and the config file stay in sync.</li>
+        </ul>
+        <table class="kv" style="margin-top:8px">
+          <tr><th>Setting</th><th>Default</th></tr>
+          <tr><td>Record diagnostic log</td><td>off</td></tr>
+          <tr><td>Snapshot interval (real seconds)</td><td>1.0</td></tr>
+          <tr><td>Max file size / files</td><td>10 MB × 3</td></tr>
+          <tr><td>Skip unchanged snapshots</td><td>on</td></tr>
+        </table>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h3>Record types</h3>
+      <div class="tablewrap">
+      <table class="kv">
+        <tr><th><code>k</code></th><th>Record</th><th>Written when</th><th>Main fields</th></tr>
+        <tr><td><code>hdr</code></td><td>Header</td><td>File opened; boat, rig or standing orders changed</td><td>versions, boat, sails (identifier, name, kind, hull position, angle limits, upwind efficiency), crew roster, standing-orders table, settings</td></tr>
+        <tr><td><code>s</code></td><td>Snapshot</td><td>Every interval</td><td><code>g</code>, <code>rt</code>, heading, speed, <code>pos</code>, true wind dir/speed, apparent wind angle, heel, wind state, <code>wl</code> bilge %, <code>sl</code> per-sail [halyard, sheet] or [halyard, port, stbd]</td></tr>
+        <tr><td><code>f</code></td><td>Mode flags</td><td>On change</td><td>standing orders, auto-trim, pilot target, time scale</td></tr>
+        <tr><td><code>o</code> / <code>r</code></td><td>Order / request</td><td>Work issued</td><td>source (player, standing, autotrim, pilot, crew), via, label; request sail, command, winch targets</td></tr>
+        <tr><td><code>a</code></td><td>Crew action</td><td>Request status changes</td><td>request, crewman, phase (queue, assign, position, work, done, cancel) and reason</td></tr>
+        <tr><td><code>m</code> / <code>mk</code></td><td>Note / player mark</td><td>Mod decisions; Mark button</td><td>text</td></tr>
+      </table>
+      </div>
+      <pre id="sample"></pre>
+    </section>
+
+    <section class="panel">
+      <h3>Still open</h3>
+      <ol>
+        <li>Snapshots now log each sail's actual hinge angle (<code>ha</code>). Its sign convention per rig still needs checking in game; until then the viewer compares sizes only.</li>
+        <li>Where should the Diagnostics controls live: their own small window, or a section of an existing one?</li>
+        <li>Should the luffing threshold and the 5% "not as ordered" tolerance be adjustable in the viewer?</li>
+      </ol>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const norm180 = a => ((a + 180) % 360 + 360) % 360 - 180;
+const norm360 = a => ((a % 360) + 360) % 360;
+const lerp = (a, b, f) => a + (b - a) * f;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ramp = (t, t0, t1, a, b) => t <= t0 ? a : t >= t1 ? b : lerp(a, b, (t - t0) / (t1 - t0));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pad2 = n => String(n).padStart(2, "0");
+const hms = g => { const s = Math.round((((g % 24) + 24) % 24) * 3600); return pad2(Math.floor(s / 3600) % 24) + ":" + pad2(Math.floor(s / 60) % 60) + ":" + pad2(s % 60); };
+const hm = g => hms(g).slice(0, 5);
+const dayOf = g => Math.floor(g / 24) + 1;
+
+/* ---------- wind state (mirrors WindAngleUtils.ClassifyStandingOrderWindState) ---------- */
+function classify(awa) {
+  const a = Math.abs(awa); if (a < 10) return "None";
+  const side = awa >= 0 ? "Stbd" : "Port";
+  if (a < 60) return side + "Close"; if (a < 115) return side + "Beam"; if (a < 160) return side + "Broad"; return side + "Run";
+}
+const stateLabel = s => s === "None" ? "In irons" : s.replace(/^(Port|Stbd)/, "$1 ");
+
+/* ---------- sail model ---------- */
+// Boat frame: x = starboard, y = forward. awa > 0 = wind from starboard.
+// v = [halyard, sheet] (single sheet) or [halyard, port, stbd] (two sheets), all 0..100.
+function sailModel(spec, v, awa) {
+  if (!v || !(v[0] >= 1)) return { furled: true, status: "furled" };
+  const h = v[0] / 100, a = rad(awa), w = [-Math.sin(a), -Math.cos(a)]; // direction the wind blows toward
+  let lo, hi, ang, crossed = false, d;
+  if (spec.t === "square") {
+    hi = lerp(spec.min, spec.max, v[1] / 100); lo = lerp(spec.max, spec.min, v[2] / 100);
+    const yw = deg(Math.atan2(-w[1], w[0]));
+    if (lo > hi + 0.5) { crossed = true; ang = (lo + hi) / 2; }
+    else { if (lo > hi) lo = hi = (lo + hi) / 2; // a yard is a line: try the wind-aligned angle and its 180° twins, keep the one the window gets closest to
+      const cands = [yw, yw - 180, yw + 180, yw - 360, yw + 360].map(c => ({ c, x: clamp(c, lo, hi) }));
+      cands.sort((p, q) => Math.abs(p.c - p.x) - Math.abs(q.c - q.x)); ang = cands[0].x;
+    }
+    d = [Math.cos(rad(ang)), -Math.sin(rad(ang))];
+  } else {
+    if (spec.t === "jib") { lo = -lerp(spec.close, spec.max, v[1] / 100); hi = lerp(spec.close, spec.max, v[2] / 100); }
+    else { const l = lerp(spec.close, spec.max, v[1] / 100); lo = -l; hi = l; }
+    ang = clamp(-awa, lo, hi);
+    d = [Math.sin(rad(ang)), -Math.cos(rad(ang))];
+  }
+  const aoa = deg(Math.acos(Math.min(1, Math.abs(d[0] * w[0] + d[1] * w[1]))));
+  let n = [-d[1], d[0]]; if (n[0] * w[0] + n[1] * w[1] < 0) n = [-n[0], -n[1]];
+  const fAng = deg(Math.acos(clamp(n[1], -1, 1)));
+  const back = fAng > 90, f3 = back ? 180 - fAng : fAng;
+  const force = lerp(spec.ue, 1, aoa / 90) * clamp((aoa - 13) / 3, 0, 1) * h;
+  const drive = force * lerp((90 - f3) / 90, 1, spec.ue) * (back ? -0.33 : 1);
+  const status = crossed ? "crossed" : aoa < 13 ? "luffing" : back ? "aback" : aoa < 16 ? "weak" : "drawing";
+  return { lo, hi, ang, aoa, drive, n, d, h, status, crossed };
+}
+const STATUS = { drawing: "Drawing", weak: "Weak", luffing: "Luffing", aback: "Aback", crossed: "Braces crossed", furled: "Furled" };
+
+/* ---------- sample generator (writes NDJSON in the proposed format) ---------- */
+function generateSample() {
+  const T = 900, G0 = 12 * 24 + 14.35, RATE = 0.0035; // game hours per real second
+  const sails = [
+    { i: 0, id: "bowsprit/jib", n: "Jib", t: "jib", cat: "staysail", px: 0, py: 1.28, len: .62, close: 6, max: 75, ue: .6 },
+    { i: 1, id: "foremast/staysail", n: "Fore staysail", t: "jib", cat: "staysail", px: 0, py: 1.0, len: .5, close: 6, max: 75, ue: .6 },
+    { i: 2, id: "foremast/course", n: "Fore course", t: "square", cat: "square", px: 0, py: .45, len: .42, min: -55, max: 55, ue: .3 },
+    { i: 3, id: "foremast/topsail", n: "Fore topsail", t: "square", cat: "square", px: 0, py: .45, len: .33, min: -55, max: 55, ue: .3 },
+    { i: 4, id: "mainmast/course", n: "Main course", t: "square", cat: "square", px: 0, py: -.08, len: .44, min: -55, max: 55, ue: .3 },
+    { i: 5, id: "mainmast/topsail", n: "Main topsail", t: "square", cat: "square", px: 0, py: -.08, len: .35, min: -55, max: 55, ue: .3 },
+    { i: 6, id: "mainmast/spanker", n: "Spanker", t: "simple", cat: "gaff", px: 0, py: -.3, len: .58, close: 4, max: 80, ue: .5 },
+  ];
+  const crew = [
+    { i: 0, n: "Ahmad", r: "Deckhand", sh: "Day", dex: 3 }, { i: 1, n: "Mira", r: "Deckhand", sh: "Day", dex: 4 },
+    { i: 2, n: "Tomas", r: "Deckhand", sh: "Day", dex: 2 }, { i: 3, n: "Ines", r: "Pilot", sh: "Day", dex: 3 },
+    { i: 4, n: "Corbin", r: "ChiefOfficer", sh: "Day", dex: 3 },
+  ];
+  const SQ = (p, b) => ({ p, b });
+  const soTable = {
+    PortClose: { 0: { b: 38 }, 1: { b: 38 }, 2: SQ(100, 0), 3: SQ(100, 0), 4: SQ(100, 0), 5: SQ(100, 0), 6: { s: 34 } },
+    PortBeam:  { 0: { b: 75 }, 1: { b: 75 }, 2: SQ(82, 18), 3: SQ(82, 18), 4: SQ(82, 18), 5: SQ(82, 18), 6: { s: 60 } },
+    PortBroad: { 0: { b: 92 }, 1: { b: 92 }, 2: SQ(68, 32), 3: SQ(68, 32), 4: SQ(68, 32), 5: SQ(68, 32), 6: { s: 85 } },
+    PortRun:   { 0: { h: 0 }, 1: { h: 0 }, 2: SQ(50, 50), 3: SQ(50, 50), 4: SQ(50, 50), 5: SQ(50, 50), 6: { s: 100 } },
+  };
+  const init = { 0: { h: 100, p: 60, b: 55 }, 1: { h: 100, p: 60, b: 38 }, 2: { h: 100, p: 100, b: 0 }, 3: { h: 60, p: 100, b: 0 },
+                 4: { h: 100, p: 100, b: 0 }, 5: { h: 100, p: 100, b: 0 }, 6: { h: 100, s: 34 } };
+  const segs = {};
+  const val = (sail, key, t) => {
+    let v = init[sail][key];
+    for (const sg of (segs[sail + ":" + key] || [])) {
+      if (t < sg.t0) break;
+      if (sg.cut != null && sg.cut <= sg.t0) continue;
+      const end = Math.min(sg.t1, sg.cut ?? Infinity), tt = Math.min(t, end);
+      v = lerp(sg.v0, sg.v1, (tt - sg.t0) / (sg.t1 - sg.t0));
+    }
+    return v;
+  };
+  const addSeg = (sail, key, t0, t1, v1) => {
+    const k = sail + ":" + key, sg = { t0, t1, v0: val(sail, key, t0), v1 };
+    (segs[k] = segs[k] || []).push(sg); segs[k].sort((a, b) => a.t0 - b.t0); return sg;
+  };
+
+  const hdg = t => (t < 150 ? 80 : t < 190 ? ramp(t, 150, 190, 80, 110) : t < 780 ? 110 : ramp(t, 780, 815, 110, 145)) + Math.sin(t / 23) * 1.4;
+  const twd = t => norm360(ramp(t, 600, 660, 10, -30) + Math.sin(t / 41) * 3);
+  const tws = t => (t < 370 ? 14 : t < 520 ? ramp(t, 370, 390, 14, 24) : ramp(t, 520, 560, 24, 17)) + Math.sin(t / 17) * 1.1;
+  const envAt = t => {
+    const h = hdg(t), wd = twd(t), ws = tws(t), twa = norm180(wd - h);
+    const sog = ws * 0.42 * (0.55 + 0.45 * Math.abs(Math.sin(rad(twa)))) * (Math.abs(twa) < 45 ? 0.4 : 1);
+    const wTo = rad(wd + 180);
+    const vx = ws * Math.sin(wTo) - sog * Math.sin(rad(h)), vy = ws * Math.cos(wTo) - sog * Math.cos(rad(h));
+    const awa = norm180(deg(Math.atan2(-vx, -vy)) - h);
+    const heel = Math.pow(ws / 24, 2) * 26 * Math.pow(Math.abs(Math.sin(rad(awa))), 0.8) * (t > 405 && t < 600 ? 0.72 : 1) + Math.sin(t / 7) * 0.8;
+    return { h, wd, ws, sog, awa, heel, st: classify(awa) };
+  };
+
+  const ev = [{ k: "f", t: 0, so: 1, at: 1, pilot: null, ts: 1 }];
+  const stateChanges = []; let cur = envAt(0).st, cand = null, candT = 0, heelT = null, heelRun = 0;
+  for (let t = 0; t <= T; t++) {
+    const e = envAt(t);
+    if (e.st !== cur) { if (cand !== e.st) { cand = e.st; candT = t; } else if (t - candT >= 5) { stateChanges.push({ t, from: cur, to: e.st }); cur = e.st; cand = null; } }
+    else cand = null;
+    if (heelT === null) { heelRun = e.heel > 20 ? heelRun + 1 : 0; if (heelRun >= 3) heelT = t; }
+  }
+  // bilge water without bailing: when does it cross 15 %?
+  const inflow = t => 0.02 + (t > 380 && t < 520 ? 0.07 : 0);
+  let wlTmp = 2, bailT = null;
+  for (let t = 0; t <= T; t++) { wlTmp += inflow(t); if (bailT === null && wlTmp >= 15) bailT = t; }
+
+  const cmdFor = (sail, k) => sails[sail].t === "square" ? "Standing Order Square Sheet" : k === "h" ? "Standing Order Halyard" : sails[sail].t === "jib" ? "Standing Order Starboard Sheet" : "Standing Order Sheet";
+  const orders = [
+    { t: 20, src: "player", via: "Crew window", txt: "Halyard Full — Fore topsail", reqs: [{ sail: 3, cmd: "Halyard Full", tg: { h: 100 } }] },
+    { t: 60, src: "autotrim", via: "First Officer", txt: "Trim Jib", reqs: [{ sail: 0, cmd: "Jib Trim", tg: { b: 38 }, trim: true }] },
+    { t: 150, src: "pilot", via: "Piloting window", txt: "Hold course 110°", pilot: 110 },
+    { t: 560, src: "player", via: "Favorites", txt: "Favorite: Full topsails", reqs: [{ sail: 3, cmd: "Halyard Full", tg: { h: 100 } }, { sail: 5, cmd: "Halyard Full", tg: { h: 100 } }] },
+    { t: 780, src: "pilot", via: "Piloting window", txt: "Hold course 145°", pilot: 145 },
+  ];
+  if (bailT !== null) orders.push({ t: bailT, src: "crew", via: "Bilge watch", txt: "Bail (bilge 15%)", reqs: [{ sail: null, cmd: "Bail", tg: {}, dur: 34 }] });
+  const skipped = [];
+  for (const c of stateChanges) {
+    const tbl = soTable[c.to]; if (!tbl) continue;
+    const reqs = [];
+    for (const [si, tg] of Object.entries(tbl)) {
+      const sail = +si;
+      if (c.to === "PortBroad" && sail === 4) { skipped.push({ t: c.t + 6, txt: "Standing orders skipped Main course: no table entry for identifier mainmast/course_1" }); continue; }
+      if (Object.entries(tg).some(([k, v]) => Math.abs(val(sail, k, c.t) - v) > 2)) reqs.push({ sail, cmd: cmdFor(sail, Object.keys(tg)[0]), tg });
+    }
+    orders.push({ t: c.t + 6, src: "standing", via: "Standing orders", txt: "Wind " + stateLabel(c.to), reqs });
+  }
+  if (heelT !== null) {
+    orders.push({ t: heelT + 2, src: "standing", via: "Standing orders", txt: "Heel above 20°", reqs: [{ sail: 3, cmd: "Standing Order Halyard", tg: { h: 50 } }, { sail: 5, cmd: "Standing Order Halyard", tg: { h: 50 } }] });
+    orders.push({ t: heelT + 9, src: "player", via: "Crew window", txt: "Halyard Reef — Main topsail", replaces: { sail: 5, key: "h" }, reqs: [{ sail: 5, cmd: "Halyard Reef", tg: { h: 0 } }] });
+  }
+  orders.sort((a, b) => a.t - b.t);
+
+  const deckhands = [0, 1, 2], freeAt = { 0: 0, 1: 0, 2: 0 }, active = [];
+  let oid = 0, rid = 0, bailSpan = null;
+  for (const o of orders) {
+    const id = ++oid;
+    ev.push({ k: "o", t: o.t, id, src: o.src, via: o.via, txt: o.txt });
+    if (o.pilot != null) {
+      ev.push({ k: "f", t: o.t, so: 1, at: 1, pilot: o.pilot, ts: 1 });
+      const r = ++rid;
+      ev.push({ k: "r", t: o.t, id: r, o: id, sail: null, cmd: "Steer " + o.pilot + "°", tg: {} });
+      if (o.pilot === 110) ev.push({ k: "a", t: o.t + 1, r, c: 3, ph: "assign" }, { k: "a", t: o.t + 1, r, c: 3, ph: "position" }, { k: "a", t: o.t + 9, r, c: 3, ph: "work" });
+      else ev.push({ k: "a", t: o.t + 1, r, c: 3, ph: "work", why: "already at helm" });
+      continue;
+    }
+    if (o.replaces) {
+      const victim = active.find(a => a.sail === o.replaces.sail && a.keys.includes(o.replaces.key) && a.doneT > o.t);
+      if (victim) {
+        for (let i = ev.length - 1; i >= 0; i--) if (ev[i].k === "a" && ev[i].r === victim.rid && ev[i].t > o.t) ev.splice(i, 1);
+        ev.push({ k: "a", t: o.t, r: victim.rid, c: victim.crew, ph: "cancel", why: "replaced by newer order on same winch" });
+        victim.segs.forEach(s => s.cut = o.t); freeAt[victim.crew] = o.t; victim.doneT = o.t; victim.cancelled = true;
+        ev.push({ k: "m", t: o.t, txt: "Cancelled request #" + victim.rid + " (" + sails[victim.sail].n + " halyard) in favour of player order" });
+      }
+    }
+    for (const q of o.reqs) {
+      const r = ++rid;
+      ev.push({ k: "r", t: o.t, id: r, o: id, sail: q.sail, cmd: q.cmd, tg: q.tg });
+      const c = deckhands.slice().sort((a, b) => freeAt[a] - freeAt[b])[0];
+      let start = Math.max(o.t, freeAt[c]);
+      if (start > o.t + 0.5) ev.push({ k: "a", t: o.t, r, c: null, ph: "queue", why: "no free deckhand" });
+      start = Math.ceil(start) + 1;
+      const pos = 7 - crew[c].dex + ((q.sail ?? 1) % 3);
+      const keys = Object.keys(q.tg);
+      const delta = keys.length ? Math.max(...keys.map(k => Math.abs(q.tg[k] - val(q.sail, k, start + pos)))) : 0;
+      const work = q.dur ?? Math.round(3 + delta * (q.trim ? 0.4 : 0.22));
+      ev.push({ k: "a", t: start, r, c, ph: "assign" }, { k: "a", t: start, r, c, ph: "position" }, { k: "a", t: start + pos, r, c, ph: "work" });
+      const sgs = keys.map(k => addSeg(q.sail, k, start + pos, start + pos + work, q.tg[k]));
+      const doneT = start + pos + work, doneEv = { k: "a", t: doneT, r, c, ph: "done" };
+      ev.push(doneEv); freeAt[c] = doneT;
+      if (q.cmd === "Bail") bailSpan = [start + pos, doneT];
+      active.push({ rid: r, sail: q.sail, keys, crew: c, segs: sgs, doneT, doneEv });
+    }
+  }
+  for (const a of active) if (a.cancelled) { const i = ev.indexOf(a.doneEv); if (i >= 0) ev.splice(i, 1); }
+  for (const c of stateChanges) ev.push({ k: "m", t: c.t, txt: "Wind state " + stateLabel(c.from) + " → " + stateLabel(c.to) });
+  for (const s of skipped) ev.push({ k: "m", t: s.t, txt: s.txt });
+  if (heelT !== null) ev.push({ k: "m", t: heelT, txt: "Heel above 20° for 3 s" });
+  ev.push({ k: "m", t: 186, txt: "Skipped auto-trim: all deckhands busy" });
+  ev.push({ k: "mk", t: 735, txt: "main course still braced for a beam reach?" });
+
+  const r1 = x => Math.round(x * 10) / 10;
+  let x = 0, z = 0, wl = 2;
+  for (let t = 0; t <= T; t++) {
+    const e = envAt(t);
+    if (t > 0) { const m = e.sog * 0.5144; x += Math.sin(rad(e.h)) * m; z += Math.cos(rad(e.h)) * m; }
+    wl = Math.max(0, wl + inflow(t) - (bailSpan && t >= bailSpan[0] && t < bailSpan[1] ? 0.55 : 0));
+    const sl = sails.map(s => s.t === "simple" ? [Math.round(val(s.i, "h", t)), Math.round(val(s.i, "s", t))]
+                                               : [Math.round(val(s.i, "h", t)), Math.round(val(s.i, "p", t)), Math.round(val(s.i, "b", t))]);
+    // The game's hinge angle tracks the model, except the staysail fouls for a while.
+    const ha = sails.map((s, i) => { const m = sailModel(s, sl[i], e.awa); return m.furled ? null : r1(m.ang + Math.sin(t / 5 + i) * 1.5 + (i === 1 && t > 700 && t < 790 ? 24 : 0)); });
+    ev.push({ k: "s", t, rt: t, hdg: r1(norm360(e.h)), sog: r1(e.sog), pos: [Math.round(x), Math.round(z)], twd: r1(e.wd), tws: r1(e.ws), awa: r1(e.awa), heel: r1(e.heel), ws: e.st, wl: r1(wl), sl, ha });
+  }
+  const order = { f: 1, s: 2, m: 3, mk: 3, o: 4, r: 5, a: 6 };
+  ev.sort((a, b) => a.t - b.t || order[a.k] - order[b.k]);
+  const hdr = { k: "hdr", v: 1, mod: "0.9.4", game: "0.39", wall: "2026-11-09T19:42:11Z", g: G0, boat: "Brig", sails, crew: crew.map(({ dex, ...c }) => c), so: soTable, cfg: { snap: 1.0, maxMB: 10, files: 3 } };
+  const out = ev.map(({ t, ...rest }) => ({ k: rest.k, g: Math.round((G0 + t * RATE) * 10000) / 10000, ...rest }));
+  return [hdr, ...out].map(r => JSON.stringify(r)).join("\n");
+}
+
+/* ---------- parsing ---------- */
+// Real logs give each sail's position on the hull in metres (lp = [x starboard, z forward]).
+// Scale those into the diagram's hull frame (bow at about +1) and fill in drawing lengths.
+function normalizeSailSpecs(sails) {
+  const withPos = sails.filter(s => s.py == null && Array.isArray(s.lp));
+  if (withPos.length) {
+    const reach = Math.max(1, ...withPos.map(s => Math.abs(s.lp[1])));
+    for (const s of withPos) { s.px = s.lp[0] / reach * 1.2; s.py = s.lp[1] / reach * 1.2; }
+  }
+  for (const s of sails) {
+    if (s.len == null) s.len = s.t === "square" ? 0.4 : 0.55;
+    if (s.ue == null) s.ue = 0.5;
+    if (s.t !== "square" && s.close == null) s.close = 0;
+    if (s.max == null) s.max = s.t === "square" ? 55 : 75;
+    if (s.t === "square" && s.min == null) s.min = -s.max;
+  }
+}
+
+function parseLog(text) {
+  const L = { hdr: null, snaps: [], flags: [], orders: [], reqs: new Map(), actions: [], notes: [], marks: [], start: Infinity, end: -Infinity, bad: 0 };
+  const byId = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let r; try { r = JSON.parse(line); } catch { L.bad++; continue; }
+    switch (r.k) {
+      case "hdr": if (!L.hdr) L.hdr = r; break;
+      case "s": L.snaps.push(r); break;
+      case "f": L.flags.push(r); break;
+      case "o": r.reqs = []; L.orders.push(r); byId.set(r.id, r); break;
+      case "r": L.reqs.set(r.id, r); byId.get(r.o)?.reqs.push(r); break;
+      case "a": L.actions.push(r); break;
+      case "m": L.notes.push(r); break;
+      case "mk": L.marks.push(r); break;
+    }
+    if (typeof r.g === "number" && r.k !== "hdr") { L.start = Math.min(L.start, r.g); L.end = Math.max(L.end, r.g); }
+  }
+  if (!L.hdr) L.hdr = { boat: "Unknown boat", sails: [], crew: [] };
+  normalizeSailSpecs(L.hdr.sails || []);
+  for (const s of L.snaps) if (s.awa == null) s.awa = 0;
+  if (!isFinite(L.start)) { L.start = 0; L.end = 1; }
+  L.orderOf = rid => byId.get(L.reqs.get(rid)?.o);
+  return L;
+}
+
+/* ---------- state ---------- */
+const S = { log: null, g: 0, playing: false, speed: 5, live: false, dataEnd: 0, headUp: false, orderSrc: "all", crewSel: "all", view: "tiles" };
+const SRC = { player: "Player", standing: "Standing orders", autotrim: "FO auto-trim", pilot: "Pilot", crew: "Crew routine" };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const limit = () => S.live ? S.dataEnd : S.log.end;
+
+function snapAt(g) {
+  const a = S.log.snaps; if (!a.length) return null;
+  let lo = 0, hi = a.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (a[mid].g <= g) lo = mid; else hi = mid - 1; }
+  return a[lo];
+}
+function currentFlags(g) { let f = null; for (const x of S.log.flags) { if (x.g > g) break; f = x; } return f; }
+function requestState(g) { const st = new Map(); for (const a of S.log.actions) { if (a.g > g) break; st.set(a.r, a); } return st; }
+const phLabel = p => ({ queue: "Queued", assign: "Assigned", position: "Walking", work: "Working", done: "Done", cancel: "Cancelled" }[p] || p);
+
+/* ---------- compass + readouts ---------- */
+function drawCompass(sn) {
+  const svg = $("compass"); if (!sn) { svg.innerHTML = ""; return; }
+  const rose = S.headUp ? -sn.hdg : 0;
+  let g = `<circle r="112" fill="var(--sunk)" stroke="var(--line)"/><g transform="rotate(${rose})">`;
+  for (let a = 0; a < 360; a += 10) { const long = a % 30 === 0; g += `<line x1="0" y1="${long ? -100 : -105}" x2="0" y2="-112" stroke="var(--muted)" stroke-width="${long ? 1.4 : .8}" transform="rotate(${a})"/>`; }
+  for (const [a, l] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) {
+    const x = Math.sin(rad(a)) * 88, y = -Math.cos(rad(a)) * 88;
+    g += `<text x="${x}" y="${y}" fill="var(--ink)" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="15" text-anchor="middle" dominant-baseline="central" transform="rotate(${-rose} ${x} ${y})">${l}</text>`;
+  }
+  g += `</g>`;
+  const arrow = (from, color, r1, w, label) => {
+    const a = from + rose;
+    return `<g transform="rotate(${a})"><line x1="0" y1="-112" x2="0" y2="${-r1 - 8}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/><path d="M0 ${-r1} l-7 -12 h14 z" fill="${color}"/></g>
+      <text x="${Math.sin(rad(a)) * 122}" y="${-Math.cos(rad(a)) * 122}" fill="${color}" font-size="10.5" font-family="IBM Plex Mono, monospace" text-anchor="middle" dominant-baseline="central">${label}</text>`;
+  };
+  g += arrow(sn.twd, "var(--truewind)", 62, 4, "T") + arrow(norm360(sn.hdg + sn.awa), "var(--appwind)", 72, 3, "A");
+  g += `<g transform="rotate(${S.headUp ? 0 : sn.hdg})"><path d="M0 -44 C 14 -26 15 10 11 36 L -11 36 C -15 10 -14 -26 0 -44 Z" fill="var(--surface)" stroke="var(--hull)" stroke-width="1.6"/>
+        <line x1="0" y1="-44" x2="0" y2="-62" stroke="var(--hull)" stroke-width="1.6" stroke-dasharray="3 3"/></g>`;
+  svg.innerHTML = g;
+}
+function renderReadouts(sn, f) {
+  if (!sn) { $("readouts").innerHTML = ""; return; }
+  $("readouts").innerHTML = [
+    ["Heading", `${String(Math.round(sn.hdg) % 360).padStart(3, "0")}°`, ""],
+    ["Speed", `${sn.sog.toFixed(1)} <small>kn</small>`, ""],
+    [`<i class="swatch" style="background:var(--truewind)"></i>True wind`, `${String(Math.round(sn.twd) % 360).padStart(3, "0")}° <small>@ ${sn.tws.toFixed(1)} kn</small>`, ""],
+    [`<i class="swatch" style="background:var(--appwind)"></i>Apparent`, `${Math.abs(Math.round(sn.awa))}° <small>${sn.awa < 0 ? "port" : "stbd"}</small>`, ""],
+    ["Heel", `${sn.heel.toFixed(1)}°`, sn.heel > 20 ? "color:var(--warn)" : ""],
+    [`<i class="swatch" style="background:var(--water)"></i>Bilge`, `${(sn.wl ?? 0).toFixed(1)}%`, (sn.wl ?? 0) > 15 ? "color:var(--warn)" : ""],
+  ].map(([k, v, st]) => `<div class="readout"><span class="label">${k}</span><span class="v" style="${st}">${v}</span></div>`).join("");
+  $("wstate").textContent = stateLabel(sn.ws);
+  f = f || {};
+  $("flags").innerHTML = `<span class="chip ${f.so ? "" : "off"}">Standing orders</span><span class="chip ${f.at ? "" : "off"}">Auto-trim</span>` +
+    `<span class="chip ${f.pilot != null ? "" : "off"}">Pilot${f.pilot != null ? ` <b>${f.pilot}°</b>` : ""}</span><span class="chip">Time ×${f.ts ?? 1}</span>`;
+}
+
+/* ---------- course trace ---------- */
+function drawCourse(sn) {
+  const svg = $("course"), L = S.log, W = 600, H = 380, P = 34;
+  const pts = L.snaps.filter(s => s.pos);
+  if (!pts.length) { svg.innerHTML = `<text x="300" y="190" text-anchor="middle" fill="var(--muted)">No positions in this log.</text>`; return; }
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const s of pts) { x0 = Math.min(x0, s.pos[0]); x1 = Math.max(x1, s.pos[0]); z0 = Math.min(z0, s.pos[1]); z1 = Math.max(z1, s.pos[1]); }
+  const sc = Math.min((W - 2 * P) / Math.max(1, x1 - x0), (H - 2 * P) / Math.max(1, z1 - z0));
+  const ox = (W - (x1 - x0) * sc) / 2, oz = (H - (z1 - z0) * sc) / 2;
+  const X = p => ox + (p[0] - x0) * sc, Y = p => H - oz - (p[1] - z0) * sc;
+  const lim = limit(), path = arr => arr.map((s, i) => (i ? "L" : "M") + X(s.pos).toFixed(1) + " " + Y(s.pos).toFixed(1)).join("");
+  const seen = pts.filter(s => s.g <= lim), done = seen.filter(s => s.g <= S.g);
+  let g = "";
+  const step = 500; // metres between grid lines
+  for (let gx = Math.floor((x0 - ox / sc) / step) * step; X([gx, 0]) < W; gx += step) { const sx = X([gx, 0]); if (sx > 0) g += `<line x1="${sx}" y1="0" x2="${sx}" y2="${H}" stroke="var(--line)" stroke-width=".7"/>`; }
+  for (let gz = Math.floor((z0 - oz / sc) / step) * step; Y([0, gz]) > 0; gz += step) { const sy = Y([0, gz]); if (sy < H) g += `<line x1="0" y1="${sy}" x2="${W}" y2="${sy}" stroke="var(--line)" stroke-width=".7"/>`; }
+  g += `<path d="${path(seen)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".7"/>`;
+  g += `<path d="${path(done)}" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/>`;
+  const posAt = gg => snapAt(gg)?.pos;
+  for (const o of L.orders) { if (o.g > lim) continue; const p = posAt(o.g); if (!p) continue; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="${o.g <= S.g ? 4.5 : 3.5}" fill="var(--${o.src})" stroke="var(--surface)" stroke-width="1.2" opacity="${o.g <= S.g ? 1 : .45}"><title>${esc(hm(o.g) + " " + (SRC[o.src] || o.src) + ": " + o.txt)}</title></circle>`; }
+  for (const m of L.marks) { if (m.g > lim) continue; const p = posAt(m.g); if (!p) continue; g += `<g transform="translate(${X(p)} ${Y(p)})"><line y2="-18" stroke="var(--crit)" stroke-width="1.6"/><path d="M0 -18 h10 l-3 4 l3 4 h-10 z" fill="var(--crit)"/><title>${esc(m.txt)}</title></g>`; }
+  const sp = pts[0]; g += `<circle cx="${X(sp.pos)}" cy="${Y(sp.pos)}" r="4" fill="none" stroke="var(--ink)" stroke-width="1.5"/><text x="${X(sp.pos) - 8}" y="${Y(sp.pos) + 16}" fill="var(--muted)" font-size="11" font-family="IBM Plex Mono, monospace">${hm(sp.g)}</text>`;
+  if (sn && sn.pos) g += `<g transform="translate(${X(sn.pos)} ${Y(sn.pos)}) rotate(${sn.hdg})"><path d="M0 -11 L6 7 L0 4 L-6 7 Z" fill="var(--player)" stroke="var(--surface)" stroke-width="1"/></g>`;
+  if (sn) g += `<g transform="translate(${W - 40} 40)"><circle r="24" fill="var(--surface)" stroke="var(--line)"/><g transform="rotate(${sn.twd})"><line y1="-22" y2="6" stroke="var(--truewind)" stroke-width="3"/><path d="M0 14 l-6 -9 h12 z" fill="var(--truewind)"/></g><text y="38" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="IBM Plex Mono, monospace">${sn.tws.toFixed(0)} kn</text></g>`;
+  const barM = [100, 250, 500, 1000, 2000, 5000].find(m => m * sc > 70) || 5000, bw = barM * sc;
+  g += `<g transform="translate(16 ${H - 16})"><line x2="${bw}" stroke="var(--ink)" stroke-width="2"/><line y1="-4" y2="4" stroke="var(--ink)" stroke-width="2"/><line x1="${bw}" x2="${bw}" y1="-4" y2="4" stroke="var(--ink)" stroke-width="2"/><text x="${bw / 2}" y="-7" text-anchor="middle" font-size="11" fill="var(--ink)" font-family="IBM Plex Mono, monospace">${barM >= 1000 ? barM / 1000 + " km" : barM + " m"}</text></g>`;
+  g += `<text x="16" y="22" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="15" fill="var(--muted)">N ↑</text>`;
+  svg.innerHTML = g;
+}
+
+/* ---------- sails ---------- */
+function expectations(sn, rs) {
+  const L = S.log, out = new Map();
+  for (const r of L.reqs.values()) {
+    if (r.sail == null || r.g > S.g) continue;
+    const a = rs.get(r.id); if (a && (a.ph === "done" || a.ph === "cancel")) continue;
+    const e = out.get(r.sail) || { tg: {}, active: [] }; Object.assign(e.tg, r.tg); e.active.push({ r, a }); out.set(r.sail, e);
+  }
+  const so = L.hdr.so?.[sn.ws];
+  if (so) for (const [si, tg] of Object.entries(so)) { const i = +si; if (!out.has(i)) out.set(i, { tg: { ...tg }, active: [] }); }
+  return out;
+}
+const KEYS = s => s.t === "simple" ? ["h", "s"] : ["h", "p", "b"];
+const KLAB = { h: "H", s: "S", p: "P", b: "S" };
+
+const ANGLE_TOLERANCE = 12; // degrees between the model and the game's hinge before a tile is flagged
+function sailSvg(spec, m, ghost, awa, gameAngle) {
+  const k = 50, sv = v => [v[0] * k, -v[1] * k]; // boat frame → svg
+  let g = `<path d="M0 ${-.98 * k} C ${.2 * k} ${-.6 * k} ${.24 * k} ${.3 * k} ${.17 * k} ${.95 * k} L ${-.17 * k} ${.95 * k} C ${-.24 * k} ${.3 * k} ${-.2 * k} ${-.6 * k} 0 ${-.98 * k} Z" fill="none" stroke="var(--line)" stroke-width="1.4"/>`;
+  g += `<line x1="0" y1="${-.95 * k}" x2="0" y2="${-1.32 * k}" stroke="var(--line)" stroke-width="1.4"/>`;
+  // apparent wind arrow, coming in from the windward side
+  const a = rad(awa), wv = [-Math.sin(a), -Math.cos(a)], s0 = sv([-wv[0] * 1.25, -wv[1] * 1.25]), s1 = sv([-wv[0] * .78, -wv[1] * .78]);
+  g += `<line x1="${s0[0]}" y1="${s0[1]}" x2="${s1[0]}" y2="${s1[1]}" stroke="var(--appwind)" stroke-width="2"/><path d="M0 0 l-8 -4.5 v9 z" fill="var(--appwind)" transform="translate(${s1[0]} ${s1[1]}) rotate(${deg(Math.atan2(s1[1] - s0[1], s1[0] - s0[0]))})"/>`;
+  const P = sv([spec.px, spec.py]);
+  if (m.furled) return g + `<circle cx="${P[0]}" cy="${P[1]}" r="2.6" fill="var(--ink)"/>`;
+  const dirFA = t => [Math.sin(rad(t)), -Math.cos(rad(t))], dirSq = t => [Math.cos(rad(t)), -Math.sin(rad(t))];
+  const add = (p, v, s) => [p[0] + v[0] * k * s, p[1] - v[1] * k * s];
+  const pt = p => p[0].toFixed(1) + "," + p[1].toFixed(1);
+  const draw = (mm, isGhost) => {
+    const ghostStroke = `fill="none" stroke="var(--standing)" stroke-width="1.6" stroke-dasharray="4 3"`;
+    if (spec.t === "square") {
+      const hs = spec.len, d = dirSq(mm.ang), depth = hs * .45 * mm.h * (mm.status === "luffing" ? .2 : 1);
+      const A = add(P, d, hs), B = add(P, d, -hs), C = add(P, mm.n, depth * 2);
+      if (isGhost) return `<path d="M${pt(A)} Q${pt(C)} ${pt(B)}" ${ghostStroke}/><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--standing)" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+      return `<path d="M${pt(A)} Q${pt(C)} ${pt(B)} Z" fill="var(--sailcloth)" stroke="var(--st)" stroke-width="2"${mm.status === "luffing" ? ' stroke-dasharray="2 2"' : ""}/><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>`;
+    }
+    const len = spec.len * (0.35 + 0.65 * mm.h), d = dirFA(mm.ang), E = add(P, d, len), perp = [d[1], -d[0]];
+    if (!isGhost && mm.status === "luffing") {
+      const pts = [];
+      for (let i = 0; i <= 20; i++) { const f = i / 20, off = Math.sin(f * Math.PI * 4) * 0.06 * Math.sin(f * Math.PI); pts.push(pt(add(add(P, d, len * f), perp, off))); }
+      return `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--st)" stroke-width="2.2" stroke-linejoin="round"/>`;
+    }
+    const M = add(add(P, d, len / 2), mm.n, len * (mm.status === "weak" ? .14 : .32));
+    if (isGhost) return `<path d="M${pt(P)} Q${pt(M)} ${pt(E)}" ${ghostStroke}/>`;
+    return `<path d="M${pt(P)} Q${pt(M)} ${pt(E)} Z" fill="var(--sailcloth)" stroke="var(--st)" stroke-width="2.2"/>`;
+  };
+  if (!m.crossed) { // sheet window
+    const R = spec.t === "square" ? spec.len * 1.04 : spec.len * (0.35 + 0.65 * m.h) * 1.04, steps = 18;
+    const wedge = (dirF, flip) => { let p = `M${pt(P)}`; for (let i = 0; i <= steps; i++) p += ` L${pt(add(P, dirF(m.lo + (m.hi - m.lo) * i / steps), R * flip))}`; return `<path d="${p}Z" fill="var(--window)"/>`; };
+    g += spec.t === "square" ? wedge(dirSq, 1) + wedge(dirSq, -1) : wedge(dirFA, 1);
+  }
+  if (ghost) g += draw(ghost, true);
+  if (gameAngle != null) { // the game's actual angle, drawn on the model's side of the boat
+    const a = Math.sign(m.ang || 1) * Math.abs(gameAngle), dotted = `stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="1.5 2.5" opacity=".8"`;
+    if (spec.t === "square") { const A = add(P, dirSq(a), spec.len * 1.12), B = add(P, dirSq(a), -spec.len * 1.12); g += `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" ${dotted}/>`; }
+    else { const E = add(P, dirFA(a), spec.len * (0.35 + 0.65 * m.h) * 1.1); g += `<line x1="${P[0]}" y1="${P[1]}" x2="${E[0]}" y2="${E[1]}" ${dotted}/>`; }
+  }
+  g += draw(m, false);
+  return g + `<circle cx="${P[0]}" cy="${P[1]}" r="2.6" fill="var(--ink)"/>`;
+}
+
+function renderTiles(sn, rs) {
+  const sails = S.log.hdr.sails || [], crew = S.log.hdr.crew || [];
+  if (!sn || !sails.length) { $("tiles").innerHTML = `<p class="caption">No sails declared in the log header.</p>`; return; }
+  const exp = expectations(sn, rs);
+  $("tiles").innerHTML = sails.map((spec, i) => {
+    const v = sn.sl[i] || [], m = sailModel(spec, v, sn.awa), e = exp.get(i);
+    let ghost = null, line = `<span class="ok">No order for ${esc(stateLabel(sn.ws))}</span>`;
+    if (e) {
+      const keys = KEYS(spec), ev = keys.map((k, j) => e.tg[k] ?? v[j]);
+      const diffs = keys.filter((k, j) => e.tg[k] != null && Math.abs(e.tg[k] - v[j]) > 5);
+      if (e.active.length) {
+        const x = e.active.find(x => x.a && (x.a.ph === "work" || x.a.ph === "position")) || e.active[0], who = x.a?.c != null ? crew[x.a.c]?.n : null;
+        line = `<span class="adj">${x.a ? phLabel(x.a.ph) : "Queued"}</span> ${esc(x.r.cmd.replace(/^Standing Order /, "SO "))}${who ? " · " + esc(who) : ""}`;
+      } else if (diffs.length) line = `<span class="neq">≠ standing order</span> ${diffs.map(k => KLAB[k] + " " + e.tg[k] + "%").join(", ")}`;
+      else line = `<span class="ok">As ordered</span>`;
+      if (diffs.length) { ghost = sailModel(spec, ev, sn.awa); if (ghost.furled) ghost = null; }
+    }
+    // Cross-check against the game's own hinge angle. Compared by size only until the sign
+    // convention of HingeJoint.angle is confirmed per rig.
+    const game = sn.ha ? sn.ha[i] : null;
+    const gameOff = game != null && !m.furled && Math.abs(Math.abs(game) - Math.abs(m.ang)) > ANGLE_TOLERANCE;
+    if (gameOff) line = `<span class="neq" style="color:var(--crit)">Game angle ${Math.round(Math.abs(game))}°, model ${Math.round(Math.abs(m.ang))}°</span>` + (e ? "<br>" + line : "");
+    const vals = KEYS(spec).map((k, j) => `${KLAB[k]} ${v[j] ?? "–"}`).join(" · ");
+    const dv = m.furled ? 0 : m.drive, neg = dv < 0;
+    const bar = neg ? `left:${25 - Math.min(25, -dv * 75)}%;width:${Math.min(25, -dv * 75)}%` : `width:${Math.min(75, dv * 75)}%`;
+    return `<div class="tile st-${m.status}">
+      <div class="tile-h"><b title="${esc(spec.id)}">${esc(spec.n)}</b><span class="pill">${STATUS[m.status]}</span></div>
+      <svg viewBox="-72 -80 144 136" role="img" aria-label="${esc(spec.n)}: ${STATUS[m.status]}">${sailSvg(spec, m, ghost, sn.awa, game)}</svg>
+      <div class="tile-f"><div class="vals"><span>${vals}</span><span>${m.furled ? "" : `AoA ${Math.round(m.aoa)}° · ${Math.round(dv * 100)}%`}</span></div>
+      <div class="drive" title="Drive ${Math.round(dv * 100)}%"><span class="${neg ? "neg" : ""}" style="${bar}"></span></div><div class="order-line">${line}</div></div>
+    </div>`;
+  }).join("");
+}
+function renderTable(sn) {
+  const sails = S.log.hdr.sails || [];
+  if (!sn) return;
+  let h = `<thead><tr><th class="label">Sail</th><th class="label">Halyard</th><th class="label">Sheet / port</th><th class="label">Stbd</th><th class="label">Status</th><th class="label">AoA</th><th class="label">Drive</th></tr></thead><tbody>`;
+  sails.forEach((s, i) => { const v = sn.sl[i] || [], m = sailModel(s, v, sn.awa);
+    h += `<tr><td style="font-family:var(--f-body)">${esc(s.n)}</td><td>${v[0]}%</td><td>${v[1]}%</td><td>${v[2] != null ? v[2] + "%" : "—"}</td><td class="st-${m.status}" style="color:var(--st)">${STATUS[m.status]}</td><td>${m.furled ? "—" : Math.round(m.aoa) + "°"}</td><td>${m.furled ? "—" : Math.round(m.drive * 100) + "%"}</td></tr>`; });
+  $("sailTable").innerHTML = h + "</tbody>";
+}
+
+/* ---------- logs ---------- */
+function buildLogs() {
+  const L = S.log, crew = L.hdr.crew || [], sails = L.hdr.sails || [];
+  const items = [...L.orders.map(o => ({ g: o.g, o })), ...L.notes.map(n => ({ g: n.g, n })), ...L.marks.map(mk => ({ g: mk.g, mk }))].sort((a, b) => a.g - b.g);
+  $("orderLog").innerHTML = items.map(it => {
+    if (it.mk) return `<div class="row mark" data-g="${it.g}" data-src="mark"><span class="t">${hms(it.g)}</span><div class="main"><div class="sub">⚑ Player mark: “${esc(it.mk.txt)}”</div></div></div>`;
+    if (it.n) return `<div class="row" data-g="${it.g}" data-src="note"><span class="t">${hms(it.g)}</span><div class="main"><div class="sub">${esc(it.n.txt)}</div></div></div>`;
+    const o = it.o;
+    const reqs = o.reqs.filter(r => r.sail != null).map(r => `<li>${esc(sails[r.sail]?.n ?? "?")} — ${esc(r.cmd)} <span class="mono" style="color:var(--muted)">${Object.entries(r.tg).map(([k, v]) => KLAB[k] + " " + v + "%").join(", ")}</span></li>`).join("");
+    return `<div class="row" data-g="${o.g}" data-src="${o.src}"><span class="t">${hms(o.g)}</span><div class="main">
+      <div class="title"><span class="src" style="color:var(--${o.src})">${SRC[o.src] || esc(o.src)}</span><strong>${esc(o.txt)}</strong></div>
+      <div class="sub">via ${esc(o.via)}${o.reqs.length > 1 ? ` · ${o.reqs.length} requests` : ""}</div>${reqs ? `<ul>${reqs}</ul>` : ""}</div></div>`;
+  }).join("");
+  $("actionLog").innerHTML = L.actions.filter(a => a.ph !== "assign").map(a => {
+    const r = L.reqs.get(a.r) || {}, o = L.orderOf(a.r), who = a.c != null ? crew[a.c]?.n : "—";
+    return `<div class="row" data-g="${a.g}" data-c="${a.c ?? "none"}"><span class="t">${hms(a.g)}</span><div class="main">
+      <div class="title"><strong>${esc(who)}</strong><span class="ph ${a.ph}">${phLabel(a.ph)}</span><span>${esc(r.sail != null ? (sails[r.sail]?.n + " · ") : "")}${esc(r.cmd || "")}</span></div>
+      <div class="sub">request #${a.r}${o ? ` · <span style="color:var(--${o.src})">${SRC[o.src] || esc(o.src)}</span>` : ""}${a.why ? ` · ${esc(a.why)}` : ""}</div></div></div>`;
+  }).join("");
+  $("orderFilter").innerHTML = ["all", "player", "standing", "autotrim", "pilot", "crew"].map(s => `<button type="button" data-f="${s}" class="${S.orderSrc === s ? "on" : ""}">${s === "all" ? "All" : SRC[s]}</button>`).join("");
+  $("crewFilter").innerHTML = `<button type="button" data-c="all" class="${S.crewSel === "all" ? "on" : ""}">All</button>` + crew.map(c => `<button type="button" data-c="${c.i}" class="${String(S.crewSel) === String(c.i) ? "on" : ""}">${esc(c.n)}</button>`).join("");
+  applyFilters();
+}
+function applyFilters() {
+  for (const r of $("orderLog").children) r.dataset.filtered = S.orderSrc !== "all" && r.dataset.src !== S.orderSrc ? "1" : "";
+  for (const r of $("actionLog").children) r.dataset.filtered = S.crewSel !== "all" && r.dataset.c !== String(S.crewSel) ? "1" : "";
+}
+function updateLogs() {
+  const lim = limit();
+  for (const box of [$("orderLog"), $("actionLog")]) {
+    let cur = null;
+    for (const r of box.children) {
+      const g = +r.dataset.g;
+      r.hidden = g > lim || !!r.dataset.filtered;
+      r.classList.toggle("future", g > S.g); r.classList.remove("current");
+      if (g <= S.g && !r.hidden) cur = r;
+    }
+    if (cur) {
+      cur.classList.add("current");
+      const top = cur.offsetTop - box.offsetTop;
+      if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = Math.max(0, top - box.clientHeight * 0.6);
+    }
+  }
+}
+
+/* ---------- strip ---------- */
+const strip = $("strip");
+const LAY = { pad: 8, gut: 64, awaH: 92, wsH: 30, wlH: 22, ordH: 22, laneH: 18, axisH: 16, gap: 8 };
+function stripGeom() {
+  const crew = S.log.hdr.crew || [], W = strip.clientWidth;
+  const yAwa = LAY.pad, yWs = yAwa + LAY.awaH + LAY.gap, yWl = yWs + LAY.wsH + LAY.gap, yOrd = yWl + LAY.wlH + LAY.gap, yLanes = yOrd + LAY.ordH + LAY.gap;
+  const yAxis = yLanes + crew.length * LAY.laneH + 4, H = yAxis + LAY.axisH + LAY.pad;
+  const x0 = LAY.gut, x1 = W - 10, g0 = S.log.start, g1 = Math.max(S.log.end, g0 + 1e-6);
+  return { W, H, x0, x1, g0, g1, yAwa, yWs, yWl, yOrd, yLanes, yAxis, X: g => x0 + (x1 - x0) * (g - g0) / (g1 - g0) };
+}
+function drawStrip() {
+  if (!S.log) return;
+  const G = stripGeom(), dpr = window.devicePixelRatio || 1;
+  if (strip.width !== Math.round(G.W * dpr) || strip.height !== Math.round(G.H * dpr)) { strip.width = Math.round(G.W * dpr); strip.height = Math.round(G.H * dpr); strip.style.height = G.H + "px"; }
+  const c = strip.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, G.W, G.H);
+  const col = css, lim = limit(), L = S.log, crew = L.hdr.crew || [], ink = col("--ink"), muted = col("--muted"), line = col("--line");
+  c.font = "11px 'IBM Plex Mono', monospace"; c.textBaseline = "middle";
+  const series = (yOf, color, w, fillBase) => {
+    c.beginPath(); let first = true, lx = 0;
+    for (const s of L.snaps) { if (s.g > lim) break; const x = G.X(s.g), y = yOf(s); if (first) { if (fillBase != null) { c.moveTo(x, fillBase); c.lineTo(x, y); } else c.moveTo(x, y); first = false; } else c.lineTo(x, y); lx = x; }
+    if (first) return;
+    if (fillBase != null) { c.lineTo(lx, fillBase); c.closePath(); c.globalAlpha = .2; c.fillStyle = color; c.fill(); c.globalAlpha = 1; }
+    else { c.strokeStyle = color; c.lineWidth = w; c.stroke(); c.lineWidth = 1; }
+  };
+  const label = (txt, y) => { c.fillStyle = muted; c.textAlign = "right"; c.fillText(txt, G.x0 - 6, y); };
+  const ay = a => G.yAwa + (a + 180) / 360 * LAY.awaH;
+  for (const [a0, a1, z] of [[0, 60, "--zone-close"], [60, 115, "--zone-beam"], [115, 160, "--zone-broad"], [160, 180, "--zone-run"]]) { c.fillStyle = col(z); c.fillRect(G.x0, ay(-a1), G.x1 - G.x0, ay(-a0) - ay(-a1)); c.fillRect(G.x0, ay(a0), G.x1 - G.x0, ay(a1) - ay(a0)); }
+  c.strokeStyle = line; c.lineWidth = 1;
+  for (const a of [-180, -90, 0, 90, 180]) { c.beginPath(); c.moveTo(G.x0, ay(a) + .5); c.lineTo(G.x1, ay(a) + .5); c.stroke(); }
+  label("P 180°", ay(-180) + 4); label("P 90°", ay(-90)); label("0°", ay(0)); label("S 90°", ay(90)); label("S 180°", ay(180) - 4);
+  series(s => ay(s.awa), col("--appwind"), 1.6);
+  c.textAlign = "left";
+  for (const n of L.notes) if (n.g <= lim && n.txt.startsWith("Wind state")) { const x = G.X(n.g); c.strokeStyle = muted; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(x + .5, G.yAwa); c.lineTo(x + .5, G.yAwa + LAY.awaH); c.stroke(); c.setLineDash([]); c.fillStyle = muted; c.fillText(n.txt.split("→")[1].trim(), x + 4, G.yAwa + 8); }
+  const wy = v => G.yWs + LAY.wsH - Math.min(v, 30) / 30 * LAY.wsH;
+  label("TWS", G.yWs + 8); label("0–30 kn", G.yWs + 22);
+  series(s => wy(s.tws), col("--truewind"), 0, G.yWs + LAY.wsH); series(s => wy(s.tws), col("--truewind"), 1.4);
+  const ly = v => G.yWl + LAY.wlH - Math.min(v, 30) / 30 * LAY.wlH;
+  label("Bilge", G.yWl + LAY.wlH / 2);
+  c.strokeStyle = line; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(G.x0, ly(15)); c.lineTo(G.x1, ly(15)); c.stroke(); c.setLineDash([]);
+  series(s => ly(s.wl ?? 0), col("--water"), 0, G.yWl + LAY.wlH); series(s => ly(s.wl ?? 0), col("--water"), 1.4);
+  label("Orders", G.yOrd + LAY.ordH / 2);
+  for (const o of L.orders) { if (o.g > lim) continue; c.fillStyle = col("--" + o.src) || ink; c.fillRect(G.X(o.g) - 2, G.yOrd + 2, 4, LAY.ordH - 4); }
+  const spans = new Map();
+  for (const a of L.actions) {
+    if (a.g > lim || a.c == null) continue;
+    const sp = spans.get(a.r) || spans.set(a.r, { c: a.c }).get(a.r);
+    if (a.ph === "position") sp.pos = a.g; if (a.ph === "work") sp.work = a.g;
+    if (a.ph === "done" || a.ph === "cancel") { sp.end = a.g; sp.cancel = a.ph === "cancel"; }
+  }
+  crew.forEach((cm, i) => { const y = G.yLanes + i * LAY.laneH; label(cm.n, y + LAY.laneH / 2); c.strokeStyle = line; c.beginPath(); c.moveTo(G.x0, y + LAY.laneH - .5); c.lineTo(G.x1, y + LAY.laneH - .5); c.stroke(); });
+  for (const [rid, sp] of spans) {
+    const color = col("--" + (L.orderOf(rid)?.src || "note")), y = G.yLanes + sp.c * LAY.laneH + 3, h = LAY.laneH - 7, end = sp.end ?? lim;
+    if (sp.pos != null) { c.globalAlpha = .3; c.fillStyle = color; c.fillRect(G.X(sp.pos), y, Math.max(1, G.X(sp.work ?? end) - G.X(sp.pos)), h); c.globalAlpha = 1; }
+    if (sp.work != null) { c.fillStyle = color; c.fillRect(G.X(sp.work), y, Math.max(1.5, G.X(end) - G.X(sp.work)), h); }
+    if (sp.cancel) { c.strokeStyle = col("--warn"); c.lineWidth = 2; const x = G.X(end); c.beginPath(); c.moveTo(x - 4, y - 1); c.lineTo(x + 4, y + h + 1); c.moveTo(x + 4, y - 1); c.lineTo(x - 4, y + h + 1); c.stroke(); c.lineWidth = 1; }
+  }
+  for (const m of L.marks) { if (m.g > lim) continue; const x = G.X(m.g); c.strokeStyle = col("--crit"); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, G.yAwa); c.lineTo(x, G.yAxis); c.stroke(); c.lineWidth = 1; c.fillStyle = col("--crit"); c.beginPath(); c.moveTo(x, G.yAwa); c.lineTo(x + 10, G.yAwa + 4); c.lineTo(x, G.yAwa + 8); c.fill(); }
+  // game-time axis, ticks every 15 game minutes
+  c.fillStyle = muted; c.textAlign = "center";
+  const tick = 0.25, every = Math.max(1, Math.ceil((G.g1 - G.g0) / tick / 14));
+  let n = 0;
+  for (let g = Math.ceil(G.g0 / tick) * tick; g <= G.g1 + 1e-9; g += tick, n++) {
+    const x = G.X(g); c.strokeStyle = line; c.beginPath(); c.moveTo(x + .5, G.yAxis - 3); c.lineTo(x + .5, G.yAxis + 1); c.stroke();
+    if (n % every === 0 && x > G.x0 + 14 && x < G.x1 - 14) { c.fillStyle = muted; c.fillText(hm(g), x, G.yAxis + 9); }
+  }
+  label("Day " + dayOf(G.g0), G.yAxis + 9);
+  if (S.live && lim < G.g1) { const xl = G.X(lim); c.fillStyle = col("--sunk"); c.globalAlpha = .75; c.fillRect(xl, 0, G.x1 - xl, G.H); c.globalAlpha = 1; c.fillStyle = muted; c.textAlign = "left"; c.fillText("waiting for writes…", xl + 6, G.H - 10); }
+  const xp = G.X(S.g); c.strokeStyle = ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(xp, 0); c.lineTo(xp, G.H); c.stroke(); c.lineWidth = 1;
+  c.fillStyle = ink; c.beginPath(); c.moveTo(xp - 5, 0); c.lineTo(xp + 5, 0); c.lineTo(xp, 7); c.closePath(); c.fill();
+}
+function seekFromEvent(e) { const G = stripGeom(), r = strip.getBoundingClientRect(); setG(clamp(G.g0 + (e.clientX - r.left - G.x0) / (G.x1 - G.x0) * (G.g1 - G.g0), S.log.start, limit())); }
+let dragging = false;
+strip.addEventListener("pointerdown", e => { dragging = true; strip.setPointerCapture(e.pointerId); if (S.live) toggleLive(false); seekFromEvent(e); });
+strip.addEventListener("pointermove", e => { if (dragging) seekFromEvent(e); });
+strip.addEventListener("pointerup", () => dragging = false);
+
+/* ---------- render loop ---------- */
+let lastKey = "";
+function render(force) {
+  if (!S.log) return;
+  const L = S.log;
+  $("clock").textContent = `Day ${dayOf(S.g)} ${hms(S.g)}`;
+  $("total").textContent = hm(L.end);
+  $("scrub").value = Math.round((S.g - L.start) / Math.max(1e-6, L.end - L.start) * 1000);
+  drawStrip();
+  const sn = snapAt(S.g), key = sn ? sn.g + "|" + S.headUp + "|" + S.view + "|" + limit() : "";
+  if (!force && key === lastKey) { updateLogs(); return; }
+  lastKey = key;
+  const rs = requestState(S.g);
+  drawCompass(sn); renderReadouts(sn, currentFlags(S.g)); drawCourse(sn);
+  if (S.view === "tiles") renderTiles(sn, rs); else renderTable(sn);
+  updateLogs();
+}
+function setG(g) { S.g = g; render(); }
+let prev = performance.now();
+function frame(now) {
+  const dt = Math.min(0.25, (now - prev) / 1000); prev = now;
+  if (S.log) {
+    const step = dt * S.speed / 60; // game hours
+    if (S.live) { S.dataEnd = Math.min(S.log.end, S.dataEnd + step); S.g = S.dataEnd; render(); if (S.dataEnd >= S.log.end) toggleLive(false); }
+    else if (S.playing) { S.g = Math.min(S.log.end, S.g + step); render(); if (S.g >= S.log.end) setPlaying(false); }
+  }
+  requestAnimationFrame(frame);
+}
+function setPlaying(p) { S.playing = p; $("playBtn").textContent = p ? "❚❚ Pause" : "▶ Play"; $("playBtn").setAttribute("aria-label", p ? "Pause" : "Play"); }
+function toggleLive(on) {
+  S.live = on; $("liveBtn").classList.toggle("on", on); $("liveInd").hidden = !on;
+  if (on) { setPlaying(false); S.dataEnd = S.g >= S.log.end - 0.01 ? S.log.start + 0.1 : S.g; }
+  render(true);
+}
+
+/* ---------- wiring ---------- */
+$("playBtn").onclick = () => { if (S.live) toggleLive(false); if (S.g >= S.log.end) S.g = S.log.start; setPlaying(!S.playing); };
+$("speed").onchange = e => S.speed = +e.target.value;
+$("scrub").oninput = e => { if (S.live) toggleLive(false); setG(lerp(S.log.start, S.log.end, +e.target.value / 1000)); };
+$("liveBtn").onclick = () => toggleLive(!S.live);
+const seg = (a, b, fn) => { $(a).onclick = () => { $(a).classList.add("on"); $(b).classList.remove("on"); fn(); render(true); }; };
+seg("northUp", "headUp", () => S.headUp = false); seg("headUp", "northUp", () => S.headUp = true);
+seg("viewTiles", "viewTable", () => { S.view = "tiles"; $("tiles").hidden = false; $("tableWrap").hidden = true; });
+seg("viewTable", "viewTiles", () => { S.view = "table"; $("tiles").hidden = true; $("tableWrap").hidden = false; });
+$("orderFilter").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.orderSrc = b.dataset.f; for (const x of $("orderFilter").children) x.classList.toggle("on", x === b); applyFilters(); render(true); };
+$("crewFilter").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.crewSel = b.dataset.c; for (const x of $("crewFilter").children) x.classList.toggle("on", x === b); applyFilters(); render(true); };
+for (const id of ["orderLog", "actionLog"]) $(id).onclick = e => { const r = e.target.closest(".row"); if (r) { if (S.live) toggleLive(false); setG(+r.dataset.g); } };
+$("fileIn").onchange = async e => { const f = e.target.files[0]; if (f) load(parseLog(await f.text()), f.name); };
+$("sampleBtn").onclick = () => load(parseLog(SAMPLE), "VirtualCrew-sample.log");
+window.addEventListener("resize", () => drawStrip());
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render(true)); } catch {}
+new MutationObserver(() => render(true)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+function load(log, name) {
+  S.log = log; S.orderSrc = "all"; S.crewSel = "all"; S.live = false; $("liveBtn").classList.remove("on"); $("liveInd").hidden = true; setPlaying(false);
+  $("fileName").textContent = name + (log.bad ? ` (${log.bad} unreadable lines skipped)` : "");
+  buildLogs();
+  S.g = log.marks[0] ? log.marks[0].g : log.start;
+  lastKey = ""; render(true);
+}
+
+const SAMPLE = generateSample();
+const lines = SAMPLE.split("\n"), snapLines = lines.filter(l => l.startsWith('{"k":"s"'));
+const snapBytes = snapLines.reduce((n, l) => n + l.length + 1, 0), perSnap = snapBytes / snapLines.length;
+const perHour = perSnap * 3600 + (SAMPLE.length - snapBytes) * 4;
+$("sizeEst").textContent = `Sample: ${snapLines.length} snapshots averaging ${Math.round(perSnap)} bytes for 7 sails. At a 1 s interval that is about ${(perHour / 1048576).toFixed(1)} MB per hour of play; 10 MB × 3 holds about ${Math.floor(30 / (perHour / 1048576))} hours.`;
+const hdrShort = JSON.parse(lines[0]); hdrShort.sails = [hdrShort.sails[0], hdrShort.sails[2], "…"]; hdrShort.crew = [hdrShort.crew[0], "…"]; hdrShort.so = { PortBeam: hdrShort.so.PortBeam, "…": "" };
+const pick = [JSON.stringify(hdrShort), snapLines[0], lines.find(l => l.includes('"Halyard Full — Fore topsail"')), lines.find(l => l.startsWith('{"k":"r"')), ...lines.filter(l => l.startsWith('{"k":"a"')).slice(0, 3), lines.find(l => l.startsWith('{"k":"mk"'))].filter(Boolean);
+$("sample").textContent = pick.join("\n");
+
+load(parseLog(SAMPLE), "VirtualCrew-sample.log");
+requestAnimationFrame(frame);
+})();
+</script>

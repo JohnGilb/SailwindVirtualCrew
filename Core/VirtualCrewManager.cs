@@ -702,6 +702,12 @@ namespace SailwindVirtualCrew
         public void InvokeFavoriteAction(FavoriteAction action)
         {
             if (action == null) return;
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Player, "Favorites", "Favorite: " + action.DisplayName))
+                InvokeFavoriteActionCore(action);
+        }
+
+        private void InvokeFavoriteActionCore(FavoriteAction action)
+        {
             RefreshFavoriteActionGroupNames(action);
             if (action.IsCustom)
             {
@@ -3012,6 +3018,7 @@ namespace SailwindVirtualCrew
             }
 
             WorkRequests.Add(request);
+            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, request.Targets);
             LogStandingOrderQueued(request);
         }
 
@@ -3050,6 +3057,7 @@ namespace SailwindVirtualCrew
             if (HasPendingRequestForWinch(request.Sail.getSheetWinch()))
                 return;
             TrimRequests.Add(request);
+            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
         public void CancelTrimRequest(TrimRequest request)
@@ -3070,6 +3078,7 @@ namespace SailwindVirtualCrew
             if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star))
                 return;
             JibTrimRequests.Add(request);
+            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
         public void CancelJibTrimRequest(JibTrimRequest request)
@@ -3093,6 +3102,7 @@ namespace SailwindVirtualCrew
             if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star))
                 return;
             SquareTrimRequests.Add(request);
+            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
         private bool CanQueueLiveSailWork(ICommonSailActions sail)
@@ -3172,11 +3182,13 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info("StandingOrders",
                 "Suppressed " + request.DisplayLabel + ": " + reason
                 + " targets=" + FormatWinchTargets(request.Targets));
+            DiagnosticRecorder.Note("Standing order skipped: " + request.DisplayLabel + " (" + reason + ")");
         }
 
         private static void LogStandingOrderSuppressed(ICommonSailActions sail, string commandName,
                                                        string reason, WinchTarget target)
         {
+            DiagnosticRecorder.Note("Standing order skipped: " + commandName + " — " + FormatSailName(sail) + " (" + reason + ")");
             CrewDebugLog.Info("StandingOrders",
                 "Suppressed " + commandName + " - " + FormatSailName(sail) + ": " + reason
                 + " targets=" + FormatWinchTargets(target == null
@@ -3735,6 +3747,7 @@ namespace SailwindVirtualCrew
         public void AddBailRequest(BailRequest request)
         {
             BailRequests.Add(request);
+            DiagnosticRecorder.OnRequestAdded(request, null, "Bail", null);
         }
 
         public void AddSwabDecksRequest(SwabDecksRequest request)
@@ -4600,8 +4613,15 @@ namespace SailwindVirtualCrew
                 return;
 
             int currentRequests = BailRequests.Count(r => r.Status != WorkRequestStatus.Complete);
-            for (int i = currentRequests; i < targetRequests; i++)
-                AddBailRequest(new BailRequest(damage, GetNextBailToolUnits()));
+            if (currentRequests >= targetRequests)
+                return;
+
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Crew, "Quartermaster",
+                       "Bail (bilge " + (waterLevel * 100f).ToString("0") + "%)"))
+            {
+                for (int i = currentRequests; i < targetRequests; i++)
+                    AddBailRequest(new BailRequest(damage, GetNextBailToolUnits()));
+            }
         }
 
         private void WakeSleepingDeckhands()
@@ -4775,7 +4795,8 @@ namespace SailwindVirtualCrew
             }
             else if (currentGameHours - _lastFirstOfficerTrimGameHours >= FirstOfficerTrimIntervalHours)
             {
-                QueueAutoTrimAllSails();
+                using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Trim all sails"))
+                    QueueAutoTrimAllSails();
                 _lastFirstOfficerTrimGameHours = currentGameHours;
             }
 
@@ -4918,6 +4939,12 @@ namespace SailwindVirtualCrew
         }
 
         private void IssueStandingOrdersForWindState(StandingOrderWindState state)
+        {
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Standing, "Standing orders", WindAngleUtils.GetStateLabel(state)))
+                IssueStandingOrdersForWindStateCore(state);
+        }
+
+        private void IssueStandingOrdersForWindStateCore(StandingOrderWindState state)
         {
             int orderCount = 0;
             CrewDebugLog.Info("StandingOrders",

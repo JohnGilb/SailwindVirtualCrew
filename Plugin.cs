@@ -37,6 +37,12 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<bool> UsePlayerModelBodies;
         internal static ConfigEntry<string> InstrumentationOutputDirectory;
         internal static ConfigEntry<float> InstrumentationFlushIntervalSeconds;
+        internal static ConfigEntry<bool> DiagnosticLogEnabled;
+        internal static ConfigEntry<float> DiagnosticSnapshotIntervalSeconds;
+        internal static ConfigEntry<int> DiagnosticMaxFileSizeMb;
+        internal static ConfigEntry<int> DiagnosticMaxFiles;
+        internal static ConfigEntry<bool> DiagnosticSkipUnchangedSnapshots;
+        internal static ConfigEntry<KeyboardShortcut> DiagnosticMarkKey;
 
         // PID slider ranges
         internal static ConfigEntry<float> PidMaxP;
@@ -85,6 +91,40 @@ namespace SailwindVirtualCrew
                 new ConfigDescription(
                     "How often active profiling data is flushed to disk.",
                     new AcceptableValueRange<float>(1f, 60f)));
+            DiagnosticLogEnabled = Config.Bind(
+                "DiagnosticLog",
+                "Enabled",
+                false,
+                "Record a diagnostic session log (VirtualCrew.log, next to the game's Player.log) for bug reports. Toggled from the Diagnostics window.");
+            DiagnosticSnapshotIntervalSeconds = Config.Bind(
+                "DiagnosticLog",
+                "SnapshotIntervalSeconds",
+                1f,
+                new ConfigDescription(
+                    "Real seconds between ship and sail snapshots. Orders and crew actions are always logged when they happen.",
+                    new AcceptableValueRange<float>(0.25f, 30f)));
+            DiagnosticMaxFileSizeMb = Config.Bind(
+                "DiagnosticLog",
+                "MaxFileSizeMB",
+                10,
+                new ConfigDescription("The log rolls over to VirtualCrew.1.log at this size.",
+                    new AcceptableValueRange<int>(1, 200)));
+            DiagnosticMaxFiles = Config.Bind(
+                "DiagnosticLog",
+                "MaxFiles",
+                3,
+                new ConfigDescription("How many log files to keep, including the current one.",
+                    new AcceptableValueRange<int>(1, 9)));
+            DiagnosticSkipUnchangedSnapshots = Config.Bind(
+                "DiagnosticLog",
+                "SkipUnchangedSnapshots",
+                true,
+                "Skip snapshots when nothing has moved (at anchor, asleep). One is still written every 30 seconds.");
+            DiagnosticMarkKey = Config.Bind(
+                "DiagnosticLog",
+                "MarkKey",
+                KeyboardShortcut.Empty,
+                "Optional hotkey that drops a player mark into the diagnostic log.");
             RequireCrewForExternalModFeatures = Config.Bind(
                 "Integrations",
                 "RequireCrewForProfitPercentAndCargoController",
@@ -143,6 +183,12 @@ namespace SailwindVirtualCrew
             gameObject.AddComponent<LookoutWindow>();
             gameObject.AddComponent<WorkstationCustomizerWindow>();
             gameObject.AddComponent<FavoriteActionsWindow>();
+            gameObject.AddComponent<DiagnosticsWindow>();
+        }
+
+        private void OnApplicationQuit()
+        {
+            DiagnosticRecorder.Shutdown();
         }
 
         private void Start()
@@ -186,6 +232,8 @@ namespace SailwindVirtualCrew
                 using (PerformanceInstrumentation.Measure("ShoreNavMesh.Tick"))
                     ShoreNavMesh.Tick();
                 ShoreNavMeshProbe.Tick();
+                using (PerformanceInstrumentation.Measure("DiagnosticRecorder.Tick"))
+                    DiagnosticRecorder.Tick();
 
                 FreeMouseMode.Tick();
 

@@ -11,6 +11,7 @@ namespace SailwindVirtualCrew
         private float _nextSnapshotRefreshTime;
         private int _keptCargoCount;
         private bool _canBulkSellUnmarkedCargo;
+        private string _bulkSellBlockReason;
         private bool _isCurrentBoatMoored;
         private bool _isCurrentBoatAnchored;
         private PortDude _tradeDude;
@@ -72,6 +73,10 @@ namespace SailwindVirtualCrew
                         ? "Queued " + queued + " cargo for port sale"
                         : "No unmarked cargo available to sell");
             }
+
+            GUI.enabled = true;
+            if (_bulkSellBlockReason != null)
+                GUILayout.Label(_bulkSellBlockReason);
 
             bool loading = CargoLoadService.IsLoadingAll;
             GUI.enabled = !loading && _loadableDockCargoCount > 0;
@@ -197,6 +202,7 @@ namespace SailwindVirtualCrew
             {
                 _keptCargoCount = 0;
                 _canBulkSellUnmarkedCargo = false;
+                _bulkSellBlockReason = null;
                 _loadableDockCargoCount = 0;
                 return;
             }
@@ -205,6 +211,7 @@ namespace SailwindVirtualCrew
 
             _keptCargoCount = SupercargoTradeService.CountKeptCargoOnCurrentVessel();
             _canBulkSellUnmarkedCargo = SupercargoTradeService.CanBulkSellUnmarkedCargo();
+            _bulkSellBlockReason = SupercargoTradeService.GetBulkSellBlockReason();
         }
     }
 }

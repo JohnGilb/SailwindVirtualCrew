@@ -429,18 +429,40 @@ namespace SailwindVirtualCrew
 
         private static bool CanSellCargoAtMarket(ShipItem item, IslandMarket market)
         {
-            if (market == null || !IsCargoValidForSale(item))
+            if (market == null || market.GetPort() == null || !IsCargoValidForSale(item))
                 return false;
 
+            return GetMarketBlockReason(market) == null;
+        }
+
+        // Why the nearby market refuses every sale, for problems that apply to all cargo alike. Null when none applies.
+        internal static string GetBulkSellBlockReason()
+        {
+            var manager = VirtualCrewManager.Instance;
+            if (manager == null || !CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo))
+                return null;
+
+            if (!ShoreRoute.IsBoatHeld() || !TryFindNearestPortDude(out var portDude))
+                return null;
+
+            if (!manager.Crew.Any(c => c.Role == ShipRole.Deckhand))
+                return "Can't sell: needs a Deckhand to carry cargo";
+
+            var market = portDude.GetPort()?.GetComponent<IslandMarket>();
+            return market != null ? GetMarketBlockReason(market) : null;
+        }
+
+        private static string GetMarketBlockReason(IslandMarket market)
+        {
             Port port = market.GetPort();
-            if (port == null)
-                return false;
-
-            if (PlayerReputation.GetRepLevel(port.region) < 1)
-                return false;
+            if (port != null && PlayerReputation.GetRepLevel(port.region) < 1)
+                return "Can't sell: not enough reputation here";
 
             int currency = GameState.currentCurrency;
-            return market.allowCurrencyConversion || currency == market.GetPortRegion();
+            if (!market.allowCurrencyConversion && currency != market.GetPortRegion())
+                return "Can't sell: wrong currency (use " + PlayerGold.GetCurrencyName(market.GetPortRegion()) + ")";
+
+            return null;
         }
 
         private static int GetSellPrice(IslandMarket market, int goodIndex, int currency)
