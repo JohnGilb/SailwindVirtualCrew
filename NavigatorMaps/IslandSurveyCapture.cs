@@ -76,7 +76,8 @@ namespace SailwindVirtualCrew
             _shiftAtStart = fom != null ? fom.outCurrentOffset : Vector3.zero;
 
             var meta = new IslandSurveyMeta { island = island.islandIndex, name = island.name, cell = Cell, region = RegionName() };
-            ReadTides(meta, out _defaultSea);
+            _defaultSea = SimpleTidesBridge.DefaultSeaLevel();
+            NoteTides(meta);
 
             _terrains = island.GetComponentsInChildren<Terrain>(true).Where(t => t && t.terrainData).ToList();
             _ground = island.GetComponentsInChildren<Collider>(true)
@@ -519,33 +520,17 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ tides and region
 
-        private static void ReadTides(IslandSurveyMeta meta, out float defaultSea)
+        // The tides there now, kept with the survey; a chart looks them up again when it's drawn (SimpleTidesBridge.For).
+        private static void NoteTides(IslandSurveyMeta meta)
         {
-            defaultSea = 0f;
-            try
+            meta.tides_mod = SimpleTidesBridge.Installed;
+            if (SimpleTidesBridge.TryRegion(meta.region, out float magnitude, out float offset))
             {
-                var tides = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SimpleTides.Tides", false)).FirstOrDefault(t => t != null);
-                if (tides == null)
-                    return;
-                const BindingFlags BF = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-                defaultSea = Convert.ToSingle(tides.GetField("defaultSeaLevel", BF)?.GetValue(null) ?? 0f);
-                var regional = tides.GetField("currentRegionals", BF)?.GetValue(null);
-                if (regional != null)
-                {
-                    var rt = regional.GetType();
-                    meta.tide_magnitude = Convert.ToSingle(rt.GetField("magnitude")?.GetValue(regional) ?? 0f);
-                    meta.tide_offset = Convert.ToSingle(rt.GetField("offset")?.GetValue(regional) ?? 0f);
-                }
-                meta.tides_mod = true;
+                meta.tide_magnitude = magnitude;
+                meta.tide_offset = offset;
             }
-            catch (Exception e)
-            {
-                CrewDebugLog.Warn(Phase, "Couldn't read Simple Tides: " + e.Message);
-            }
+            meta.island_offset = SimpleTidesBridge.IslandOffset(meta.island);
         }
-
-        internal static bool TidesInstalled =>
-            AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetType("SimpleTides.Tides", false) != null);
 
         private static string RegionName()
         {

@@ -152,6 +152,12 @@ I'll sound around {island} first. Won't be long.
 I lost the soundings of {island}, Captain. Ask me again once we're settled here.
 Couldn't finish sounding {island}. Another try when we're steady.
 
+[nav.map.depth.nohull]
+# The vessel's hull or draft couldn't be worked out, so there's no telling where she'd touch. {island}
+@cooldown 0s
+I can't work out how deep we sit, Captain. I'll not draw {island} on a guess.
+Without our draft I couldn't mark where we'd touch. No chart of {island} for now.
+
 [nav.map.depth.handover]
 # The depth chart is handed over. {island}
 @cooldown 0s

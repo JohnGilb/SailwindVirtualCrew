@@ -327,6 +327,8 @@
     <Compile Include="NavigatorMaps\IslandDepthChartRenderer.cs" />
     <Compile Include="NavigatorMaps\IslandSurveyCapture.cs" />
     <Compile Include="NavigatorMaps\VesselHullOutline.cs" />
+    <Compile Include="NavigatorMaps\VesselFlotation.cs" />
+    <Compile Include="NavigatorMaps\SimpleTidesBridge.cs" />
     <Compile Include="Requests\SailStorageTask.cs" />
     <Compile Include="Windows\QuartermasterWindow.cs" />
     <Compile Include="Windows\SupercargoWindow.cs" />

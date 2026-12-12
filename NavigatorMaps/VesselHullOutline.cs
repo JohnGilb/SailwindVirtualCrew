@@ -1,7 +1,5 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -9,12 +7,12 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// The current vessel as a depth chart draws it (docs/NavigatorMaps.md 12.4): the convex outline of its hull seen
-    /// from above in boat-local metres (x starboard, z bow) and its draft now (mean sea level to the keel).
+    /// from above in boat-local metres (x starboard, z bow) and its draft as loaded now (the still waterline to the deepest point).
     ///
     /// The hull is read from the vessel's walk collider (a copy of the boat's solid geometry in the boat model's own
     /// frame, the way the crew's movement reads it), else the boat model's own non-trigger colliders: readable mesh
-    /// colliders by their vertices, the rest by their local bounds' corners. The sea level is the ocean renderer's
-    /// height (Simple Tides moves it with the tide), so waves don't enter the draft.
+    /// colliders by their vertices, the rest by their local bounds' corners. The waterline is
+    /// worked out for flat water (<see cref="VesselFlotation"/>), so neither the waves nor her heave enter the draft.
     ///
     /// The outline keeps the hull alone: points no higher than <see cref="HullAboveSea"/> over the sea, so masts,
     /// yards and the bowsprit don't widen or lengthen it. Boat models don't share an axis for the bow (the large dhow's
@@ -45,18 +43,23 @@ namespace SailwindVirtualCrew
             if (points.Count < 3)
                 return false;
 
-            float keel = points.Min(p => p.y);
-            // The sea level in the boat model's frame (the walk collider's frame matches it).
-            float seaWorld = SeaLevel(boat.position.y);
-            float seaLocal = boat.InverseTransformPoint(new Vector3(boat.position.x, seaWorld, boat.position.z)).y;
-            float draft = Mathf.Max(0f, seaLocal - keel);
+            if (!VesselFlotation.TrySolve(boat, out var flotation))
+                return false;
+            // Each point's depth at rest (the walk collider's frame matches the boat model's); the deepest is the draft.
+            var depths = points.Select(p => flotation.Depth(boat.TransformPoint(p))).ToList();
+            float draft = depths.Max();
+            if (draft <= 0f)
+            {
+                CrewDebugLog.Warn(Phase, "The hull doesn't reach the water (" + draft.ToString("0.00") + " m), " + flotation.Summary + ": no draft.");
+                return false;
+            }
             // Bow and starboard as the vessel sails, in the model's frame (the walk collider's frame matches it).
             var sailing = context.TopBoat ? context.TopBoat : boat;
             Vector3 bow = boat.InverseTransformDirection(sailing.forward), starboard = boat.InverseTransformDirection(sailing.right);
             bow.y = starboard.y = 0f;
             bow = bow.sqrMagnitude > 1e-4f ? bow.normalized : Vector3.forward;
             starboard = starboard.sqrMagnitude > 1e-4f ? starboard.normalized : Vector3.right;
-            var hull = points.Where(p => p.y <= seaLocal + HullAboveSea).ToList();
+            var hull = points.Where((p, i) => depths[i] >= -HullAboveSea).ToList();
             if (hull.Count < 3)
                 hull = points;
             var outline = DepthChartRules.ConvexHull(hull.Select(p => new[] { Vector3.Dot(p, starboard), Vector3.Dot(p, bow) }));
@@ -67,7 +70,7 @@ namespace SailwindVirtualCrew
                 hullOutline = outline,
             };
             CrewDebugLog.Debug(Phase, "Vessel for a depth chart: " + vessel.vesselName + ", " + (outline.Length / 2) + " outline points from "
-                + frame.name + " (" + hull.Count + " of " + points.Count + " hull points), keel " + keel.ToString("0.00") + ", sea " + seaLocal.ToString("0.00") + ", draft " + draft.ToString("0.00") + " m.");
+                + frame.name + " (" + hull.Count + " of " + points.Count + " hull points), " + flotation.Summary + ", draft " + draft.ToString("0.00") + " m.");
             return true;
         }
 
@@ -105,23 +108,6 @@ namespace SailwindVirtualCrew
                     points.Add(frame.InverseTransformPoint(t.TransformPoint(corner)));
                 }
             }
-        }
-
-        /// <summary>The mean sea level now (the ocean renderer's height), else <paramref name="fallback"/>.</summary>
-        private static float SeaLevel(float fallback)
-        {
-            try
-            {
-                var refs = RefsDirectory.instance;
-                var ocean = refs != null ? AccessTools.Field(typeof(RefsDirectory), "oceanRenderer")?.GetValue(refs) as Component : null;
-                if (ocean != null)
-                    return ocean.transform.position.y;
-            }
-            catch (Exception e)
-            {
-                CrewDebugLog.Warn(Phase, "No ocean height: " + e.Message);
-            }
-            return fallback;
         }
     }
 }

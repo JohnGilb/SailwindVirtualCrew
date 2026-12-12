@@ -77,6 +77,8 @@ namespace SailwindVirtualCrew.Core
         public bool tides_mod;
         public float tide_magnitude;
         public float tide_offset;
+        /// <summary>How far Simple Tides had set the island down when it was surveyed; null when not noted (older surveys).</summary>
+        public float? island_offset;
         public float seabed_floor;
         public float cell = IslandSurveyCodec.DefaultCell;
         /// <summary>x, z (island-relative) and height of the highest charted point.</summary>
@@ -125,6 +127,7 @@ namespace SailwindVirtualCrew.Core
             public bool tides_mod;
             public float tide_magnitude;
             public float tide_offset;
+            public float? island_offset;
             public float seabed_floor;
             public float cell;
             public float[] summit;
@@ -199,7 +202,7 @@ namespace SailwindVirtualCrew.Core
             var head = new Header
             {
                 island = m.island, name = m.name, region = m.region, tides_mod = m.tides_mod,
-                tide_magnitude = m.tide_magnitude, tide_offset = m.tide_offset, seabed_floor = m.seabed_floor, cell = m.cell,
+                tide_magnitude = m.tide_magnitude, tide_offset = m.tide_offset, island_offset = m.island_offset, seabed_floor = m.seabed_floor, cell = m.cell,
                 summit = m.summit, poi = m.poi ?? new Dictionary<string, float[]>(),
                 version = Version, x0 = s.X0, z0 = s.Z0, nx = nx, nz = nz,
                 town = new TownHeader { tx0 = s.TownX0, tz1 = s.TownZ1, res = s.TownRes, w = s.TownW, h = s.TownH },
@@ -265,7 +268,7 @@ namespace SailwindVirtualCrew.Core
                 Meta = new IslandSurveyMeta
                 {
                     island = head.island, name = head.name, region = head.region, tides_mod = head.tides_mod,
-                    tide_magnitude = head.tide_magnitude, tide_offset = head.tide_offset, seabed_floor = head.seabed_floor,
+                    tide_magnitude = head.tide_magnitude, tide_offset = head.tide_offset, island_offset = head.island_offset, seabed_floor = head.seabed_floor,
                     cell = head.cell > 0 ? head.cell : DefaultCell, summit = head.summit,
                     poi = head.poi ?? new Dictionary<string, float[]>(),
                 },

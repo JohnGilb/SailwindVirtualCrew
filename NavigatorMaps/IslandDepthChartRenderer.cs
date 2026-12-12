@@ -53,7 +53,7 @@ namespace SailwindVirtualCrew
         internal static string Subtitle(NavigatorMapSaveData map)
         {
             var survey = SurveyOf(map);
-            bool tides = survey != null && survey.Meta.tides_mod;
+            bool tides = survey != null && SimpleTidesBridge.For(survey.Meta).On;
             return IslandName(map, survey) + ", " + DepthChartRules.TideLabel(map.settings.tide, tides) + ", " + DepthChartRules.WindLabel(map.settings.wind);
         }
 
@@ -87,7 +87,11 @@ namespace SailwindVirtualCrew
                 return;
             }
             var meta = survey.Meta;
-            float datum = DepthChartRules.Datum(map.settings.tide, meta.tides_mod, meta.tide_magnitude, meta.tide_offset);
+            // The tides as they are now, whatever was installed at the survey. The level is drawn in the survey's own
+            // heights: an island since set lower has the sea that much higher up it.
+            var tides = SimpleTidesBridge.For(meta);
+            float tideLevel = DepthChartRules.Datum(map.settings.tide, tides.On, tides.Magnitude, tides.Offset);
+            float datum = tideLevel + tides.GroundLowered;
             float draft = map.depth?.draft ?? 0f;
             float paperScale = h / 1024f;
 
@@ -146,7 +150,7 @@ namespace SailwindVirtualCrew
             DrawIcon(survey, "shipyard_npc", "S", toPx, inside, texts);
             DrawIcon(survey, "tavern", "T", toPx, inside, texts);
 
-            DrawFurniture(map, survey, frame, w, h, datum, draft, ppm, texts);
+            DrawFurniture(map, survey, frame, w, h, tides.On, tideLevel, draft, ppm, texts);
         }
 
         // ------------------------------------------------------------------ raster
@@ -496,7 +500,7 @@ namespace SailwindVirtualCrew
         /// The cartouche, the key and the rose with its scale, biggest first, each in the corner with the least land and
         /// danger under it.
         /// </summary>
-        private static void DrawFurniture(NavigatorMapSaveData map, IslandSurvey survey, Rect frame, float w, float h, float datum, float draft, float ppm, List<R.TextDraw> texts)
+        private static void DrawFurniture(NavigatorMapSaveData map, IslandSurvey survey, Rect frame, float w, float h, bool tides, float tideLevel, float draft, float ppm, List<R.TextDraw> texts)
         {
             var meta = survey.Meta;
             string name = IslandName(map, survey);
@@ -505,7 +509,7 @@ namespace SailwindVirtualCrew
             string titleLine = name;
             string byLine = "Depths & dangers, chart by " + by;
             // The tide only with Simple Tides; without it the chart is at the one sea level there is, and says nothing.
-            string tideLine = (meta.tides_mod ? TideWord(map.settings.tide) + " Tide " + datum.ToString("+0.0;-0.0;0.0") + " m - " : "") + "Day " + day;
+            string tideLine = (tides ? TideWord(map.settings.tide) + " Tide " + tideLevel.ToString("+0.0;-0.0;0.0") + " m - " : "") + "Day " + day;
             float cartW = Mathf.Max(420f, Mathf.Max(R.Measure(R.TitleFont, titleLine, 36), Mathf.Max(R.Measure(R.LabelFont, byLine, 20), R.Measure(R.LabelFont, tideLine, 18))) + 36f);
 
             DepthChartRules.Troughs(map.settings.wind, out float typical, out float worst);

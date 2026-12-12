@@ -197,7 +197,7 @@ namespace SailwindVirtualCrew
             _draft = new NavigatorMapSaveData { settings = new NavigatorMapSettings { reckoning = NavigatorMapReckoning.ThreeDays } };
             _asked.Clear();
             _question = 0;
-            _tidesInstalled = IslandSurveyCapture.TidesInstalled;
+            _tidesInstalled = SimpleTidesBridge.Installed;
             _depthChoices = new List<DepthChoice>();
             _depthRegions = new List<ChartRegion>();
             _depthRegion = null;
@@ -476,7 +476,13 @@ namespace SailwindVirtualCrew
                 return;
             }
             if (!VesselHullOutline.TryCapture(out var subject))
-                subject = new NavigatorDepthChartSaveData();
+            {
+                // Without a draft every shallow would be drawn as safe: no chart rather than that one.
+                CrewDebugLog.Warn(Phase, "No depth chart: the vessel's hull or draft couldn't be worked out.");
+                Close(false);
+                Say(nav, "nav.map.depth.nohull", ctx);
+                return;
+            }
             subject.islandKey = pick.Key;
             subject.islandName = pick.Name;
             draft.depth = subject;

@@ -24,6 +24,16 @@ namespace SailwindVirtualCrew.Core
         NotMooredThere,
     }
 
+    /// <summary>The tides a chart is drawn at (<see cref="DepthChartRules.TidesNow"/>).</summary>
+    public struct DepthChartTides
+    {
+        /// <summary>The sea has tides here; without them it stays at its default level.</summary>
+        public bool On;
+        public float Magnitude, Offset;
+        /// <summary>How much lower the island lies now than when it was surveyed (metres).</summary>
+        public float GroundLowered;
+    }
+
     /// <summary>
     /// Rules for Single Island Depth Charts (docs/NavigatorMaps.md 12): which islands are offered and which can be
     /// drawn, the questions asked, the tide datum, the wave troughs per wind, and the shading of a point.
@@ -94,6 +104,25 @@ namespace SailwindVirtualCrew.Core
                 case DepthChartTide.Mid: return offset - magnitude / 2f;
                 default: return offset;
             }
+        }
+
+        /// <summary>
+        /// The tides to chart a survey at, whatever was installed when it was taken. Simple Tides' tide at an island
+        /// follows from the island's region, which the survey names, so the region's present limits are used
+        /// (<paramref name="regionKnown"/>); failing those, what the survey noted. The mod also sets some islands up or
+        /// down by a fixed amount: <paramref name="islandOffset"/> now (0 without it), against what it was at the survey
+        /// (none without the mod; taken as unchanged when an older survey didn't note it).
+        /// </summary>
+        public static DepthChartTides TidesNow(IslandSurveyMeta meta, bool installed, bool regionKnown, float magnitude, float offset, float islandOffset)
+        {
+            float surveyed = meta.island_offset ?? (meta.tides_mod ? islandOffset : 0f);
+            var tides = new DepthChartTides { GroundLowered = islandOffset - surveyed };
+            if (!installed || !regionKnown && !meta.tides_mod)
+                return tides;
+            tides.On = true;
+            tides.Magnitude = regionKnown ? magnitude : meta.tide_magnitude;
+            tides.Offset = regionKnown ? offset : meta.tide_offset;
+            return tides;
         }
 
         /// <summary>

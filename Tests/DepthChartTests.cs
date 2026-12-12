@@ -174,6 +174,97 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(DepthChartRules.Datum(DepthChartTide.Low, false, 3f, 0.5f), Is.EqualTo(0f), "without the mod: the default sea");
         }
 
+        [Test]
+        public void TidesComeFromTheRegionNowNotTheSurvey()
+        {
+            // Surveyed before Simple Tides was installed: the region's tides apply, and the island is where the mod sets it.
+            var before = new IslandSurveyMeta { island = 26, region = "Region Emerald Lagoon", tides_mod = false };
+            var t = DepthChartRules.TidesNow(before, true, true, 1.3f, 0.4f, -0.42f);
+            Assert.That((t.On, t.Magnitude, t.Offset), Is.EqualTo((true, 1.3f, 0.4f)));
+            Assert.That(t.GroundLowered, Is.EqualTo(-0.42f), "set up by 0.42 m since the survey");
+
+            // The mod still not there, or its region unknown: the default sea.
+            Assert.That(DepthChartRules.TidesNow(before, false, false, 0f, 0f, 0f), Is.EqualTo(new DepthChartTides()));
+            Assert.That(DepthChartRules.TidesNow(before, true, false, 0f, 0f, 0f).On, Is.False);
+
+            // Surveyed with it and since taken out: no tides, and the island back where the game puts it.
+            var with = new IslandSurveyMeta { island = 26, tides_mod = true, tide_magnitude = 3f, tide_offset = 0.5f, island_offset = -0.42f };
+            t = DepthChartRules.TidesNow(with, false, false, 0f, 0f, 0f);
+            Assert.That(t.On, Is.False);
+            Assert.That(t.GroundLowered, Is.EqualTo(0.42f));
+
+            // A region the tables no longer list keeps what the survey noted; changed tables win.
+            t = DepthChartRules.TidesNow(with, true, false, 0f, 0f, -0.42f);
+            Assert.That((t.On, t.Magnitude, t.Offset, t.GroundLowered), Is.EqualTo((true, 3f, 0.5f, 0f)));
+            Assert.That(DepthChartRules.TidesNow(with, true, true, 2f, 0.1f, -0.42f).Magnitude, Is.EqualTo(2f));
+
+            // An older survey with the mod didn't note the island's offset: taken as unchanged.
+            with.island_offset = null;
+            Assert.That(DepthChartRules.TidesNow(with, true, true, 2f, 0.1f, -0.42f).GroundLowered, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void SurveyKeepsTheIslandOffset()
+        {
+            var s = SampleSurvey();
+            Assert.That(IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(s)).Meta.island_offset, Is.Null, "not noted stays not noted");
+            s.Meta.island_offset = -0.42f;
+            Assert.That(IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(s)).Meta.island_offset, Is.EqualTo(-0.42f).Within(1e-5f));
+            s.Meta.island_offset = 0f;
+            Assert.That(IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(s)).Meta.island_offset, Is.EqualTo(0f));
+        }
+
+        // Float points at the corners of a 12 m x 4 m hull and one amidships, 0.5 m under the origin.
+        private static readonly float[][] Floats =
+        {
+            new[] { -2f, -0.5f, -6f, 1f }, new[] { 2f, -0.5f, -6f, 1f }, new[] { -2f, -0.5f, 6f, 1f }, new[] { 2f, -0.5f, 6f, 1f }, new[] { 0f, -0.5f, 0f, 2f },
+        };
+
+        [Test]
+        public void RestingOnAnEvenKeel()
+        {
+            // Lift = 1000 x g x depth x multiplier, weight = mass x g: 9,000 kg on a multiplier of 10 is 0.9 m over the points.
+            var trim = RestingTrim.Solve(9000f, new[] { 0f, -0.8f, 0f }, Floats, 10f);
+            Assert.That(trim, Is.Not.Null);
+            Assert.That(trim.Waterline, Is.EqualTo(0.4f).Within(1e-3f));
+            Assert.That(trim.LeanDegrees, Is.EqualTo(0f).Within(0.05f));
+            Assert.That(trim.Depth(0f, -2f, 0f), Is.EqualTo(2.4f).Within(1e-3f), "the keel 2 m down");
+            // A tonne of cargo amidships: 0.1 m deeper.
+            Assert.That(RestingTrim.Solve(10000f, new[] { 0f, -0.8f, 0f }, Floats, 10f).Depth(0f, -2f, 0f), Is.EqualTo(2.5f).Within(1e-3f));
+        }
+
+        [TestCase(0.4f, -0.8f, -1.2f, 9000f)]
+        [TestCase(0.1f, 0.6f, 2.5f, 4000f)] // light and trimmed by the bow: the stern points come out of the water
+        public void RestingBalancesLiftAndMoments(float cx, float cy, float cz, float mass)
+        {
+            var trim = RestingTrim.Solve(mass, new[] { cx, cy, cz }, Floats, 10f);
+            Assert.That(trim, Is.Not.Null);
+            Assert.That(trim.LeanDegrees, Is.GreaterThan(0.5f));
+            double lift = 0, heel = 0, pitch = 0;
+            foreach (var p in Floats)
+            {
+                double f = 10000.0 * p[3] / 6 * Math.Max(0f, trim.Depth(p[0], p[1], p[2]));
+                double rx = p[0] - cx, ry = p[1] - cy, rz = p[2] - cz;
+                lift += f;
+                // (r x n) f, n the sky's direction: nothing left about either level axis.
+                pitch += f * (ry * trim.UpZ - rz * trim.UpY);
+                heel += f * (rx * trim.UpY - ry * trim.UpX);
+            }
+            Assert.That(lift, Is.EqualTo(mass).Within(mass * 1e-3));
+            Assert.That(pitch / mass, Is.EqualTo(0).Within(2e-3));
+            Assert.That(heel / mass, Is.EqualTo(0).Within(2e-3));
+            // Deeper towards the weight.
+            Assert.That(trim.Depth(0f, -2f, 6f * Math.Sign(cz)), Is.GreaterThan(trim.Depth(0f, -2f, -6f * Math.Sign(cz))));
+        }
+
+        [Test]
+        public void NoRestingStateWithoutFlotation()
+        {
+            Assert.That(RestingTrim.Solve(9000f, new[] { 0f, 0f, 0f }, Floats, 0f), Is.Null, "sunk: the multiplier is 0");
+            Assert.That(RestingTrim.Solve(9000f, new[] { 0f, 0f, 0f }, new float[0][], 10f), Is.Null);
+            Assert.That(RestingTrim.Solve(9000f, new[] { 30f, 0f, 0f }, Floats, 10f), Is.Null, "the weight far outside the hull capsizes her");
+        }
+
         [TestCase(DepthChartWind.Light, 0.35f, 0.6f)]
         [TestCase(DepthChartWind.Moderate, 0.7f, 1.2f)]
         [TestCase(DepthChartWind.Strong, 1.2f, 2.0f)]

@@ -21,6 +21,8 @@ Interacts with these optional mods:
   - Will let you take into account low tide when making island charts.
 - NANDTweaks (<https://github.com/NANDbrew/NANDTweaks>)
   - For Drunken Sleep interacting with the Steward.
+- Breathing Lateens (<https://github.com/FluffyJesus/Breathing-lateens>)
+  - Deckhands can set yard pitch and sheet ease, dip the yard, and auto-trim lateens using its sail model.
 
 Early versions strongly inspired by:
 - AutoSail (<https://github.com/kerseb/AutoSails>)
