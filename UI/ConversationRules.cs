@@ -24,6 +24,7 @@ namespace SailwindVirtualCrew
         internal static bool AnyOpen =>
             NavigatorMapDialog.IsOpen || FirstOfficerDestinationDialog.IsOpen || FirstOfficerPoliciesDialog.IsOpen
             || IslandLogDialog.IsOpen || NameIslandDialog.IsOpen || StewardOrderDialog.IsOpen || StewardPoliciesDialog.IsOpen
+            || QuartermasterSupplyDialog.IsOpen || QuartermasterPoliciesDialog.IsOpen
             || SupercargoPoliciesDialog.IsOpen || PilotPoliciesDialog.IsOpen;
 
         /// <summary>A look at a crewman may offer a conversation now.</summary>

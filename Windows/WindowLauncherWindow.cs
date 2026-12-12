@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew
             new LauncherEntry("WorkRequestsWindow", "Work Requests", "WR"),
             new LauncherEntry("NavigatorWindow", "Navigator", "NV"),
             new LauncherEntry("NavigatorMapWindow", "Navigator Map", "MP"),
-            new LauncherEntry("MaintenanceWindow", "Maintenance", "MT"),
+            new LauncherEntry("QuartermasterWindow", "Quartermaster", "QM"),
             new LauncherEntry("SupercargoWindow", "Supercargo", "SC"),
             new LauncherEntry("StewardWindow", "Steward", "ST"),
             new LauncherEntry("FirstOfficerWindow", "First Officer", "FO"),

@@ -71,7 +71,7 @@ namespace SailwindVirtualCrew
                     CrewDebugLog.Warn("Integrations", "CargoController goods right-click setup skipped: expected UI methods were not found.");
                 }
 
-                CrewDebugLog.Info("Integrations", "CargoController gated: awake Quartermaster required.");
+                CrewDebugLog.Info("Integrations", "CargoController gated: awake Supercargo required.");
             }
             catch (Exception ex)
             {
@@ -191,7 +191,7 @@ namespace SailwindVirtualCrew
 
     internal static class CargoControllerGate
     {
-        // Blocks CargoControllerUI.SetVisible(true) unless a Quartermaster is awake.
+        // Blocks CargoControllerUI.SetVisible(true) unless a Supercargo is awake.
         public static bool SetVisiblePrefix(bool visible)
         {
             if (!visible) return true; // always allow closing
@@ -204,7 +204,7 @@ namespace SailwindVirtualCrew
         public static bool CanUseCargoController()
         {
             if (!ModIntegrations.ShouldManageExternalModFeatures()) return true;
-            return CrewRoleAvailability.HasAwakeCrew(ShipRole.Quartermaster);
+            return CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo);
         }
     }
 

@@ -83,6 +83,8 @@ namespace SailwindVirtualCrew
             Host.AddComponent<FirstOfficerPoliciesDialog>();
             Host.AddComponent<StewardOrderDialog>();
             Host.AddComponent<StewardPoliciesDialog>();
+            Host.AddComponent<QuartermasterSupplyDialog>();
+            Host.AddComponent<QuartermasterPoliciesDialog>();
             Host.AddComponent<SupercargoPoliciesDialog>();
             Host.AddComponent<PilotPoliciesDialog>();
             Host.AddComponent<IslandLogDialog>();
@@ -101,6 +103,8 @@ namespace SailwindVirtualCrew
             Add("ShoreLeave.Tick", ShoreLeave.Tick);
             // The galley's order (brewing, serving): issues and watches steward tasks once a second.
             Add("Galley.Tick", Galley.Tick);
+            // The quartermaster buys supplies at a port without being asked (a policy): looks once a second.
+            Add("AutoResupply.Tick", AutoResupply.Tick);
             Add("LateenTrimPlanner.Tick", LateenTrimPlanner.Tick);
             Add("Autopilot.Tick", Autopilot.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
@@ -162,7 +166,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<NavigatorWindow>();
             Host.AddComponent<NavigatorMapWindow>();
             Host.AddComponent<NavigatorShipLogWindow>();
-            Host.AddComponent<MaintenanceWindow>();
+            Host.AddComponent<QuartermasterWindow>();
             Host.AddComponent<SupercargoWindow>();
             Host.AddComponent<StewardWindow>();
             Host.AddComponent<FirstOfficerWindow>();

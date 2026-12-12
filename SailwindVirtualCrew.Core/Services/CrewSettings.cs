@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace SailwindVirtualCrew.Core
 {
@@ -15,6 +17,7 @@ namespace SailwindVirtualCrew.Core
         public MaintenanceSettings Maintenance { get; } = new MaintenanceSettings();
         public SupercargoSettings Supercargo { get; } = new SupercargoSettings();
         public PilotSettings Pilot { get; } = new PilotSettings();
+        public QuartermasterSettings Quartermaster { get; } = new QuartermasterSettings();
 
         internal static float ClampPercent(float percent) => percent < 0f ? 0f : percent > 100f ? 100f : percent;
     }
@@ -196,6 +199,60 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>Saves from before the policy hold 0: ignore the wind.</summary>
         public void RestorePolicies(int windResponsePoints) => SetWindResponsePoints(windResponsePoints);
+    }
+
+    /// <summary>Supplies the quartermaster keeps full, or leaves alone. The values are the bits of the saved mask.</summary>
+    public enum SupplyFill { Water = 0, Alcohol = 1, Light = 2, Oakum = 3 }
+
+    /// <summary>Supplies the quartermaster keeps a set amount of: days of the Captain's food, pieces of the others.</summary>
+    public enum SupplyAmount { Food, Firewood, Hooks }
+
+    /// <summary>What the quartermaster buys back at a port (docs/SuppliesRefresh.md, 6).</summary>
+    public sealed class QuartermasterSettings
+    {
+        public const int CurrentVersion = 1;
+
+        /// <summary>The amounts offered; 0 is off.</summary>
+        private static readonly int[] FoodChoices = { 0, 5, 10, 20, 30, 50, 100 }, PieceChoices = { 0, 10, 20, 30, 50, 100 };
+
+        public static IReadOnlyList<int> Choices(SupplyAmount supply) => supply == SupplyAmount.Food ? FoodChoices : PieceChoices;
+
+        /// <summary>Everything but alcohol.</summary>
+        public const int DefaultKept = (1 << (int)SupplyFill.Water) | (1 << (int)SupplyFill.Light) | (1 << (int)SupplyFill.Oakum);
+
+        private static int Default(SupplyAmount supply) => supply == SupplyAmount.Firewood ? 20 : 10;
+
+        /// <summary>One bit per <see cref="SupplyFill"/>: set, kept full.</summary>
+        public int KeptMask { get; private set; } = DefaultKept;
+
+        /// <summary>Resupply without asking, on mooring at a port.</summary>
+        public bool Automatic { get; set; }
+
+        private readonly Dictionary<SupplyAmount, int> _amounts = new Dictionary<SupplyAmount, int>();
+
+        public bool IsKept(SupplyFill supply) => (KeptMask & (1 << (int)supply)) != 0;
+
+        public void SetKept(SupplyFill supply, bool kept) =>
+            KeptMask = kept ? KeptMask | (1 << (int)supply) : KeptMask & ~(1 << (int)supply);
+
+        public int Amount(SupplyAmount supply) => _amounts.TryGetValue(supply, out int amount) ? amount : Default(supply);
+
+        /// <summary>An amount not offered goes to the nearest that is.</summary>
+        public void Set(SupplyAmount supply, int amount) =>
+            _amounts[supply] = Choices(supply).OrderBy(c => Math.Abs(c - amount)).First();
+
+        /// <summary>Version 0 saves predate the policies: the defaults.</summary>
+        public void Restore(int version, int keptMask, int foodDays, int firewood, int hooks, bool automatic)
+        {
+            Automatic = automatic;
+            KeptMask = version < 1 ? DefaultKept : keptMask & 0xF;
+            _amounts.Clear();
+            if (version < 1)
+                return;
+            Set(SupplyAmount.Food, foodDays);
+            Set(SupplyAmount.Firewood, firewood);
+            Set(SupplyAmount.Hooks, hooks);
+        }
     }
 
     public sealed class MaintenanceSettings

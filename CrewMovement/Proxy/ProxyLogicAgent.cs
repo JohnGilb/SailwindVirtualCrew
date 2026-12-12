@@ -47,7 +47,60 @@ namespace SailwindVirtualCrew
 
         internal bool IsValid => _root && _agent;
 
-        internal Vector3 CurrentLocalPosition => CurrentLocalPositionInternal();
+        // The NavMesh is a simplified surface that sits a few centimetres above the deck, and further off where the deck
+        // curves. A foot-sized ball is dropped from this far above it to this far below to find the deck itself.
+        private const float FootReach = 0.35f;
+        private const float FootRadius = 0.08f;
+        // How fast the feet settle to a new height (per second), so stair treads and ledges don't jerk the body.
+        private const float FootSettleRate = 12f;
+        // Moving further than this between frames is a teleport: the feet are put on the deck at once.
+        private const float FootSnapDistance = 0.5f;
+
+        /// <summary>Harness: leave the feet on the NavMesh, to compare.</summary>
+        internal static bool FeetOnNavMesh;
+
+        private Vector3 _footFrom;
+        private float _footOffset;
+        private int _footFrame = -1;
+
+        /// <summary>Where the crewman stands (boat-local), with their feet on the deck rather than on the NavMesh.</summary>
+        internal Vector3 CurrentLocalPosition
+        {
+            get
+            {
+                Vector3 local = CurrentLocalPositionInternal();
+                if (FeetOnNavMesh)
+                    return local;
+
+                float moved = (local - _footFrom).sqrMagnitude;
+                bool first = _footFrame < 0;
+                if (first || Time.frameCount != _footFrame || moved > FootSnapDistance * FootSnapDistance)
+                {
+                    float target = OnDeck(local).y - local.y;
+                    _footOffset = first || moved > FootSnapDistance * FootSnapDistance
+                        ? target
+                        : Mathf.Lerp(_footOffset, target, 1f - Mathf.Exp(-FootSettleRate * Time.deltaTime));
+                    _footFrom = local;
+                    _footFrame = Time.frameCount;
+                }
+                local.y += _footOffset;
+                return local;
+            }
+        }
+
+        /// <summary>A NavMesh position moved up or down onto the deck; unchanged where no deck is within reach.</summary>
+        internal Vector3 OnDeck(Vector3 local)
+        {
+            if (!_proxyRoot || FeetOnNavMesh)
+                return local;
+
+            Vector3 origin = _proxyRoot.TransformPoint(local) + Vector3.up * (FootReach + FootRadius);
+            if (Physics.SphereCast(origin, FootRadius, Vector3.down, out var hit, FootReach * 2f,
+                    1 << _proxyRoot.gameObject.layer, QueryTriggerInteraction.Ignore))
+                local.y += FootReach - hit.distance;
+            return local;
+        }
+
         internal bool HasArrived => _hasDestination && _arrivalLogged;
         internal bool HasDestination => _hasDestination;
         internal bool HasActiveDestination => _hasDestination && !_arrivalLogged;

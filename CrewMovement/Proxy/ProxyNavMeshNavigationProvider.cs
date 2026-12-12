@@ -14,6 +14,9 @@ namespace SailwindVirtualCrew
         private NavMeshData _navMeshData;
         private NavMeshDataInstance _navMeshDataInstance;
 
+        /// <summary>Harness: bake as if none of the boat's meshes were CPU-readable, as on some modded boats.</summary>
+        internal static bool TreatMeshesAsUnreadable;
+
         internal ProxyNavMeshNavigationProvider(ProxyBoat proxy)
         {
             _proxy = proxy;
@@ -58,12 +61,15 @@ namespace SailwindVirtualCrew
             settings.minRegionArea = MinRegionArea;
 
             Bounds localBounds = GetExpandedLocalBounds(_proxy);
+            Mesh sampled = ReplaceUnreadableSources();
             _navMeshData = NavMeshBuilder.BuildNavMeshData(
                 settings,
                 _sources,
                 localBounds,
                 _proxy.Root.transform.position,
                 _proxy.Root.transform.rotation);
+            if (sampled)
+                Object.Destroy(sampled);
 
             CrewDebugLog.Debug(Phase, "NavMeshData created=" + (_navMeshData != null));
             if (_navMeshData == null)
@@ -76,20 +82,48 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, "NavMeshDataInstance valid=" + _navMeshDataInstance.valid);
             DumpTriangulationDiagnostics(Vector3.zero, "after-bake");
 
-            if (_navMeshDataInstance.valid
-                && _proxy.GeneratedDeckSurfaceCount == 0
-                && CountProxyVertices(NavMesh.CalculateTriangulation().vertices) == 0)
-            {
-                CrewDebugLog.Debug(Phase, "Proxy NavMesh bake produced zero vertices; generating synthetic deck surfaces and retrying.");
-                Clear();
-                int generated = ProxyBoatBuilder.GenerateSyntheticDeckSurfaces(_proxy);
-                if (generated > 0)
-                    return Bake();
-
-                CrewDebugLog.Warn(Phase, "Synthetic deck surface generation produced no surfaces; keeping empty bake.");
-            }
+            if (_navMeshDataInstance.valid && CountProxyVertices(NavMesh.CalculateTriangulation().vertices) == 0)
+                CrewDebugLog.Warn(Phase, "The NavMesh came out empty: the crew have nowhere to walk on this boat.");
 
             return _navMeshDataInstance.valid;
+        }
+
+        /// <summary>
+        /// Swaps the meshes the builder can't read for one sampled from their colliders. Decided mesh by mesh: a boat
+        /// with unreadable decks may still have a readable part (a mod's bowsprit netting), and baking only that would
+        /// leave the crew nowhere else to stand. Returns the sampled mesh, to destroy after the build, or null.
+        /// </summary>
+        private Mesh ReplaceUnreadableSources()
+        {
+            var unreadable = new List<MeshCollider>();
+            _sources.RemoveAll(source =>
+            {
+                if (!(source.component is MeshCollider collider) || !collider.sharedMesh
+                    || (collider.sharedMesh.isReadable && !TreatMeshesAsUnreadable))
+                    return false;
+                unreadable.Add(collider);
+                return true;
+            });
+            if (unreadable.Count == 0)
+                return null;
+
+            var sampler = new UnreadableMeshSampler(_proxy.Root.transform);
+            sampler.Sample(unreadable);
+            Mesh mesh = sampler.BuildMesh();
+            CrewDebugLog.Info(Phase,
+                "Sampled " + unreadable.Count + " unreadable walk meshes: quads=" + sampler.Quads
+                + " rays=" + sampler.Rays + " ms=" + sampler.ElapsedMilliseconds);
+            if (!mesh)
+                return null;
+
+            _sources.Add(new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.Mesh,
+                sourceObject = mesh,
+                transform = _proxy.Root.transform.localToWorldMatrix,
+                area = 0
+            });
+            return mesh;
         }
 
         internal void Clear()

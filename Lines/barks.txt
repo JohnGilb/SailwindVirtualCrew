@@ -379,6 +379,70 @@ Shall I hand you things, or just set them down?
 Very good, Captain. I'll serve them so.
 Understood, Captain.
 
+## ---------------------------------------------------------------- quartermaster: resupply and policies (docs/SuppliesRefresh.md)
+# The figures are in the conversation; these are said over it.
+[qm.supply.quote]
+@cooldown 0s
+I've been round the stalls, Captain. Here's the damage.
+That's the lot, Captain. Say the word and I'll see it stowed.
+(cha<=2) It costs what it costs.
+
+[qm.supply.cannot_pay]
+@cooldown 0s
+The purse won't stretch to it, Captain.
+We're short, Captain. They don't sell on promises here.
+
+[qm.supply.none_here]
+@cooldown 0s
+Nothing for us here, Captain.
+I've asked about, Captain. They can't help us.
+
+[qm.supply.nothing]
+@cooldown 0s
+Stores are full, Captain.
+We've all we need, Captain.
+
+[qm.supply.bought]
+@cooldown 0s
+Paid and stowed, Captain.
+All aboard and accounted for, Captain.
+(cha>=4) Done, Captain, and a fair price for it too.
+
+[qm.supply.declined]
+@cooldown 0s
+As you say, Captain. We'll make do.
+Another time, then.
+
+# The quartermaster resupplied without being asked (a policy). {report}: what it cost, and what couldn't be had.
+[bark.qm.resupply.bought]
+@cooldown 0s
+I've seen to the stores, Captain. {report}
+Stores are aboard, Captain. {report}
+
+[bark.qm.resupply.cannot_pay]
+@cooldown 0s
+About the stores, Captain. {report}
+
+[bark.qm.resupply.none_here]
+@cooldown 0s
+I looked into stores, Captain. {report}
+
+[qm.policy.ask]
+@cooldown 0s
+What shall I keep us stocked with, Captain?
+About the stores, Captain?
+(cha<=2) What about them?
+
+[qm.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Very good, Captain.
+
+[qm.policy.set]
+@cooldown 0s
+I'll see to it, Captain.
+Very good, Captain. I'll buy to that.
+
 ## ---------------------------------------------------------------- supercargo: policies (the Policies conversation)
 #   aft_first      yes (aft to fore) or no (fore to aft) (supercargo.policy.load.set: the Cargo Load Direction policy)
 #   changed        yes, or no when the Captain kept the standing value

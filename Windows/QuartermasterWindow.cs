@@ -5,12 +5,13 @@ using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class MaintenanceWindow : KitWindow
+    /// <summary>The quartermaster's charge: the supplies aboard, then the ship's upkeep (docs/SuppliesRefresh.md).</summary>
+    public class QuartermasterWindow : KitWindow
     {
         private const float ButtonHeight = 28f;
 
-        public override string WindowKey => "MaintenanceWindow";
-        protected override string Title => "Maintenance";
+        public override string WindowKey => "QuartermasterWindow";
+        protected override string Title => "Quartermaster";
         // The IMGUI window sized itself to 15 rows of ButtonHeight plus 300; the hull section adds six.
         protected override Rect DefaultRect => new Rect(560, 340, 300, ButtonHeight * 21 + 300f);
         // Developer mode shows the water and dirt to two decimals, read live.
@@ -24,6 +25,18 @@ namespace SailwindVirtualCrew
         private int bucketCount = 0;
         private const float PollInterval = 10f;
 
+        // The supplies survey looks over the whole scene: not every refresh.
+        private const float SurveySeconds = 5f;
+        private float _nextSurvey;
+        // Finding the trader is a search, but a quick one.
+        private const float ResupplyCheckSeconds = 1f;
+        private float _nextResupplyCheck;
+
+        private KitLabel _suppliesOf, _days, _barrels, _light, _stores, _crates;
+        private KitToggle _automatic;
+        private KitToggle[] _keep;
+        private KitSlider[] _amounts;
+        private KitButton _resupply;
         private KitLabel _water, _bucket, _dirty, _hull;
         private KitButton _bail, _swab, _caulk;
         private KitSlider _start, _two, _all, _lightAt, _extinguishAt, _caulkAt;
@@ -41,6 +54,18 @@ namespace SailwindVirtualCrew
         {
             var manager = Manager;
 
+            _suppliesOf = body.Heading("Supplies");
+            _days = body.Label("");
+            _barrels = body.Label("");
+            _light = body.Label("");
+            _stores = body.Label("");
+            _crates = body.Label("");
+            _nextSurvey = 0f;
+            _nextResupplyCheck = 0f;
+            BuildPolicies(body);
+
+            body.Space(4);
+            body.Heading("Ship");
             _water = body.Label("");
             _bucket = body.Label("");
             _dirty = body.Label("");
@@ -52,7 +77,7 @@ namespace SailwindVirtualCrew
                 if (bd == null)
                     return;
                 bucketCount = LocatorUtils.findItemCounts(new[] { "bucket" })[0];
-                CrewCommands.Bail(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"), bd);
+                CrewCommands.Bail(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"), bd);
             });
 
             _swab = body.Button("Swab Decks", () =>
@@ -60,12 +85,12 @@ namespace SailwindVirtualCrew
                 var cleanable = SwabDecksTask.GetCurrentShipCleanable();
                 if (cleanable == null)
                     return;
-                CrewCommands.SwabDecks(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"), cleanable);
+                CrewCommands.SwabDecks(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"), cleanable);
                 dirtyLevel = SwabDecksTask.GetDirtiness(cleanable);
             });
 
             _caulk = body.Button("Caulk Hull", () =>
-                CrewCommands.CaulkHull(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance")));
+                CrewCommands.CaulkHull(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster")));
 
             body.Space(4);
             body.Label("Auto-Bailing");
@@ -102,7 +127,7 @@ namespace SailwindVirtualCrew
                 body.Space(4);
                 body.Button("Force Lantern Refill Scan", () =>
                 {
-                    int queued = CrewCommands.ScanLanternRefills(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"));
+                    int queued = CrewCommands.ScanLanternRefills(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"));
                     NotificationUi.instance?.ShowNotification(
                         queued >= 0
                             ? "Lantern refill scan queued " + queued + " request" + (queued == 1 ? "" : "s")
@@ -135,9 +160,104 @@ namespace SailwindVirtualCrew
             dirtyLevel = SwabDecksTask.GetDirtiness(SwabDecksTask.GetCurrentShipCleanable());
         }
 
+        // What a resupply buys (also set in person: the Quartermaster's Policies conversation), and the order itself.
+        private void BuildPolicies(KitPanel body)
+        {
+            var settings = Manager.Settings.Quartermaster;
+            _automatic = body.Toggle("Automatic resupply", settings.Automatic, v => Manager.Settings.Quartermaster.Automatic = v);
+            _keep = QuartermasterPoliciesDialog.Fills.Select(supply => body.Toggle(
+                "Keep " + QuartermasterPoliciesDialog.NameOf(supply).ToLowerInvariant() + " full", settings.IsKept(supply),
+                v => Manager.Settings.Quartermaster.SetKept(supply, v))).ToArray();
+            _amounts = QuartermasterPoliciesDialog.Amounts.Select(supply =>
+            {
+                var choices = QuartermasterSettings.Choices(supply);
+                System.Func<float, int> amount = v => choices[Mathf.Clamp(Mathf.RoundToInt(v), 0, choices.Count - 1)];
+                return body.Slider(QuartermasterPoliciesDialog.NameOf(supply), 0f, choices.Count - 1, IndexOf(supply),
+                    v => Manager.Settings.Quartermaster.Set(supply, amount(v)),
+                    v => QuartermasterPoliciesDialog.AmountText(supply, amount(v)), wholeNumbers: true);
+            }).ToArray();
+            _resupply = body.Button("Resupply", () =>
+            {
+                // The conversation takes the cursor itself.
+                FreeMouseMode.Disable();
+                CrewCommands.Resupply(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"));
+                _nextSurvey = 0f;
+            });
+        }
+
+        private static int IndexOf(SupplyAmount supply) =>
+            Mathf.Max(0, QuartermasterSettings.Choices(supply).ToList().IndexOf(Manager.Settings.Quartermaster.Amount(supply)));
+
+        private void RefreshPolicies(bool kept)
+        {
+            var settings = Manager.Settings.Quartermaster;
+            _automatic.Value = settings.Automatic;
+            _automatic.Interactable = kept;
+            for (int i = 0; i < _keep.Length; i++)
+            {
+                _keep[i].Value = settings.IsKept(QuartermasterPoliciesDialog.Fills[i]);
+                _keep[i].Interactable = kept;
+            }
+            for (int i = 0; i < _amounts.Length; i++)
+            {
+                _amounts[i].Value = IndexOf(QuartermasterPoliciesDialog.Amounts[i]);
+                _amounts[i].Interactable = kept;
+            }
+        }
+
+        private void RefreshResupply()
+        {
+            if (Time.unscaledTime < _nextResupplyCheck)
+                return;
+            _nextResupplyCheck = Time.unscaledTime + ResupplyCheckSeconds;
+
+            string why = Manager.BestAvailableQuartermaster() == null ? "no quartermaster free"
+                : SuppliesService.WhyNot(out _) != null ? "not at a port" : null;
+            _resupply.Set(why == null ? "Resupply" : "Resupply (" + why + ")");
+            _resupply.Interactable = why == null;
+        }
+
+        // The supplies aboard; greyed out without a quartermaster to look after them.
+        private void RefreshSupplies()
+        {
+            bool kept = Manager.Crew.Any(c => c.Role == ShipRole.Quartermaster);
+            RefreshPolicies(kept);
+            RefreshResupply();
+            if (Time.unscaledTime < _nextSurvey)
+                return;
+            _nextSurvey = Time.unscaledTime + SurveySeconds;
+
+            _suppliesOf.Set(kept ? "Supplies" : "Supplies (no quartermaster aboard)");
+            var all = new[] { _days, _barrels, _light, _stores, _crates };
+            foreach (var label in all)
+                label.Color = kept ? (Color?)null : Muted(KitTheme.Text);
+
+            var s = SuppliesSurvey.Take();
+            if (!s.HasVessel)
+            {
+                foreach (var label in all)
+                    label.Set("-");
+                return;
+            }
+            _days.Set("Food: " + Days(s.FoodDays) + (s.SealedFoodDays >= 0.05f ? " (+" + Days(s.SealedFoodDays) + " sealed)" : "")
+                + "\nWater: " + Days(s.WaterDays));
+            _barrels.Set("Water barrels: " + Filled(s.Water) + "\nAlcohol barrels: " + Filled(s.Alcohol));
+            _light.Set("Lamp oil: " + Filled(s.Oil) + "\nCandles: " + s.Candles);
+            _stores.Set("Oakum: " + Filled(s.Oakum) + "\nFirewood: " + s.Firewood + "\nFishing hooks: " + s.Hooks);
+            _crates.Set(s.QuartermasterCrates == 0 ? "Assigned crates: none"
+                : "Crates: " + s.QuartermasterCrates + ", " + s.FreeSlots + " of " + s.Slots + " slots free");
+        }
+
+        private static Color Muted(Color color) => new Color(color.r, color.g, color.b, color.a * 0.5f);
+
+        private static string Days(float days) => days.ToString("0.0") + " days";
+
+        private static string Filled(SuppliesSurvey.Fill fill) => fill.Count == 0 ? "none" : fill.Count + ", " + fill.Percent + "% full";
+
         protected override void Refresh()
         {
             Poll();
+            RefreshSupplies();
 
             var manager = Manager;
             var bd = GetBoatDamage();
@@ -146,7 +266,7 @@ namespace SailwindVirtualCrew
             string waterStr = DeveloperMode.IsEnabled
                 ? $"{waterLevel * 100f:F2}%"
                 : $"{waterLevel * 100f:F0}%";
-            _water.Set($"Water: {waterStr}");
+            _water.Set($"Bilge water: {waterStr}");
             string bucketLabel = bucketCount > 0 ? $"[{bucketCount}] Bucket" : "[ ] Bucket";
             _bucket.Set($"  {bucketLabel}");
             string dirtyStr = DeveloperMode.IsEnabled

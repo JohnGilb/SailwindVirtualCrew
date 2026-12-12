@@ -22,8 +22,6 @@ namespace SailwindVirtualCrew
         private const float LookRange = 1500f;
         // Food further than this from the boat is left where it lies.
         internal const float ScavengeReach = 250f;
-        // An opened crate holds as many items as its inventory window shows; the game's window has 30 slots.
-        private const int FallbackCrateCapacity = 30;
 
         // ---------------------------------------------------------------- the island
 
@@ -127,7 +125,7 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Claims a slot for <paramref name="food"/>: in an opened crate aboard that already holds (or is promised)
         /// that kind of food, the one with most of it first; else in a completely empty crate, one made for that food
-        /// first. Null when there's none, and it goes in the hold.
+        /// first. Between equals, the quartermaster's. Null when there's none, and it goes in the hold.
         /// </summary>
         internal static CrateInventory ClaimCrate(ShipItem food)
         {
@@ -140,6 +138,7 @@ namespace SailwindVirtualCrew
                 .Select(c => new { Crate = c, Same = CountKind(c, prefab) })
                 .Where(x => x.Same > 0)
                 .OrderByDescending(x => x.Same)
+                .ThenByDescending(x => IsQuartermasters(x.Crate))
                 .Select(x => x.Crate)
                 .FirstOrDefault();
 
@@ -147,6 +146,7 @@ namespace SailwindVirtualCrew
                 best = crates
                     .Where(c => ContainedCount(c) == 0 && ClaimCount(c) == 0)
                     .OrderByDescending(c => MadeFor(c) == prefab)
+                    .ThenByDescending(IsQuartermasters)
                     .FirstOrDefault();
 
             if (best)
@@ -179,7 +179,7 @@ namespace SailwindVirtualCrew
             if (!crate || !IsUsableCrate(crate))
                 return false;
             int others = Claims.TryGetValue(crate, out var list) ? list.Count(i => i && i != food) : 0;
-            return ContainedCount(crate) + others < Capacity();
+            return ContainedCount(crate) + others < CrateSlots.Visible(crate);
         }
 
         /// <summary>Puts <paramref name="food"/>, already aboard, into <paramref name="crate"/> as the crate's window would.</summary>
@@ -212,7 +212,8 @@ namespace SailwindVirtualCrew
             return VirtualCrewManager.IsItemOnActiveVessel(shipCrate);
         }
 
-        private static int FreeSlots(CrateInventory crate) => Capacity() - ContainedCount(crate) - ClaimCount(crate);
+        /// <summary>Visible slots neither filled nor claimed.</summary>
+        internal static int FreeSlots(CrateInventory crate) => CrateSlots.Visible(crate) - ContainedCount(crate) - ClaimCount(crate);
 
         private static int ContainedCount(CrateInventory crate) =>
             crate.containedItems == null ? 0 : crate.containedItems.Count(i => i);
@@ -236,10 +237,6 @@ namespace SailwindVirtualCrew
             return saveable ? saveable.prefabIndex : -1;
         }
 
-        private static int Capacity()
-        {
-            var ui = CrateInventoryUI.instance;
-            return ui && ui.buttons != null && ui.buttons.Length > 0 ? ui.buttons.Length : FallbackCrateCapacity;
-        }
+        private static bool IsQuartermasters(CrateInventory crate) => CrateOwners.IsOwnedBy(crate, ShipRole.Quartermaster);
     }
 }

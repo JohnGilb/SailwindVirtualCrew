@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys" } },
-            { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay" } },
+            { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "vessels", new[] { "vessels" } },
             { "piloting", new[] { "piloting" } },
             { "windows", new[] { "windowPositions", "windowVisibility" } },
@@ -146,6 +146,13 @@ namespace SailwindVirtualCrew
                 stewardHailMask = mgr.Settings.Steward.HailMask,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
+                quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
+                quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
+                quartermasterFoodDays = mgr.Settings.Quartermaster.Amount(SupplyAmount.Food),
+                quartermasterFirewood = mgr.Settings.Quartermaster.Amount(SupplyAmount.Firewood),
+                quartermasterHooks = mgr.Settings.Quartermaster.Amount(SupplyAmount.Hooks),
+                quartermasterAutomatic = mgr.Settings.Quartermaster.Automatic,
+                quartermasterResupplyNextAllowedMinute = mgr.Resupplies.Snapshot(),
                 stewardThirstLimitPercent = mgr.StewardThirstLimitPercent,
                 stewardHungerLimitPercent = mgr.StewardHungerLimitPercent,
                 stewardTuckInEnabled = mgr.StewardTuckInEnabled,
@@ -182,6 +189,7 @@ namespace SailwindVirtualCrew
                 landedIslands = mgr.NavigatorLog.LandedIslandsSnapshot(),
                 givenIslandNames = mgr.NavigatorLog.GivenNamesSnapshot(),
                 quartermasterWaterRefillNextAllowedDay = mgr.GetQuartermasterWaterRefillSnapshot(),
+                crateOwners = mgr.CrateOwners.Snapshot(),
                 navigatorToolScan = runtime.NavigatorTools.GetSaveData(),
                 navigatorIslandMap = mgr.GetNavigatorIslandMapSnapshot(),
                 piloting = runtime.Autopilot.GetPilotingSaveData(),
@@ -217,6 +225,9 @@ namespace SailwindVirtualCrew
                 data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
+            VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
+                data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);
+            VirtualCrewManager.Instance.Resupplies.Restore(data.quartermasterResupplyNextAllowedMinute);
             VirtualCrewManager.Instance.RestoreMaintenanceSettings(
                 data.maintenanceSettingsVersion,
                 data.maintenanceBailOneDeckhandThresholdPercent,
@@ -234,6 +245,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.StoreVisitedPorts(data.visitedPorts);
             VirtualCrewManager.Instance.StoreIslandLandings(data.landedIslands, data.givenIslandNames);
             VirtualCrewManager.Instance.StoreQuartermasterWaterRefills(data.quartermasterWaterRefillNextAllowedDay);
+            VirtualCrewManager.Instance.CrateOwners.Restore(data.crateOwners);
             VirtualCrewManager.Instance.StoreNavigatorIslandMap(WithoutSharedKey(data.navigatorIslandMap));
             runtime.NavigatorTools.RestoreSaveData(data.navigatorToolScan);
             runtime.Autopilot.RestorePilotingSaveData(data.piloting);
@@ -241,15 +253,15 @@ namespace SailwindVirtualCrew
             MooringLineTender.Restore(data.tendedMooringLines);
             ShoreLeave.RestoreSave(data.shoreLeave);
             ScrambledSeasCharting.Ledger.Restore(data.navigatorBoardLedger);
-            _loadedWindowPositions = data.windowPositions;
-            _loadedWindowVisibility = data.windowVisibility;
-            if (data.windowPositions != null)
+            var windowPositions = _loadedWindowPositions = WindowKeys.Current(data.windowPositions);
+            var windowVisibility = _loadedWindowVisibility = WindowKeys.Current(data.windowVisibility);
+            if (windowPositions != null)
                 foreach (var w in runtime.WindowPositions)
-                    if (data.windowPositions.TryGetValue(w.WindowKey, out var pos) && pos.Length >= 2)
+                    if (windowPositions.TryGetValue(w.WindowKey, out var pos) && pos.Length >= 2)
                         w.SetPosition(pos[0], pos[1], pos.Length >= 3 ? pos[2] : 0f, pos.Length >= 4 ? pos[3] : 0f);
-            if (data.windowVisibility != null)
+            if (windowVisibility != null)
                 foreach (var w in runtime.WindowPositions)
-                    if (data.windowVisibility.TryGetValue(w.WindowKey, out var visible) && w is UnityEngine.Component component)
+                    if (windowVisibility.TryGetValue(w.WindowKey, out var visible) && w is UnityEngine.Component component)
                         WindowVisibilityUtility.TrySetVisible(component, visible);
         }
 

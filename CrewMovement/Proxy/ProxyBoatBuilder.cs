@@ -48,25 +48,9 @@ namespace SailwindVirtualCrew
             SetStaticAndLayer(root.transform);
             Bounds bounds = CalculateBounds(root);
 
-            var proxy = new ProxyBoat(root, bounds, sourceColliders.Length, copied, skipped, 0);
+            var proxy = new ProxyBoat(root, bounds, sourceColliders.Length, copied, skipped);
             LogCreated(proxy);
             return proxy;
-        }
-
-        internal static int GenerateSyntheticDeckSurfaces(ProxyBoat proxy)
-        {
-            if (proxy == null || !proxy.IsValid)
-                return 0;
-
-            int generatedDeckSurfaces = AddSyntheticDeckSurfaces(proxy.Root);
-            if (generatedDeckSurfaces > 0)
-            {
-                SetStaticAndLayer(proxy.Root.transform);
-                proxy.SetGeneratedDeckSurfaceCount(generatedDeckSurfaces);
-                proxy.SetBounds(CalculateBounds(proxy.Root));
-            }
-
-            return generatedDeckSurfaces;
         }
 
         internal static void Destroy(ProxyBoat proxy)
@@ -86,7 +70,6 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, "Proxy root='" + proxy.Root.name + "'");
             CrewDebugLog.Debug(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
             CrewDebugLog.Debug(Phase, "Source colliders=" + proxy.SourceColliderCount + ", copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount);
-            CrewDebugLog.Debug(Phase, "Generated deck surfaces=" + proxy.GeneratedDeckSurfaceCount);
             CrewDebugLog.Debug(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
         }
 
@@ -330,119 +313,6 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        private static int AddSyntheticDeckSurfaces(GameObject root)
-        {
-            int created = 0;
-            var meshColliders = root.GetComponentsInChildren<MeshCollider>(true);
-            foreach (var meshCollider in meshColliders)
-            {
-                if (!ShouldGenerateDeckSurfaceTiles(root.transform, meshCollider, ref created))
-                    continue;
-
-                if (created > 1800)
-                {
-                    CrewDebugLog.Warn(Phase, "Synthetic deck surface generation hit safety limit; remaining surfaces skipped.");
-                    break;
-                }
-            }
-
-            if (created > 0)
-                CrewDebugLog.Debug(Phase, "Generated synthetic deck surface tiles count=" + created);
-
-            return created;
-        }
-
-        private static bool ShouldGenerateDeckSurfaceTiles(Transform root, MeshCollider meshCollider, ref int created)
-        {
-            if (!meshCollider || !meshCollider.enabled)
-                return false;
-
-            string name = meshCollider.name.ToLowerInvariant();
-            string path = GetPath(meshCollider.transform).ToLowerInvariant();
-            bool transitionNamed = path.Contains("stair") || path.Contains("step") || path.Contains("ladder") || path.Contains("companion");
-            bool deckNamed = name.Contains("deck") || path.Contains("deck");
-            if ((!deckNamed && !transitionNamed) || (!transitionNamed && (name.Contains("trim") || path.Contains("trim"))))
-                return false;
-
-            Bounds bounds = meshCollider.bounds;
-            Vector3 minLocal = root.InverseTransformPoint(bounds.min);
-            Vector3 maxLocal = root.InverseTransformPoint(bounds.max);
-            Vector3 localMin = Vector3.Min(minLocal, maxLocal);
-            Vector3 localMax = Vector3.Max(minLocal, maxLocal);
-            Vector3 localSize = localMax - localMin;
-            float area = localSize.x * localSize.z;
-            if (area < 2f || localSize.x < 0.5f || localSize.z < 0.5f || (!transitionNamed && localSize.y > 2.25f))
-                return false;
-
-            float tileSize = transitionNamed ? 0.75f : 1.5f;
-            int before = created;
-            int perMesh = 0;
-            for (float x = localMin.x + tileSize * 0.5f; x <= localMax.x; x += tileSize)
-            {
-                for (float z = localMin.z + tileSize * 0.5f; z <= localMax.z; z += tileSize)
-                {
-                    if (!TrySampleMeshTop(root, meshCollider, new Vector3(x, 0f, z), localMin.y, localMax.y, transitionNamed, out var hitLocal))
-                        continue;
-
-                    CreateSyntheticDeckTile(root, meshCollider, hitLocal, tileSize, transitionNamed);
-                    created++;
-                    perMesh++;
-                    if (perMesh >= 500 || created > 1800)
-                        break;
-                }
-
-                if (perMesh >= 500 || created > 1800)
-                    break;
-            }
-
-            if (perMesh > 0)
-            {
-                CrewDebugLog.Debug(Phase,
-                    "Generated deck surface tiles from mesh path='" + GetPath(meshCollider.transform)
-                    + "' tiles=" + perMesh
-                    + " transition=" + transitionNamed
-                    + " boundsSize=" + Format(localSize)
-                    + " total=" + created);
-            }
-
-            return created > before;
-        }
-
-        private static bool TrySampleMeshTop(Transform root, MeshCollider meshCollider, Vector3 sampleLocal, float minY, float maxY, bool transition, out Vector3 hitLocal)
-        {
-            hitLocal = Vector3.zero;
-            Vector3 originLocal = new Vector3(sampleLocal.x, maxY + 3f, sampleLocal.z);
-            Vector3 originWorld = root.TransformPoint(originLocal);
-            Vector3 directionWorld = root.TransformDirection(Vector3.down);
-            float distance = Mathf.Max(6f, maxY - minY + 6f);
-            if (!meshCollider.Raycast(new Ray(originWorld, directionWorld), out var hit, distance))
-                return false;
-
-            Vector3 normalLocal = root.InverseTransformDirection(hit.normal);
-            float minNormalY = transition ? 0.15f : 0.45f;
-            if (normalLocal.y < minNormalY)
-                return false;
-
-            hitLocal = root.InverseTransformPoint(hit.point);
-            return true;
-        }
-
-        private static void CreateSyntheticDeckTile(Transform root, MeshCollider meshCollider, Vector3 hitLocal, float tileSize, bool transition)
-        {
-            var deck = new GameObject("VC_Proxy_GeneratedDeckTile_" + meshCollider.name);
-            deck.transform.SetParent(root, false);
-            deck.transform.localPosition = hitLocal + Vector3.up * 0.03f;
-            deck.transform.localRotation = Quaternion.identity;
-            deck.transform.localScale = Vector3.one;
-            deck.layer = ProxyLayer;
-            deck.isStatic = true;
-
-            var box = deck.AddComponent<BoxCollider>();
-            box.center = Vector3.zero;
-            box.size = new Vector3(tileSize * 1.05f, transition ? 0.06f : 0.08f, tileSize * 1.05f);
-            box.isTrigger = false;
-        }
-
         private static bool CopyCollider(Collider source, GameObject target)
         {
             if (source is BoxCollider box)
@@ -652,7 +522,7 @@ namespace SailwindVirtualCrew
         {
             CrewDebugLog.Debug(Phase, "Created proxy root='" + proxy.Root.name + "'");
             CrewDebugLog.Debug(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
-            CrewDebugLog.Debug(Phase, "Source colliders copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount + ", total=" + proxy.SourceColliderCount + ", generatedDeckSurfaces=" + proxy.GeneratedDeckSurfaceCount);
+            CrewDebugLog.Debug(Phase, "Source colliders copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount + ", total=" + proxy.SourceColliderCount);
             CrewDebugLog.Debug(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
         }
 

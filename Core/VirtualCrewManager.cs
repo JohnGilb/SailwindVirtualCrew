@@ -138,6 +138,11 @@ namespace SailwindVirtualCrew
         public int CrewProfitSharePercent => Roster.All.Sum(c => c.RoleInfo.ProfitSharePercent);
         /// <summary>When the quartermaster may next refill water at each port (step 6: a core service).</summary>
         public DayCooldowns QuartermasterWaterRefills { get; } = new DayCooldowns(() => GameState.day);
+        /// <summary>When each port may next have an automatic resupply, in game minutes.</summary>
+        public DayCooldowns Resupplies { get; } = new DayCooldowns(() =>
+            SuppliesRules.ClockMinutes(GameState.day, Sun.sun != null ? Sun.sun.globalTime : 0f));
+        /// <summary>Whose care each opened crate is in (a core service).</summary>
+        public CrateOwnerBook CrateOwners { get; } = new CrateOwnerBook();
 
         internal static bool IsFemaleCrewName(string name) => CrewRoster.IsFemaleName(name);
 
@@ -1163,7 +1168,7 @@ namespace SailwindVirtualCrew
 
         public void RestorePanic(float remainingSeconds) => Panic.Restore(remainingSeconds);
 
-        private Crewman BestAvailableQuartermaster() =>
+        internal Crewman BestAvailableQuartermaster() =>
             Crew.Where(c => c.Role == ShipRole.Quartermaster && IsCrewAvailable(c))
                 .OrderByDescending(c => c.Charisma)
                 .FirstOrDefault();
@@ -1490,6 +1495,10 @@ namespace SailwindVirtualCrew
                 return false;
 
             if (bottle.amount != 0f && Mathf.RoundToInt(bottle.amount) != Mathf.RoundToInt(WaterLiquidIndex))
+                return false;
+
+            // A barrel made for a drink stays that drink's, emptied or not.
+            if (!BarrelKinds.Takes(bottle, Mathf.RoundToInt(WaterLiquidIndex)))
                 return false;
 
             var good = bottle.GetComponent<Good>();
@@ -3998,7 +4007,8 @@ namespace SailwindVirtualCrew
                 bool sealedAboard = !inReach && IsFoodInCrate(food) && crates.ContainsKey(food.GetComponent<SaveablePrefab>().currentCrateId);
                 if (!inReach && !sealedAboard)
                     continue;
-                foodEnergy += food.GetEnergyPerBite() * 1.5f;
+                var state = food.GetComponent<FoodState>();
+                foodEnergy += FoodAsEaten(food, food.amount, state != null ? state.spoiled : 0f);
                 if (inReach && GetFoodVitaminsPerBite(food) > 0f) hasVitamins = true;
                 if (inReach && GetFoodProteinPerBite(food) > 0f) hasProtein = true;
             }
@@ -4012,10 +4022,45 @@ namespace SailwindVirtualCrew
                     continue;
                 var prefab = crate.GetContainedPrefab();
                 var contained = prefab != null ? prefab.GetComponent<ShipItemFood>() : null;
+                // Smoked goods come out of the crate cooked (ShipItemCrate.UnsealCrate).
                 if (contained != null)
-                    sealedFoodEnergy += Mathf.Floor(crate.amount) * contained.GetEnergyPerBite() * 1.5f;
+                    sealedFoodEnergy += Mathf.Floor(crate.amount)
+                        * FoodAsEaten(contained, crate.smokedFood && contained.GetComponent<CookableFood>() ? 1.01f : contained.amount, 0f);
             }
             return true;
+        }
+
+        private static readonly HarmonyLib.AccessTools.FieldRef<ShipItemFood, float> RawEnergyMult =
+            HarmonyLib.AccessTools.FieldRefAccess<ShipItemFood, float>("rawEnergyMult");
+
+        /// <summary>The food the Captain would gain from eating it as it is (raw food gives a fraction, rotten food none).</summary>
+        private static float FoodAsEaten(ShipItemFood food, float cooked, float spoiled) =>
+            SuppliesRules.FoodPerEnergy * EnergyAsEaten(food, cooked, spoiled);
+
+        internal static float EnergyAsEaten(ShipItemFood food, float cooked, float spoiled) =>
+            SuppliesRules.EnergyAsEaten(food.GetEnergyPerBite(), RawEnergyMult(food), cooked, spoiled);
+
+        /// <summary>What the food in the steward's reach would give the Captain: loose or in opened crates, not rotten.</summary>
+        internal static Nutrition NutritionAboard()
+        {
+            float energy = 0f, protein = 0f, vitamins = 0f;
+            if (TryGetActiveVesselItemContext(out var vessel))
+            {
+                var scan = new StewardFoodSourceScanContext(vessel);
+                foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
+                {
+                    if (!IsStewardFoodSource(food, scan))
+                        continue;
+                    var state = food.GetComponent<FoodState>();
+                    float spoiled = state != null ? state.spoiled : 0f;
+                    if (spoiled > SuppliesRules.RottenAbove)
+                        continue;
+                    energy += EnergyAsEaten(food, food.amount, spoiled);
+                    protein += GetFoodProteinPerBite(food);
+                    vitamins += GetFoodVitaminsPerBite(food);
+                }
+            }
+            return new Nutrition(energy, protein, vitamins);
         }
 
         private static bool IsFoodInCrate(ShipItemFood food)

@@ -9,24 +9,39 @@ Depends on:
 
 Interacts with these optional mods:
 - Player Model [STRONGLY RECOMMENDED] (<https://github.com/DiamondMiner99/sailwind-playermodel>)
+  - Extremely valuable for all the animations for your crew - let's them walk and interact with the ship and items.
 - CargoController (<https://github.com/JakeInABoat/SailwindCargoController>)
+  - Gated behind the Supercargo role.
+  - Adds a QoL hotkey.
 - ProfitPercent (<https://github.com/alesparise/Profit-Percent-Sailwind-Mod>)
+  - Gated behind the Supercargo role.
+- Scrambled Seas (<https://github.com/NANDbrew/scrambled-seas>)
+  - Navigator can read from the mission boards to try and build up a map.
+- Simple Tides (<https://github.com/NANDbrew/SimpleTides>)
+  - Will let you take into account low tide when making island charts.
+- NANDTweaks (<https://github.com/NANDbrew/NANDTweaks>)
+  - For Drunken Sleep interacting with the Steward.
 
-
-Strongly inspired by:
+Early versions strongly inspired by:
 - AutoSail (<https://github.com/kerseb/AutoSails>)
 - AutoPilot (<https://github.com/kerseb/AutoPilot>)
 - SailInfo (<https://github.com/alesparise/SailInfo-Sailwind-Mod>)
 
+AI tools were used in the development of this mod.
+
 ## Current Features
 
-TLDR: Crew for hire wait around the Port Trader (the guy with missions / cargo to buy & sell). Walk up to one, look at them to hear what they're good at, and press H to hire them. You can also press B and then the CR (Crew Roster) button while standing very close to the trader. Experiment with other windows & crew types, or read below for more details.
+TLDR: 
+- Crew for hire wait around the Port Trader (the guy with missions / cargo to buy & sell). Walk up to one, look at them to hear what they're good at, and press H to hire them. 
+- Press B to bring up the Crew windows. Experiment with each window & crew type, or read below for more details.
+- Hold right-click to bring up a shortcut wheel; it behaves differently if you look at a sail, or nothing in particular. Items will appear if they are relevant (e.g. only showing mooring if you are near a port)
+- Single-right click to chat with crew. Some jobs have multiple lines in succession.
 
 ### Crew Management
 
 - Crew can be hired/fired at ports.
   - Small ports have 1 crew.
-  - Hub ports have 5 crew.
+  - Hub ports have 5 crew. (Regional capitols, some larger "outside the archipelago" maps)
   - Crew for hire stand around the Port Trader while you're nearby. Look at one to see their name, role and how good they claim to be, and they'll tell you about themselves; press H (`CrewHotkeys.HireRecruit`) to hire them on the spot.
   - Crew fired at a port (with you or your boat near its trader) walk off the boat to the trader and wait there to be hired again.
 - Crew have statistics, but they often try to "sell themselves", so their true stats may be a little different than advertised.
@@ -38,9 +53,9 @@ TLDR: Crew for hire wait around the Port Trader (the guy with missions / cargo t
   - Intelligence
   - Wisdom
   - Charisma
-- Crew members can be renamed and have a random NPC model
-- Crew get tired and will need beds to sleep in. (on average 1 bed per 3 crew, but you may need slightly more if you work them hard)
-- Crew require 10 Al'Ankh coins per day, though if you have none they don't care (for now).
+- Crew members can be renamed and have a random NPC model (if you have Player Model installed, you can edit the model)
+- Crew get tired and will need beds to sleep in. (on average 1 bed per 3 crew, but you may need slightly more if you work them hard, or setup shifts later)
+- Crew require 10 Al'Ankh coins per day (or the equivalent in other currencies), though if you have none they don't care - they believe you'll turn this around, captain!
 - Each crewmember takes a share of your profits. Each deckhand, for example, will take 1% of your profit.
   - So if you buy a barrel of spices for 100 coins, and sell it for 300 coins, a deckhand will take 2 coins (1% of 200 profit).
   - They always take at least one coin.
@@ -62,31 +77,45 @@ TLDR: Crew for hire wait around the Port Trader (the guy with missions / cargo t
 - Can throw mooring lines.
 - You can issue commands like "lower all sails" or "trim the jibs".
   - "Favorite Actions" window lets you assign hotkeys for combinations of sail groups & commands so you can shortcut your favorites (e.g. squares->deploy, jibs-> port 1/2, etc).
+- Can save you if you fall overboard.
 - If you have a big ship, you may want to get more than one deckhand, or you'll be waiting a long time for them to finish all the jobs!
 
 #### Pilot
 
 - Can operate the helm.
 - You click on a virtual compass and they attempt to hold that heading.
+  - You can also use the right-click-hold wheel when looking in a direction and choose "Take My Heading".
 - Pilots with more Intelligence do a better job of getting your requested heading correct.
 - Their PID controls can be tuned by the player.
-- They can also respond to simple commands like: "Starboard 15 degrees"
+  - If that doesn't mean anything to you, then don't worry about it. The defaults are fine.
+- They can also respond to simple commands like: "Starboard 15 degrees" in the Pilot window.
+- Exhausted pilots will stay on the helm, as they know their job is mission critical. Though they may doze off... perhaps talking to them will keep them awake?
+- You can tell a pilot to always stay a few points off the wind via their immersive Policy dialog, if the wind shifts while you're not watching.
+- Has a report you can access via the right-click-hold wheel where they update you on the ship.
 
 #### Navigator
 
 - Can operate navigation tools.
   - Can scan for tools you have on the ship or in your inventory.
 - Navigators with better Intelligence take more precise measurements.
-  - Special case: Intelligence 1 navigators have basically no idea where they are.
+  - Special case: Intelligence 1 navigators have basically no idea where they are. Turns out you need to know how these tools work to get anything meaningful!
 - Can only operate most tools once per day, representing their "best effort" with it.
 - Keep a record of the last 3 measurements in their window
 - Measurements taken within 1 hour of local noon will be added to a map (if you take both latitude and longitude measurements)
+
+- Can create sea charts, filled out as you land at more locations (and ideally take measurements while moored/anchored).
+- Integrates with Scrambled Seas to read information from missions and build a guess of where ports may be.
+- Can collaborate with a lookout under certain conditions to get some more hints as to where islands are in relation to each other.
+- Can create depth charts of islands, showing hazards. Integrates with Simple Tides if you have it.
 
 Tools:
 - Quadrant: Can only be used between 20:00-04:00 local time. Gets latitude.
 - Sun Compass: Can only be used between 11:00-13:00 local time. Gets latitude.
 - Chronometer: Can only be used between 11:00-13:00 local time. Gets longitude.
 - Chronocompass: Can be used between 08:00-16:00 local time. Gets longitude and latitude. Can be used more times per day.
+- Chip Log: Can be used anytime to get speed. Used for dead reckoning.
+
+- Has a report you can access via the right-click-hold wheel where they update you on recent fixes.
 
 #### Lookout
 
@@ -95,32 +124,44 @@ Tools:
   - Once they have a landmass in sight, they "build confidence" that it is in fact land. This speed is affected by dexterity (representing their ability to hold themselves & their tools precisely)
   - Once confidence is high enough, they announce the landmass and report heading. They also ring a bell that will wake a sleeping player.
   - Can scan for and use spyglasses on board or in player inventory
+- Via the Lookout menu, you can set a "lookout position" that lookouts on duty will go to - a good choice would be someplace high, like a crow's nest.
 - Will also issue a four bells alarm if they think the vessel is going to crash in under a minute.
+- Has a report you can access via the right-click-hold wheel where they update you on nearby landmasses.
 
 #### Quartermaster
-- Helps move supplies around the boat.
-  - Having one activates/enables the CargoController mod, if you have it installed
-	- Additionally, the hotkey Z will grab the next "Port" cargo and place it directly in your hands.
+
+- Manages ship supplies and health.	
 - Will automatically fill up some water barrels for you at port when you visit the trader, based on Charisma.
-  - Basically, how much water can they grab from the well/spring before the citizens start giving them the side-eye.
+  - Basically, this represents how much water can they grab from the well/spring before the citizens start giving them the side-eye.
+- Lets you schedule lantern lighting/dousing, and refills lanterns once they go empty.
+- Will perform oakum repairs when the ship is damaged.
+- If you have Terra Incognita installed, can be issued a Scavenge command via right-click-hold menu while looking at the island to get some supplies.
+- Can be configured to resupply ship consumables from ports - water, alcohol, food, candles/oil, firewood, oakum, fishooks.
 
 #### Supercargo
 
 - Pays attention to the market and prices.
   - (Having one activates/enables the ProfitPercent mod, if you have it installed.)
+- Helps move cargo around the boat.
+  - (Having one activates/enables the CargoController mod, if you have it installed.)
+  - Additionally, the hotkey Z will grab the next "Port" cargo and place it directly in your hands if you are on the ship (or the mirror, the next "Ship" cargo if you are on land)
 - Grants access to the "Sell" command for cargo on the boat if you are moored near a Port trader (X by default); deckhands will unload and sell cargo for you. 
   - You can mark some crates as "Keep" so they won't be sold.
+- Grants access to the "Load" command for cargo in port - deckhands will load cargo for you.
+  - For this to work, you need to have painted parts of your ship as "cargo areas" to designate where cargo should be loaded; this is accessed via the Supercargo window.
+  - You can configure front-to-back or back-to-front loading.
 
 #### Steward
 - Keeps the captain healthy and can pass the time in philosophical discussion.
   - Will keep the captain quenched with water, and fed with food, selecting the best food for the captain's long-term health.
+  - Can cook soups or prepare stimulating drinks (e.g. coffee) if you have the right supplies.
   - Discussing philosophy keeps you distracted, accelerating time until WASD is pressed. 
   - Optional "Tuck In": once your energy falls below 5%, the steward carries you to a free bed on the ship and puts you to bed. Pressing WASD or Space cancels it, and the steward leaves you be for 10 in-game minutes.
 
 #### First Officer
 
-- Meant to take some of your own command burden. In a way, they help automate the mod itself.
-- Can only have 1.
+- Meant to take some of your own command burden. In a way, they automate the mod itself.
+- Can only have 2 at most.
 - Can set up a Day and Night shift for your crew.
   - Crew off-shift try to sleep if they are at least 80% tired, so they are fresh for their main shift.
   - If you have Lookouts/Pilots in both shifts, they will seamlessly transition and pass information to their successor.
@@ -130,6 +171,7 @@ Tools:
   - Special triggers fire once when the boat heels past 20° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
 - With a First Officer, Pilot, and Navigator aboard, the First Officer can "Set Destination" to one of the Navigator's plotted islands. The Pilot steers for it, re-checking every 5 seconds, and bears away to a close-hauled course when the island lies dead upwind.
 - Their Charisma acts as a buff (or detriment) to the statistics of other crew members.
+- Their Wisdom lets them analyze the crew and reduce their bluster, although this process require them to share a shift with that crew for quite some time. More discerning First Officers can detect more bluster.
 
 ---
 
@@ -137,16 +179,12 @@ Tools:
 
 ### Crew (General)
 
-- Crew should require food/water, consumed daily.
+- Crew should require food/water, consumed daily. (Note this will likely be the final feature this mod adds, as it touches a lot of game balance)
 
 ### Crew Roles
 
 #### Deckhands
 
-- Can operate bilge pumps
-- Can repair ships with Oakum
-- Add "harden/ease" buttons to dual-sheet sails (Squares, jibs) for fine adjustment
-- Can unmoor from the dock
 - Should only clean if you have brooms
 
 #### Pilot
@@ -155,32 +193,26 @@ Tools:
 
 #### Lookout
 
-- Can collaborate with the Navigator to get the island name if you have a recent lat/lon and you've visited the goods trader on that island or have a chart with that island.
-  - Not sure how the latter would work with scrambled seas...
-  - Note that a bad lat/lon might mean they make a mistake and name it incorrectly!
-  - Once you get very close to an island you've been to before, they'll identify it via its shape.
-- Should get a bonus to finding/identifying locations that are very close
+Nothing planned at this time.
 
 #### Chef
 
 - New role.
 - Reduces how much food the crew eats by preparing correctly-sized meals.
+- Will be introduced with the overall crew food system.
 
 #### Quartermaster
 
-- Manages repairs
+- Immersive shopping/resupply.
 
 ### UI / UX
 
-- For now, most features are accessed via windows; long-term the goal would be to achieve the same immersion Sailwind generally aims for (character models on board)
+- Move even more features to immersive conversations / context wheels.
 
 ---
 
 ## Known Issues
 
-- The following roles can still be hired but currently serve no function:
-  - Chef
-- Can see Water % even without Quartermaster
 - If your ship sinks, the code really bugs out. Don't sink your ship!
 - Mooring range is too large.
 - The Jong generally is a big buggy, but getting less so with every release.

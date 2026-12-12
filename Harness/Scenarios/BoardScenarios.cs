@@ -237,7 +237,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 SailwindVirtualCrew.BailTask bail;
                 bool ok = (bool)typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.CrewCommands", true)
                     .GetMethod("Bail", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
-                    .Invoke(null, new object[] { CommandSource.Harness, bd, 3f });
+                    .Invoke(null, new object[] { CommandSource.Harness, bd });
                 s.Require(ok, "maintenance.bail accepted");
                 bail = board.OfType<SailwindVirtualCrew.BailTask>().Last();
                 yield return s.WaitUntil(() => bail.AssignedCrewman != null, 20f, "bail assigned", timeScale: 3f);
@@ -246,7 +246,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Equal(1, preempted.Count, "exactly one stand-by task was preempted");
                 if (preempted.Count == 1)
                 {
-                    s.Equal("preempted by Bail (mug)", preempted[0].Result.Value.Reason, "abandon reason");
+                    s.Equal("preempted by Bail (" + bail.ToolName + ")", preempted[0].Result.Value.Reason, "abandon reason");
                     s.Check(preempted[0].Assigned.Any(m => ReferenceEquals(m, bail.AssignedCrewman)), "the bail went to the deckhand freed by preemption");
                 }
                 s.Check(standBys.Count(t => t.Status == CrewTaskStatus.Working) == standBys.Count - 1, "the other stand-by tasks kept their deckhands");

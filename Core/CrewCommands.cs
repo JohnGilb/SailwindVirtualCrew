@@ -181,6 +181,19 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// Ask a quartermaster (the best free one by default) for a resupply: they say what it costs, and the Captain
+        /// approves it or not. Nothing is bought by asking.
+        /// </summary>
+        internal static bool Resupply(CommandSource source, Crewman quartermaster = null)
+        {
+            using (var cmd = Begin(source, "supplies.ask"))
+            {
+                string why = QuartermasterSupplyDialog.AskFor(quartermaster ?? VirtualCrewManager.Instance.BestAvailableQuartermaster());
+                return why == null || cmd.Reject(why);
+            }
+        }
+
         /// <summary>Light (or put out) every lantern aboard that isn't already so: one board task per lantern.</summary>
         internal static bool Lanterns(CommandSource source, bool light)
         {

@@ -6,7 +6,8 @@ namespace SailwindVirtualCrew.Core
 {
     /// <summary>
     /// Things allowed again from a game day on, by key (architecture step 6): the quartermaster refills a port's
-    /// water once a week. Expired entries are dropped, so a save keeps only cooldowns still running.
+    /// water once a week. Expired entries are dropped, so a save keeps only cooldowns still running. The "day" is whatever
+    /// the clock counts: automatic resupplies count in minutes.
     /// </summary>
     public sealed class DayCooldowns
     {

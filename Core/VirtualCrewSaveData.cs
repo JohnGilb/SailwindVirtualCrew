@@ -213,6 +213,15 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
+        // Quartermaster policies: what a resupply buys (settings version 1; the defaults in older saves).
+        [System.Runtime.Serialization.OptionalField] public int quartermasterSettingsVersion;
+        [System.Runtime.Serialization.OptionalField] public int quartermasterKeptMask;
+        [System.Runtime.Serialization.OptionalField] public int quartermasterFoodDays;
+        [System.Runtime.Serialization.OptionalField] public int quartermasterFirewood;
+        [System.Runtime.Serialization.OptionalField] public int quartermasterHooks;
+        // Automatic resupply: off in older saves. The game minute (day * 1440) each port may next have one.
+        [System.Runtime.Serialization.OptionalField] public bool quartermasterAutomatic;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<string, int> quartermasterResupplyNextAllowedMinute;
         public int maintenanceSettingsVersion;
         public float maintenanceBailOneDeckhandThresholdPercent = 15f;
         public float maintenanceBailTwoDeckhandsThresholdPercent = 35f;
@@ -244,6 +253,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, bool> landedIslands;
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, string> givenIslandNames;
         public Dictionary<string, int> quartermasterWaterRefillNextAllowedDay;
+        // Opened crates given to a crew role: crate instance id to ShipRole name. Null in older saves.
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, string> crateOwners;
         public NavigatorToolScanSaveData navigatorToolScan;
         public Dictionary<string, NavigatorIslandMapEntrySaveData> navigatorIslandMap;
         public PilotingSaveData piloting;

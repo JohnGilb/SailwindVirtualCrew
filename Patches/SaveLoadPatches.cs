@@ -44,6 +44,7 @@ namespace SailwindVirtualCrew
             CargoAreaPainter.OnGameLoaded();
             CargoLoadPlanner.Clear();
             CargoLoadService.ClearBatch();
+            VirtualCrewManager.Instance.CrateOwners.Restore(null);
             FrozenCargo.Clear();
             NavigatorMapService.Instance?.Clear();
             IslandLandings.Reset();

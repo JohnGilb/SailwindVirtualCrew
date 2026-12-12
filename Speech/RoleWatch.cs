@@ -403,8 +403,8 @@ namespace SailwindVirtualCrew
             var qm = mgr.Crew.FirstOrDefault(c => c.Role == ShipRole.Quartermaster);
             // The Captain drinks about 96 and eats about 72 a game day; a sip of a barrel is 10. Food still in sealed
             // crates isn't counted as ready: when the rest runs low, the speaker suggests breaking a seal.
-            CheckSupply("water", water * 10.0 / 96.0, false, qm, gameHours);
-            CheckSupply("food", food / 72.0, sealedFood > 0f, qm, gameHours);
+            CheckSupply("water", SuppliesRules.WaterDays(water), false, qm, gameHours);
+            CheckSupply("food", SuppliesRules.FoodDays(food), sealedFood > 0f, qm, gameHours);
         }
 
         private static void CheckSupply(string supply, double days, bool sealedAboard, Crewman qm, double gameHours)
@@ -608,8 +608,8 @@ namespace SailwindVirtualCrew
         {
             VirtualCrewManager.TryGetSupplies(out float water, out float food, out float sealedFood, out bool vit, out bool pro);
             CrewLanternService.CountFuel(out int lanterns, out int refills);
-            return "bilge " + (_bilgeBand ?? "-") + "; water " + (water * 10.0 / 96.0).ToString("0.0") + " d; food " + (food / 72.0).ToString("0.0")
-                + " d (+" + (sealedFood / 72.0).ToString("0.0") + " d sealed); vitamins " + (vit ? "aboard" : "none") + ", protein " + (pro ? "aboard" : "none")
+            return "bilge " + (_bilgeBand ?? "-") + "; water " + (SuppliesRules.WaterDays(water)).ToString("0.0") + " d; food " + (SuppliesRules.FoodDays(food)).ToString("0.0")
+                + " d (+" + (SuppliesRules.FoodDays(sealedFood)).ToString("0.0") + " d sealed); vitamins " + (vit ? "aboard" : "none") + ", protein " + (pro ? "aboard" : "none")
                 + "; lanterns " + lanterns + ", refills " + refills + "; irons " + (_irons.On ? "yes" : "no")
                 + "; last fix " + (HoursSinceFix(CrewReactions.GameHoursNow) is double h ? h.ToString("0") + " h ago" : "none");
         }

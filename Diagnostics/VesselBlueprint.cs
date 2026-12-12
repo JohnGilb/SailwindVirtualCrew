@@ -409,7 +409,7 @@ namespace SailwindVirtualCrew
                     return "null";
                 return DiagJson.Object()
                     .Int("sources", _proxy.SourceColliderCount).Int("copied", _proxy.CopiedColliderCount)
-                    .Int("skipped", _proxy.SkippedColliderCount).Int("deckTiles", _proxy.GeneratedDeckSurfaceCount)
+                    .Int("skipped", _proxy.SkippedColliderCount)
                     .Raw("boundsSize", BlueprintGeometry.Vec(_proxy.Bounds.size))
                     .Raw("boundsCenter", BlueprintGeometry.Vec(_proxy.Root.transform.InverseTransformPoint(_proxy.Bounds.center)))
                     .ToString();

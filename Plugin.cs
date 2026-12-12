@@ -30,6 +30,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> HireRecruitKey;
         internal static ConfigEntry<KeyboardShortcut> SupercargoKeepCargoKey;
         internal static ConfigEntry<KeyboardShortcut> ReserveBedKey;
+        internal static ConfigEntry<KeyboardShortcut> CrateOwnerKey;
         internal static ConfigEntry<KeyboardShortcut> CargoControllerGrabPortCargoKey;
         internal static ConfigEntry<KeyboardShortcut> CargoPaintCycleModeKey;
         internal static ConfigEntry<bool> ShowCargoArea;
@@ -69,6 +70,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> FirstOfficerDestinationKey;
         internal static ConfigEntry<KeyboardShortcut> FirstOfficerPoliciesKey;
         internal static ConfigEntry<KeyboardShortcut> StewardOrderKey;
+        internal static ConfigEntry<KeyboardShortcut> QuartermasterSupplyKey;
         internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
         internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
         internal static ConfigEntry<string> NavigatorMajorPorts;
@@ -253,7 +255,7 @@ namespace SailwindVirtualCrew
                 "Integrations",
                 "RequireCrewForProfitPercentAndCargoController",
                 true,
-                "When enabled, VirtualCrew gates Profit Percent and Cargo Controller features behind awake Supercargo/Quartermaster crew. Disable to avoid interacting with those mods.");
+                "When enabled, VirtualCrew gates Profit Percent and Cargo Controller features behind an awake Supercargo. Disable to avoid interacting with those mods.");
 
             UsePlayerModelBodies = Config.Bind(
                 "Integrations",
@@ -298,6 +300,8 @@ namespace SailwindVirtualCrew
             SupercargoKeepCargoKey = Config.Bind("CrewHotkeys", "SupercargoKeepCargo", new KeyboardShortcut(KeyCode.N));
             ReserveBedKey = Config.Bind("CrewHotkeys", "ReserveBed", new KeyboardShortcut(KeyCode.K),
                 "Looking at a bed aboard: reserve it for yourself so the crew won't sleep in it, or open it to the crew again.");
+            CrateOwnerKey = Config.Bind("CrewHotkeys", "CrateOwner", new KeyboardShortcut(KeyCode.L),
+                "Looking at an unsealed crate aboard: assign it to the next owner. The Quartermaster stows supplies in crates assigned to them.");
             CargoControllerGrabPortCargoKey = Config.Bind("CrewHotkeys", "CargoControllerGrabPortCargo", new KeyboardShortcut(KeyCode.Z),
                 "With Cargo Controller near a port: aboard, take the next port cargo into your hands; ashore, take the next cargo off your boat (skipping KEPT and nailed cargo).");
             CargoPaintCycleModeKey = Config.Bind("CrewHotkeys", "CargoPaintCycleMode", new KeyboardShortcut(KeyCode.Semicolon),
@@ -321,6 +325,8 @@ namespace SailwindVirtualCrew
                 "Looking at the First Officer: set their standing policies (Destination Navigation: how close to the wind the pilot steers for a destination).");
             StewardOrderKey = Config.Bind("CrewHotkeys", "StewardOrder", new KeyboardShortcut(KeyCode.J),
                 "Looking at a steward: order refreshments (coffee or tea, brewed in the galley and brought to you in a mug).");
+            QuartermasterSupplyKey = Config.Bind("CrewHotkeys", "QuartermasterResupply", new KeyboardShortcut(KeyCode.J),
+                "Looking at a quartermaster, with the ship moored or anchored near a trader: ask what a resupply would cost.");
             IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
                 "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
                 + "from there), and strike out sights you don't trust. Needs no charting kit.");

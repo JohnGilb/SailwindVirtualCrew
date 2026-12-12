@@ -35,7 +35,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             return GameState.lastBoat;
         }
 
-        /// <summary>The active boat's BoatDamage, found the way MaintenanceWindow.GetBoatDamage finds it.</summary>
+        /// <summary>The active boat's BoatDamage, found the way QuartermasterWindow.GetBoatDamage finds it.</summary>
         public static BoatDamage CurrentBoatDamage()
         {
             Transform top = ActiveTopBoat();
@@ -246,7 +246,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("tasks.bail", "goldrock_dhow_crewed", Tags = "tasks,maintenance")]
     public sealed class BailScenario : Scenario
     {
-        public override string Description => "With water in the bilge, a Bail order (the Maintenance window's Bail Until Empty, a BailTask on the task board) is taken by a deckhand who scoops it down to 5%; a second order cancels cleanly.";
+        public override string Description => "With water in the bilge, a Bail order (the Quartermaster window's Bail Until Empty, a BailTask on the task board) is taken by a deckhand who scoops it down to 5%; a second order cancels cleanly.";
         public override float TimeoutSec => 360f;
 
         public override IEnumerator Run(ScenarioContext s)

@@ -28,7 +28,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         private static readonly string[] PlayerWindows =
         {
             "CrewWindow", "SailGroupsWindow", "WorkRequestsWindow", "NavigatorWindow", "NavigatorMapWindow",
-            "MaintenanceWindow", "SupercargoWindow", "StewardWindow", "FirstOfficerWindow", "StandingOrdersWindow",
+            "QuartermasterWindow", "SupercargoWindow", "StewardWindow", "FirstOfficerWindow", "StandingOrdersWindow",
             "PilotingWindow", "SkullingWindow", "CrewRosterWindow", "LookoutWindow", "FavoriteActionsWindow",
             "NavigatorShipLogWindow",
         };

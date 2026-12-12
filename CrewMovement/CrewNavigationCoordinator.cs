@@ -1705,7 +1705,7 @@ namespace SailwindVirtualCrew
                     return;
 
                 Vector3 stuckAt = _logicAgent.CurrentLocalPosition;
-                Vector3 destination = _logicAgent.HasDestination ? _logicAgent.LastDestinationLocal : stuckAt;
+                Vector3 destination = _logicAgent.HasDestination ? _logicAgent.OnDeck(_logicAgent.LastDestinationLocal) : stuckAt;
                 Quaternion rotation = _hasActiveArrivalRotation ? _activeArrivalRotation : _logicAgent.CurrentLocalRotation;
                 _logicAgent.Stop();
                 if (_hasExactArrivalPosition)
