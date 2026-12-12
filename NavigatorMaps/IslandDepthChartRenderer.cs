@@ -75,7 +75,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Everything inside the frame: the caller has laid the paper and rules the border after.</summary>
-        internal static void DrawBody(NavigatorMapSaveData map, float w, float h, int paperSeed, List<R.TextDraw> texts)
+        internal static void DrawBody(NavigatorMapSaveData map, float w, float h, int paperSeed, List<R.TextDraw> texts, int rasterWidth = 0)
         {
             float m = R.Margin;
             var frame = new Rect(m, m, w - 2f * m, h - 2f * m);
@@ -117,7 +117,7 @@ namespace SailwindVirtualCrew
 
             // What the sea reaches at this tide: sunk ground it can't reach is drawn as land.
             var field = OpenWaterField(survey, datum);
-            DrawRaster(survey, field, map, frame, datum, draft, paperScale, paperSeed, ppm, ox, oy, toWorld);
+            DrawRaster(survey, field, map, frame, datum, draft, paperScale, paperSeed, ppm, ox, oy, toWorld, rasterWidth);
             // The paper's darkened edges again, over the raster (its stains are soft ones of its own).
             for (int ring = 0; ring < 10; ring++)
                 R.RectOutline(0f, 0f, w, h, 6f + ring * 5f, new Color(R.PaperDark.r, R.PaperDark.g, R.PaperDark.b, 0.045f));
@@ -204,9 +204,9 @@ namespace SailwindVirtualCrew
             new Color32((byte)Mathf.Min(255f, c.r * f), (byte)Mathf.Min(255f, c.g * f), (byte)Mathf.Min(255f, c.b * f), 255);
 
         private static void DrawRaster(IslandSurvey s, float[] field, NavigatorMapSaveData map, Rect frame, float datum, float draft, float paperScale, int paperSeed,
-            float ppm, float ox, float oy, Func<float, float, Vector2> toWorld)
+            float ppm, float ox, float oy, Func<float, float, Vector2> toWorld, int rasterWidth)
         {
-            int tw = Mathf.Clamp(Mathf.RoundToInt(frame.width), 2, MaxTexture);
+            int tw = Mathf.Clamp(Mathf.RoundToInt(frame.width), 2, rasterWidth > 0 ? Mathf.Min(rasterWidth, MaxTexture) : MaxTexture);
             int th = Mathf.Clamp(Mathf.RoundToInt(frame.height * tw / frame.width), 2, MaxTexture);
             // The same chart drawn again (a redraw's progress, a face refreshed): the raster is as it was.
             string key = map.instanceId + "|" + paperSeed + "|" + s.GetHashCode() + "|" + datum + "|" + draft + "|" + map.settings.wind + "|" + tw + "x" + th + "|" + ppm + "," + ox + "," + oy;
@@ -229,6 +229,8 @@ namespace SailwindVirtualCrew
             var stains = Stains(tw, th, sheetPerTexel, paperScale, paperSeed);
             // The old chartmaker's hatch over the red, so it reads even in a dim cabin.
             float hatchPeriod = 9f * Mathf.Max(1f, paperScale * 0.75f);
+            // At least a texel wide, or a coarse raster (the framing preview's) would break the hatch up.
+            float hatchWidth = Mathf.Max(1.6f, sheetPerTexel);
             for (int py = 0; py < th; py++)
             {
                 float sy = frame.yMin + (py + 0.5f) * sheetPerTexel;
@@ -249,13 +251,13 @@ namespace SailwindVirtualCrew
                             case DepthChartShade.Aground:
                                 float d = (sx - sy) % hatchPeriod;
                                 if (d < 0f) d += hatchPeriod;
-                                index = (d < 1.6f ? RedHatch : Red) + band;
+                                index = (d < hatchWidth ? RedHatch : Red) + band;
                                 _busy[i] = 2;
                                 break;
                             case DepthChartShade.LikelyAground:
                                 // Its hatch runs square to the red's.
                                 float e = (sx + sy) % hatchPeriod;
-                                index = (e < 1.6f ? OchreHatch : Ochre) + band;
+                                index = (e < hatchWidth ? OchreHatch : Ochre) + band;
                                 _busy[i] = 2;
                                 break;
                             default: index = band; break;

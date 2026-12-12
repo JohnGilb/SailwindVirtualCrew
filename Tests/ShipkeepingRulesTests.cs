@@ -56,16 +56,46 @@ namespace SailwindVirtualCrew.Tests
         public void BailersByWaterLevel()
         {
             var m = new MaintenanceSettings(); // 15, 35, 66
-            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, m, out _), Is.EqualTo(0), "below the 5% a bail stops at");
-            Assert.That(MaintenanceRules.BailersWanted(0.10f, 4, m, out _), Is.EqualTo(0));
-            Assert.That(MaintenanceRules.BailersWanted(0.20f, 4, m, out _), Is.EqualTo(1));
-            Assert.That(MaintenanceRules.BailersWanted(0.40f, 4, m, out _), Is.EqualTo(2));
-            Assert.That(MaintenanceRules.BailersWanted(0.40f, 1, m, out _), Is.EqualTo(1), "two wanted, one aboard");
-            Assert.That(MaintenanceRules.BailersWanted(0.70f, 4, m, out bool wake), Is.EqualTo(4));
+            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, 0, m, out _), Is.EqualTo(0), "below the 5% a bail stops at");
+            Assert.That(MaintenanceRules.BailersWanted(0.10f, 4, 0, m, out _), Is.EqualTo(0));
+            Assert.That(MaintenanceRules.BailersWanted(0.20f, 4, 0, m, out _), Is.EqualTo(1));
+            Assert.That(MaintenanceRules.BailersWanted(0.40f, 4, 0, m, out _), Is.EqualTo(2));
+            Assert.That(MaintenanceRules.BailersWanted(0.40f, 1, 0, m, out _), Is.EqualTo(1), "two wanted, one aboard");
+            Assert.That(MaintenanceRules.BailersWanted(0.70f, 4, 0, m, out bool wake), Is.EqualTo(4));
             Assert.That(wake, Is.True, "all hands: sleeping deckhands are woken");
-            Assert.That(MaintenanceRules.BailersWanted(0.70f, 0, m, out _), Is.EqualTo(0));
+            Assert.That(MaintenanceRules.BailersWanted(0.70f, 0, 0, m, out _), Is.EqualTo(0));
             m.SetBailOneDeckhand(2f);
-            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, m, out _), Is.EqualTo(0), "thresholds under 5% act as 5%");
+            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, 0, m, out _), Is.EqualTo(0), "thresholds under 5% act as 5%");
+            Assert.That(MaintenanceRules.BailersWanted(0.051f, 4, 0, m, out _), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void PumpsBailBelowWhatHandsCan()
+        {
+            var m = new MaintenanceSettings(); // 15, 35, 66
+            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, 1, m, out _), Is.EqualTo(0), "under the threshold");
+            m.SetBailOneDeckhand(1f);
+            Assert.That(MaintenanceRules.BailersWanted(0.01f, 4, 1, m, out _), Is.EqualTo(1));
+            Assert.That(MaintenanceRules.BailersWanted(0.01f, 4, 0, m, out _), Is.EqualTo(0), "no pump");
+            Assert.That(MaintenanceRules.BailersWanted(0.01f, 0, 1, m, out _), Is.EqualTo(0), "nobody to pump");
+            m.SetBailAllDeckhands(1f);
+            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, 1, m, out bool wake), Is.EqualTo(1), "one pump, one deckhand");
+            Assert.That(wake, Is.False);
+            Assert.That(MaintenanceRules.BailersWanted(0.04f, 4, 2, m, out _), Is.EqualTo(2));
+            m.SetBailAllDeckhands(0f);
+            Assert.That(MaintenanceRules.BailersWanted(0.005f, 4, 1, m, out _), Is.EqualTo(0), "thresholds under 1% act as 1%");
+        }
+
+        [Test]
+        public void PumpStopsDryOrShortlyAfterNearlyDry()
+        {
+            float clock = 0f;
+            Assert.That(MaintenanceRules.PumpDone(0.02f, 10f, ref clock), Is.False);
+            Assert.That(clock, Is.EqualTo(0f), "the clock waits for nearly dry");
+            Assert.That(MaintenanceRules.PumpDone(0f, 0.1f, ref clock), Is.True, "dry");
+            Assert.That(MaintenanceRules.PumpDone(0.001f, 2f, ref clock), Is.False);
+            Assert.That(MaintenanceRules.PumpDone(0.002f, 1f, ref clock), Is.False, "a leak doesn't reset the clock");
+            Assert.That(MaintenanceRules.PumpDone(0.001f, 1f, ref clock), Is.True);
         }
 
         [Test]

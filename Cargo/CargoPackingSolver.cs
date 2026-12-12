@@ -27,9 +27,11 @@ namespace SailwindVirtualCrew
     /// Choosing among stable spots, for tidy-looking holds:
     ///  - Separate painted areas are filled bottom up: every spot on the lowest level (usually the hold) is used before
     ///    anything goes on the next one up (the deck). See CargoArea.GetLevel.
-    ///  - Poses come in tiers of preference, and a tier is only used once the ones before it have no stable spot
-    ///    anywhere: a barrel stands on end before it lies down; a box-like item lies flat (shortest side up) with its
-    ///    longest side along the ship before it is turned across, and flat before it is stood on a side or end.
+    ///  - Poses come in tiers of preference: a barrel stands on end before it lies down; a box-like item lies flat
+    ///    (shortest side up) with its longest side along the ship before it is turned across, and flat before it is stood
+    ///    on a side or end. A barrel only lies down once there is no spot to stand it anywhere (it could roll). A box-like
+    ///    item is also turned to use space wholly ahead of the best spot in the poses before, which nothing laid
+    ///    neatly could use: a narrow bow, the gap beside a stack. See CargoSpotSearch.
     ///  - The hold fills from bow to stern, or stern to bow when the Supercargo's Cargo Load Direction policy is aft to
     ///    fore (SupercargoSettings.LoadDirection): spots are grouped into bands along the ship by where the item's front
     ///    (its face towards the starting end) would be, and the band nearest the starting end wins. Within a band the
@@ -61,6 +63,9 @@ namespace SailwindVirtualCrew
         private const float LongSolveMilliseconds = 1000f;
         // Cargo bounds are shrunk by this much so neighbouring columns a crate only touches aren't counted as covered.
         private const float CargoBoundsInset = 0.02f;
+        // Cargo starting no further than this below a run's ceiling is standing on the deck above it, not in the run: the
+        // bounds of tilted cargo, or cargo on a sloping deck, dip a little below the deck's surface.
+        private const float DeckCargoDip = 0.15f;
         // The square inside a circle is this fraction of the circle's bounding square across (1 / sqrt 2).
         private const float RoundFootprintScale = 0.707f;
         // Deeper than this into structure or cargo counts as starting blocked; less is resting contact.
@@ -461,6 +466,20 @@ namespace SailwindVirtualCrew
             fillAxis = VirtualCrewManager.Instance != null
                 && VirtualCrewManager.Instance.Settings.Supercargo.LoadDirection == CargoLoadDirection.AftToFore
                 ? -bowAxis : bowAxis;
+            // Runs painted by an older version don't know where the deck above them is; find out, once.
+            var upgrade = CargoAreaPainter.UpgradeLegacyRuns(walkCol, area);
+            while (upgrade.MoveNext())
+            {
+                if (!SliceExpired)
+                    continue;
+                yield return null;
+                if (!item || !walkCol)
+                {
+                    job.Failure = "The item or the boat went away while planning.";
+                    yield break;
+                }
+            }
+
             bool shapeBackfaces = Physics.queriesHitBackfaces;
             Physics.queriesHitBackfaces = true;
             bool haveShape;
@@ -582,6 +601,7 @@ namespace SailwindVirtualCrew
                 // Physics, candidate by candidate.
                 float bestScore = float.MaxValue;
                 var best = default(Placement);
+                var search = new CargoSpotSearch(turnToFill: !probe.IsRound);
                 for (int i = 0; i < Candidates.Count; i++)
                 {
                     if (SliceExpired)
@@ -597,18 +617,23 @@ namespace SailwindVirtualCrew
                     }
 
                     var candidate = Candidates[i];
+                    var candidateProfile = probe.Profiles[candidate.PoseIndex];
+                    Vector2 candidateOrigin = CandidateOrigin(candidate);
                     if (HasPlacement)
                     {
-                        // A higher level, a later tier, or a spot that looks full are only for when nothing else was
-                        // found; candidates are sorted that way, then starting end first, so once they fall behind the best spot's
-                        // band nothing later can beat it.
-                        if (candidate.Level != best.Level || candidate.Tier != best.Tier || candidate.LikelyBlocked
-                            || candidate.Band < best.Band)
+                        // A higher level or a spot that looks full are only for when nothing else was found, and a later
+                        // tier only for space ahead of the best spot (see CargoSpotSearch).
+                        var step = search.Next(candidate.Level, candidate.Tier, candidate.LikelyBlocked, candidate.Band,
+                            BackFace(candidateProfile, candidateOrigin.x, candidateOrigin.y));
+                        if (step == CargoSpotSearch.Step.Stop)
                             break;
+                        if (step == CargoSpotSearch.Step.Skip)
+                            continue;
 
                         // Nothing can rest below its painted floor, so within the band a candidate whose floor is
                         // clearly higher than the best stable spot found can't beat it.
-                        if (candidate.FloorRest + probe.Profiles[candidate.PoseIndex].BaseY > best.RestBottomY + LevelBucket + 0.05f)
+                        if (candidate.Tier == best.Tier && candidate.Band == best.Band
+                            && candidate.FloorRest + probe.Profiles[candidate.PoseIndex].BaseY > best.RestBottomY + LevelBucket + 0.05f)
                             continue;
                     }
 
@@ -644,11 +669,14 @@ namespace SailwindVirtualCrew
                         + Mathf.Floor(placement.RestBottomY / LevelBucket) * 1000f
                         - placement.SideContacts * 10f
                         - placement.SupportHits;
-                    if (score < bestScore)
+                    // A later tier's spot is only tested where it lies ahead of the best one, so it always wins.
+                    if (!HasPlacement || placement.Tier != best.Tier || score < bestScore)
                     {
                         bestScore = score;
                         best = placement;
                         HasPlacement = true;
+                        search.Found(placement.Level, placement.Tier, placement.Band,
+                            FrontFace(candidateProfile, candidateOrigin.x, candidateOrigin.y));
                     }
                 }
 
@@ -1190,12 +1218,26 @@ namespace SailwindVirtualCrew
         // the end the stowing starts from: bow-most, or stern-most when loading aft to fore).
         private static int FillBand(PoseProfile profile, float x, float z)
         {
-            float front;
-            if (fillAxis.x > 0f) front = x + profile.MaxX;
-            else if (fillAxis.x < 0f) front = -(x + profile.MinX);
-            else if (fillAxis.z > 0f) front = z + profile.MaxZ;
-            else front = -(z + profile.MinZ);
-            return Mathf.FloorToInt(front / FillBandDepth);
+            return Mathf.FloorToInt(FrontFace(profile, x, z) / FillBandDepth);
+        }
+
+        // Where the face towards the starting end is, measured along the fill axis (so higher is nearer that end), for an
+        // item whose origin is at (x, z).
+        private static float FrontFace(PoseProfile profile, float x, float z)
+        {
+            if (fillAxis.x > 0f) return x + profile.MaxX;
+            if (fillAxis.x < 0f) return -(x + profile.MinX);
+            if (fillAxis.z > 0f) return z + profile.MaxZ;
+            return -(z + profile.MinZ);
+        }
+
+        // Where the opposite face is, measured the same way.
+        private static float BackFace(PoseProfile profile, float x, float z)
+        {
+            if (fillAxis.x > 0f) return x + profile.MinX;
+            if (fillAxis.x < 0f) return -(x + profile.MaxX);
+            if (fillAxis.z > 0f) return z + profile.MinZ;
+            return -(z + profile.MaxZ);
         }
 
         // The poses to try: three for an item round about one of its axes, six for a box-like one.
@@ -1650,7 +1692,7 @@ namespace SailwindVirtualCrew
                     float cargoFloor = chosen.FloorY;
                     if (CargoColumns.TryGetValue(CargoArea.Key(cx, cz), out var cargo))
                         foreach (var interval in cargo)
-                            if (interval.y > cargoFloor && interval.x < ceiling)
+                            if (interval.y > cargoFloor && interval.x < ceiling - DeckCargoDip)
                                 cargoFloor = interval.y;
 
                     floorRest = Mathf.Max(floorRest, chosen.FloorY - bottom);

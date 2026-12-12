@@ -19,7 +19,8 @@ namespace SailwindVirtualCrew
     /// <item>days-at-sea milestones (react.voyage_long);</item>
     /// <item>the pilot calling turns, reroutes and arrival (bark.helm.*);</item>
     /// <item>the sale session: goods sold at a port other than where they were bought, talked over when the ship leaves
-    /// or five minutes after the last sale (react.sale and each crewman's own payout in react.sale.reply).</item>
+    /// or five minutes after the last sale (react.sale, yelled for the Captain, and each crewman's own payout in
+    /// react.sale.reply); held for the crew to be free to talk.</item>
     /// </list>
     /// The pure parts (compass words, turns, latches, the session) are in core ShipDetectors.cs, unit tested.
     /// </summary>
@@ -67,7 +68,9 @@ namespace SailwindVirtualCrew
 
         internal static void Subscribe(EventBus events, List<IDisposable> into)
         {
-            into.Add(events.Subscribe<CargoSold>(e => CrewReactions.Queue(() => OnSold(e), "OnSold")));
+            // Not through CrewReactions.Queue, which drops what comes up while the Captain is busy: goods are sold with the
+            // trade screen open, so every sale made there would be lost. This only adds up; the talk waits (CloseSale).
+            into.Add(events.Subscribe<CargoSold>(OnSold));
             into.Add(events.Subscribe<AutopilotOrderChanged>(e => CrewReactions.Queue(() => OnOrder(e), "OnOrder")));
             into.Add(events.Subscribe<AutopilotRerouted>(e => CrewReactions.Queue(() => OnRerouted(e), "OnRerouted")));
             into.Add(events.Subscribe<AutopilotArrived>(e => CrewReactions.Queue(() => OnArrived(e), "OnArrived")));
@@ -87,10 +90,10 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Debug(Phase, "Sale session at " + e.SoldAt + ": " + _sale.Current.Sales + " sales, profit " + _sale.Current.Profit);
         }
 
-        /// <summary>Harness: a tracked sale, as the payroll would report it. Returns the session afterwards.</summary>
+        /// <summary>Harness: a tracked sale, published as the payroll reports it. Returns the session afterwards.</summary>
         internal static string SimulateSale(string boughtAt, string soldAt, int profit, int currency)
         {
-            OnSold(new CargoSold { InstanceId = -1, Profit = profit, Currency = currency, BoughtAt = boughtAt, SoldAt = soldAt });
+            CrewRuntime.Publish(new CargoSold { InstanceId = -1, Profit = profit, Currency = currency, BoughtAt = boughtAt, SoldAt = soldAt });
             return _sale.IsOpen ? _sale.Current.Port + ": " + _sale.Current.Sales + " sales, profit " + _sale.Current.Profit : "none";
         }
 
@@ -106,12 +109,17 @@ namespace SailwindVirtualCrew
                 .Set("profit", Money(s.Profit, s.Currency))
                 .Set("profit_band", s.ProfitBand);
             if (!string.IsNullOrEmpty(s.Port)) situation.Set("port", s.Port);
-            CrewReactions.Fire("react.sale", situation, cooldownSeconds: 0, facts: c =>
+            // The total is yelled for the Captain wherever they are (often still ashore); the crew's own shares are talk.
+            CrewReactions.SayOrHold(SaleKey, () => CrewReactions.TryFire(SaleKey, situation, facts: c =>
             {
                 s.Payouts.TryGetValue(c.Id, out int payout);
                 return new LineContext().Set("payout", Money(payout, s.Currency)).Set("payout_band", s.PayoutBand(c.Id));
-            });
+            }, loud: true, loudReplies: false), SaleHoldHours);
         }
+
+        private const string SaleKey = "react.sale";
+        // Game hours the total waits for the crew to be free: a day, so it outlasts the Captain's night's sleep.
+        internal const double SaleHoldHours = 24;
 
         /// <summary>"57 Crowns", "1 Lion": an amount in a currency's coin.</summary>
         internal static string Money(int amount, int currency)

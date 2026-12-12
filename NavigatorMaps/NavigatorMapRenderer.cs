@@ -147,8 +147,9 @@ namespace SailwindVirtualCrew
         // The face being drawn, in pixels: wider than tall by NavigatorMapRules.Aspect (an older square texture: as it is).
         private static float _w, _h;
 
-        /// <summary>Draws <paramref name="map"/> into <paramref name="target"/>; <paramref name="reveal"/> (0..1) of its islands, fixes and reckoning.</summary>
-        internal static void Draw(NavigatorMapSaveData map, RenderTexture target, float reveal)
+        /// <summary>Draws <paramref name="map"/> into <paramref name="target"/>; <paramref name="reveal"/> (0..1) of its islands, fixes and reckoning.
+        /// A depth chart's raster is at most <paramref name="rasterWidth"/> texels wide (0: as fine as the sheet); all else is unchanged by it.</summary>
+        internal static void Draw(NavigatorMapSaveData map, RenderTexture target, float reveal, int rasterWidth = 0)
         {
             if (map == null || !target)
                 return;
@@ -174,7 +175,7 @@ namespace SailwindVirtualCrew
                 // all; the paper and frame are shared.
                 if (NavigatorMapRules.IsDepthChart(map))
                 {
-                    IslandDepthChartRenderer.DrawBody(map, _w, _h, paperSeed, texts);
+                    IslandDepthChartRenderer.DrawBody(map, _w, _h, paperSeed, texts, rasterWidth);
                     DrawBorder();
                     DrawTexts(texts);
                     OpaqueAlpha();

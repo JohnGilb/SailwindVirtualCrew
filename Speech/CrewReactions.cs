@@ -110,6 +110,18 @@ namespace SailwindVirtualCrew
             _important.Add(key, stillTrue, say, GameHours, holdHours);
         }
 
+        /// <summary>
+        /// Says a line at once if the crew may talk, ahead of anything else this tick; if they may not, or nobody is free,
+        /// holds it as <see cref="QueueImportant"/> does.
+        /// </summary>
+        internal static void SayOrHold(string key, Func<bool> say, double holdHours = PendingLines.DefaultHoldHours)
+        {
+            if (Reactions && CrewSpeech.Enabled && !ChatterSystem.PlayerBusy && say())
+                _important.Remove(key);
+            else
+                QueueImportant(key, null, say, holdHours);
+        }
+
         /// <summary>Drops a held important line (its moment passed some other way).</summary>
         internal static void CancelImportant(string key) => _important.Remove(key);
 
@@ -364,22 +376,23 @@ namespace SailwindVirtualCrew
         /// reply after its pause once the one before has finished. Returns what was planned, for logs and the harness.
         /// <paramref name="who"/> limits who takes part (crew on the lowest deck); <paramref name="facts"/> adds facts
         /// about each crewman for this event only (their payout). <paramref name="loud"/>: every line is yelled for the Captain
-        /// (heard and shown wherever the Captain is), as the lookout's report from the command wheel is.
+        /// (heard and shown wherever the Captain is), as the lookout's report from the command wheel is; with
+        /// <paramref name="loudReplies"/> false, only the opener's is.
         /// </summary>
         internal static string Fire(string eventKey, LineContext situation, Crewman opener = null, string exclude = null, float cooldownSeconds = 0,
-            Func<Crewman, bool> who = null, Func<Crewman, LineContext> facts = null, bool loud = false) =>
-            Fire(eventKey, situation, out _, opener, exclude, cooldownSeconds, who, facts, loud);
+            Func<Crewman, bool> who = null, Func<Crewman, LineContext> facts = null, bool loud = false, bool loudReplies = true) =>
+            Fire(eventKey, situation, out _, opener, exclude, cooldownSeconds, who, facts, loud, loudReplies);
 
-        /// <summary><see cref="Fire(string, LineContext, Crewman, string, float, Func{Crewman, bool}, Func{Crewman, LineContext}, bool)"/>, returning whether anyone spoke (for <see cref="QueueImportant"/>).</summary>
+        /// <summary><see cref="Fire(string, LineContext, Crewman, string, float, Func{Crewman, bool}, Func{Crewman, LineContext}, bool, bool)"/>, returning whether anyone spoke (for <see cref="QueueImportant"/>).</summary>
         internal static bool TryFire(string eventKey, LineContext situation, Crewman opener = null, string exclude = null, float cooldownSeconds = 0,
-            Func<Crewman, bool> who = null, Func<Crewman, LineContext> facts = null, bool loud = false)
+            Func<Crewman, bool> who = null, Func<Crewman, LineContext> facts = null, bool loud = false, bool loudReplies = true)
         {
-            Fire(eventKey, situation, out bool spoke, opener, exclude, cooldownSeconds, who, facts, loud);
+            Fire(eventKey, situation, out bool spoke, opener, exclude, cooldownSeconds, who, facts, loud, loudReplies);
             return spoke;
         }
 
         private static string Fire(string eventKey, LineContext situation, out bool spoke, Crewman opener, string exclude, float cooldownSeconds,
-            Func<Crewman, bool> who, Func<Crewman, LineContext> facts, bool loud)
+            Func<Crewman, bool> who, Func<Crewman, LineContext> facts, bool loud, bool loudReplies)
         {
             spoke = false;
             float now = PlayClock.Now;
@@ -411,7 +424,7 @@ namespace SailwindVirtualCrew
             var said = new List<string>();
             foreach (var t in turns)
             {
-                at = ChatterSystem.SayParts(t.Crew, t.Line.Parts, t.Key, at + (float)t.Pause, loud);
+                at = ChatterSystem.SayParts(t.Crew, t.Line.Parts, t.Key, at + (float)t.Pause, loud && (loudReplies || t.Key == eventKey));
                 said.Add(t.ToString());
             }
             CrewDebugLog.Debug(Phase, eventKey + ": " + string.Join(" | ", said.ToArray()));

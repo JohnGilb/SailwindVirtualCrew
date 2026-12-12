@@ -8,7 +8,7 @@ namespace SailwindVirtualCrew.Core
     {
         /// <summary>One sheet (gaff, lateen, spanker): Hard to Let Fly.</summary>
         SingleSheet,
-        /// <summary>Port and starboard sheets, no Ahead (jibs, staysails).</summary>
+        /// <summary>Port and starboard sheets, no Ahead (jibs, staysails); Trim and Let Fly either side of the top.</summary>
         Jib,
         /// <summary>Port and starboard sheets with Ahead at the bottom.</summary>
         Square,
@@ -44,6 +44,8 @@ namespace SailwindVirtualCrew.Core
         Halyard,
         SimpleSheet,
         DualSheet,
+        /// <summary>A deckhand reads the wind and trims the jib's sheets (the crew window's Trim).</summary>
+        JibTrim,
         /// <summary>Breathing Lateens yard pitch: 0 peak lowered (horizontal), 1 peak raised (vertical).</summary>
         LateenPitch,
         /// <summary>Breathing Lateens sheet ease: 0 sheeted flat, 1 fully eased (scooped).</summary>
@@ -239,6 +241,13 @@ namespace SailwindVirtualCrew.Core
 
             // Starboard runs clockwise from the top (Full, 3/4, 1/2, 1/4); port mirrors it counter-clockwise, so
             // in clockwise order port comes 1/4, 1/2, 3/4, Full. A square sail puts Ahead between them at the bottom.
+            // A jib puts Trim to the right of the top slice and Let Fly to its left, which keeps the sides mirrored.
+            if (kind == WheelSailKind.Jib)
+                list.Add(new WheelOption
+                {
+                    Id = "trim", Top = "TRIM", Sub = "SAIL", Order = "Trim", Short = "Trim",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.JibTrim,
+                });
             for (int step = 4; step >= 1; step--)
                 list.Add(Dual(kind, starboard: true, step));
             if (kind == WheelSailKind.Square)
@@ -249,6 +258,12 @@ namespace SailwindVirtualCrew.Core
                 });
             for (int step = 1; step <= 4; step++)
                 list.Add(Dual(kind, starboard: false, step));
+            if (kind == WheelSailKind.Jib)
+                list.Add(new WheelOption
+                {
+                    Id = "fly", Top = "LET", Sub = "FLY", Order = "Let fly", Short = "Let Fly", Rim = WheelRim.Shade, Shade = 1f,
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.DualSheet, Target = 1f, StarboardTarget = 1f,
+                });
             return list;
         }
 

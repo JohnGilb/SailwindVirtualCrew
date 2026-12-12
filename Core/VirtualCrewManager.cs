@@ -4128,9 +4128,12 @@ namespace SailwindVirtualCrew
                 return;
 
             float waterLevel = damage.waterLevel;
-            // How many bail is the core's (step 6: MaintenanceRules). A bail stops at 5%; ordering one below that
-            // finished at once and was re-ordered every tick (seen in the trace, step 4), so under 5% nobody bails.
-            int targetRequests = MaintenanceRules.BailersWanted(waterLevel, Crew.Count(IsDeckhandCapable),
+            // How many bail is the core's (step 6: MaintenanceRules). A bail by hand stops at 5%; ordering one below
+            // that finished at once and was re-ordered every tick (seen in the trace, step 4), so from 5% down only
+            // the bilge pumps are worked.
+            bool pumpsOnly = waterLevel <= MaintenanceRules.BailDoneLevel;
+            int pumps = pumpsOnly && waterLevel > 0f ? BailTask.UsablePumps(damage).Count : 0;
+            int targetRequests = MaintenanceRules.BailersWanted(waterLevel, Crew.Count(IsDeckhandCapable), pumps,
                 Settings.Maintenance, out bool wakeSleepers);
             if (wakeSleepers)
                 WakeSleepingDeckhands();
@@ -4140,7 +4143,7 @@ namespace SailwindVirtualCrew
 
             if (Tasks == null)
                 return;
-            int currentRequests = Tasks.OfType<BailTask>().Count();
+            int currentRequests = Tasks.OfType<BailTask>().Count(b => !pumpsOnly || b.UsesPump);
             if (currentRequests >= targetRequests)
                 return;
 

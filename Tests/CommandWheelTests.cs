@@ -11,10 +11,10 @@ namespace SailwindVirtualCrew.Tests
         private static string[] Ids(System.Collections.Generic.IEnumerable<WheelOption> options) => options.Select(o => o.Id).ToArray();
 
         [Test]
-        public void JibWheelPutsReefOnTopStarboardClockwiseAndPortCounterClockwise()
+        public void JibWheelPutsReefOnTopBetweenLetFlyAndTrimWithTheSidesMirrored()
         {
             var ids = Ids(CommandWheel.SailOptions(WheelSailKind.Jib, 1f));
-            Assert.That(ids, Is.EqualTo(new[] { "reef", "s4", "s3", "s2", "s1", "p1", "p2", "p3", "p4" }));
+            Assert.That(ids, Is.EqualTo(new[] { "reef", "trim", "s4", "s3", "s2", "s1", "p1", "p2", "p3", "p4", "fly" }));
         }
 
         [Test]
@@ -54,6 +54,8 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((options["p1"].Target, options["p1"].StarboardTarget), Is.EqualTo((0.75f, 1f)));
             Assert.That((options["s4"].Target, options["s4"].StarboardTarget), Is.EqualTo((1f, 0f)));
             Assert.That((options["s3"].Target, options["s3"].StarboardTarget), Is.EqualTo((1f, 0.25f)));
+            Assert.That((options["fly"].Target, options["fly"].StarboardTarget), Is.EqualTo((1f, 1f)));
+            Assert.That(options["trim"].Action, Is.EqualTo(WheelAction.JibTrim));
         }
 
         [Test]
@@ -238,6 +240,7 @@ namespace SailwindVirtualCrew.Tests
             var jib = CommandWheel.SailOptions(WheelSailKind.Jib, 1f);
             Assert.That(CommandWheel.CurrentOptionId(jib, 0.27f, 0.99f), Is.EqualTo("p3"));
             Assert.That(CommandWheel.CurrentOptionId(jib, 0.4f, 0.99f), Is.Null, "between 3/4 and 1/2: nothing");
+            Assert.That(CommandWheel.CurrentOptionId(jib, 1f, 0.98f), Is.EqualTo("fly"));
             var single = CommandWheel.SailOptions(WheelSailKind.SingleSheet, 1f);
             Assert.That(CommandWheel.CurrentOptionId(single, 0.02f, 0f), Is.EqualTo("hard"));
         }

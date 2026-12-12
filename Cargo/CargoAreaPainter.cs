@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
@@ -575,6 +576,68 @@ namespace SailwindVirtualCrew
 
             Rejected[key] = new RejectedMark { Ix = current.Ix, Iz = current.Iz, Dir = dir, Y = current.Run.FloorY, Reason = reason };
             RejectedVersion++;
+        }
+
+        /// <summary>
+        /// Probes the painted columns whose tops are legacy caps (see <see cref="CargoArea.Run.LegacyCap"/>) again, so they
+        /// end at the real structure above, as if repainted. Until then such a run reaches the full stack height, through
+        /// any deck in between, and cargo standing on that deck looks like cargo filling the run. Runs where nothing
+        /// matching is found now are left as they are. One run per step, so the caller can spread the work over frames.
+        /// </summary>
+        internal static IEnumerator UpgradeLegacyRuns(Transform walkCol, CargoArea area)
+        {
+            var legacy = new List<CargoArea.PaintedRun>();
+            foreach (var painted in area.EnumerateRuns())
+                if (painted.Run.LegacyCap)
+                    legacy.Add(painted);
+            if (legacy.Count == 0)
+                yield break;
+
+            int upgraded = 0;
+            foreach (var painted in legacy)
+            {
+                if (!walkCol)
+                    yield break;
+                if (TryUpgradeRun(walkCol, area, painted))
+                    upgraded++;
+                yield return null;
+            }
+
+            if (upgraded > 0)
+                CrewDebugLog.Debug(Phase, "Found the real tops of " + upgraded + " of " + legacy.Count + " runs painted by an older version.");
+        }
+
+        private static bool TryUpgradeRun(Transform walkCol, CargoArea area, CargoArea.PaintedRun painted)
+        {
+            EnsureBoatColliders(walkCol);
+            var stored = painted.Run;
+            bool previousBackfaces = Physics.queriesHitBackfaces;
+            Physics.queriesHitBackfaces = true;
+            try
+            {
+                bool found = false;
+                var best = default(CargoArea.Run);
+                int bandLo = Mathf.FloorToInt((stored.FloorY - BandBelow) / VoxelSize);
+                foreach (var candidate in GetColumnRuns(walkCol, painted.Ix, painted.Iz, bandLo, ProbeBandHi(stored.FloorY)))
+                {
+                    var run = candidate.Run;
+                    if (!candidate.Supported || run.Height < MinHeadroom || !CargoArea.AreConnected(run, stored))
+                        continue;
+                    if (found && Mathf.Abs(run.FloorY - stored.FloorY) >= Mathf.Abs(best.FloorY - stored.FloorY))
+                        continue;
+
+                    best = run;
+                    found = true;
+                }
+
+                if (found)
+                    area.AddRun(painted.Ix, painted.Iz, best);
+                return found;
+            }
+            finally
+            {
+                Physics.queriesHitBackfaces = previousBackfaces;
+            }
         }
 
         private static void Accept(CargoArea area, int ix, int iz, CargoArea.Run run)

@@ -101,11 +101,16 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(6f);
             TaskKit.Internal("ChatterSystem", "ResetGate");
             s.Equal("none", TaskKit.Internal("ShipWatch", "SimulateSale", "Neverdin", "Neverdin", 50, 2) as string, "sold where bought: no session");
+            // With the trade screen open, as real sales are: the crew may not talk, but the sales must count.
+            EconomyUI.instance.uiActive = true;
             TaskKit.Internal("ShipWatch", "SimulateSale", "Gold Rock City", "Neverdin", 120, 2);
             string session = TaskKit.Internal("ShipWatch", "SimulateSale", "Gold Rock City", "Neverdin", 40, 2) as string;
             s.Equal("Neverdin: 2 sales, profit 160", session, "two sales add up");
             mark = s.TraceMark();
             TaskKit.Internal("ShipWatch", "OnDeparting");
+            yield return s.Seconds(2f);
+            s.Check(!Spoke(s, mark, "react.sale").Any(), "the total is held while the trade screen is open");
+            EconomyUI.instance.uiActive = false;
             yield return s.WaitUntil(() => Spoke(s, mark, "react.sale").Any(), 5f, "the profit is announced");
             var sale = Spoke(s, mark, "react.sale").FirstOrDefault();
             if (sale != null)

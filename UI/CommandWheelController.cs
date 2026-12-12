@@ -570,6 +570,10 @@ namespace SailwindVirtualCrew.UI
                             if (sail is DualSheetSail dual)
                                 AddDualSheetWork(mgr, dual, option);
                             break;
+                        case WheelAction.JibTrim:
+                            if (sail is DualSheetSail jib)
+                                mgr.AddJibTrimRequest(new JibTrimTask(jib));
+                            break;
                         case WheelAction.LateenDip:
                             if (sail is SimpleSail dipped && sail.getHalyardWinch() != null)
                                 mgr.AddLateenDipRequest(new LateenDipTask(dipped));

@@ -90,8 +90,17 @@ namespace SailwindVirtualCrew.Core
     /// </summary>
     public static class MaintenanceRules
     {
-        /// <summary>A bail stops at 5%; ordering one below that would finish at once.</summary>
+        /// <summary>A bail by hand stops at 5%; ordering one below that would finish at once.</summary>
         public const float BailDoneLevel = 0.05f;
+        /// <summary>Lowest water level (percent) bailing can start at: by hand, and with a usable bilge pump.</summary>
+        public const float MinBailPercentByHand = BailDoneLevel * 100f;
+        public const float MinBailPercentWithPump = 1f;
+        /// <summary>
+        /// A pump that can't quite draw the bilge dry (water still coming in) stops this long after it first gets
+        /// the water down to <see cref="PumpNearlyDryLevel"/>.
+        /// </summary>
+        public const float PumpNearlyDryLevel = 0.001f;
+        public const float PumpNearlyDrySeconds = 4f;
         public const float MugUnits = 3f;
         public const float BucketUnits = 10f;
         public const float LanternScanIntervalSeconds = 30f;
@@ -101,12 +110,23 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// Deckhands wanted bailing at a water level (0-1): all of them at the "all" threshold (and sleeping
         /// deckhands are woken), two (or the one there is) at the "two" threshold, one at the "one" threshold.
+        /// At 5% and under only the usable bilge pumps can take up the water: no more deckhands than
+        /// <paramref name="pumps"/>, nobody is woken for it, and thresholds under 1% act as 1%.
         /// </summary>
-        public static int BailersWanted(float waterLevel, int deckhands, MaintenanceSettings settings, out bool wakeSleepers)
+        public static int BailersWanted(float waterLevel, int deckhands, int pumps, MaintenanceSettings settings, out bool wakeSleepers)
         {
             wakeSleepers = false;
-            if (waterLevel <= BailDoneLevel || deckhands <= 0)
+            if (deckhands <= 0)
                 return 0;
+            if (waterLevel <= BailDoneLevel)
+            {
+                if (pumps <= 0 || waterLevel < MinBailPercentWithPump / 100f)
+                    return 0;
+                int wanted = waterLevel >= settings.BailAllDeckhandsPercent / 100f ? deckhands
+                    : waterLevel >= settings.BailTwoDeckhandsPercent / 100f ? 2
+                    : waterLevel >= settings.BailOneDeckhandPercent / 100f ? 1 : 0;
+                return Math.Min(wanted, Math.Min(deckhands, pumps));
+            }
             if (waterLevel >= settings.BailAllDeckhandsPercent / 100f)
             {
                 wakeSleepers = true;
@@ -117,6 +137,20 @@ namespace SailwindVirtualCrew.Core
             if (waterLevel >= settings.BailOneDeckhandPercent / 100f)
                 return 1;
             return 0;
+        }
+
+        /// <summary>
+        /// Whether a pump is done after a frame's pumping: the bilge is dry, or it has been pumped for
+        /// <see cref="PumpNearlyDrySeconds"/> since it was first nearly dry. <paramref name="nearlyDryFor"/> is the
+        /// caller's clock, 0 when the pumping starts; a little water coming back in doesn't reset it.
+        /// </summary>
+        public static bool PumpDone(float waterLevel, float dtSeconds, ref float nearlyDryFor)
+        {
+            if (waterLevel <= 0f)
+                return true;
+            if (nearlyDryFor > 0f || waterLevel <= PumpNearlyDryLevel)
+                nearlyDryFor += dtSeconds;
+            return nearlyDryFor >= PumpNearlyDrySeconds;
         }
 
         /// <summary>A bucket while one is free for the next bailer, else a mug.</summary>

@@ -538,6 +538,20 @@ namespace SailwindVirtualCrew.UI
             }
         }
 
+        /// <summary>The lowest value the slider goes to; raising it past the value moves the knob without reporting a change.</summary>
+        public float Min
+        {
+            get => _slider.minValue;
+            set
+            {
+                if (Mathf.Approximately(_slider.minValue, value))
+                    return;
+                _setting = true;
+                _slider.minValue = value;
+                _setting = false;
+            }
+        }
+
         public bool Interactable
         {
             get => _slider.interactable;

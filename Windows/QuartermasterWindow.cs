@@ -31,6 +31,10 @@ namespace SailwindVirtualCrew
         // Finding the trader is a search, but a quick one.
         private const float ResupplyCheckSeconds = 1f;
         private float _nextResupplyCheck;
+        // So is looking the ship over for bilge pumps.
+        private const float PumpCheckSeconds = 1f;
+        private float _nextPumpCheck;
+        private bool _hasPump;
 
         private KitLabel _suppliesOf, _days, _barrels, _light, _stores, _crates;
         private KitToggle _automatic;
@@ -62,6 +66,7 @@ namespace SailwindVirtualCrew
             _crates = body.Label("");
             _nextSurvey = 0f;
             _nextResupplyCheck = 0f;
+            _nextPumpCheck = 0f;
             BuildPolicies(body);
 
             body.Space(4);
@@ -274,16 +279,26 @@ namespace SailwindVirtualCrew
                 : $"{dirtyLevel * 100f:F0}%";
             _dirty.Set($"Dirty: {dirtyStr}");
 
-            _bail.Interactable = bd != null && waterLevel > 0.05f;
+            if (Time.unscaledTime >= _nextPumpCheck)
+            {
+                _nextPumpCheck = Time.unscaledTime + PumpCheckSeconds;
+                _hasPump = BailTask.UsablePumps(bd).Count > 0;
+            }
+            // By hand the crew can't take up the last 5%; a bilge pump draws it dry.
+            _bail.Interactable = bd != null
+                && waterLevel > (_hasPump ? MaintenanceRules.PumpNearlyDryLevel : MaintenanceRules.BailDoneLevel);
 
             int swabQueued = manager.ActiveSwabDecksRequestCount;
             int swabCapacity = manager.SwabDecksRequestCapacity;
             _swab.Set($"Swab Decks ({swabQueued}/{swabCapacity})");
             _swab.Interactable = cleanable != null && dirtyLevel >= 0.01f && swabQueued < swabCapacity;
 
-            _start.Value = manager.MaintenanceBailOneDeckhandThresholdPercent;
-            _two.Value = manager.MaintenanceBailTwoDeckhandsThresholdPercent;
-            _all.Value = manager.MaintenanceBailAllDeckhandsThresholdPercent;
+            // A setting below what this ship can do is kept (for a ship with a pump) and shown as the lowest it can.
+            float lowest = _hasPump ? MaintenanceRules.MinBailPercentWithPump : MaintenanceRules.MinBailPercentByHand;
+            _start.Min = _two.Min = _all.Min = lowest;
+            _start.Value = Mathf.Max(lowest, manager.MaintenanceBailOneDeckhandThresholdPercent);
+            _two.Value = Mathf.Max(lowest, manager.MaintenanceBailTwoDeckhandsThresholdPercent);
+            _all.Value = Mathf.Max(lowest, manager.MaintenanceBailAllDeckhandsThresholdPercent);
 
             bool auto = manager.MaintenanceLanternAutoEnabled;
             _autoLanterns.Value = auto;

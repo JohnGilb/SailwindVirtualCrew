@@ -543,25 +543,34 @@ namespace SailwindVirtualCrew
             _gridZ0 = survey.Z0;
             _gridX1 = survey.X0 + (survey.Nx - 1) * survey.Cell;
             _gridZ1 = survey.Z0 + (survey.Nz - 1) * survey.Cell;
-            _fitHeight = DepthChartRules.FitFrameHeight(_gridX1 - _gridX0, _gridZ1 - _gridZ0, PreviewFrameAspect);
             var d = _draft.depth;
-            if (d.frameHeight <= 0f)
+            bool framed = d.frameHeight > 0f;
+            // Back here with other paper: the frame's shape differs a little, and the whole island stays the whole island.
+            bool whole = !framed || d.frameHeight >= _fitHeight * 0.999f;
+            _fitHeight = DepthChartRules.FitFrameHeight(_gridX1 - _gridX0, _gridZ1 - _gridZ0, PreviewFrameAspect);
+            if (!framed)
             {
                 d.frameX = (_gridX0 + _gridX1) * 0.5f;
                 d.frameZ = (_gridZ0 + _gridZ1) * 0.5f;
-                d.frameHeight = _fitHeight;
             }
+            d.frameHeight = whole ? _fitHeight : DepthChartRules.ClampFrameHeight(d.frameHeight, _fitHeight);
             _stage = Stage.Framing;
             _previewDirty = true;
             Changed();
             Say(_navigator, "nav.map.ask.depthframe", _depthCtx);
         }
 
+        // The preview is drawn at the chosen paper's own size and shrunk onto the screen: the lettering, key and margins
+        // are fixed sizes on the sheet, so at any other size they'd not be as the finished chart has them.
+        private float PreviewPaperScale => NavigatorMapRules.PaperScale(_draft.settings.paper);
+        private int PreviewHeight => NavigatorMapItem.SheetHeight(PreviewPaperScale);
+        // A depth chart's raster is worked out texel by texel: kept coarse here, so dragging stays smooth on any paper.
+        private const int PreviewRasterWidth = 1024;
+
         // The preview's frame inside its margins, wide to high, and its height's share of the preview.
-        private const float PreviewHeight = 768f;
-        private static float PreviewFrameAspect =>
+        private float PreviewFrameAspect =>
             (PreviewHeight * NavigatorMapRules.Aspect - 2f * NavigatorMapRenderer.Margin) / (PreviewHeight - 2f * NavigatorMapRenderer.Margin);
-        private static float PreviewFrameShare => (PreviewHeight - 2f * NavigatorMapRenderer.Margin) / PreviewHeight;
+        private float PreviewFrameShare => (PreviewHeight - 2f * NavigatorMapRenderer.Margin) / PreviewHeight;
 
         private void ZoomDepth(float wheel)
         {
@@ -670,10 +679,15 @@ namespace SailwindVirtualCrew
 
         private void RenderPreview()
         {
-            if (!_preview || !_preview.IsCreated())
+            int height = PreviewHeight, width = NavigatorMapItem.SheetWidth(PreviewPaperScale);
+            if (!_preview || !_preview.IsCreated() || _preview.width != width || _preview.height != height)
             {
                 if (_preview) { _preview.Release(); Destroy(_preview); }
-                _preview = new RenderTexture(Mathf.RoundToInt(PreviewHeight * NavigatorMapRules.Aspect), (int)PreviewHeight, 0, RenderTextureFormat.ARGB32) { name = "VC_NavigatorMapPreview", filterMode = FilterMode.Bilinear };
+                _preview = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
+                {
+                    name = "VC_NavigatorMapPreview", useMipMap = true, autoGenerateMips = true,
+                    filterMode = FilterMode.Trilinear, mipMapBias = -0.5f, wrapMode = TextureWrapMode.Clamp,
+                };
                 _preview.Create();
             }
             var service = NavigatorMapService.Instance;
@@ -692,7 +706,7 @@ namespace SailwindVirtualCrew
                         hullOutline = d.hullOutline, frameX = d.frameX, frameZ = d.frameZ, frameHeight = d.frameHeight,
                     },
                 };
-                NavigatorMapRenderer.Draw(depthDraw, _preview, 1f);
+                NavigatorMapRenderer.Draw(depthDraw, _preview, 1f, PreviewRasterWidth);
                 _previewDirty = false;
                 // The raster is redrawn for each frame: a little slower than a sea chart's.
                 _previewAt = Time.unscaledTime + 0.12f;
