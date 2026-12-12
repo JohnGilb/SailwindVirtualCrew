@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SailwindVirtualCrew.Core
+{
+    using SailwindVirtualCrew;
+
+    /// <summary>
+    /// The navigator's board book (docs/ScrambledSeasCharting.md 5.1): one entry per origin and destination port,
+    /// replaced when copied again. Pure code, no Unity.
+    /// </summary>
+    public sealed class BoardLedger
+    {
+        /// <summary>Metres in a degree of latitude, and chart miles in a degree (game units).</summary>
+        public const double MetresPerDegree = 9000, ChartMilesPerDegree = 140;
+
+        public const string LookoutSource = "Lookout";
+        /// <summary>An island reached by dead reckoning from another (docs/DeadReckoning.md 6): a distance and a bearing.</summary>
+        public const string ReckoningSource = "Reckoning";
+
+        private readonly Dictionary<string, BoardSightingSaveData> _entries = new Dictionary<string, BoardSightingSaveData>();
+
+        /// <summary>Changes whenever an entry is added or replaced.</summary>
+        public int Revision { get; private set; }
+
+        public IEnumerable<BoardSightingSaveData> Entries => _entries.Values;
+        public int Count => _entries.Count;
+        /// <summary>Entries the crew made themselves (lookout bearings, reckoning), which stand without Scrambled Seas.</summary>
+        public int LookoutCount { get; private set; }
+
+        public static bool IsLookout(BoardSightingSaveData e) => e != null && e.source == LookoutSource;
+
+        public static bool IsReckoning(BoardSightingSaveData e) => e != null && e.source == ReckoningSource;
+
+        /// <summary>The crew's own entries: keyed by island (either end may have no port), and used with or without Scrambled Seas.</summary>
+        public static bool IsOwn(BoardSightingSaveData e) => IsLookout(e) || IsReckoning(e);
+
+        /// <summary>
+        /// One entry per origin and destination: ports for board entries, islands for lookout bearings (kept apart from
+        /// a board's entry for the same pair, since both hold).
+        /// </summary>
+        private static string Key(BoardSightingSaveData e) => IsLookout(e)
+            ? "L|" + e.originIsland + "|" + e.destinationIsland
+            : IsReckoning(e) ? "R|" + e.originIsland + "|" + e.destinationIsland
+            : "P|" + e.originPort + "|" + e.destinationPort;
+
+        private static bool Valid(BoardSightingSaveData e) => e != null && (IsOwn(e)
+            ? !string.IsNullOrEmpty(e.originIsland) && !string.IsNullOrEmpty(e.destinationIsland) && e.originIsland != e.destinationIsland
+            : e.originPort != e.destinationPort);
+
+        public void Record(BoardSightingSaveData e)
+        {
+            if (!Valid(e)) return;
+            _entries[Key(e)] = e;
+            Recount();
+        }
+
+        /// <summary>The entry already held for the same origin and destination as <paramref name="e"/>, or null.</summary>
+        public BoardSightingSaveData Find(BoardSightingSaveData e) =>
+            Valid(e) && _entries.TryGetValue(Key(e), out var found) ? found : null;
+
+        private void Recount()
+        {
+            LookoutCount = _entries.Values.Count(IsOwn);
+            Revision++;
+        }
+
+        /// <summary>The day the origin's board was last copied by the navigator, or null.</summary>
+        public int? LastCopied(int originPort)
+        {
+            int? best = null;
+            foreach (var e in _entries.Values)
+                if (e.originPort == originPort && e.source == "Board" && (best == null || e.day > best)) best = e.day;
+            return best;
+        }
+
+        public List<BoardSightingSaveData> Snapshot() => _entries.Values.ToList();
+
+        public void Restore(IEnumerable<BoardSightingSaveData> saved)
+        {
+            _entries.Clear();
+            if (saved != null)
+                foreach (var e in saved) if (Valid(e)) _entries[Key(e)] = e;
+            Recount();
+        }
+
+        public void Clear()
+        {
+            _entries.Clear();
+            Recount();
+        }
+
+        /// <summary>The island key of an entry's origin: its own (lookout bearings), else the port's from <paramref name="keyOf"/>.</summary>
+        public static string FromKey(BoardSightingSaveData e, Func<int, string> keyOf) =>
+            !string.IsNullOrEmpty(e.originIsland) ? e.originIsland : keyOf(e.originPort);
+
+        public static string ToKey(BoardSightingSaveData e, Func<int, string> keyOf) =>
+            !string.IsNullOrEmpty(e.destinationIsland) ? e.destinationIsland : keyOf(e.destinationPort);
+
+        /// <summary>A displayed mile in chart miles (140 to a degree).</summary>
+        public static double ChartMiles(BoardSightingSaveData e) =>
+            e.miles * (e.metresPerMile > 0 ? e.metresPerMile : MetresPerDegree / ChartMilesPerDegree) / (MetresPerDegree / ChartMilesPerDegree);
+
+        /// <summary>
+        /// The ports' constraints for the solver: distances (±half a displayed mile), heading sectors and coordinate
+        /// boxes. Positions are islands' keys from <paramref name="keyOf"/> (port index to key); boxes are relative
+        /// to <paramref name="lat0"/>, <paramref name="lon0"/>. Only entries <paramref name="include"/> passes, when given.
+        /// </summary>
+        public void AddTo(ChartSolverInput input, Func<int, string> keyOf, double lat0, double lon0, Func<BoardSightingSaveData, bool> include = null)
+        {
+            foreach (var e in _entries.Values)
+            {
+                if (include != null && !include(e)) continue;
+                string a = FromKey(e, keyOf), b = ToKey(e, keyOf);
+                if (a == null || b == null || a == b) continue;
+                bool heading = e.hint == "Heading" && e.sectors > 0;
+                if (e.miles >= 0 || heading)
+                    input.Links.Add(new SolverLink
+                    {
+                        From = a, To = b,
+                        Miles = e.miles >= 0 ? ChartMiles(e) : (double?)null,
+                        DisplayMiles = e.miles >= 0 ? e.miles : (double?)null,
+                        MaxMiles = e.maxMiles > 0 ? e.maxMiles : (double?)null,
+                        Tolerance = e.miles < 0 ? 0
+                            : IsReckoning(e) ? ReckoningToleranceMiles(e.miles)
+                            : ChartMiles(new BoardSightingSaveData { miles = 1, metresPerMile = e.metresPerMile }) * 0.5,
+                        Sector = heading ? e.sector : (int?)null, Sectors = heading ? e.sectors : 16,
+                    });
+                if (e.hint == "Coords")
+                {
+                    double half = 0.5 * Math.Pow(10, -Math.Max(0, e.decimals));
+                    input.Boxes[b] = new SolverBox
+                    {
+                        X0 = (e.longitude - half - lon0) * ChartMilesPerDegree, X1 = (e.longitude + half - lon0) * ChartMilesPerDegree,
+                        Y0 = (e.latitude - half - lat0) * ChartMilesPerDegree, Y1 = (e.latitude + half - lat0) * ChartMilesPerDegree,
+                    };
+                }
+            }
+        }
+
+        /// <summary>How far off a reckoned distance may be: a quarter of it, and a few miles besides.</summary>
+        public static double ReckoningToleranceMiles(double miles) => 3.0 + 0.25 * Math.Abs(miles);
+
+        /// <summary>The sector Scrambled Seas names for a heading: Round(degrees / (360 / sectors)) mod sectors.</summary>
+        public static int SectorOf(double degrees, int sectors)
+        {
+            if (sectors <= 0) return 0;
+            return (int)Math.Round(degrees / (360.0 / sectors)) % sectors;
+        }
+    }
+}

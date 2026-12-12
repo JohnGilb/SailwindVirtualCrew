@@ -21,7 +21,10 @@ namespace SailwindVirtualCrew
         internal bool IsVisible;
         internal bool WaveBlocked;
         internal float Distance;
+        /// <summary>How far the island is sunk for the observer's eye.</summary>
         internal float CurrentDrop;
+        /// <summary>How far the game has sunk it, for the player's camera.</summary>
+        internal float PlayerDrop;
         internal float PeakAboveRoot;
         internal float VisibleHeight;
         internal float AngleDeg;
@@ -60,18 +63,28 @@ namespace SailwindVirtualCrew
             if (!TryGetPeakWorldPosition(island, out var peakWorld))
                 return false;
 
+            // The island stands where the game sank it for the player's camera. Sink it again for the observer's
+            // own eye (a lookout aloft sees more of it), and move the peak to match for the wave check below.
+            float playerDrop = GetInitialHeight(island) - island.transform.localPosition.y;
+            float peakAboveRoot = peakWorld.y - island.transform.position.y;
+            float currentDrop = Core.LookoutHorizon.Drop(
+                Vector3.Distance(island.GetPosition(), observerWorld),
+                observerWorld.y,
+                island.fullyEmergedDistance,
+                island.maxDrop);
+            peakWorld.y += playerDrop - currentDrop;
+
             float distance = Vector3.Distance(peakWorld, observerWorld);
             if (distance <= 0f)
                 return false;
 
-            float currentDrop = GetInitialHeight(island) - island.transform.localPosition.y;
-            float peakAboveRoot = peakWorld.y - island.transform.position.y;
             float visibleHeight = peakAboveRoot - currentDrop;
             float angleDeg = Mathf.Atan2(visibleHeight, distance) * Mathf.Rad2Deg;
             float threshold = GetEffectiveVisibilityThreshold(lookout, spyglassZoom);
 
             result.Distance = distance;
             result.CurrentDrop = currentDrop;
+            result.PlayerDrop = playerDrop;
             result.PeakAboveRoot = peakAboveRoot;
             result.VisibleHeight = visibleHeight;
             result.AngleDeg = angleDeg;
@@ -113,7 +126,9 @@ namespace SailwindVirtualCrew
             if (island == null)
                 return string.Empty;
 
-            if (island.islandIndex >= 0)
+            // Index 0 is the loading scene, never an island's: islands added by mods (Terra Incognita) carry it, all of
+            // them, so they go by their GameObject name instead (unique, and fixed within a save by its world seed).
+            if (island.islandIndex > 0)
                 return "scene:" + island.islandIndex;
 
             string name = island.gameObject != null ? island.gameObject.name : null;
@@ -160,8 +175,33 @@ namespace SailwindVirtualCrew
             if (renderer == null || renderer.bounds.max.y <= currentMaxY)
                 return false;
 
+            if (IsSeagullFlock(renderer))
+                return false;
+
             float minHeightAboveIsland = renderer.bounds.min.y - islandRootY;
             return minHeightAboveIsland < MaxRendererBaseHeightAboveIsland;
+        }
+
+        // A gull flock hovers tens of metres over its island (Terra Incognita's sits ~88 m up) and its particle
+        // bounds would stand in for a peak no one can see. Other particles stay candidates: a volcano's plume is
+        // a real landmark. Matched by component: the game's Seagulls, and Terra Incognita's GullFlock by name,
+        // since that mod isn't referenced.
+        internal static bool IsSeagullFlock(Renderer renderer)
+        {
+            if (!(renderer is ParticleSystemRenderer))
+                return false;
+
+            foreach (var component in renderer.GetComponents<MonoBehaviour>())
+            {
+                if (component == null)
+                    continue;
+                if (component is Seagulls)
+                    return true;
+                string typeName = component.GetType().Name;
+                if (typeName == "GullFlock")
+                    return true;
+            }
+            return false;
         }
 
         internal static bool IsPeakCandidateTerrain(Terrain terrain, float islandRootY, float currentMaxY)

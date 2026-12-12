@@ -1,98 +1,117 @@
-using System;
+using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class NavigatorWindow : MonoBehaviour, IWindowPosition
+    public sealed class NavigatorWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(860, 340, 330, 400);
-        private static readonly int windowId = "VirtualCrewNavigatorWindow".GetHashCode();
+        public override string WindowKey => "NavigatorWindow";
+        protected override string Title => "Navigator";
+        protected override Rect DefaultRect => new Rect(860, 340, 330, _defaultHeight);
 
-        private WindowResizer _resizer;
-
-        public string WindowKey => "NavigatorWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 860f, 340f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
-
-        // Equipment state (auto-detected by ScanForTools)
-        private bool hasChronocompass = false;
-        private bool hasChronometer   = false;
-        private bool hasCompass       = false;
-        private bool hasQuadrant      = false;
-        private bool hasSunCompass    = false;
-        private bool hasChipLog       = false;
-
-        private static readonly string[] ToolItemNames =
-        {
-            "chronocompass",
-            "chronometer",
-            "compass",
-            "quadrant",
-            "sun compass",
-            "chip log",
-        };
+        private static NavigatorTools Tools => NavigatorTools.Instance;
 
         private const float ButtonHeight      = 28f;
         private const float BaseContentHeight = 300f;
+
+        private static readonly NavigationMethod[] Methods =
+        {
+            NavigationMethod.Quadrant, NavigationMethod.SunCompass,
+            NavigationMethod.Chronometer, NavigationMethod.Chronocompass,
+            NavigationMethod.ChipLog,
+        };
+
+        private static readonly Color ProgressColor = Color.green;
+        private static readonly Color CooldownColor = new Color(1f, 0.6f, 0f);
 
         // Time windows for each method
         // Quadrant: local 20:00–04:00 (wraps midnight)
         // Sun Compass: local 11:00–13:00
         // Chronometer: local 11:00–13:00
         // Chronocompass: local 08:00–16:00
+        // Chip Log: any time
 
         private bool overrideTimeWindows = false;
-        private GUIStyle _leftLabel;
-        private bool _leftLabelDarkMode;
+
+        // The height the IMGUI window gave itself for what it showed (until the player resizes it).
+        private float _defaultHeight = 400f;
+        // What the widgets were built for (navigator present, developer mode, which rows show); a change rebuilds.
+        private int _builtKey = int.MinValue;
+
+        private KitLabel _name, _stats, _globalTime, _weather, _pendingLabel;
+        private KitToggle _override;
+        private KitBar _pendingBar;
+        private readonly KitButton[] _toolButtons = new KitButton[5];
+        private readonly KitBar[] _cooldownBars = new KitBar[5];
+        private readonly List<KitLabel> _results = new List<KitLabel>();
 
         private bool EffectiveOverride    => DeveloperMode.IsEnabled && overrideTimeWindows;
-        private bool CanUseQuadrant      => CanUseMethod(hasQuadrant,      NavigationMethod.Quadrant);
-        private bool CanUseSunCompass    => CanUseMethod(hasSunCompass,    NavigationMethod.SunCompass);
-        private bool CanUseChronometer   => CanUseMethod(hasChronometer,   NavigationMethod.Chronometer);
-        private bool CanUseChronocompass => CanUseMethod(hasChronocompass, NavigationMethod.Chronocompass);
 
-        private bool CanUseMethod(bool hasTool, NavigationMethod method)
+        private bool CanUseMethod(NavigationMethod method)
         {
-            return hasTool
+            return HasTool(method)
                 && (EffectiveOverride || (VirtualCrewManager.Instance.IsNavigationMethodInTimeWindow(method) && !IsOnCooldown(method)));
+        }
+
+        private static bool HasTool(NavigationMethod method)
+        {
+            switch (method)
+            {
+                case NavigationMethod.Quadrant: return Tools.HasQuadrant;
+                case NavigationMethod.SunCompass: return Tools.HasSunCompass;
+                case NavigationMethod.Chronometer: return Tools.HasChronometer;
+                case NavigationMethod.Chronocompass: return Tools.HasChronocompass;
+                case NavigationMethod.ChipLog: return Tools.HasChipLog;
+                default: return false;
+            }
+        }
+
+        private static string MethodLabel(NavigationMethod method)
+        {
+            switch (method)
+            {
+                case NavigationMethod.Quadrant: return "Quadrant";
+                case NavigationMethod.SunCompass: return "Sun Compass";
+                case NavigationMethod.Chronometer: return "Chronometer";
+                case NavigationMethod.Chronocompass: return "Chronocompass";
+                case NavigationMethod.ChipLog: return "Chip Log";
+                default: return method.ToString();
+            }
         }
 
         private bool IsOnCooldown(NavigationMethod m) =>
             VirtualCrewManager.Instance.IsNavigationToolOnCooldown(m);
 
-        private WeatherState currentWeather = WeatherState.Clear;
-        private float weatherPollTimer = 0f;
-        private const float WeatherPollInterval = 30f;
-        private const float ToolScanIntervalSeconds = 30f * 60f;
-        private float lastToolScanRealTime = float.MinValue;
+        // ------------------------------------------------------------------ structure
 
-        private void Update()
+        private static int PendingState(NavigateTask pending)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-
-            weatherPollTimer -= Time.deltaTime;
-            if (weatherPollTimer <= 0f)
-            {
-                currentWeather   = WeatherUtils.GetWeatherState();
-                weatherPollTimer = WeatherPollInterval;
-            }
-
-            if (ShouldAutoScanTools())
-                ScanForTools();
+            if (pending == null) return 0;
+            if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Open) return 1;
+            if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working) return 2;
+            return 3;
         }
 
-        private void OnGUI()
+        private int ComputeKey(VirtualCrewManager manager, Crewman navigator, NavigateTask pending)
         {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
+            int key = navigator == null ? 1 : 2;
+            key = key * 2 + (DeveloperMode.IsEnabled ? 1 : 0);
+            key = key * 2 + (ShouldShowGlobalTime(manager, navigator) ? 1 : 0);
+            key = key * 4 + PendingState(pending);
+            for (int i = 0; i < Methods.Length; i++)
+                key = key * 2 + (IsOnCooldown(Methods[i]) ? 1 : 0);
+            var results = manager.RecentNavigationResults;
+            key = key * 31 + results.Count;
+            for (int i = 0; i < results.Count; i++)
+                key = key * 2 + (results[i].Contains("\n") ? 1 : 0);
+            return key;
+        }
 
-            var manager   = VirtualCrewManager.Instance;
-            var navigator = manager.Navigator;
-            var pending   = manager.NavigateRequests.Count > 0
-                            ? manager.NavigateRequests[0] : null;
+        // The IMGUI window's height formula, kept so the window opens at the same size.
+        private float ComputeDefaultHeight(VirtualCrewManager manager, Crewman navigator, NavigateTask pending)
+        {
             bool showGlobalTime = ShouldShowGlobalTime(manager, navigator);
 
             float contentHeight = ButtonHeight * 2                               // name + stats
@@ -101,16 +120,14 @@ namespace SailwindVirtualCrew
                                 + 4f + ButtonHeight                              // space + weather label
                                 + 4f                                             // space
                                 + (DeveloperMode.IsEnabled ? ButtonHeight : 0f) // override toggle
-                                + 4 * ButtonHeight;                              // 4 instrument buttons
+                                + Methods.Length * ButtonHeight;                 // instrument buttons
 
             if (pending != null)
-                contentHeight += pending.Status == WorkRequestStatus.InProgress
+                contentHeight += pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working
                     ? 14f + ButtonHeight   // progress bar + label
                     : ButtonHeight;        // status label
 
-            foreach (NavigationMethod m in new[] {
-                NavigationMethod.Quadrant, NavigationMethod.SunCompass,
-                NavigationMethod.Chronometer, NavigationMethod.Chronocompass })
+            foreach (NavigationMethod m in Methods)
             {
                 if (IsOnCooldown(m))
                     contentHeight += ButtonHeight + 14f; // label + cooldown bar
@@ -129,119 +146,150 @@ namespace SailwindVirtualCrew
                 contentHeight += ButtonHeight; // "No fixes taken."
             }
 
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : BaseContentHeight + contentHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Navigator");
+            return BaseContentHeight + contentHeight;
         }
 
-        private void DrawWindow(int id)
+        // ------------------------------------------------------------------ view
+
+        protected override void Build(KitPanel body)
         {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
+            _name = _stats = _globalTime = _weather = _pendingLabel = null;
+            _override = null;
+            _pendingBar = null;
+            _results.Clear();
+            for (int i = 0; i < Methods.Length; i++)
+            {
+                _toolButtons[i] = null;
+                _cooldownBars[i] = null;
+            }
 
             var manager   = VirtualCrewManager.Instance;
             var navigator = manager.Navigator;
-            var pending   = manager.NavigateRequests.Count > 0
-                            ? manager.NavigateRequests[0] : null;
+            var pending   = manager.NavigateTasks.FirstOrDefault();
+            _builtKey = ComputeKey(manager, navigator, pending);
+
+            float height = ComputeDefaultHeight(manager, navigator, pending);
+            if (!Mathf.Approximately(height, _defaultHeight))
+            {
+                _defaultHeight = height;
+                var p = GetPosition();
+                SetPosition(p[0], p[1], p[2]); // re-applies the default height unless the player sized the window
+            }
 
             // ── Navigator stats ─────────────────────────────────────────────
             if (navigator == null)
             {
-                GUILayout.Label("No navigator in crew.");
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+                body.Label("No navigator in crew.");
                 return;
             }
 
-            GUILayout.Label($"Navigator: {navigator.Name}");
-            if (DeveloperMode.IsEnabled)
-                GUILayout.Label($"Dexterity: {navigator.Dexterity}   Intelligence: {navigator.Intelligence}");
-            else
-                GUILayout.Label($"Dexterity: {navigator.AdvDexterity}   Intelligence: {navigator.AdvIntelligence}");
-
+            _name = body.Label("");
+            _stats = body.Label("");
             if (ShouldShowGlobalTime(manager, navigator))
-                GUILayout.Label($"Global Time: {FormatGlobalTimeMinute()}");
+                _globalTime = body.Label("");
 
             // ── Tool search ─────────────────────────────────────────────────
-            if (GUILayout.Button("Search for Tools"))
-                ScanForTools();
+            body.Button("Search for Tools", () => Tools.ScanForTools());
 
             // ── Equipment status ────────────────────────────────────────────
-            GUILayout.Space(4);
-            if (_leftLabel == null || SailwindGuiStyle.HasThemeChanged(_leftLabelDarkMode))
-            {
-                _leftLabel = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft };
-                _leftLabelDarkMode = SailwindGuiStyle.IsDarkMode;
-            }
-            GUILayout.Label($"Weather: {currentWeather}", _leftLabel);
-            
+            body.Space(4);
+            _weather = body.Label("", KitTextStyle.Body, TextAnchor.MiddleLeft);
 
             // ── Instrument buttons ──────────────────────────────────────────
-            GUILayout.Space(4);
+            body.Space(4);
             if (DeveloperMode.IsEnabled)
-                overrideTimeWindows = GUILayout.Toggle(overrideTimeWindows, "Override time windows");
-            bool navFree = !navigator.IsOccupied && pending == null;
+                _override = body.Toggle("Override time windows", overrideTimeWindows, v => overrideTimeWindows = v);
 
-            // Quadrant — latitude, local 20:00–04:00
-            GUI.enabled = navFree && CanUseQuadrant;
-            if (GUILayout.Button(ToolButtonLabel(hasQuadrant, "Quadrant")))
-                QueueNavigation(manager, NavigationMethod.Quadrant);
-
-            // Sun Compass — latitude, local 11:00–13:00
-            GUI.enabled = navFree && CanUseSunCompass;
-            if (GUILayout.Button(ToolButtonLabel(hasSunCompass, "Sun Compass")))
-                QueueNavigation(manager, NavigationMethod.SunCompass);
-
-            // Chronometer — longitude, local 11:00–13:00
-            GUI.enabled = navFree && CanUseChronometer;
-            if (GUILayout.Button(ToolButtonLabel(hasChronometer, "Chronometer")))
-                QueueNavigation(manager, NavigationMethod.Chronometer);
-
-            // Chronocompass — latitude + longitude, local 08:00–16:00
-            GUI.enabled = navFree && CanUseChronocompass;
-            if (GUILayout.Button(ToolButtonLabel(hasChronocompass, "Chronocompass")))
-                QueueNavigation(manager, NavigationMethod.Chronocompass);
-
-            GUI.enabled = true;
+            for (int i = 0; i < Methods.Length; i++)
+            {
+                var method = Methods[i];
+                _toolButtons[i] = body.Button("", () => QueueNavigation(VirtualCrewManager.Instance, method));
+            }
 
             // ── Pending task indicator ──────────────────────────────────────
-            if (pending != null)
+            int state = PendingState(pending);
+            if (state == 1 || state == 2)
+                _pendingLabel = body.Label("");
+            if (state == 2)
             {
-                if (pending.Status == WorkRequestStatus.Open)
-                {
-                    GUILayout.Label("Waiting for navigator...");
-                }
-                else if (pending.Status == WorkRequestStatus.InProgress)
-                {
-                    GUILayout.Label($"[{pending.Navigator.Name}] plotting...");
-                    DrawProgressBar(pending.GetProgress());
-                }
+                _pendingBar = body.Bar(14f);
+                _pendingBar.Color = ProgressColor;
             }
 
             // ── Tool cooldowns ──────────────────────────────────────────────
-            foreach (NavigationMethod m in new[] {
-                NavigationMethod.Quadrant, NavigationMethod.SunCompass,
-                NavigationMethod.Chronometer, NavigationMethod.Chronocompass })
+            for (int i = 0; i < Methods.Length; i++)
             {
-                if (IsOnCooldown(m))
-                    DrawCooldownBar(m);
+                if (!IsOnCooldown(Methods[i]))
+                    continue;
+                body.Label(VirtualCrewManager.GetNavigationToolLabel(Methods[i]) + " exhausted for now");
+                _cooldownBars[i] = body.Bar(14f);
+                _cooldownBars[i].Color = CooldownColor;
             }
 
             // ── Recent fixes ────────────────────────────────────────────────
-            GUILayout.Space(4);
-            GUILayout.Label("Recent Fixes:");
-            if (manager.RecentNavigationResults.Count == 0)
+            body.Space(4);
+            body.Label("Recent Fixes:");
+            int count = manager.RecentNavigationResults.Count;
+            if (count == 0)
+                body.Label("No fixes taken.");
+            for (int i = 0; i < count; i++)
+                _results.Add(body.Label(""));
+        }
+
+        protected override void Refresh()
+        {
+            var manager   = VirtualCrewManager.Instance;
+            var navigator = manager.Navigator;
+            var pending   = manager.NavigateTasks.FirstOrDefault();
+            if (ComputeKey(manager, navigator, pending) != _builtKey)
             {
-                GUILayout.Label("No fixes taken.");
+                RequestRebuild();
+                return;
             }
+            if (navigator == null)
+                return;
+
+            _name.Set($"Navigator: {navigator.Name}");
+            if (DeveloperMode.IsEnabled)
+                _stats.Set($"Dexterity: {navigator.Dexterity}   Intelligence: {navigator.Intelligence}");
             else
+                _stats.Set($"Dexterity: {navigator.AdvertisedStatText("D")}   Intelligence: {navigator.AdvertisedStatText("I")}");
+
+            if (_globalTime != null)
+                _globalTime.Set($"Global Time: {FormatGlobalTimeMinute()}");
+
+            _weather.Set($"Weather: {Tools.CurrentWeather}");
+
+            if (_override != null)
+                _override.Value = overrideTimeWindows;
+
+            bool navFree = !navigator.IsOccupied && pending == null;
+            for (int i = 0; i < Methods.Length; i++)
             {
-                foreach (var result in manager.RecentNavigationResults)
-                    GUILayout.Label(result);
+                var method = Methods[i];
+                _toolButtons[i].Set(ToolButtonLabel(HasTool(method), MethodLabel(method)));
+                _toolButtons[i].Interactable = navFree && CanUseMethod(method);
             }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            if (pending != null)
+            {
+                if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Open)
+                    _pendingLabel?.Set("Waiting for navigator...");
+                else if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working)
+                {
+                    _pendingLabel?.Set($"[{pending.Navigator?.Name}] plotting...");
+                    if (_pendingBar != null)
+                        _pendingBar.Value = (float)(pending.Progress ?? 0);
+                }
+            }
+
+            for (int i = 0; i < Methods.Length; i++)
+                if (_cooldownBars[i] != null)
+                    _cooldownBars[i].Value = manager.GetNavigationToolCooldownProgress(Methods[i]);
+
+            var results = manager.RecentNavigationResults;
+            for (int i = 0; i < _results.Count && i < results.Count; i++)
+                _results[i].Set(results[i]);
         }
 
         private static string ToolButtonLabel(bool hasTool, string label)
@@ -251,7 +299,7 @@ namespace SailwindVirtualCrew
 
         private bool ShouldShowGlobalTime(VirtualCrewManager manager, Crewman navigator)
         {
-            return manager.IsCrewAvailable(navigator) && hasChronometer;
+            return manager.IsCrewAvailable(navigator) && Tools.HasChronometer;
         }
 
         private static string FormatGlobalTimeMinute()
@@ -266,95 +314,10 @@ namespace SailwindVirtualCrew
             return $"{hour:00}:{minute:00}";
         }
 
-        private bool ShouldAutoScanTools()
-        {
-            return Time.realtimeSinceStartup - lastToolScanRealTime >= ToolScanIntervalSeconds;
-        }
-
-        public NavigatorToolScanSaveData GetToolScanSaveData()
-        {
-            return new NavigatorToolScanSaveData
-            {
-                hasChronocompass = hasChronocompass,
-                hasChronometer = hasChronometer,
-                hasCompass = hasCompass,
-                hasQuadrant = hasQuadrant,
-                hasSunCompass = hasSunCompass,
-                hasChipLog = hasChipLog
-            };
-        }
-
-        public void RestoreToolScanSaveData(NavigatorToolScanSaveData data)
-        {
-            if (data == null)
-                return;
-
-            hasChronocompass = data.hasChronocompass;
-            hasChronometer = data.hasChronometer;
-            hasCompass = data.hasCompass;
-            hasQuadrant = data.hasQuadrant;
-            hasSunCompass = data.hasSunCompass;
-            hasChipLog = data.hasChipLog;
-            lastToolScanRealTime = Time.realtimeSinceStartup;
-        }
-
         private void QueueNavigation(VirtualCrewManager manager, NavigationMethod method)
         {
             if (!manager.TryAddNavigateRequest(method, out string reason, requireTimeWindow: !EffectiveOverride))
                 manager.AddNavigationMessage(reason);
-        }
-
-        private void ScanForTools()
-        {
-            bool[] found     = LocatorUtils.FindItemsOnCurrentVessel(ToolItemNames);
-            hasChronocompass = found[0];
-            hasChronometer   = found[1];
-            hasCompass       = found[2];
-            hasQuadrant      = found[3];
-            hasSunCompass    = found[4];
-            hasChipLog       = found[5];
-            lastToolScanRealTime = Time.realtimeSinceStartup;
-        }
-
-        private Texture2D fillTexture;
-        private Texture2D cooldownTexture;
-
-        private void DrawCooldownBar(NavigationMethod method)
-        {
-            var manager = VirtualCrewManager.Instance;
-            if (!manager.IsNavigationToolOnCooldown(method)) return;
-
-            float progress = manager.GetNavigationToolCooldownProgress(method);
-
-            string label = VirtualCrewManager.GetNavigationToolLabel(method);
-            GUILayout.Label($"{label} exhausted for now");
-
-            if (cooldownTexture == null)
-            {
-                cooldownTexture = new Texture2D(1, 1);
-                cooldownTexture.SetPixel(0, 0, new Color(1f, 0.6f, 0f));
-                cooldownTexture.Apply();
-            }
-            Rect bar = GUILayoutUtility.GetRect(0, 14, GUILayout.ExpandWidth(true));
-            GUI.Box(bar, "");
-            float fillWidth = (bar.width - 4) * progress;
-            if (fillWidth > 0f)
-                GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, fillWidth, bar.height - 4), cooldownTexture);
-        }
-
-        private void DrawProgressBar(float progress)
-        {
-            if (fillTexture == null)
-            {
-                fillTexture = new Texture2D(1, 1);
-                fillTexture.SetPixel(0, 0, Color.green);
-                fillTexture.Apply();
-            }
-            Rect bar = GUILayoutUtility.GetRect(0, 14, GUILayout.ExpandWidth(true));
-            GUI.Box(bar, "");
-            float fillWidth = (bar.width - 4) * Mathf.Clamp01(progress / 100f);
-            if (fillWidth > 0f)
-                GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, fillWidth, bar.height - 4), fillTexture);
         }
     }
 }

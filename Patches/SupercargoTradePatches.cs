@@ -8,7 +8,8 @@ namespace SailwindVirtualCrew
     {
         private static void Postfix(GoPointer __instance)
         {
-            if (__instance == null || __instance.GetHeldItem() != null)
+            if (__instance == null || __instance.GetHeldItem() != null
+                || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
                 return;
 
             var item = __instance.GetPointedAtItem();
@@ -54,54 +55,28 @@ namespace SailwindVirtualCrew
             if (controlsText == null)
                 return;
 
-            controlsText.text = RemoveSupercargoPrompts(controlsText.text);
+            controlsText.text = LookControlLines.RemoveLines(controlsText.text, IsSupercargoPromptLine);
 
             if (canLoad)
-                AppendControlLine(controlsText, GetSellKeyName()
-                    + (CargoLoadService.IsMarkedForLoad(item) ? " cancel loading" : " load aboard"));
+                LookControlLines.Append(__instance, controlsText, GetSellKeyName(),
+                    CargoLoadService.IsMarkedForLoad(item) ? "cancel loading" : "load aboard");
 
             if (canSell)
-                AppendControlLine(controlsText, GetSellKeyName()
-                    + (SupercargoTradeService.IsMarkedForHaulSell(item) ? " cancel port sale" : " sell at port"));
+                LookControlLines.Append(__instance, controlsText, GetSellKeyName(),
+                    SupercargoTradeService.IsMarkedForHaulSell(item) ? "cancel port sale" : "sell at port");
 
             if (canKeep)
-                AppendControlLine(controlsText, GetKeepKeyName()
-                    + (SupercargoTradeService.IsMarkedKeep(item) ? " unmark keep" : " mark keep"));
+                LookControlLines.Append(__instance, controlsText, GetKeepKeyName(),
+                    SupercargoTradeService.IsMarkedKeep(item) ? "unmark keep" : "mark keep");
         }
 
-        private static void AppendControlLine(TextMesh controlsText, string line)
+        private static bool IsSupercargoPromptLine(string trimmed)
         {
-            if (!string.IsNullOrEmpty(controlsText.text) && !controlsText.text.EndsWith("\n"))
-                controlsText.text += "\n";
-
-            controlsText.text += line;
-        }
-
-        private static string RemoveSupercargoPrompts(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-                return text;
-
-            var lines = text.Split('\n');
-            var keptLines = new System.Collections.Generic.List<string>();
-            foreach (string line in lines)
-            {
-                if (!IsSupercargoPromptLine(line))
-                    keptLines.Add(line);
-            }
-
-            return string.Join("\n", keptLines.ToArray()).TrimEnd('\n');
-        }
-
-        private static bool IsSupercargoPromptLine(string line)
-        {
-            string trimmed = line.Trim();
-            return trimmed.EndsWith(" sell at port", System.StringComparison.Ordinal)
-                || trimmed.EndsWith(" load aboard", System.StringComparison.Ordinal)
-                || trimmed.EndsWith(" cancel loading", System.StringComparison.Ordinal)
-                || trimmed.EndsWith(" cancel port sale", System.StringComparison.Ordinal)
-                || trimmed.EndsWith(" mark keep", System.StringComparison.Ordinal)
-                || trimmed.EndsWith(" unmark keep", System.StringComparison.Ordinal);
+            return trimmed.EndsWith("sell at port", System.StringComparison.Ordinal)
+                || trimmed.EndsWith("load aboard", System.StringComparison.Ordinal)
+                || trimmed.EndsWith("cancel loading", System.StringComparison.Ordinal)
+                || trimmed.EndsWith("cancel port sale", System.StringComparison.Ordinal)
+                || trimmed.EndsWith("mark keep", System.StringComparison.Ordinal);
         }
 
         private static string GetSellKeyName()

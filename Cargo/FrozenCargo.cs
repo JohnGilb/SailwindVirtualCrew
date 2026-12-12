@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -84,8 +85,7 @@ namespace SailwindVirtualCrew
         {
             var manager = VirtualCrewManager.Instance;
             return CargoLoadService.IsLoadingAll
-                || (manager != null && manager.HaulLoadRequests != null
-                    && manager.HaulLoadRequests.Any(r => r.Status != WorkRequestStatus.Complete));
+                || (manager != null && manager.HaulLoadTasks.Any());
         }
 
         internal static void ReleaseAll()
@@ -102,8 +102,8 @@ namespace SailwindVirtualCrew
             Frozen.Clear();
             if (count > 0)
             {
-                CrewDebugLog.Ok("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics.");
-                NotificationUi.instance?.ShowNotification("Cargo loading finished");
+                CrewDebugLog.Debug("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics.");
+                CargoLoadService.Announce("bark.cargo.loaded", new LineContext().Set("count", count), "Cargo loading finished");
             }
         }
 

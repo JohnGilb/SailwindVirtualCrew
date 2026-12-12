@@ -5,14 +5,23 @@ namespace SailwindVirtualCrew
 {
     internal static class CrewVisualFactory
     {
-        private const string Phase = "Phase03";
+        private const string Phase = "CrewVisuals";
         private static readonly Vector3 NpcBodyScale = Vector3.one;
         private static readonly List<GameObject> _cachedTemplates = new List<GameObject>();
 
         internal static CrewAgent SpawnTestCrewVisual(CrewBoatContext context, Vector3 localPosition, Quaternion localRotation, string id = "test-crew-001", int modelIndex = 0, Crewman crew = null)
         {
+            var agent = SpawnVisual(context.WorldBoat, localPosition, localRotation, id, modelIndex, crew);
+            CrewDebugLog.Debug(Phase, "Parent worldBoat='" + context.WorldBoat.name + "'");
+            LogPose(agent);
+            return agent;
+        }
+
+        /// <summary>A crew body under any parent (ashore, for crew waiting at a port), its feet at the given local pose.</summary>
+        internal static CrewAgent SpawnVisual(Transform parent, Vector3 localPosition, Quaternion localRotation, string id, int modelIndex, Crewman crew)
+        {
             var root = new GameObject("VC_VisualCrew_" + id);
-            root.transform.SetParent(context.WorldBoat, false);
+            root.transform.SetParent(parent, false);
             root.transform.localPosition = localPosition;
             root.transform.localRotation = localRotation;
             root.transform.localScale = Vector3.one;
@@ -22,10 +31,8 @@ namespace SailwindVirtualCrew
                 CreateBody(root.transform);
 
             var agent = new CrewAgent(id, root, animatedBody);
-            CrewDebugLog.Ok(Phase, "Spawned visual crew id='" + agent.Id + "' modelIndex=" + modelIndex
+            CrewDebugLog.Debug(Phase, "Spawned visual crew id='" + agent.Id + "' modelIndex=" + modelIndex
                 + " body=" + (animatedBody != null ? "PlayerModel" : "static"));
-            CrewDebugLog.Ok(Phase, "Parent worldBoat='" + context.WorldBoat.name + "'");
-            LogPose(agent);
             return agent;
         }
 
@@ -38,7 +45,7 @@ namespace SailwindVirtualCrew
             }
 
             var t = agent.VisualRoot.transform;
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Local pose=pos" + Format(t.localPosition)
                 + ", rot" + Format(t.localEulerAngles)
                 + ", parent='" + (t.parent ? t.parent.name : "null") + "'");
@@ -66,7 +73,7 @@ namespace SailwindVirtualCrew
             }
 
             agent.AttachBody(animatedBody);
-            CrewDebugLog.Ok(Phase, "Upgraded visual crew id='" + agent.Id + "' to a Player Model body");
+            CrewDebugLog.Debug(Phase, "Upgraded visual crew id='" + agent.Id + "' to a Player Model body");
             return true;
         }
 
@@ -84,7 +91,7 @@ namespace SailwindVirtualCrew
             if (body != null && crew != null && string.IsNullOrEmpty(crew.Appearance))
             {
                 crew.SetAppearance(appearance);
-                CrewDebugLog.Ok(Phase, "Assigned appearance to crew='" + crew.Name + "': " + appearance);
+                CrewDebugLog.Debug(Phase, "Assigned appearance to crew='" + crew.Name + "': " + appearance);
             }
             return body;
         }
@@ -137,7 +144,7 @@ namespace SailwindVirtualCrew
 
             StripGameplayComponents(body);
             EnableRenderers(body);
-            CrewDebugLog.Ok(Phase, "Using NPC template[" + (modelIndex % _cachedTemplates.Count) + "]='" + template.name + "'");
+            CrewDebugLog.Debug(Phase, "Using NPC template[" + (modelIndex % _cachedTemplates.Count) + "]='" + template.name + "'");
             return true;
         }
 
@@ -161,7 +168,7 @@ namespace SailwindVirtualCrew
             if (_cachedTemplates.Count == 0)
                 CrewDebugLog.Warn(Phase, "No 'Modular NPC' templates found; using fallback mannequin.");
             else
-                CrewDebugLog.Ok(Phase, "NPC template pool size=" + _cachedTemplates.Count);
+                CrewDebugLog.Debug(Phase, "NPC template pool size=" + _cachedTemplates.Count);
         }
 
         private static GameObject FindModularNpc(Transform t)

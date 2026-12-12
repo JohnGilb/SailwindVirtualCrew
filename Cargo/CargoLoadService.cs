@@ -1,12 +1,13 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
     /// <summary>
     /// Marking cargo on the dock to be loaded aboard: which items qualify, their LOAD stamp, and queueing the deckhand
-    /// request (<see cref="HaulLoadRequest"/>).
+    /// task (<see cref="HaulLoadTask"/>).
     ///
     /// Loading everything at once (the Supercargo window) finds all the player's cargo near the boat that isn't aboard,
     /// works out each kind's shape a kind per frame (so a dock full of new goods doesn't stall the game), and queues the
@@ -16,8 +17,9 @@ namespace SailwindVirtualCrew
     internal static class CargoLoadService
     {
         private const string LoadStampName = "VC_HaulLoadStamp";
-        // Items further than this from the boat aren't offered for loading.
-        private const float MaxLoadDistance = 60f;
+        // Items further than this from the boat aren't offered for loading. Port NavMesh bakes take in loose cargo
+        // within this reach (ShoreNavMesh.BuildWorldBounds), so the deckhands walk around buildings to it.
+        internal const float MaxLoadDistance = 100f;
 
         internal static bool IsMarkedForLoad(ShipItem item)
         {
@@ -58,7 +60,7 @@ namespace SailwindVirtualCrew
 
             if (!ShoreRoute.IsBoatHeld())
             {
-                reason = "Moor or anchor the boat to load cargo.";
+                reason = MooringReason;
                 return false;
             }
 
@@ -90,8 +92,11 @@ namespace SailwindVirtualCrew
 
             if (!CanQueueLoad(item, out string reason))
             {
-                if (reason != null)
-                    NotificationUi.instance?.ShowNotification(reason);
+                // Not held fast: the supercargo (or a deckhand) says so. No deckhands, or no painted area: the banner.
+                if (reason == MooringReason)
+                    Announce("bark.cargo.not_moored", null, reason);
+                else if (reason != null)
+                    CrewAnnounce.Banner(reason);
                 return false;
             }
 
@@ -104,10 +109,10 @@ namespace SailwindVirtualCrew
             SupercargoTradeService.RemoveMarker(item, LoadStampName);
         }
 
-        private static void QueueLoad(ShipItem item, System.Action<bool> onFirstPlan)
+        private static void QueueLoad(ShipItem item, System.Action<bool> onFirstPlan, CrateInventory crate = null, bool fromWildShore = false)
         {
             SupercargoTradeService.AttachMarker(item, LoadStampName, "LOAD", new Color(0.1f, 0.55f, 0.15f, 1f));
-            VirtualCrewManager.Instance.AddHaulLoadRequest(new HaulLoadRequest(item, onFirstPlan));
+            VirtualCrewManager.Instance.AddHaulLoadTask(new HaulLoadTask(item, onFirstPlan, crate, fromWildShore));
         }
 
         // ---------------------------------------------------------------- loading everything
@@ -129,7 +134,15 @@ namespace SailwindVirtualCrew
             public int Total;
             public int Resolved;
             public int NoRoom;
+            // Scavenging an island (IslandScavengeService): food from the shore, crates first, the quartermaster's news.
+            public bool Scavenge;
+            public float StartedAt;
         }
+
+        // Scavenging waits this long for the shore to be surveyed (baked) around the food before sending the crew anyway.
+        private const float ScavengeSurveyTimeout = 90f;
+        // ...and at least this long, so the survey asked for has begun.
+        private const float ScavengeSurveyMinimum = 1.5f;
 
         private static LoadBatch batch;
 
@@ -143,9 +156,16 @@ namespace SailwindVirtualCrew
                 return items;
 
             foreach (var item in Object.FindObjectsOfType<ShipItem>())
-                if (!IsMarkedForLoad(item) && CanQueueLoad(item, out _))
+                if (IsTradeCargo(item) && !IsMarkedForLoad(item) && CanQueueLoad(item, out _))
                     items.Add(item);
             return items;
+        }
+
+        // Market and mission goods carry a Good; loose finds (coconuts, driftwood, the player's tools) don't, so the
+        // load-all sweep leaves them where they lie. A single item can still be loaded from its look prompt.
+        private static bool IsTradeCargo(ShipItem item)
+        {
+            return item && item.GetComponent<Good>() != null;
         }
 
         // The checks that don't depend on the item, so a whole scan can be skipped when loading isn't possible.
@@ -158,6 +178,15 @@ namespace SailwindVirtualCrew
                 && CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo)
                 && ShoreRoute.IsBoatHeld()
                 && area != null && area.RunCount > 0;
+        }
+
+        /// <summary>The player's "load all dock cargo" order (the Supercargo window's button, the command wheel).</summary>
+        internal static int OrderLoadAll()
+        {
+            int count = StartLoadingAll();
+            if (count == 0)
+                Announce("bark.cargo.no_dock_cargo", null, "No cargo on the dock to load");
+            return count;
         }
 
         /// <summary>Starts loading all of the player's cargo on the dock; the loads are queued over the next few frames.</summary>
@@ -173,9 +202,31 @@ namespace SailwindVirtualCrew
             batch = new LoadBatch();
             foreach (var item in items)
                 batch.Entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
-            NotificationUi.instance?.ShowNotification("Planning to load " + items.Count + " item" + (items.Count == 1 ? "" : "s") + "...");
+            Announce("bark.cargo.load_plan", new LineContext().Set("count", items.Count),
+                "Planning to load " + items.Count + " item" + (items.Count == 1 ? "" : "s") + "...");
             return items.Count;
         }
+
+        /// <summary>
+        /// Starts scavenging <paramref name="food"/> (all on one island, see <see cref="IslandScavengeService"/>); the
+        /// shore around it is surveyed first, then the loads are queued.
+        /// </summary>
+        internal static int StartScavenging(List<ShipItem> food)
+        {
+            if (batch != null || food == null || food.Count == 0)
+                return 0;
+
+            batch = new LoadBatch { Scavenge = true, StartedAt = Time.time };
+            foreach (var item in food)
+                batch.Entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
+            ShoreNavMesh.SetScavengeTargets(food);
+            IslandScavengeService.Announce("bark.cargo.scavenge_plan", new LineContext().Set("count", food.Count),
+                "Planning to bring " + food.Count + " item" + (food.Count == 1 ? "" : "s") + " of food aboard...");
+            return food.Count;
+        }
+
+        private static bool CanQueue(LoadBatch current, ShipItem item) =>
+            current.Scavenge ? IslandScavengeService.CanQueueScavenge(item) : CanQueueLoad(item, out _);
 
         /// <summary>Every frame: works out shapes for a pending batch, then queues its loads in order.</summary>
         internal static void Tick()
@@ -183,6 +234,24 @@ namespace SailwindVirtualCrew
             FrozenCargo.Tick();
             if (batch == null || batch.Queued)
                 return;
+
+            // Scavenging: the crew walk the island once it's surveyed around the food (or the survey takes too long).
+            if (batch.Scavenge)
+            {
+                float waited = Time.time - batch.StartedAt;
+                if (waited < ScavengeSurveyMinimum || (ShoreNavMesh.IsSurveying && waited < ScavengeSurveyTimeout))
+                    return;
+
+                // One look for a way ashore, rather than every load giving up on its own: the quartermaster says why not.
+                var first = batch.Entries.FirstOrDefault(e => e.Item);
+                var quartermaster = VirtualCrewManager.Instance?.Crew.FirstOrDefault(c => c.Role == ShipRole.Quartermaster);
+                if (first != null && !ShoreRoute.TryFind(first.Item.transform.position, out _, quartermaster, forLeave: true, quiet: false))
+                {
+                    CrewDebugLog.Debug("CargoLoad", "Scavenging called off: no way ashore (" + ShoreNavMesh.StatusLabel + ").");
+                    batch = null;
+                    return;
+                }
+            }
 
             // Shapes: a new kind of item costs a measurement, so at most one of those a frame; kinds already seen are free.
             bool measured = false;
@@ -212,25 +281,59 @@ namespace SailwindVirtualCrew
             }
 
             // Box-like first, then barrels; biggest first; like with like.
-            var ordered = batch.Entries
-                .Where(e => e.Item && CanQueueLoad(e.Item, out _))
+            var current = batch;
+            var ordered = current.Entries
+                .Where(e => e.Item && CanQueue(current, e.Item))
                 .OrderBy(e => e.Round)
                 .ThenByDescending(e => e.Volume)
                 .ThenBy(e => e.Prefab)
                 .ToList();
 
-            var current = batch;
             current.Queued = true;
             current.Total = ordered.Count;
             if (ordered.Count == 0)
             {
                 batch = null;
-                NotificationUi.instance?.ShowNotification("No cargo on the dock to load.");
+                if (current.Scavenge)
+                    IslandScavengeService.Announce("bark.cargo.nothing_to_scavenge", null, "No food on the island to bring aboard.");
+                else
+                    Announce("bark.cargo.no_dock_cargo", null, "No cargo on the dock to load.");
                 return;
             }
 
+            if (!current.Scavenge)
+            {
+                foreach (var entry in ordered)
+                    QueueLoad(entry.Item, fits => OnBatchItemPlanned(current, fits));
+                return;
+            }
+
+            // Scavenging: each piece of food gets a crate slot if one can be had; the rest go to the hold, if there's a
+            // painted area to plan them into. Crate loads go first: their spot is known already.
+            var area = CargoAreaPainter.GetActiveArea();
+            bool hold = area != null && area.RunCount > 0;
+            var toCrates = new List<KeyValuePair<BatchEntry, CrateInventory>>();
+            var toHold = new List<BatchEntry>();
             foreach (var entry in ordered)
-                QueueLoad(entry.Item, fits => OnBatchItemPlanned(current, fits));
+            {
+                var crate = IslandScavengeService.ClaimCrate(entry.Item);
+                if (crate)
+                    toCrates.Add(new KeyValuePair<BatchEntry, CrateInventory>(entry, crate));
+                else
+                    toHold.Add(entry);
+            }
+            CrewDebugLog.Debug("CargoLoad", "Scavenging " + ordered.Count + " items: " + toCrates.Count + " to crates, "
+                + toHold.Count + " to the hold" + (hold ? "" : " (no cargo area painted: they stay ashore)") + ".");
+
+            foreach (var pair in toCrates)
+                QueueLoad(pair.Key.Item, fits => OnBatchItemPlanned(current, fits), pair.Value, fromWildShore: true);
+            foreach (var entry in toHold)
+            {
+                if (hold)
+                    QueueLoad(entry.Item, fits => OnBatchItemPlanned(current, fits), null, fromWildShore: true);
+                else
+                    OnBatchItemPlanned(current, false);
+            }
         }
 
         private static void OnBatchItemPlanned(LoadBatch current, bool fits)
@@ -245,15 +348,37 @@ namespace SailwindVirtualCrew
                 batch = null;
 
             int placed = current.Total - current.NoRoom;
-            NotificationUi.instance?.ShowNotification(current.NoRoom == 0
-                ? "Loading " + placed + " item" + (placed == 1 ? "" : "s") + "; all fit"
-                : "Loading " + placed + " of " + current.Total + " items; " + current.NoRoom + " don't fit");
+            if (current.Scavenge)
+            {
+                IslandScavengeService.Announce("bark.cargo.scavenge_result",
+                    new LineContext().Set("count", placed).Set("total", current.Total).Set("no_room", current.NoRoom),
+                    current.NoRoom == 0
+                        ? "Bringing " + placed + " item" + (placed == 1 ? "" : "s") + " of food aboard; all fit"
+                        : "Bringing " + placed + " of " + current.Total + " items of food aboard; " + current.NoRoom + " don't fit");
+                return;
+            }
+            Announce("bark.cargo.load_result",
+                new LineContext().Set("count", placed).Set("total", current.Total).Set("no_room", current.NoRoom),
+                current.NoRoom == 0
+                    ? "Loading " + placed + " item" + (placed == 1 ? "" : "s") + "; all fit"
+                    : "Loading " + placed + " of " + current.Total + " items; " + current.NoRoom + " don't fit");
         }
+
+        private const string MooringReason = "Moor or anchor the boat to load cargo.";
+
+        /// <summary>
+        /// Loading news, said by the supercargo (else a deckhand) in their speech balloon; the banner when neither can
+        /// be heard.
+        /// </summary>
+        internal static void Announce(string key, LineContext ctx, string banner) =>
+            CrewAnnounce.SayByRole(key, ctx, banner, ShipRole.Supercargo, ShipRole.Deckhand);
 
         /// <summary>Forgets a batch in progress (a save was loaded); loads already queued carry on as usual.</summary>
         internal static void ClearBatch()
         {
             batch = null;
+            IslandScavengeService.ClearClaims();
+            ShoreNavMesh.SetScavengeTargets(null);
         }
     }
 }

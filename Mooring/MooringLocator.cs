@@ -277,48 +277,71 @@ namespace SailwindVirtualCrew
             return dockInfo != null;
         }
 
-        internal static bool TryFindPairs(MooringSide side, out List<MooringPair> pairs)
+        /// <summary>
+        /// The free lines on <paramref name="side"/> paired with free cleats so that no two lines cross: the plan keeps
+        /// the fore-and-aft order of lines and cleats as they lie now, so it stays uncrossed however far the vessel
+        /// drifts along the dock before the lines are thrown. Cleats already promised to other lines are left out.
+        /// </summary>
+        internal static bool TryFindUncrossedPairs(
+            MooringSide side,
+            IEnumerable<PickupableBoatMooringRope> excludedRopes,
+            IEnumerable<GPButtonDockMooring> reservedDocks,
+            out List<MooringPair> pairs)
         {
             pairs = new List<MooringPair>();
             if (!TryScan(out var scan))
                 return false;
 
+            var excluded = new HashSet<PickupableBoatMooringRope>(excludedRopes ?? Enumerable.Empty<PickupableBoatMooringRope>());
+            var reserved = new HashSet<GPButtonDockMooring>(reservedDocks ?? Enumerable.Empty<GPButtonDockMooring>());
             var ropes = scan.Ropes
-                .Where(r => r.Side == side && !r.IsMoored && r.Rope != null)
+                .Where(r => r.Side == side && !r.IsMoored && r.Rope != null && !excluded.Contains(r.Rope))
                 .ToList();
             var docks = scan.Docks
-                .Where(d => d.Side == side && !d.IsOccupied && d.Mooring != null)
+                .Where(d => d.Side == side && !d.IsOccupied && d.Mooring != null && !reserved.Contains(d.Mooring))
                 .ToList();
+            if (ropes.Count == 0 || docks.Count == 0)
+                return false;
 
-            while (ropes.Count > 0 && docks.Count > 0)
+            // Fore-and-aft is whichever local axis is not the beam.
+            bool alongZ = scan.SideMap.Axis == MooringBeamAxis.LocalX;
+            var plan = SailwindVirtualCrew.Core.MooringHeaveRules.PlanUncrossedLines(
+                ropes.Select(r => alongZ ? r.AnchorLocal.z : r.AnchorLocal.x).ToList(),
+                docks.Select(d => alongZ ? d.LocalPosition.z : d.LocalPosition.x).ToList(),
+                (i, j) => Vector3.Distance(ropes[i].AnchorWorld, docks[j].Mooring.transform.position));
+
+            for (int i = 0; i < ropes.Count; i++)
             {
-                MooringPair best = null;
-                foreach (var rope in ropes)
+                if (plan[i] < 0)
+                    continue;
+                var dock = docks[plan[i]];
+                pairs.Add(new MooringPair
                 {
-                    foreach (var dock in docks)
-                    {
-                        float distance = Vector3.Distance(rope.AnchorWorld, dock.Mooring.transform.position);
-                        if (best == null || distance < best.Distance)
-                        {
-                            best = new MooringPair
-                            {
-                                Rope = rope,
-                                Dock = dock,
-                                Distance = distance
-                            };
-                        }
-                    }
-                }
-
-                if (best == null)
-                    break;
-
-                pairs.Add(best);
-                ropes.Remove(best.Rope);
-                docks.Remove(best.Dock);
+                    Rope = ropes[i],
+                    Dock = dock,
+                    Distance = Vector3.Distance(ropes[i].AnchorWorld, dock.Mooring.transform.position)
+                });
             }
 
             return pairs.Count > 0;
+        }
+
+        /// <summary>The cleat <paramref name="planned"/> for a line, if it is still there and free; else the nearest free one.</summary>
+        internal static bool TryFindPlannedDock(
+            PickupableBoatMooringRope targetRope,
+            MooringSide side,
+            GPButtonDockMooring planned,
+            out MooringDockInfo dockInfo)
+        {
+            dockInfo = null;
+            if (planned && TryScan(out var scan))
+            {
+                dockInfo = scan.Docks.FirstOrDefault(d => d.Mooring == planned && !d.IsOccupied);
+                if (dockInfo != null)
+                    return true;
+            }
+
+            return TryFindClosestDock(targetRope, side, out dockInfo);
         }
 
         internal static bool IsCurrentBoatMoored()
@@ -504,6 +527,12 @@ namespace SailwindVirtualCrew
                 CachedDocks.RemoveAll(d => !d);
                 nextDockCacheRefreshRealtime = Time.realtimeSinceStartup + DockCacheRefreshSeconds;
             }
+        }
+
+        /// <summary>Every dock cleat in the loaded scenes (refreshed now and then).</summary>
+        internal static IEnumerable<GPButtonDockMooring> KnownDocks()
+        {
+            return GetCachedDocks();
         }
 
         internal static void InvalidateDockCache()

@@ -1,0 +1,701 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
+using HarmonyLib;
+using SailwindVirtualCrew.Core;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Charting the unknown with Scrambled Seas (docs/ScrambledSeasCharting.md). When the Scrambled Seas mod is
+    /// loaded and enabled, islands start unplaced and its trader boards say only how far (and, as it is set, which way
+    /// or roughly where) each destination lies. A navigator aboard copies the board of each port the ship moors at,
+    /// and the Captain's own reading of a mission is noted too; the board book feeds the <see cref="ChartSolver"/>,
+    /// whose answers the Island Log gives from port, and whose zones the charts pencil in.
+    /// </summary>
+    internal sealed class ScrambledSeasCharting : MonoBehaviour
+    {
+        private const string Phase = "ScrambledSeas";
+        private const string Guid = "com.nandbrew.scrambledseas";
+        /// <summary>A port's board can be copied from aboard within this distance of its trade office.</summary>
+        internal const float BoardRangeMeters = 1500f;
+        /// <summary>A fix is where the boat lay, up to 500 m (8 chart miles) from the trade office.</summary>
+        private const double PortOffsetMiles = 8;
+
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<int> BoardRefreshDays;
+        internal static ConfigEntry<bool> CaptainNotes;
+
+        internal static ScrambledSeasCharting Instance { get; private set; }
+        internal static readonly BoardLedger Ledger = new BoardLedger();
+
+        private static bool? _installed;
+        private static FieldInfo _pluginEnabled;
+        private static object _hint, _cardinal, _coords, _hideDistance;
+        private float _nextCheck;
+
+        private readonly Dictionary<int, string> _portKeys = new Dictionary<int, string>();
+        /// <summary>Port index to the game day its board was found empty: not offered again until the next day.</summary>
+        private static readonly Dictionary<int, int> _emptyBoardDay = new Dictionary<int, int>();
+
+        internal static void BindConfig(ConfigFile config)
+        {
+            Enabled = config.Bind("ScrambledSeas", "Integration", true,
+                "When the Scrambled Seas mod is loaded and enabled: navigators copy trader boards and work out where unseen islands lie "
+                + "(the Island Log, key L, and pencilled charts).");
+            BoardRefreshDays = config.Bind("ScrambledSeas", "BoardRefreshDays", 3,
+                "A navigator copies a port's trader board again after this many days.");
+            CaptainNotes = config.Bind("ScrambledSeas", "CaptainNotes", true,
+                "Note the missions the Captain reads at a trader too (with a navigator aboard).");
+        }
+
+        private void Awake()
+        {
+            Instance = this;
+            IslandLogDialog.PortGuess = Guess;
+            IslandLogDialog.PortIslands = PortIslands;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            if (IslandLogDialog.PortGuess == Guess) IslandLogDialog.PortGuess = null;
+            IslandLogDialog.PortIslands = null;
+        }
+
+        // ------------------------------------------------------------------ the Scrambled Seas mod
+
+        /// <summary>Scrambled Seas is loaded, enabled for this save, and the integration is on.</summary>
+        internal static bool Active
+        {
+            get
+            {
+                if (Enabled != null && !Enabled.Value) return false;
+                if (_installed == null) Find();
+                if (_installed != true) return false;
+                try { return _pluginEnabled == null || (bool)_pluginEnabled.GetValue(null); }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>
+        /// Entries the solver may use: the crew's own (lookout bearings, reckoning) always, trader-board entries only while
+        /// Scrambled Seas is active.
+        /// </summary>
+        internal static bool Use(BoardSightingSaveData e) => BoardLedger.IsOwn(e) || Active;
+
+        /// <summary>There is something to pencil in or guess from: lookout bearings, or boards under Scrambled Seas.</summary>
+        internal static bool HasEvidence => Ledger.LookoutCount > 0 || (Ledger.Count > 0 && Active);
+
+        private static void Find()
+        {
+            _installed = false;
+            if (!Chainloader.PluginInfos.ContainsKey(Guid)) return;
+            var main = AccessTools.TypeByName("ScrambledSeas.Main");
+            if (main == null)
+            {
+                CrewDebugLog.Warn(Phase, "Scrambled Seas is loaded but ScrambledSeas.Main wasn't found: charting from boards is off.");
+                return;
+            }
+            _pluginEnabled = AccessTools.Field(main, "pluginEnabled");
+            _hint = AccessTools.Field(main, "destinationHint")?.GetValue(null);
+            _cardinal = AccessTools.Field(main, "cardinalPrecisionLevel")?.GetValue(null);
+            _coords = AccessTools.Field(main, "coordinatePrecisionLevel")?.GetValue(null);
+            _hideDistance = AccessTools.Field(main, "hideMissionDistance")?.GetValue(null);
+            _installed = true;
+            CrewDebugLog.Info(Phase, "Scrambled Seas found: hint " + Hint + ", " + Sectors + " points, " + CoordDecimals
+                + " decimals" + (HideDistance ? ", distances hidden" : "") + ".");
+        }
+
+        private static object Value(object entry) => entry is ConfigEntryBase e ? e.BoxedValue : null;
+
+        /// <summary>"None", "Heading" or "Coords".</summary>
+        internal static string Hint => Value(_hint)?.ToString() ?? "None";
+        internal static int Sectors => Value(_cardinal) is int i && i > 0 ? i : 16;
+        internal static int CoordDecimals => Value(_coords) is int i ? Math.Max(0, i) : 0;
+        internal static bool HideDistance => Value(_hideDistance) is bool b && b;
+
+        // ------------------------------------------------------------------ copying boards
+
+        private void Update()
+        {
+            try { CollectPencils(); CollectRefined(); }
+            catch (Exception e) { CrewDebugLog.Warn(Phase, "Collecting pencils failed: " + e.Message); }
+            if (Time.unscaledTime < _nextCheck) return;
+            _nextCheck = Time.unscaledTime + 2f;
+            try { OfferCopy(); }
+            catch (Exception e) { CrewDebugLog.Warn(Phase, "Board check failed: " + e.Message); }
+            try { LookoutBearings.Check(); }
+            catch (Exception e) { CrewDebugLog.Warn(Phase, "Lookout bearings failed: " + e.Message); }
+            try { Prewarm(); }
+            catch (Exception e) { CrewDebugLog.Warn(Phase, "Solving ahead failed: " + e.Message); }
+        }
+
+        /// <summary>Moored by a port whose board is stale, with an awake navigator aboard: offer the copy.</summary>
+        private void OfferCopy()
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null || !GameState.playing || !Active || mgr.IsPanicActive
+                || !mgr.Crew.Any(c => c.Role == ShipRole.Navigator) || !VirtualCrewManager.IsCurrentBoatMooredOrAnchored())
+                return;
+            var port = NearestPort();
+            if (port == null || mgr.Tasks.OfType<CopyBoardTask>().Any(t => t.Port == port))
+                return;
+            // More reputation reaches further and unlocks goods, so a board copied (or found empty) earlier may have grown.
+            bool repRose = RepRoseSinceCheck(port.portIndex);
+            if (repRose) _emptyBoardDay.Remove(port.portIndex);
+            int? last = Ledger.LastCopied(port.portIndex);
+            bool fresh = last != null && GameState.day - last.Value < RefreshDays;
+            if (fresh && !repRose)
+                return;
+            // A board can be empty (prices unknown, bare warehouse, too little reputation). Copying it records
+            // nothing, so the ledger would still look stale and the copy would be offered again every check.
+            if (_emptyBoardDay.TryGetValue(port.portIndex, out int emptyDay) && emptyDay == GameState.day)
+                return;
+            var board = ReadBoard(port, "Board");
+            if (board.Count == 0)
+            {
+                NoteEmptyBoard(port);
+                return;
+            }
+            if (fresh)
+            {
+                int added = board.Count(e => !IsFreshlyCopied(e));
+                if (added == 0) return;
+                CrewDebugLog.Debug(Phase, "Reputation rose: " + port.GetPortName() + "'s board shows " + added + " new destination(s).");
+            }
+            mgr.Tasks.Submit(new CopyBoardTask(port));
+            CrewDebugLog.Debug(Phase, "Offered to copy " + port.GetPortName() + "'s board.");
+        }
+
+        internal static int RefreshDays => Math.Max(0, BoardRefreshDays?.Value ?? 3);
+
+        /// <summary>The ledger already holds this pair from a board copied within the refresh period.</summary>
+        internal static bool IsFreshlyCopied(BoardSightingSaveData e)
+        {
+            var known = Ledger.Find(e);
+            return known != null && known.source == "Board" && GameState.day - known.day < RefreshDays;
+        }
+
+        /// <summary>Port index to the reputation level of each region when its board was last considered.</summary>
+        private static readonly Dictionary<int, int[]> _repAtCheck = new Dictionary<int, int[]>();
+        /// <summary>The levels at the first check of the session: what a port not yet considered is compared with.</summary>
+        private static int[] _repBaseline;
+
+        /// <summary>
+        /// Some region's reputation level is higher than when this port's board was last considered (or, for a port not
+        /// yet considered, than at the session's first check). The origin's level sets how far its missions reach; each
+        /// destination's level sets which goods it takes.
+        /// </summary>
+        private static bool RepRoseSinceCheck(int portIndex)
+        {
+            var now = new int[4];
+            try { for (int i = 0; i < now.Length; i++) now[i] = PlayerReputation.GetRepLevel(i); }
+            catch { return false; }
+            if (_repBaseline == null) _repBaseline = now;
+            var then = _repAtCheck.TryGetValue(portIndex, out var seen) ? seen : _repBaseline;
+            _repAtCheck[portIndex] = now;
+            return now.Where((lvl, i) => lvl > then[i]).Any();
+        }
+
+        /// <summary>Remember that the port's board showed nothing today, so it is not offered again until tomorrow.</summary>
+        internal static void NoteEmptyBoard(Port port)
+        {
+            if (!port) return;
+            _emptyBoardDay[port.portIndex] = GameState.day;
+            CrewDebugLog.Debug(Phase, port.GetPortName() + "'s board is empty today; not copying it.");
+        }
+
+        /// <summary>The port with a trade office within <see cref="BoardRangeMeters"/> of the boat, if any.</summary>
+        internal static Port NearestPort()
+        {
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (!boat || Port.ports == null) return null;
+            Port best = null;
+            float bestD = BoardRangeMeters;
+            foreach (var p in Port.ports)
+            {
+                if (!p || !p.GetComponent<IslandMissionOffice>()) continue;
+                float d = Vector3.Distance(p.transform.position, boat.position);
+                if (d <= bestD) { bestD = d; best = p; }
+            }
+            return best;
+        }
+
+        /// <summary>Every destination on the port's board (local and world tabs, every page), as the trader shows them.</summary>
+        internal static List<BoardSightingSaveData> ReadBoard(Port port, string source)
+        {
+            var result = new List<BoardSightingSaveData>();
+            if (!port) return result;
+            var seen = new HashSet<int>();
+            foreach (bool world in new[] { false, true })
+            {
+                for (int page = 0; page < 40; page++)
+                {
+                    Mission[] missions;
+                    try { missions = port.GetMissions(page, world); }
+                    catch (Exception e) { CrewDebugLog.Warn(Phase, "Reading " + port.GetPortName() + "'s board failed: " + e.Message); break; }
+                    if (missions == null || missions.All(m => m == null)) break;
+                    foreach (var m in missions)
+                        if (m?.destinationPort != null && seen.Add(m.destinationPort.portIndex))
+                            result.Add(Entry(m, source));
+                }
+            }
+            return result;
+        }
+
+        /// <summary>What the board says of one mission's destination: computed as Scrambled Seas computes what it shows.</summary>
+        internal static BoardSightingSaveData Entry(Mission m, string source)
+        {
+            var o = m.originPort;
+            var d = m.destinationPort;
+            float timescale = Sun.sun != null && Sun.sun.initialTimescale > 0 ? Sun.sun.initialTimescale : 0.008f;
+            float metresPerMile = 0.514444f / timescale;
+            var e = new BoardSightingSaveData
+            {
+                originPort = o.portIndex, destinationPort = d.portIndex, originName = o.GetPortName(), destinationName = d.GetPortName(),
+                day = GameState.day, source = source, hint = Hint, metresPerMile = metresPerMile,
+                miles = HideDistance ? -1 : Mathf.RoundToInt(m.distance * 100f / metresPerMile),
+            };
+            if (e.hint == "Heading")
+            {
+                Vector3 a = o.transform.position, b = d.transform.position;
+                // CompassRose.GetHeadingDegrees: the bearing from origin to destination, 0 north (+z), 90 east (+x).
+                double deg = Math.Atan2(b.x - a.x, b.z - a.z) * 180 / Math.PI;
+                if (deg < 0) deg += 360;
+                e.sectors = Sectors;
+                e.sector = BoardLedger.SectorOf(deg, e.sectors);
+            }
+            else if (e.hint == "Coords")
+            {
+                var g = FloatingOriginManager.instance.GetGlobeCoords(d.transform);
+                e.decimals = CoordDecimals;
+                e.longitude = (float)Math.Round(g.x, e.decimals);
+                e.latitude = (float)Math.Round(g.z, e.decimals);
+            }
+            return e;
+        }
+
+        internal static void Record(IEnumerable<BoardSightingSaveData> entries)
+        {
+            foreach (var e in entries) Ledger.Record(e);
+        }
+
+        /// <summary>The Captain read a mission at a trader: noted when a navigator is aboard.</summary>
+        internal static void NoteCaptainRead(Mission m)
+        {
+            if (m?.originPort == null || m.destinationPort == null || !Active || (CaptainNotes != null && !CaptainNotes.Value)) return;
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null || !mgr.Crew.Any(c => c.Role == ShipRole.Navigator)) return;
+            var e = Entry(m, "CaptainNotes");
+            var known = Ledger.Entries.FirstOrDefault(x => x.originPort == e.originPort && x.destinationPort == e.destinationPort);
+            if (known != null && known.source == "Board" && known.day >= e.day) return;
+            Ledger.Record(e);
+        }
+
+        // ------------------------------------------------------------------ islands of ports
+
+        /// <summary>The island key of a port (its <see cref="LookoutVisibility"/> key), or a stand-in until the island is found.</summary>
+        internal string KeyOf(int portIndex)
+        {
+            if (_portKeys.TryGetValue(portIndex, out var key)) return key;
+            var tracker = IslandDistanceTracker.instance;
+            if (tracker?.islands != null)
+                foreach (var island in tracker.islands)
+                    if (island != null && IslandNaming.TryGetPort(island, out var p) && p)
+                        _portKeys[p.portIndex] = LookoutVisibility.GetIslandKey(island);
+            return _portKeys.TryGetValue(portIndex, out key) ? key : "port:" + portIndex;
+        }
+
+        private IEnumerable<KeyValuePair<string, string>> PortIslands()
+        {
+            if (!HasEvidence) return Enumerable.Empty<KeyValuePair<string, string>>();
+            return ChartNames(true);
+        }
+
+        private string FromKey(BoardSightingSaveData e) => BoardLedger.FromKey(e, KeyOf);
+        private string ToKey(BoardSightingSaveData e) => BoardLedger.ToKey(e, KeyOf);
+
+        /// <summary>The Captain has been to the island: a port they visited, or one the navigator has taken sights at.</summary>
+        internal static bool KnownToCaptain(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            var log = VirtualCrewManager.Instance?.NavigatorLog;
+            if (log != null && log.Islands.TryGetValue(key, out var logged) && logged.Sights.Count > 0) return true;
+            var island = IslandNaming.FindByKey(key);
+            return island != null && LookoutIslandKnowledge.HasPlayerVisitedIsland(island);
+        }
+
+        /// <summary>
+        /// The names of the islands in the usable entries, by key. A board names its ports; an island known only from a
+        /// lookout's bearing goes by "???" until the Captain has been there (in the Island Log, with the bearing it was
+        /// seen on, so several can be told apart).
+        /// </summary>
+        private Dictionary<string, string> ChartNames(bool forLog)
+        {
+            var names = new Dictionary<string, string>();
+            var named = new HashSet<string>();
+            var known = new Dictionary<string, bool>();
+            bool Known(string k)
+            {
+                if (!known.TryGetValue(k, out bool v)) known[k] = v = KnownToCaptain(k);
+                return v;
+            }
+            // A lookout's entry keeps the name the island had when the bearing was called, often "Island #N" from before
+            // the Captain landed: name it as it is now, keeping the recorded name when the island has none yet.
+            var live = new Dictionary<string, string>();
+            string Named(string k, string recorded)
+            {
+                if (!live.TryGetValue(k, out string n))
+                {
+                    var island = IslandNaming.FindByKey(k);
+                    live[k] = n = island != null ? IslandNaming.NameOf(island) : null;
+                }
+                return string.IsNullOrEmpty(n) ? recorded : n;
+            }
+            foreach (var e in Ledger.Entries.Where(Use).OrderByDescending(BoardLedger.IsOwn).ThenBy(e => e.day))
+            {
+                string a = FromKey(e), b = ToKey(e);
+                if (a == null || b == null) continue;
+                if (!BoardLedger.IsOwn(e))
+                {
+                    names[a] = e.originName;
+                    names[b] = e.destinationName;
+                    named.Add(a);
+                    named.Add(b);
+                    continue;
+                }
+                // The origin is the port we lay at when the bearing was called: been there.
+                if (!names.ContainsKey(a) || !named.Contains(a)) { names[a] = Named(a, e.originName); named.Add(a); }
+                if (named.Contains(b)) continue;
+                if (Known(b)) { names[b] = Named(b, e.destinationName); named.Add(b); }
+                else if (!names.ContainsKey(b))
+                    names[b] = forLog ? "??? (" + CompassWords.Point16(e.sector * 360.0 / Math.Max(1, e.sectors))
+                        + " of " + e.originName + ")" : "???";
+            }
+            return names;
+        }
+
+        // ------------------------------------------------------------------ solving
+
+        /// <summary>
+        /// One solution of the board book, from one reference (docs/ScrambledSeasCharting.md 10b): on the one sheet
+        /// (<see cref="ChartSheet"/>), whatever chart draws it. Its sheet is measured in chart miles east and north of
+        /// (<see cref="Lat0"/>, <see cref="Lon0"/>) when absolute, else of the reference.
+        /// </summary>
+        internal sealed class PencilLayer
+        {
+            public ChartSolution Solution;
+            public ChartSolverInput Input;
+            public string Reference;
+            /// <summary>The sheet's origin: chart miles are measured east and north of here (an absolute solution).</summary>
+            public double Lat0, Lon0;
+            public Dictionary<string, string> Names = new Dictionary<string, string>();
+            /// <summary>The cartouche's note on what the pencil can't yet say (null: nothing to add).</summary>
+            public string Note;
+            /// <summary>False until a fix or a coordinate box ties the boards to the chart: then nothing is pencilled.</summary>
+            public bool Placed;
+            internal int SolveMilliseconds;
+        }
+
+        /// <summary>Solutions by reference and data revision, the newest landed per reference, and those being worked out.</summary>
+        private readonly Dictionary<string, PencilLayer> _solved = new Dictionary<string, PencilLayer>();
+        private readonly Dictionary<string, PencilLayer> _latest = new Dictionary<string, PencilLayer>();
+        private readonly Dictionary<string, System.Threading.Tasks.Task<PencilLayer>> _solving = new Dictionary<string, System.Threading.Tasks.Task<PencilLayer>>();
+        private static int _pencilsSolved;
+
+        /// <summary>Changes whenever the boards or the island sights change.</summary>
+        private static int DataRevision
+        {
+            get
+            {
+                if (!HasEvidence) return 0;
+                var log = VirtualCrewManager.Instance?.NavigatorLog;
+                int sights = 0;
+                if (log != null)
+                    foreach (var i in log.Islands.Values) sights += i.Revision + i.Sights.Count * 7919;
+                return Ledger.Revision * 92821 + sights + 1;
+            }
+        }
+
+        /// <summary>Changes when the boards or sights change, and when a solution lands: a pencilled chart is redrawn then.</summary>
+        internal static int PencilRevision => DataRevision * 31 + _pencilsSolved;
+
+        private string HereKey()
+        {
+            var here = NearestPort();
+            return here ? KeyOf(here.portIndex) : null;
+        }
+
+        /// <summary>
+        /// The island a sketch drawn now is centred on, as the solver would pick it: the port we lie at when the boards
+        /// link from it, else the first island they link from. Null when there's nothing to pencil.
+        /// </summary>
+        internal static string SketchReferenceHere()
+        {
+            if (Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return null;
+            var input = new ChartSolverInput();
+            Ledger.AddTo(input, Instance.KeyOf, 0, 0, Use);
+            if (input.Links.Count == 0) return null;
+            string here = Instance.HereKey();
+            return here != null && input.Links.Any(l => l.From == here) ? here : input.Links[0].From;
+        }
+
+        /// <summary>
+        /// The solution from <paramref name="reference"/>. Worked out off the main thread (about a second on the widest
+        /// sheet); until it lands this gives the reference's previous solution (or null), unless <paramref name="wait"/>.
+        /// </summary>
+        private PencilLayer Solved(string reference, bool wait)
+        {
+            if (reference == null) return null;
+            string key = reference + "|" + DataRevision;
+            if (_solved.TryGetValue(key, out var done)) return done;
+            if (!_solving.TryGetValue(key, out var task))
+                _solving[key] = task = Start(reference);
+            if (!wait)
+            {
+                _latest.TryGetValue(reference, out var stale);
+                return stale;
+            }
+            task.Wait();
+            CollectPencils();
+            return _solved.TryGetValue(key, out done) ? done : null;
+        }
+
+        /// <summary>Builds the input here, on the main thread; the solver is pure code and touches nothing else.</summary>
+        private System.Threading.Tasks.Task<PencilLayer> Start(string reference)
+        {
+            var log = VirtualCrewManager.Instance.NavigatorLog;
+            // The sheet's centre: the reference's own fix, else the fixes' mean, else a coordinate box; a sketch ignores it.
+            var keys = new HashSet<string>();
+            foreach (var e in Ledger.Entries.Where(Use)) { keys.Add(FromKey(e)); keys.Add(ToKey(e)); }
+            var fixedIslands = log.Islands.Values.Where(i => i.HasPosition && keys.Contains(i.Key)).ToList();
+            double lat0 = 0, lon0 = 0;
+            if (log.Islands.TryGetValue(reference, out var here) && here.HasPosition && keys.Contains(reference)) { lat0 = here.Latitude; lon0 = here.Longitude; }
+            else if (fixedIslands.Count > 0) { lat0 = fixedIslands.Average(i => i.Latitude); lon0 = fixedIslands.Average(i => i.Longitude); }
+            else
+            {
+                var box = Ledger.Entries.Where(Use).FirstOrDefault(e => e.hint == "Coords");
+                if (box != null) { lat0 = box.latitude; lon0 = box.longitude; }
+            }
+            var input = new ChartSolverInput { PreferredReference = reference };
+            Ledger.AddTo(input, KeyOf, lat0, lon0, Use);
+            var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false) };
+            foreach (var i in fixedIslands)
+            {
+                input.Fixes[i.Key] = new SolverFix
+                {
+                    X = (i.Longitude - lon0) * BoardLedger.ChartMilesPerDegree, Y = (i.Latitude - lat0) * BoardLedger.ChartMilesPerDegree,
+                    Half = i.TrustDegrees * BoardLedger.ChartMilesPerDegree + PortOffsetMiles,
+                };
+                if (!string.IsNullOrEmpty(i.Name)) layer.Names[i.Key] = i.Name;
+            }
+            ChartSheet.Apply(input, reference);
+            // A fix whose box leaves even the widest sheet would empty its island's region: leave it out (it only loosens).
+            double half = input.X1;
+            foreach (var k in input.Fixes.Where(kv => Math.Abs(kv.Value.X) + kv.Value.Half > half || Math.Abs(kv.Value.Y) + kv.Value.Half > half)
+                .Select(kv => kv.Key).ToList())
+                input.Fixes.Remove(k);
+            return System.Threading.Tasks.Task.Run(() =>
+            {
+                var t0 = DateTime.UtcNow;
+                var sol = ChartSolver.Solve(input);
+                layer.Solution = sol;
+                layer.Placed = sol.Absolute;
+                layer.Note = !sol.Absolute ? "Pencil: boards not yet tied to a fix."
+                    : !sol.NorthKnown ? "Pencil: turned about our fix; north unknown."
+                    : sol.NorthByBearing ? (sol.HandednessKnown ? "Pencil: set true by the lookout's bearings." : "Pencil: north by the lookout's bearing; may be mirrored.")
+                    : !sol.HandednessKnown ? "Pencil: may be mirrored across our fixes."
+                    : null;
+                layer.SolveMilliseconds = (int)(DateTime.UtcNow - t0).TotalMilliseconds;
+                return layer;
+            });
+        }
+
+        /// <summary>Takes in the solutions worked out since last frame (main thread): keep them, and let the charts redraw.</summary>
+        private void CollectPencils()
+        {
+            if (_solving.Count == 0) return;
+            foreach (var kv in _solving.Where(p => p.Value.IsCompleted).ToList())
+            {
+                _solving.Remove(kv.Key);
+                if (kv.Value.IsFaulted || kv.Value.IsCanceled)
+                {
+                    CrewDebugLog.Warn(Phase, "Solving the board book failed: " + kv.Value.Exception?.GetBaseException().Message);
+                    continue;
+                }
+                var layer = kv.Value.Result;
+                var sol = layer.Solution;
+                // One revision kept per reference: an older one is never asked for again.
+                foreach (var old in _solved.Keys.Where(k => k.StartsWith(layer.Reference + "|", StringComparison.Ordinal)).ToList())
+                    _solved.Remove(old);
+                if (_solved.Count > 16) _solved.Clear();
+                _solved[kv.Key] = layer;
+                _latest[layer.Reference] = layer;
+                _pencilsSolved++;
+                CrewDebugLog.Debug(Phase, "Solved the board book about " + layer.Reference + ": " + sol.Regions.Count + " islands, "
+                    + layer.Input.Fixes.Count + " fixes, sheet ±" + layer.Input.X1 + " mi, " + layer.SolveMilliseconds + " ms"
+                    + (sol.CantSolve.Count > 0 ? "; can't solve " + sol.CantSolve.Count : "") + ".");
+                Announce(sol, layer.Names);
+            }
+        }
+
+        /// <summary>The Island Log's guess from port: null when the boards say nothing of either island.</summary>
+        private IslandGuessInput Guess(string hereKey, string toKey)
+        {
+            if (!HasEvidence) return null;
+            var layer = Solved(hereKey, true);
+            var sol = layer?.Solution;
+            if (sol == null || !sol.Regions.ContainsKey(toKey) || !sol.Regions.ContainsKey(hereKey)) return null;
+            return ChartSolver.GuessFrom(sol, layer.Input, hereKey, toKey);
+        }
+
+        /// <summary>Lying at a port with something to solve: work out the view from here ahead of the Island Log.</summary>
+        private void Prewarm()
+        {
+            if (!HasEvidence || VirtualCrewManager.Instance == null) return;
+            Solved(HereKey(), false);
+        }
+
+        // ------------------------------------------------------------------ the pencil layer
+
+        /// <summary>
+        /// What a chart pencils in: the solution from the chart's own reference, the port it was first drawn at (kept
+        /// on the chart, so a chart keeps its perspective wherever it is looked at). Null when there is nothing to
+        /// pencil yet; the previous solution while a fresher one is worked out (<see cref="PencilRevision"/> changes
+        /// when it lands).
+        /// </summary>
+        internal static PencilLayer Pencil(NavigatorMapSaveData map)
+        {
+            if (map == null || Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return null;
+            if (string.IsNullOrEmpty(map.sketchReference))
+                map.sketchReference = SketchReferenceHere();
+            var coarse = Instance.Solved(map.sketchReference, false);
+            return coarse == null ? null : Instance.Refined(coarse, map);
+        }
+
+        /// <summary>Window solutions by coarse key and window, the newest landed per reference and window, and those being worked out.</summary>
+        private readonly Dictionary<string, PencilLayer> _refined = new Dictionary<string, PencilLayer>();
+        private readonly Dictionary<string, PencilLayer> _latestRefined = new Dictionary<string, PencilLayer>();
+        private readonly Dictionary<string, System.Threading.Tasks.Task<PencilLayer>> _refining = new Dictionary<string, System.Threading.Tasks.Task<PencilLayer>>();
+
+        /// <summary>
+        /// The pencil a chart draws: when the one sheet is coarser than <see cref="ChartSheet.Cell"/> (the boards reach
+        /// far) and the chart shows a narrower view, the sheet solved again over just that view at the fine cell
+        /// (<see cref="ChartSolver.Refine"/>), so a harbour chart keeps its detail. Until that lands: the previous
+        /// one for the same view, else the coarse sheet.
+        /// </summary>
+        private PencilLayer Refined(PencilLayer coarse, NavigatorMapSaveData map)
+        {
+            var sol = coarse.Solution;
+            if (sol == null || map.spanDegrees <= 0f) return coarse;
+            double mpd = BoardLedger.ChartMilesPerDegree;
+            // The view in sheet miles: an absolute chart where its centre falls on the sheet; a sketch about its reference.
+            double cx = 0, cy = 0;
+            if (sol.Absolute)
+            {
+                cx = (map.centerLongitude - coarse.Lon0) * mpd;
+                cy = (map.centerLatitude - coarse.Lat0) * mpd;
+            }
+            double halfW = NavigatorMapRules.LongitudeSpan(map) * 0.5 * mpd, halfH = map.spanDegrees * 0.5 * mpd;
+            var input = coarse.Input;
+            if (!ChartSheet.Window(input.X0, input.X1, input.Y0, input.Y1, input.Cell, cx, cy, halfW, halfH,
+                    out double x0, out double x1, out double y0, out double y1))
+                return coarse;
+            string view = coarse.Reference + "|" + x0 + "," + y0 + "," + x1 + "," + y1;
+            string key = view + "|" + DataRevision;
+            if (_refined.TryGetValue(key, out var done)) return done;
+            // Refine only the coarse solution of the current data; a stale coarse one is still being replaced.
+            if (_solved.ContainsKey(coarse.Reference + "|" + DataRevision) && !_refining.ContainsKey(key))
+            {
+                var layer = new PencilLayer
+                {
+                    Reference = coarse.Reference, Input = coarse.Input, Lat0 = coarse.Lat0, Lon0 = coarse.Lon0,
+                    Names = coarse.Names, Note = coarse.Note, Placed = coarse.Placed,
+                };
+                _refining[key] = System.Threading.Tasks.Task.Run(() =>
+                {
+                    var t0 = DateTime.UtcNow;
+                    layer.Solution = ChartSolver.Refine(sol, input, x0, x1, y0, y1, ChartSheet.Cell);
+                    layer.SolveMilliseconds = (int)(DateTime.UtcNow - t0).TotalMilliseconds;
+                    return layer;
+                });
+            }
+            return _latestRefined.TryGetValue(view, out var stale) ? stale : coarse;
+        }
+
+        private void CollectRefined()
+        {
+            if (_refining.Count == 0) return;
+            foreach (var kv in _refining.Where(p => p.Value.IsCompleted).ToList())
+            {
+                _refining.Remove(kv.Key);
+                if (kv.Value.IsFaulted || kv.Value.IsCanceled)
+                {
+                    CrewDebugLog.Warn(Phase, "Refining a chart's pencil failed: " + kv.Value.Exception?.GetBaseException().Message);
+                    continue;
+                }
+                var layer = kv.Value.Result;
+                string view = kv.Key.Substring(0, kv.Key.LastIndexOf('|'));
+                foreach (var old in _refined.Keys.Where(k => k.StartsWith(view + "|", StringComparison.Ordinal)).ToList())
+                    _refined.Remove(old);
+                if (_refined.Count > 32) _refined.Clear();
+                if (_latestRefined.Count > 64) _latestRefined.Clear();
+                _refined[kv.Key] = layer;
+                _latestRefined[view] = layer;
+                _pencilsSolved++;
+                var s = layer.Solution;
+                CrewDebugLog.Debug(Phase, "Refined the pencil about " + layer.Reference + " over x " + s.X0 + ".." + (s.X0 + s.NX * s.Cell)
+                    + ", y " + s.Y0 + ".." + (s.Y0 + s.NY * s.Cell) + " at " + s.Cell + " mi, " + layer.SolveMilliseconds + " ms.");
+            }
+        }
+
+        private readonly HashSet<string> _announced = new HashSet<string>();
+
+        /// <summary>
+        /// The navigator owns up once a session to each island beyond the sums (solutions from different references
+        /// can disagree at the edges, so a name isn't forgotten and repeated).
+        /// </summary>
+        private void Announce(ChartSolution sol, Dictionary<string, string> names)
+        {
+            var fresh = sol.CantSolve.Where(k => !_announced.Contains(k)).ToList();
+            if (fresh.Count == 0) return;
+            foreach (var k in fresh) _announced.Add(k);
+            var nav = VirtualCrewManager.Instance?.Crew.FirstOrDefault(c => c.Role == ShipRole.Navigator);
+            if (nav == null) return;
+            var list = fresh.Select(k => names != null && names.TryGetValue(k, out var n) && !string.IsNullOrEmpty(n) ? n : k).ToList();
+            string joined = list.Count == 1 ? list[0] : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[list.Count - 1];
+            ChatterSystem.TrySay(nav, "nav.cantsolve", CrewChats.Situation().Set("island", joined), 1.0, null, 0, force: true);
+            CrewDebugLog.Info(Phase, "Can't solve " + joined + ".");
+        }
+
+        // ------------------------------------------------------------------ harness
+
+        internal static string Describe()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Scrambled Seas: " + (Active ? "active" : "inactive") + ", hint " + Hint + ", " + Sectors + " points, " + CoordDecimals + " decimals"
+                + (HideDistance ? ", distances hidden" : ""));
+            foreach (var e in Ledger.Entries.OrderBy(e => e.originName).ThenBy(e => e.destinationName))
+                sb.AppendLine("  " + e.originName + " -> " + e.destinationName + ": " + (e.miles >= 0 ? e.miles + " mi" : "-") + " " + e.hint
+                    + (e.hint == "Heading" ? " " + e.sector + "/" + e.sectors : e.hint == "Coords" ? " " + e.latitude + "," + e.longitude : "")
+                    + " day " + e.day + " (" + e.source + ")");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>The Captain's notes: a mission read at a trader while Scrambled Seas is active.</summary>
+    [HarmonyPatch(typeof(MissionDetailsUI), "UpdateMap")]
+    internal static class MissionDetailsCaptainNotesPatch
+    {
+        private static void Postfix(Mission ___currentMission)
+        {
+            try { ScrambledSeasCharting.NoteCaptainRead(___currentMission); }
+            catch (Exception e) { CrewDebugLog.Warn("ScrambledSeas", "Captain's notes failed: " + e.Message); }
+        }
+    }
+}

@@ -1,21 +1,19 @@
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class LookoutWindow : MonoBehaviour, IWindowPosition
+    /// <summary>
+    /// The Lookout window: a view of <see cref="LookoutReport"/> (which computes the report and identifies islands
+    /// whether or not the window is open), the station and spyglass controls, and in developer mode the visibility
+    /// debugger. The "Ignored Land" list is its own window, <see cref="LookoutIgnoredLandWindow"/>, shown with this one.
+    /// </summary>
+    public sealed class LookoutWindow : KitWindow
     {
-        private bool showWindow = false;
-        private bool showIgnoredWindow = false;
-        private Rect windowRect = new Rect(20, 300, 500, 400);
-        private Rect ignoredWindowRect = new Rect(540, 300, 280, 260);
-        private static readonly int windowId = "VirtualCrewLookoutWindow".GetHashCode();
-        private static readonly int ignoredWindowId = "VirtualCrewIgnoredLandWindow".GetHashCode();
-        private Vector2 scrollPos;
-        private Vector2 ignoredScrollPos;
         private const float LookoutEyeMarkerDiameter = 0.2f;
         private const float SampleMarkerDiameter = 0.2f;
         private const float MarkerUpdateInterval = 0.25f;
@@ -24,31 +22,64 @@ namespace SailwindVirtualCrew
         private const int RendererDumpMaxLocalRendererEntries = 40;
         private const int RendererDumpMaxSceneRoots = 12;
 
-        // Retained for the old peak debugger helpers below; live visibility uses LookoutVisibility.
-        private readonly Dictionary<int, float> _peakCache = new Dictionary<int, float>();
+        public override string WindowKey => "LookoutWindow";
+        protected override string Title => "Lookout";
+        protected override string CurrentTitle => DeveloperMode.IsEnabled ? "Lookout [Debug]" : "Lookout";
+        protected override Rect DefaultRect => new Rect(20, 300, DeveloperMode.IsEnabled ? 500f : 280f, 400);
+        // Developer mode adds the debug section; whether a lookout is posted is checked in Refresh (it is a task
+        // scan, too dear for every frame) and rebuilds from there.
+        protected override int StructureVersion => DeveloperMode.IsEnabled ? 1 : 0;
+
+        private bool showIgnoredWindow = false;
+        private LookoutIgnoredLandWindow _ignoredWindow;
+        private bool _ignoredShown;
+
         private readonly List<GameObject> _losSampleMarkers = new List<GameObject>();
         private readonly List<LookoutWaveSample> _losDebugSamples = new List<LookoutWaveSample>();
         private GameObject _lookoutEyeMarker;
         private float _nextMarkerUpdateTime;
 
-        private static readonly string[] CompassPoints =
+        // Widgets. Built for "no lookout" or "lookout posted"; the debug ones only in developer mode.
+        private bool _builtWithLookout;
+        private bool _builtDeveloper;
+        private KitButton _assign;
+        private KitLabel _noLookout;
+        private KitLabel _lookoutLine, _spyglass, _noLand, _report;
+        private KitLabel _station;
+        private KitButton _stationButton;
+        private KitPanel _ignoreRow;
+        private KitButton _ignore, _showIgnored;
+        private KitPanel _debug, _islandRowsPanel;
+        private KitLabel _cameraLine, _thresholdLine, _waveLine, _groundingLine;
+        private KitButton _groundingRay, _dumpClosest;
+        private readonly List<IslandRow> _islandRows = new List<IslandRow>();
+
+        private sealed class IslandRow
         {
-            "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
-        };
+            internal KitPanel Root;
+            internal KitLabel Title;
+            internal KitLabel Drop, Identify, WaveScan, WaveBlock;
+            internal IslandHorizon Island;
+        }
 
-        private WindowResizer _resizer;
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-        public string WindowKey => "LookoutWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 20f, 300f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        // ------------------------------------------------------------------ Unity
 
-        private void Update()
+        protected override void Awake()
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
+            base.Awake();
+            _ignoredWindow = GetComponent<LookoutIgnoredLandWindow>();
+            if (_ignoredWindow == null)
+                _ignoredWindow = gameObject.AddComponent<LookoutIgnoredLandWindow>();
+        }
 
+        protected override void Update()
+        {
+            base.Update();
+            SyncIgnoredWindow();
+
+            // The developer line-of-sight markers, as before: only while the window is open in developer mode.
             if (!showWindow || !DeveloperMode.IsEnabled)
             {
                 ClearLineOfSightMarkers();
@@ -62,154 +93,202 @@ namespace SailwindVirtualCrew
             }
         }
 
-        private void OnDestroy()
+        protected override void OnDestroy()
         {
+            base.OnDestroy();
             ClearLineOfSightMarkers();
         }
 
-        private void OnGUI()
+        /// <summary>The ignored-land list shows while this window does and the player has asked for it.</summary>
+        private void SyncIgnoredWindow()
         {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-
-            string title = DeveloperMode.IsEnabled ? "Lookout [Debug]" : "Lookout";
-            windowRect.width = DeveloperMode.IsEnabled ? 500f : 280f;
-            if (_resizer.UserHeight > 0f) windowRect.height = _resizer.UserHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, title);
-
-            if (showIgnoredWindow)
-                ignoredWindowRect = WindowLayoutUtility.DrawClampedWindow(ignoredWindowId, ignoredWindowRect, DrawIgnoredWindow, "Ignored Land");
+            if (_ignoredWindow == null)
+                return;
+            if (_ignoredShown && !_ignoredWindow.IsVisible)
+                showIgnoredWindow = false; // closed with its own close button
+            bool want = showWindow && showIgnoredWindow;
+            if (_ignoredWindow.IsVisible != want)
+                _ignoredWindow.SetVisible(want);
+            _ignoredShown = want;
         }
 
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
+        // ------------------------------------------------------------------ build
 
-            var manager = VirtualCrewManager.Instance;
+        protected override void Build(KitPanel body)
+        {
+            ClearHandles();
+            var manager = Manager;
+            bool developer = DeveloperMode.IsEnabled;
+            _builtDeveloper = developer;
+            _builtWithLookout = manager.Lookout != null;
+
+            // The width follows developer mode; re-apply the rect so a change takes effect now.
+            var position = GetPosition();
+            SetPosition(position[0], position[1], position[2]);
+
+            if (!_builtWithLookout)
+            {
+                _assign = body.Button("Assign freshest Lookout", AssignFreshestLookout);
+                _noLookout = body.Label("No lookout in crew.");
+                BuildStationControls(body);
+                return;
+            }
+
+            _lookoutLine = body.Label("");
+            body.Button("Scan for Spyglass", ScanForSpyglass);
+            _spyglass = body.Label("");
+            BuildStationControls(body);
+
+            _noLand = body.Label("No land sighted.");
+            _report = body.Label("");
+            _ignoreRow = body.Row();
+            _ignore = _ignoreRow.Button("Ignore for 24h", IgnoreReportedIsland);
+            _showIgnored = _ignoreRow.Button("Show Ignored", () => showIgnoredWindow = !showIgnoredWindow);
+
+            if (!developer)
+                return;
+
+            // ── Developer debug section ───────────────────────────────────────
+            _debug = body.Column();
+            _debug.Space(4);
+            _cameraLine = _debug.Label("");
+            _thresholdLine = _debug.Label("");
+            _waveLine = _debug.Label("");
+            _groundingLine = _debug.Label("");
+            var grounding = _debug.Row();
+            grounding.Button("Sample Grounding", LookoutGroundingRisk.ForceSample);
+            grounding.Button("Dump Grounding", LookoutGroundingRisk.DumpLatest);
+            _groundingRay = grounding.Button("Show Grounding Ray", ToggleGroundingRay);
+            _debug.Space(4);
+            _islandRowsPanel = _debug.Column();
+            _debug.Space(4);
+            _dumpClosest = _debug.Button("Dump closest renderers", DumpClosestRenderers);
+        }
+
+        private void ClearHandles()
+        {
+            _assign = null;
+            _noLookout = _lookoutLine = _spyglass = _noLand = _report = _station = null;
+            _stationButton = null;
+            _ignoreRow = null;
+            _ignore = _showIgnored = null;
+            _debug = _islandRowsPanel = null;
+            _cameraLine = _thresholdLine = _waveLine = _groundingLine = null;
+            _groundingRay = _dumpClosest = null;
+            _islandRows.Clear();
+        }
+
+        private void BuildStationControls(KitPanel body)
+        {
+            body.Space(4);
+            _station = body.Label("Station: none");
+            _stationButton = body.Button("Set Lookout Station Here", ToggleLookoutStation);
+        }
+
+        private IslandRow AddIslandRow()
+        {
+            var row = new IslandRow();
+            row.Root = _islandRowsPanel.Column(4f);
+            var head = row.Root.Row();
+            var group = head.Go.GetComponent<HorizontalLayoutGroup>();
+            if (group != null)
+                group.childForceExpandWidth = false;
+            row.Title = head.Label("");
+            row.Title.Size(flexibleWidth: 1f);
+            head.Button("Dump Renderers", () =>
+            {
+                if (row.Island != null)
+                    DumpRenderers(row.Island);
+            }, 120f);
+            row.Drop = row.Root.Label("");
+            row.Identify = row.Root.Label("");
+            row.WaveScan = row.Root.Label("");
+            row.WaveBlock = row.Root.Label("");
+            row.Root.Space(2);
+            _islandRows.Add(row);
+            return row;
+        }
+
+        // ------------------------------------------------------------------ refresh
+
+        protected override void Refresh()
+        {
+            var manager = Manager;
             var lookout = manager.Lookout;
+            if ((lookout != null) != _builtWithLookout || DeveloperMode.IsEnabled != _builtDeveloper)
+            {
+                RequestRebuild();
+                return;
+            }
 
             if (lookout == null)
             {
                 var freshest = manager.FreshestCrewman(ShipRole.Lookout);
-                GUI.enabled = freshest != null;
-                if (GUILayout.Button(freshest != null ? $"Assign freshest Lookout ({freshest.Name})" : "Assign freshest Lookout"))
-                    manager.StartLookout(freshest);
-                GUI.enabled = true;
-                if (freshest == null)
-                    GUILayout.Label("No lookout in crew.");
-                DrawLookoutStationControls(manager);
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+                _assign.Set(freshest != null ? $"Assign freshest Lookout ({freshest.Name})" : "Assign freshest Lookout");
+                _assign.Interactable = freshest != null;
+                _noLookout.Visible = freshest == null;
+                RefreshStationControls(manager);
                 return;
             }
 
-            if (DeveloperMode.IsEnabled)
-                GUILayout.Label($"Lookout: {lookout.Name}  [{lookout.FatigueTag}]   D{lookout.Dexterity}  W{lookout.Wisdom}");
-            else
-                GUILayout.Label($"Lookout: {lookout.Name}  [{lookout.FatigueTag}]   D{lookout.AdvDexterity}  W{lookout.AdvWisdom}");
+            bool developer = DeveloperMode.IsEnabled;
+            _lookoutLine.Set(developer
+                ? $"Lookout: {lookout.Name}  [{lookout.FatigueTag}]   D{lookout.Dexterity}  W{lookout.Wisdom}"
+                : $"Lookout: {lookout.Name}  [{lookout.FatigueTag}]   D{lookout.AdvertisedStatText("D")}  W{lookout.AdvertisedStatText("W")}");
 
             // ── Spyglass ─────────────────────────────────────────────────────
-            if (GUILayout.Button("Scan for Spyglass"))
-                ScanForSpyglass();
-
-            float spyglassZoom = manager.GetLookoutSpyglassZoom();
+            var report = LookoutReport.Instance;
+            float spyglassZoom = report != null ? report.SpyglassZoom : 1f;
+            _spyglass.Visible = manager.LookoutSpyglassScanned;
             if (manager.LookoutSpyglassScanned)
-                GUILayout.Label(spyglassZoom > 1f
+                _spyglass.Set(spyglassZoom > 1f
                     ? $"Spyglass: {spyglassZoom:F1}x effective zoom"
                     : "Spyglass: none");
 
-            DrawLookoutStationControls(manager);
+            RefreshStationControls(manager);
 
             var tracker = IslandDistanceTracker.instance;
-            if (tracker == null || tracker.islands == null || tracker.islands.Count == 0)
-            {
-                GUILayout.Label("No land sighted.");
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+            bool hasLand = tracker != null && tracker.islands != null && tracker.islands.Count > 0;
+            _noLand.Visible = !hasLand;
+            _report.Visible = hasLand;
+            _ignoreRow.Visible = hasLand;
+            if (_debug != null)
+                _debug.Visible = hasLand;
+            if (!hasLand)
                 return;
-            }
 
-            Vector3 playerPos = GetPlayerPosition();
-            Vector3 observerPos = GetObservationEyePosition(lookout);
-            float cameraY     = GetCameraY();
+            // The report (and island identification) is computed by LookoutReport, window or not.
+            var reportedIsland = report?.ReportedIsland;
+            _report.Set(report != null ? report.Text : LookoutReport.ScanningText);
+            RefreshIgnoreControls(manager, reportedIsland);
 
-            var sorted = tracker.islands
-                .Where(i => i != null)
-                .Select(i => (island: i, dist: Vector3.Distance(i.GetPosition(), observerPos)))
-                .OrderBy(x => x.dist)
-                .Take(8)
-                .ToList();
-
-            // ── Main report ───────────────────────────────────────────────────
-            string report = "Scanning the horizon";
-            bool hasAnyCertainty = false;
-            IslandHorizon reportedIsland = null;
-            foreach (var (island, dist) in sorted)
-            {
-                bool ignored = manager.IsLookoutIgnored(island);
-                float certainty = GetLookoutCertainty(island);
-                if (!ignored && certainty > 0f)
-                    hasAnyCertainty = true;
-
-                if (!ignored && certainty >= 1f)
-                {
-                    string bearing = GetBearing(playerPos, island.GetPosition());
-                    if (LookoutIslandKnowledge.TryIdentifyIsland(island, observerPos, lookout, spyglassZoom, out string islandName, out _))
-                    {
-                        manager.RememberLookoutIslandName(island, islandName);
-                        report = $"Land Sighted: {islandName} ({bearing})";
-                    }
-                    else if (manager.TryGetRememberedLookoutIslandName(island, out islandName))
-                    {
-                        report = $"Land Sighted: {islandName} ({bearing})";
-                    }
-                    else
-                    {
-                        report = $"Land Sighted: {bearing}";
-                    }
-                    reportedIsland = island;
-                    break;
-                }
-            }
-            if (report == "Scanning the horizon" && hasAnyCertainty)
-                report = "Focusing on something.";
-            GUILayout.Label(report);
-            DrawIgnoreControls(manager, reportedIsland);
-
-            if (!DeveloperMode.IsEnabled)
-            {
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+            if (!developer || _debug == null)
                 return;
-            }
 
             // ── Developer debug section ───────────────────────────────────────
             float threshold = LookoutVisibility.GetBaseVisibilityThreshold(lookout);
-            GUILayout.Space(4);
-            GUILayout.Label($"Camera Y: {cameraY:F1}  Islands tracked: {tracker.islands.Count}");
-            GUILayout.Label($"Threshold: {threshold:F2} deg  Effective: {LookoutVisibility.GetEffectiveVisibilityThreshold(lookout, spyglassZoom):F2} deg  Zoom: {spyglassZoom:F1}x");
-            GUILayout.Label($"Wave LOS: first {LookoutVisibility.MaxWaveOcclusionDistance:F0}m  step ~{LookoutVisibility.WaveSampleSpacing:F1}m  clearance {LookoutVisibility.WaveOcclusionClearance:F1}m");
-            DrawGroundingRiskDebug();
-            GUILayout.Space(4);
+            _cameraLine.Set($"Camera Y: {GetCameraY():F1}  Islands tracked: {tracker.islands.Count}");
+            _thresholdLine.Set($"Threshold: {threshold:F2} deg  Effective: {LookoutVisibility.GetEffectiveVisibilityThreshold(lookout, spyglassZoom):F2} deg  Zoom: {spyglassZoom:F1}x");
+            _waveLine.Set($"Wave LOS: first {LookoutVisibility.MaxWaveOcclusionDistance:F0}m  step ~{LookoutVisibility.WaveSampleSpacing:F1}m  clearance {LookoutVisibility.WaveOcclusionClearance:F1}m");
+            RefreshGroundingRiskDebug();
 
-            scrollPos = GUILayout.BeginScrollView(scrollPos, GUILayout.Height(280));
-            foreach (var (island, dist) in sorted)
-                DrawIslandVisibilityRow(island, dist, lookout);
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(4);
-            GUILayout.BeginHorizontal();
-            if (sorted.Count > 0 && GUILayout.Button("Dump closest renderers"))
-                DumpRenderers(sorted[0].island);
-            GUILayout.EndHorizontal();
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            var sorted = report != null ? report.Nearest : null;
+            int count = sorted != null ? sorted.Count : 0;
+            while (_islandRows.Count < count)
+                AddIslandRow();
+            for (int i = 0; i < _islandRows.Count; i++)
+            {
+                var row = _islandRows[i];
+                row.Root.Visible = i < count;
+                if (i < count)
+                    RefreshIslandVisibilityRow(row, sorted[i].island, sorted[i].dist, lookout);
+                else
+                    row.Island = null;
+            }
+            _dumpClosest.Visible = count > 0;
         }
 
-        private void DrawGroundingRiskDebug()
+        private void RefreshGroundingRiskDebug()
         {
             var risk = LookoutGroundingRisk.LastResult;
             string hitTag = risk.HasHit
@@ -218,117 +297,23 @@ namespace SailwindVirtualCrew
             string cooldownTag = risk.CooldownRemainingSeconds > 0f
                 ? $" cooldown {risk.CooldownRemainingSeconds / 60f:F1}m"
                 : "";
-            GUILayout.Label($"Grounding: {risk.Speed:F1}m/s  {risk.ProjectedDistance:F0}m/60s  {hitTag}{cooldownTag}");
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Sample Grounding"))
-                LookoutGroundingRisk.ForceSample();
-            if (GUILayout.Button("Dump Grounding"))
-                LookoutGroundingRisk.DumpLatest();
-            if (GUILayout.Button(LookoutGroundingRisk.DebugVisualsEnabled ? "Hide Grounding Ray" : "Show Grounding Ray"))
-            {
-                if (LookoutGroundingRisk.DebugVisualsEnabled)
-                    LookoutGroundingRisk.ClearDebugVisuals();
-                else
-                    LookoutGroundingRisk.ShowDebugVisuals();
-            }
-            GUILayout.EndHorizontal();
+            _groundingLine.Set($"Grounding: {risk.Speed:F1}m/s  {risk.ProjectedDistance:F0}m/60s  {hitTag}{cooldownTag}");
+            _groundingRay.Set(LookoutGroundingRisk.DebugVisualsEnabled ? "Hide Grounding Ray" : "Show Grounding Ray");
         }
 
-        private void DrawIgnoreControls(VirtualCrewManager manager, IslandHorizon reportedIsland)
+        private void RefreshIgnoreControls(VirtualCrewManager manager, IslandHorizon reportedIsland)
         {
-            GUILayout.BeginHorizontal();
-            GUI.enabled = reportedIsland != null;
-            if (GUILayout.Button("Ignore for 24h"))
-                manager.IgnoreLookoutIsland(reportedIsland, 24f);
-            GUI.enabled = true;
+            _ignore.Interactable = reportedIsland != null;
 
             bool hasIgnored = manager.HasIgnoredLookoutIslands();
-            GUI.enabled = hasIgnored || showIgnoredWindow;
-            if (GUILayout.Button(showIgnoredWindow ? "Hide Ignored" : "Show Ignored"))
-                showIgnoredWindow = !showIgnoredWindow;
-            GUI.enabled = true;
-            GUILayout.EndHorizontal();
-
             if (!hasIgnored)
                 showIgnoredWindow = false;
+            _showIgnored.Interactable = hasIgnored || showIgnoredWindow;
+            _showIgnored.Set(showIgnoredWindow ? "Hide Ignored" : "Show Ignored");
         }
 
-        private void DrawIgnoredWindow(int id)
+        private void RefreshStationControls(VirtualCrewManager manager)
         {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-
-            var manager = VirtualCrewManager.Instance;
-            var tracker = IslandDistanceTracker.instance;
-            if (tracker == null || tracker.islands == null)
-            {
-                GUILayout.Label("No ignored landmasses.");
-                GUI.DragWindow();
-                return;
-            }
-
-            var ignored = tracker.islands
-                .Where(i => i != null && manager.IsLookoutIgnored(i))
-                .Select(i => (island: i, remaining: manager.GetLookoutIgnoreRemainingHours(i)))
-                .Where(x => x.remaining > 0f)
-                .OrderBy(x => GetBearing(GetPlayerPosition(), x.island.GetPosition()))
-                .ToList();
-
-            if (ignored.Count == 0)
-            {
-                GUILayout.Label("No ignored landmasses.");
-                GUI.DragWindow();
-                return;
-            }
-
-            var lookout = manager.Lookout;
-            Vector3 playerPos = GetPlayerPosition();
-            Vector3 observerPos = lookout != null ? GetObservationEyePosition(lookout) : GetPlayerEyePosition();
-
-            ignoredScrollPos = GUILayout.BeginScrollView(ignoredScrollPos, GUILayout.Height(190));
-            foreach (var item in ignored)
-            {
-                IslandHorizon island = item.island;
-                string bearing = GetBearing(playerPos, island.GetPosition());
-                string label = bearing;
-                if (lookout != null
-                    && LookoutIslandKnowledge.TryIdentifyIsland(island, observerPos, lookout, GetLookoutSpyglassZoom(), out string islandName, out _))
-                {
-                    manager.RememberLookoutIslandName(island, islandName);
-                    label = $"{islandName} ({bearing})";
-                }
-                else if (manager.TryGetRememberedLookoutIslandName(island, out islandName))
-                {
-                    label = $"{islandName} ({bearing})";
-                }
-
-                if (GUILayout.Button($"{label}  {item.remaining:F1}h"))
-                    manager.ClearLookoutIgnore(island);
-            }
-            GUILayout.EndScrollView();
-
-            GUI.DragWindow();
-        }
-
-        private void DrawIslandRow(IslandHorizon island, float dist, Crewman lookout)
-        {
-            float initH       = GetInitialHeight(island);
-            float currentDrop = initH - island.transform.localPosition.y;
-            float peak        = GetPeakAboveRoot(island);
-            float visibleH    = peak - currentDrop;
-            float angleDeg    = Mathf.Atan2(visibleH, dist) * Mathf.Rad2Deg;
-            bool  visible     = IsLandVisible(island, dist, lookout);
-
-            string cacheTag = _peakCache.ContainsKey(GetIslandKey(island)) ? "cached" : (island.SceneLoaded() ? "scene" : "no-scene");
-            GUILayout.Label($"{GetIslandName(island)} ({dist:F0}m)  [{cacheTag}]  {(visible ? "VISIBLE" : "")}");
-            GUILayout.Label($"  drop:{currentDrop:F1}m  peak:{peak:F0}m  angle:{angleDeg:F2}°");
-            GUILayout.Space(2);
-        }
-
-        private void DrawLookoutStationControls(VirtualCrewManager manager)
-        {
-            GUILayout.Space(4);
             bool hasStation = manager.TryGetLookoutStation(out var station);
             if (hasStation)
             {
@@ -336,36 +321,25 @@ namespace SailwindVirtualCrew
                 string stationLabel = "Station: " + (station.isCrowsNest ? "Crow's Nest" : "Deck");
                 if (DeveloperMode.IsEnabled)
                     stationLabel += "  " + Format(local);
-                GUILayout.Label(stationLabel);
+                _station.Set(stationLabel);
             }
             else
             {
-                GUILayout.Label("Station: none");
+                _station.Set("Station: none");
             }
-
-            GUILayout.BeginHorizontal();
-            if (hasStation)
-            {
-                if (GUILayout.Button("Clear Lookout Station"))
-                    CrewNavigationCoordinator.Instance.ClearLookoutStation();
-            }
-            else if (GUILayout.Button("Set Lookout Station Here"))
-            {
-                CrewNavigationCoordinator.Instance.SetLookoutStationAtPlayer();
-            }
-            GUILayout.EndHorizontal();
+            _stationButton.Set(hasStation ? "Clear Lookout Station" : "Set Lookout Station Here");
         }
 
-        private void DrawIslandVisibilityRow(IslandHorizon island, float dist, Crewman lookout)
+        private void RefreshIslandVisibilityRow(IslandRow row, IslandHorizon island, float dist, Crewman lookout)
         {
+            row.Island = island;
             if (!LookoutVisibility.TryEvaluate(island, GetObservationEyePosition(lookout), lookout, GetLookoutSpyglassZoom(), out var visibility))
             {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label($"{GetIslandName(island)} ({dist:F0}m)  [no-peak]");
-                if (GUILayout.Button("Dump Renderers", GUILayout.Width(120)))
-                    DumpRenderers(island);
-                GUILayout.EndHorizontal();
-                GUILayout.Space(2);
+                row.Title.Set($"{GetIslandName(island)} ({dist:F0}m)  [no-peak]");
+                row.Drop.Visible = false;
+                row.Identify.Visible = false;
+                row.WaveScan.Visible = false;
+                row.WaveBlock.Visible = false;
                 return;
             }
 
@@ -373,58 +347,67 @@ namespace SailwindVirtualCrew
                 ? $"WAVE BLOCK {visibility.WaveBlockDistance:F0}m"
                 : "waves clear";
             float certainty = GetLookoutCertainty(island);
-            float ignoreRemaining = VirtualCrewManager.Instance.GetLookoutIgnoreRemainingHours(island);
+            float ignoreRemaining = Manager.GetLookoutIgnoreRemainingHours(island);
             var idInfo = LookoutIslandKnowledge.GetIdentificationInfo(island, GetObservationEyePosition(lookout), lookout, GetLookoutSpyglassZoom());
             string visitedTag = idInfo.HasVisited ? "visited" : "unvisited";
             string identifiedTag = idInfo.Identified
                 ? "identified"
-                : VirtualCrewManager.Instance.TryGetRememberedLookoutIslandName(island, out _)
+                : Manager.TryGetRememberedLookoutIslandName(island, out _)
                     ? "remembered"
                     : "unidentified";
             string clearTag = idInfo.CurrentlyVisible ? "clear" : "blocked";
             string ignoreTag = ignoreRemaining > 0f ? $"IGNORED {ignoreRemaining:F1}h" : "";
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"{GetIslandName(island)} ({dist:F0}m)  certainty:{certainty:F2}  [{(island.SceneLoaded() ? "scene" : "horizon")}]  {(certainty >= 1f ? "SIGHTED" : "")} {ignoreTag}");
-            if (GUILayout.Button("Dump Renderers", GUILayout.Width(120)))
-                DumpRenderers(island);
-            GUILayout.EndHorizontal();
-            GUILayout.Label($"  drop:{visibility.CurrentDrop:F1}m  peak:{visibility.PeakAboveRoot:F0}m  angle:{visibility.AngleDeg:F2} deg  {waveTag}");
-            GUILayout.Label($"  name:{identifiedTag}  visit:{visitedTag}  current:{clearTag}  identify angle:{idInfo.EffectiveAngleDeg:F2}>{LookoutIslandKnowledge.IdentificationAngleDeg:F1} deg");
-            if (visibility.WaveSampleCount > 0)
-                GUILayout.Label($"  wave scan:{visibility.WaveSampleCount} samples / {visibility.WaveSampleMaxDistance:F0}m  spacing:{visibility.WaveSampleSpacing:F1}m");
-            else
-                GUILayout.Label("  wave scan: skipped before wave test");
+            row.Title.Set($"{GetIslandName(island)} ({dist:F0}m)  certainty:{certainty:F2}  [{(island.SceneLoaded() ? "scene" : "horizon")}]  {(certainty >= 1f ? "SIGHTED" : "")} {ignoreTag}");
+            row.Drop.Visible = true;
+            row.Drop.Set($"  drop:{visibility.CurrentDrop:F1}m (you {visibility.PlayerDrop:F1}m)  peak:{visibility.PeakAboveRoot:F0}m  angle:{visibility.AngleDeg:F2} deg  {waveTag}");
+            row.Identify.Visible = true;
+            row.Identify.Set($"  name:{identifiedTag}  visit:{visitedTag}  current:{clearTag}  identify angle:{idInfo.EffectiveAngleDeg:F2}>{LookoutIslandKnowledge.IdentificationAngleDeg:F1} deg");
+            row.WaveScan.Visible = true;
+            row.WaveScan.Set(visibility.WaveSampleCount > 0
+                ? $"  wave scan:{visibility.WaveSampleCount} samples / {visibility.WaveSampleMaxDistance:F0}m  spacing:{visibility.WaveSampleSpacing:F1}m"
+                : "  wave scan: skipped before wave test");
+            row.WaveBlock.Visible = visibility.WaveBlocked;
             if (visibility.WaveBlocked)
-                GUILayout.Label($"  wave:{visibility.WaveBlockHeight:F1}m  sightline:{visibility.SightlineHeightAtBlock:F1}m");
-            GUILayout.Space(2);
+                row.WaveBlock.Set($"  wave:{visibility.WaveBlockHeight:F1}m  sightline:{visibility.SightlineHeightAtBlock:F1}m");
         }
 
-        private bool IsLandVisible(IslandHorizon island, float dist, Crewman lookout)
+        // ------------------------------------------------------------------ commands
+
+        private void AssignFreshestLookout()
         {
-            float peak = GetPeakAboveRoot(island);
-            if (peak <= 0f || dist <= 0f) return false;
-            float initH       = GetInitialHeight(island);
-            float currentDrop = initH - island.transform.localPosition.y;
-            float angleDeg    = Mathf.Atan2(peak - currentDrop, dist) * Mathf.Rad2Deg;
-            return angleDeg >= GetEffectiveVisibilityThreshold(lookout);
+            var freshest = Manager.FreshestCrewman(ShipRole.Lookout);
+            if (freshest != null)
+                CrewCommands.PostLookout(SailwindVirtualCrew.Core.CommandSource.Player("Lookout window"), freshest);
         }
 
-        private static float GetVisibilityThreshold(Crewman lookout)
+        private void ToggleLookoutStation()
         {
-            float threshold = 1f - lookout.Wisdom * 0.1f;
-            if (IsNightwatch()) threshold *= 5f;
-            return threshold;
+            if (Manager.TryGetLookoutStation(out _))
+                CrewNavigationCoordinator.Instance.ClearLookoutStation();
+            else
+                CrewNavigationCoordinator.Instance.SetLookoutStationAtPlayer();
         }
 
-        private float GetEffectiveVisibilityThreshold(Crewman lookout)
+        private void IgnoreReportedIsland()
         {
-            return GetVisibilityThreshold(lookout) / Mathf.Max(1f, GetLookoutSpyglassZoom());
+            var reportedIsland = LookoutReport.Instance?.ReportedIsland;
+            if (reportedIsland != null)
+                Manager.IgnoreLookoutIsland(reportedIsland, 24f);
         }
 
-        private static bool IsNightwatch()
+        private static void ToggleGroundingRay()
         {
-            float t = Sun.sun.localTime;
-            return t >= 20f || t < 4f;
+            if (LookoutGroundingRisk.DebugVisualsEnabled)
+                LookoutGroundingRisk.ClearDebugVisuals();
+            else
+                LookoutGroundingRisk.ShowDebugVisuals();
+        }
+
+        private static void DumpClosestRenderers()
+        {
+            var sorted = LookoutReport.Instance?.Nearest;
+            if (sorted != null && sorted.Count > 0)
+                DumpRenderers(sorted[0].island);
         }
 
         private void ScanForSpyglass()
@@ -432,81 +415,27 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.ScanLookoutSpyglass();
         }
 
-        private static float GetLookoutSpyglassZoom()
+        // ------------------------------------------------------------------ helpers
+
+        internal static float GetLookoutSpyglassZoom()
         {
             return VirtualCrewManager.Instance.GetLookoutSpyglassZoom();
         }
 
-        private static string GetBearing(Vector3 from, Vector3 to)
-        {
-            Vector3 dir     = to - from;
-            float   bearing = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-            if (bearing < 0f) bearing += 360f;
-            int index = Mathf.RoundToInt(bearing / 22.5f) % 16;
-            return CompassPoints[index];
-        }
-
-        private float GetPeakAboveRoot(IslandHorizon island)
-        {
-            int key = GetIslandKey(island);
-            if (_peakCache.TryGetValue(key, out float cached)) return cached;
-
-            float maxY = ScanMaxWorldY(island);
-            if (maxY == float.MinValue) return 0f;
-
-            float peak = maxY - island.transform.position.y;
-
-            // Delay caching to let renderer bounds settle after scene load.
-            if (island.SceneLoaded() && Time.time > 5f)
-                _peakCache[key] = peak;
-
-            return peak;
-        }
-
-        private float ScanMaxWorldY(IslandHorizon island)
-        {
-            float maxY = float.MinValue;
-            float islandRootY = island.transform.position.y;
-
-            // Try children of the IslandHorizon transform (works if terrain is reparented after scene load)
-            foreach (var r in island.GetComponentsInChildren<Renderer>())
-                if (LookoutVisibility.IsPeakCandidateRenderer(r, islandRootY, maxY))
-                    maxY = r.bounds.max.y;
-            foreach (var terrain in island.GetComponentsInChildren<Terrain>())
-                if (LookoutVisibility.IsPeakCandidateTerrain(terrain, islandRootY, maxY))
-                    maxY = LookoutVisibility.GetTerrainWorldBounds(terrain).max.y;
-
-            // Also scan the additively-loaded island scene directly
-            if (island.islandIndex > 0 && island.SceneLoaded())
-            {
-                var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
-                if (scene.isLoaded)
-                    foreach (var root in scene.GetRootGameObjects())
-                    {
-                        foreach (var r in root.GetComponentsInChildren<Renderer>())
-                            if (LookoutVisibility.IsPeakCandidateRenderer(r, islandRootY, maxY))
-                                maxY = r.bounds.max.y;
-                        foreach (var terrain in root.GetComponentsInChildren<Terrain>())
-                            if (LookoutVisibility.IsPeakCandidateTerrain(terrain, islandRootY, maxY))
-                                maxY = LookoutVisibility.GetTerrainWorldBounds(terrain).max.y;
-                    }
-            }
-
-            return maxY;
-        }
+        internal static string GetBearing(Vector3 from, Vector3 to) => LookoutReport.GetBearing(from, to);
 
         private static void DumpRenderers(IslandHorizon island)
         {
             string name = GetIslandName(island);
             Vector3 islandPos = island.transform.position;
-            Debug.Log($"[Lookout] Renderer dump for {name} (islandIndex={island.islandIndex})");
-            Debug.Log($"  islandGO={island.gameObject.name} activeSelf={island.gameObject.activeSelf} activeInHierarchy={island.gameObject.activeInHierarchy} pos={FormatVector(islandPos)} scene={FormatScene(island.gameObject.scene)} path={GetPath(island.transform)}");
-            Debug.Log($"  SceneLoaded()={island.SceneLoaded()} loadedSceneCount={SceneManager.sceneCount}");
+            CrewDebugLog.Debug("Lookout", $"Renderer dump for {name} (islandIndex={island.islandIndex})");
+            CrewDebugLog.Debug("Lookout", $"  islandGO={island.gameObject.name} activeSelf={island.gameObject.activeSelf} activeInHierarchy={island.gameObject.activeInHierarchy} pos={FormatVector(islandPos)} scene={FormatScene(island.gameObject.scene)} path={GetPath(island.transform)}");
+            CrewDebugLog.Debug("Lookout", $"  SceneLoaded()={island.SceneLoaded()} loadedSceneCount={SceneManager.sceneCount}");
             DumpSceneList(island);
 
             var childRenderers = island.GetComponentsInChildren<Renderer>(true);
             var childTerrains = island.GetComponentsInChildren<Terrain>(true);
-            Debug.Log($"  child scan: renderers={childRenderers.Length} activeRenderers={childRenderers.Count(IsActiveRenderer)} terrains={childTerrains.Length}");
+            CrewDebugLog.Debug("Lookout", $"  child scan: renderers={childRenderers.Length} activeRenderers={childRenderers.Count(IsActiveRenderer)} terrains={childTerrains.Length}");
             DumpRendererCollection("child", childRenderers, islandPos, RendererDumpMaxLocalRendererEntries);
             foreach (var terrain in childTerrains)
                 DumpTerrain("child-terrain", terrain, islandPos);
@@ -514,12 +443,12 @@ namespace SailwindVirtualCrew
             if (island.islandIndex > 0 && island.SceneLoaded())
             {
                 var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
-                Debug.Log($"  build-index scene: {FormatScene(scene)} rootCount={(scene.isLoaded ? scene.rootCount.ToString() : "n/a")}");
+                CrewDebugLog.Debug("Lookout", $"  build-index scene: {FormatScene(scene)} rootCount={(scene.isLoaded ? scene.rootCount.ToString() : "n/a")}");
                 if (scene.isLoaded)
                 {
                     foreach (var root in scene.GetRootGameObjects())
                     {
-                        Debug.Log($"  [scene-root] {root.name} activeSelf={root.activeSelf} activeInHierarchy={root.activeInHierarchy} children={root.transform.childCount} pos={FormatVector(root.transform.position)}");
+                        CrewDebugLog.Debug("Lookout", $"  [scene-root] {root.name} activeSelf={root.activeSelf} activeInHierarchy={root.activeInHierarchy} children={root.transform.childCount} pos={FormatVector(root.transform.position)}");
                         DumpRendererCollection("scene", root.GetComponentsInChildren<Renderer>(true), islandPos, RendererDumpMaxLocalRendererEntries);
                         foreach (var terrain in root.GetComponentsInChildren<Terrain>(true))
                             DumpTerrain("scene-terrain", terrain, islandPos);
@@ -528,12 +457,12 @@ namespace SailwindVirtualCrew
             }
             else
             {
-                Debug.Log($"  build-index scene skipped: islandIndex={island.islandIndex} SceneLoaded()={island.SceneLoaded()}");
+                CrewDebugLog.Debug("Lookout", $"  build-index scene skipped: islandIndex={island.islandIndex} SceneLoaded()={island.SceneLoaded()}");
             }
 
             DumpNearbySceneObjects(island);
 
-            Debug.Log($"[Lookout] End dump for {name}");
+            CrewDebugLog.Debug("Lookout", $"End dump for {name}");
         }
 
         private static void DumpSceneList(IslandHorizon island)
@@ -552,7 +481,7 @@ namespace SailwindVirtualCrew
                     roots = $" roots=[{string.Join(", ", rootNames)}{(scene.rootCount > RendererDumpMaxSceneRoots ? ", ..." : "")}]";
                 }
 
-                Debug.Log($"  [loaded-scene] slot={i} {FormatScene(scene)} rootCount={(scene.isLoaded ? scene.rootCount.ToString() : "n/a")}{marker}{roots}");
+                CrewDebugLog.Debug("Lookout", $"  [loaded-scene] slot={i} {FormatScene(scene)} rootCount={(scene.isLoaded ? scene.rootCount.ToString() : "n/a")}{marker}{roots}");
             }
         }
 
@@ -567,7 +496,7 @@ namespace SailwindVirtualCrew
                 .Take(RendererDumpMaxNearbyEntries)
                 .ToArray();
 
-            Debug.Log($"  nearby loaded-scene renderers within {RendererDumpNearbyRadius:F0}m of island position: showing {nearbyRenderers.Length}");
+            CrewDebugLog.Debug("Lookout", $"  nearby loaded-scene renderers within {RendererDumpNearbyRadius:F0}m of island position: showing {nearbyRenderers.Length}");
             foreach (var item in nearbyRenderers)
                 DumpRenderer("nearby", item.Renderer, islandPos);
 
@@ -580,7 +509,7 @@ namespace SailwindVirtualCrew
                 .Take(RendererDumpMaxNearbyEntries)
                 .ToArray();
 
-            Debug.Log($"  nearby loaded-scene terrains within {RendererDumpNearbyRadius:F0}m of island position: showing {nearbyTerrains.Length}");
+            CrewDebugLog.Debug("Lookout", $"  nearby loaded-scene terrains within {RendererDumpNearbyRadius:F0}m of island position: showing {nearbyTerrains.Length}");
             foreach (var item in nearbyTerrains)
                 DumpTerrain("nearby-terrain", item.Terrain, islandPos, item.Bounds);
         }
@@ -598,7 +527,7 @@ namespace SailwindVirtualCrew
                 .Take(maxEntries)
                 .ToArray();
 
-            Debug.Log($"  [{source}] renderer details: showing {shown.Length}/{renderers.Length} maxY-sorted non-NPC entries; skippedModularNPC={modularNpcSkipped}");
+            CrewDebugLog.Debug("Lookout", $"  [{source}] renderer details: showing {shown.Length}/{renderers.Length} maxY-sorted non-NPC entries; skippedModularNPC={modularNpcSkipped}");
             foreach (var renderer in shown)
                 DumpRenderer(source, renderer, islandPos);
         }
@@ -606,7 +535,7 @@ namespace SailwindVirtualCrew
         private static void DumpRenderer(string source, Renderer renderer, Vector3 islandPos)
         {
             Bounds bounds = renderer.bounds;
-            Debug.Log($"  [{source}] {renderer.gameObject.name} ({renderer.GetType().Name}) enabled={renderer.enabled} activeSelf={renderer.gameObject.activeSelf} activeInHierarchy={renderer.gameObject.activeInHierarchy} scene={FormatScene(renderer.gameObject.scene)} distXZ={DistanceXZ(islandPos, bounds.center):F0} minY={bounds.min.y:F1} maxY={bounds.max.y:F1} center={FormatVector(bounds.center)} path={GetPath(renderer.transform)}");
+            CrewDebugLog.Debug("Lookout", $"  [{source}] {renderer.gameObject.name} ({renderer.GetType().Name}) enabled={renderer.enabled} activeSelf={renderer.gameObject.activeSelf} activeInHierarchy={renderer.gameObject.activeInHierarchy} scene={FormatScene(renderer.gameObject.scene)} distXZ={DistanceXZ(islandPos, bounds.center):F0} minY={bounds.min.y:F1} maxY={bounds.max.y:F1} center={FormatVector(bounds.center)} path={GetPath(renderer.transform)}");
         }
 
         private static void DumpTerrain(string source, Terrain terrain, Vector3 islandPos)
@@ -616,7 +545,7 @@ namespace SailwindVirtualCrew
 
         private static void DumpTerrain(string source, Terrain terrain, Vector3 islandPos, Bounds bounds)
         {
-            Debug.Log($"  [{source}] {terrain.gameObject.name} (Terrain) enabled={terrain.enabled} activeSelf={terrain.gameObject.activeSelf} activeInHierarchy={terrain.gameObject.activeInHierarchy} scene={FormatScene(terrain.gameObject.scene)} distXZ={DistanceXZ(islandPos, bounds.center):F0} minY={bounds.min.y:F1} maxY={bounds.max.y:F1} center={FormatVector(bounds.center)} path={GetPath(terrain.transform)}");
+            CrewDebugLog.Debug("Lookout", $"  [{source}] {terrain.gameObject.name} (Terrain) enabled={terrain.enabled} activeSelf={terrain.gameObject.activeSelf} activeInHierarchy={terrain.gameObject.activeInHierarchy} scene={FormatScene(terrain.gameObject.scene)} distXZ={DistanceXZ(islandPos, bounds.center):F0} minY={bounds.min.y:F1} maxY={bounds.max.y:F1} center={FormatVector(bounds.center)} path={GetPath(terrain.transform)}");
         }
 
         private static Bounds GetTerrainWorldBounds(Terrain terrain)
@@ -665,15 +594,6 @@ namespace SailwindVirtualCrew
             return path;
         }
 
-        private static int GetIslandKey(IslandHorizon island)
-            => island.islandIndex >= 0 ? island.islandIndex : island.GetInstanceID();
-
-        private float GetInitialHeight(IslandHorizon island)
-        {
-            try { return Traverse.Create(island).Field("initialHeight").GetValue<float>(); }
-            catch { return 0f; }
-        }
-
         private static string GetIslandName(IslandHorizon island)
         {
             if (LookoutIslandKnowledge.TryGetPortName(island, out string portName))
@@ -685,13 +605,7 @@ namespace SailwindVirtualCrew
             return island.islandIndex >= 0 ? $"Island #{island.islandIndex}" : "Unknown Island";
         }
 
-        private static Vector3 GetPlayerPosition()
-        {
-            if (Refs.observerMirror != null) return Refs.observerMirror.transform.position;
-            var worldBoat = CrewBoatContextResolver.GetActiveWorldBoat();
-            if (worldBoat != null) return worldBoat.transform.position;
-            return Vector3.zero;
-        }
+        internal static Vector3 GetPlayerPosition() => LookoutReport.GetPlayerPosition();
 
         private static float GetCameraY()
         {
@@ -790,19 +704,17 @@ namespace SailwindVirtualCrew
                 Destroy(_lookoutEyeMarker);
             _lookoutEyeMarker = null;
 
-            foreach (var marker in _losSampleMarkers)
-                if (marker)
-                    Destroy(marker);
-            _losSampleMarkers.Clear();
+            if (_losSampleMarkers.Count > 0)
+            {
+                foreach (var marker in _losSampleMarkers)
+                    if (marker)
+                        Destroy(marker);
+                _losSampleMarkers.Clear();
+            }
             _losDebugSamples.Clear();
         }
 
-        private Vector3 GetObservationEyePosition(Crewman lookout)
-        {
-            return TryGetLookoutEyePosition(lookout, out var eyeWorld)
-                ? eyeWorld
-                : GetPlayerEyePosition();
-        }
+        internal static Vector3 GetObservationEyePosition(Crewman lookout) => LookoutReport.GetObservationEyePosition(lookout);
 
         private static bool TryGetLookoutEyePosition(Crewman lookout, out Vector3 eyeWorld)
         {
@@ -826,13 +738,112 @@ namespace SailwindVirtualCrew
             return "(" + value.x.ToString("0.000") + ", " + value.y.ToString("0.000") + ", " + value.z.ToString("0.000") + ")";
         }
 
-        private static Vector3 GetPlayerEyePosition()
+        internal static Vector3 GetPlayerEyePosition() => LookoutReport.GetPlayerEyePosition();
+    }
+
+    /// <summary>
+    /// The "Ignored Land" list the Lookout window opens: each ignored landmass (named once the lookout identifies
+    /// it), with the hours left; clicking one stops ignoring it. Shown and hidden by <see cref="LookoutWindow"/>.
+    /// </summary>
+    public sealed class LookoutIgnoredLandWindow : KitWindow
+    {
+        public override string WindowKey => "LookoutIgnoredLandWindow";
+        protected override string Title => "Ignored Land";
+        protected override Rect DefaultRect => new Rect(540, 300, 280, 260);
+
+        private KitLabel _empty;
+        private KitPanel _list;
+        private readonly List<KitButton> _buttons = new List<KitButton>();
+        private readonly List<IslandHorizon> _slotIslands = new List<IslandHorizon>();
+        private readonly List<Entry> _entries = new List<Entry>();
+
+        private struct Entry
         {
-            if (Refs.ovrCameraRig != null) return Refs.ovrCameraRig.position;
-            if (Refs.observerMirror != null) return Refs.observerMirror.transform.position + Vector3.up * 1.7f;
-            var worldBoat = CrewBoatContextResolver.GetActiveWorldBoat();
-            if (worldBoat != null) return worldBoat.transform.position + Vector3.up * 2f;
-            return Vector3.up * 2f;
+            internal IslandHorizon Island;
+            internal float Remaining;
+            internal string Bearing;
+        }
+
+        protected override void Build(KitPanel body)
+        {
+            _empty = body.Label("No ignored landmasses.");
+            _list = body.Column();
+            _buttons.Clear();
+            _slotIslands.Clear();
+        }
+
+        protected override void Refresh()
+        {
+            var manager = VirtualCrewManager.Instance;
+            var tracker = IslandDistanceTracker.instance;
+            _entries.Clear();
+            if (tracker != null && tracker.islands != null)
+            {
+                Vector3 playerPos = LookoutWindow.GetPlayerPosition();
+                foreach (var island in tracker.islands)
+                {
+                    if (island == null || !manager.IsLookoutIgnored(island))
+                        continue;
+                    float remaining = manager.GetLookoutIgnoreRemainingHours(island);
+                    if (remaining <= 0f)
+                        continue;
+                    _entries.Add(new Entry { Island = island, Remaining = remaining, Bearing = LookoutWindow.GetBearing(playerPos, island.GetPosition()) });
+                }
+                // By bearing text (a stable sort, as OrderBy was).
+                var comparer = Comparer<string>.Default;
+                for (int i = 1; i < _entries.Count; i++)
+                {
+                    var item = _entries[i];
+                    int j = i - 1;
+                    while (j >= 0 && comparer.Compare(_entries[j].Bearing, item.Bearing) > 0)
+                    {
+                        _entries[j + 1] = _entries[j];
+                        j--;
+                    }
+                    _entries[j + 1] = item;
+                }
+            }
+
+            _empty.Visible = _entries.Count == 0;
+            _slotIslands.Clear();
+
+            var lookout = manager.Lookout;
+            Vector3 observerPos = lookout != null
+                ? LookoutWindow.GetObservationEyePosition(lookout)
+                : LookoutWindow.GetPlayerEyePosition();
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                IslandHorizon island = entry.Island;
+                string label = entry.Bearing;
+                if (lookout != null
+                    && LookoutIslandKnowledge.TryIdentifyIsland(island, observerPos, lookout, LookoutWindow.GetLookoutSpyglassZoom(), out string islandName, out _))
+                {
+                    manager.RememberLookoutIslandName(island, islandName);
+                    label = $"{islandName} ({entry.Bearing})";
+                }
+                else if (manager.TryGetRememberedLookoutIslandName(island, out islandName))
+                {
+                    label = $"{islandName} ({entry.Bearing})";
+                }
+
+                if (i >= _buttons.Count)
+                {
+                    int slot = i;
+                    _buttons.Add(_list.Button("", () => ClearIgnore(slot)));
+                }
+                _slotIslands.Add(island);
+                _buttons[i].Visible = true;
+                _buttons[i].Set($"{label}  {entry.Remaining:F1}h");
+            }
+            for (int i = _entries.Count; i < _buttons.Count; i++)
+                _buttons[i].Visible = false;
+        }
+
+        private void ClearIgnore(int slot)
+        {
+            if (slot < _slotIslands.Count && _slotIslands[slot] != null)
+                VirtualCrewManager.Instance.ClearLookoutIgnore(_slotIslands[slot]);
         }
     }
 }

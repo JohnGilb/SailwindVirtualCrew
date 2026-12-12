@@ -10,9 +10,10 @@ namespace SailwindVirtualCrew
     /// cap) above it. Several runs per column cover overhangs, shelves and stacked decks; runs whose floors step up
     /// column by column follow a sloped hull.
     ///
-    /// A run's top is either real structure (a deck or beam above) or just where painting stopped looking (the painter's
-    /// height limit); the latter is marked Capped. How high cargo may be stacked is the area's StackHeight, applied at
-    /// solve time, so it can change without repainting: see EffectiveCeiling.
+    /// A run's top is either real structure (a deck or beam above) or just where painting stopped looking (the top of the
+    /// painter's probe band, which reaches past the highest stack height); the latter is marked Capped. How high cargo
+    /// may be stacked is the area's StackHeight, applied at solve time, so it can change without repainting: see
+    /// EffectiveCeiling.
     /// </summary>
     internal sealed class CargoArea
     {
@@ -35,6 +36,10 @@ namespace SailwindVirtualCrew
             public float CeilingY;
             // The top is where painting stopped looking, not structure: the space may well continue above it.
             public bool Capped;
+            // A capped top from an older save, when the painter only looked up to a short, user-set height: the space
+            // above it was never checked, but stacking there was allowed then, so it still is (the solver's own checks
+            // keep cargo off structure the painter never saw). Repainting replaces such runs.
+            public bool LegacyCap;
 
             public float Height => CeilingY - FloorY;
         }
@@ -89,15 +94,24 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// The highest cargo may reach in a run: the stack height above its floor, and no higher than real structure
-        /// above. A capped top is only where painting stopped, so it doesn't limit anything.
+        /// The highest cargo may reach in a run: the stack height above its floor, and no higher than its top. That holds
+        /// for a capped top too: the painter probes past the highest stack height, so a capped top below the stack
+        /// height marks the end of the space that was checked, and nothing above it is offered. Only legacy caps (see
+        /// <see cref="Run.LegacyCap"/>) are ignored, as they were when painted.
         /// </summary>
         internal float EffectiveCeiling(Run run)
         {
             float stackTop = run.FloorY + stackHeight;
-            return run.Capped ? stackTop : Mathf.Min(run.CeilingY, stackTop);
+            return run.LegacyCap ? stackTop : Mathf.Min(run.CeilingY, stackTop);
         }
 
+        /// <summary>The height cargo may fill in a run: from its floor to its effective ceiling.</summary>
+        internal float UsableHeight(Run run)
+        {
+            return Mathf.Max(0f, EffectiveCeiling(run) - run.FloorY);
+        }
+
+        /// <summary>The space cargo may fill: each run up to its effective ceiling.</summary>
         internal float VolumeCubicMeters
         {
             get
@@ -105,15 +119,16 @@ namespace SailwindVirtualCrew
                 float volume = 0f;
                 foreach (var column in columns.Values)
                     foreach (var run in column)
-                        volume += run.Height;
+                        volume += UsableHeight(run);
                 return volume * CellSize * CellSize;
             }
         }
 
         // Save format: base64 of a version byte, the stack height (int16 millimetres), a run count, then per run the
         // column (two int16 cell indices), the floor and ceiling heights (two int16 millimetres) and a flags byte (bit 0:
-        // capped). 9 bytes a run keeps a large hold to tens of KB. Version 1 had no stack height and no flags byte.
-        private const byte SaveFormatVersion = 2;
+        // capped, bit 1: legacy cap). 9 bytes a run keeps a large hold to tens of KB. Version 1 had no stack height and
+        // no flags byte. Version 2 capped tops were painted with a short probe band: they load as legacy caps.
+        private const byte SaveFormatVersion = 3;
         private const int RunCountOffset = 3;
 
         internal string ToSaveString()
@@ -138,7 +153,7 @@ namespace SailwindVirtualCrew
                     writer.Write((short)painted.Iz);
                     writer.Write((short)ToMillimetres(painted.Run.FloorY));
                     writer.Write((short)ToMillimetres(painted.Run.CeilingY));
-                    writer.Write((byte)(painted.Run.Capped ? 1 : 0));
+                    writer.Write((byte)((painted.Run.Capped ? 1 : 0) | (painted.Run.LegacyCap ? 2 : 0)));
                     written++;
                 }
 
@@ -152,6 +167,7 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Reads an area written by <see cref="ToSaveString"/>; returns an empty area for missing or unreadable data. Areas
         /// from version 1 have every top treated as real structure; repainting over them records which tops are capped.
+        /// Capped tops from version 2 become legacy caps.
         /// </summary>
         internal static CargoArea FromSaveString(string data)
         {
@@ -164,7 +180,7 @@ namespace SailwindVirtualCrew
                 using (var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(System.Convert.FromBase64String(data))))
                 {
                     byte version = reader.ReadByte();
-                    if (version != 1 && version != SaveFormatVersion)
+                    if (version < 1 || version > SaveFormatVersion)
                         return area;
 
                     if (version >= 2)
@@ -177,8 +193,10 @@ namespace SailwindVirtualCrew
                         int iz = reader.ReadInt16();
                         float floorY = reader.ReadInt16() / 1000f;
                         float ceilingY = reader.ReadInt16() / 1000f;
-                        bool capped = version >= 2 && (reader.ReadByte() & 1) != 0;
-                        area.AddRun(ix, iz, new Run { FloorY = floorY, CeilingY = ceilingY, Capped = capped });
+                        int flags = version >= 2 ? reader.ReadByte() : 0;
+                        bool capped = (flags & 1) != 0;
+                        bool legacyCap = capped && (version == 2 || (flags & 2) != 0);
+                        area.AddRun(ix, iz, new Run { FloorY = floorY, CeilingY = ceilingY, Capped = capped, LegacyCap = legacyCap });
                     }
                 }
             }
@@ -234,7 +252,17 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        /// <summary>Adds a run, merging it with any stored run in that column it overlaps or touches.</summary>
+        /// <summary>
+        /// Adds a freshly probed run, replacing what is stored where they overlap. The new run's floor is structure (the
+        /// painter only accepts supported runs), and so is its top unless it is capped, so the stored run cannot be
+        /// right below that floor or above that top: it is trimmed to the new run. The one thing a stored run may add
+        /// is height above a capped top, painted earlier with a higher height limit. A stored run that only touches the
+        /// new one, across a single-sided deck or floor, is a separate run and stays as it is.
+        ///
+        /// Trimming matters because stored runs can be wrong: a run painted before a probing fix, say, whose floor was
+        /// taken from the hull skin below the floor planks. Merging would keep its lower floor however often the
+        /// space was repainted.
+        /// </summary>
         internal void AddRun(int ix, int iz, Run run)
         {
             long key = Key(ix, iz);
@@ -244,46 +272,56 @@ namespace SailwindVirtualCrew
                 columns[key] = column;
             }
 
+            // Painting re-adds the same runs several times a second; leave the column (and Version) alone when the
+            // result would be what is already stored.
+            var merged = run;
+            int absorbed = 0;
+            int match = -1;
             for (int i = 0; i < column.Count; i++)
             {
                 var existing = column[i];
-                if (existing.FloorY > run.FloorY || existing.CeilingY < run.CeilingY)
+                if (!Absorbs(run, existing))
                     continue;
 
-                // Already covered. A fresh probe reaching the same top knows best whether that top is capped.
-                if (Mathf.Abs(existing.CeilingY - run.CeilingY) < SameTopTolerance && existing.Capped != run.Capped)
+                absorbed++;
+                match = i;
+                if (run.Capped && existing.CeilingY > merged.CeilingY + SameTopTolerance)
                 {
-                    existing.Capped = run.Capped;
-                    column[i] = existing;
-                    Version++;
+                    merged.CeilingY = existing.CeilingY;
+                    merged.Capped = existing.Capped;
+                    merged.LegacyCap = existing.LegacyCap;
                 }
-                return;
             }
+
+            if (absorbed == 1 && SameRun(column[match], merged))
+                return;
 
             int before = column.Count;
             for (int i = column.Count - 1; i >= 0; i--)
-            {
-                var existing = column[i];
-                if (existing.FloorY > run.CeilingY + 0.001f || existing.CeilingY < run.FloorY - 0.001f)
-                    continue;
+                if (Absorbs(run, column[i]))
+                    column.RemoveAt(i);
 
-                // The merged run's top is the higher of the two, and capped or not as that one was.
-                run.FloorY = Mathf.Min(run.FloorY, existing.FloorY);
-                if (existing.CeilingY > run.CeilingY + SameTopTolerance)
-                {
-                    run.CeilingY = existing.CeilingY;
-                    run.Capped = existing.Capped;
-                }
-                else
-                {
-                    run.CeilingY = Mathf.Max(run.CeilingY, existing.CeilingY);
-                }
-                column.RemoveAt(i);
-            }
-
-            column.Add(run);
+            column.Add(merged);
             RunCount += column.Count - before;
             Version++;
+        }
+
+        // Whether a stored run is replaced by (or extends) a freshly probed one: they share space, or the fresh run's
+        // capped top runs on into it.
+        private static bool Absorbs(Run fresh, Run stored)
+        {
+            const float touch = 0.001f;
+            bool overlaps = stored.FloorY < fresh.CeilingY - touch && stored.CeilingY > fresh.FloorY + touch;
+            bool continuesAbove = fresh.Capped && stored.FloorY <= fresh.CeilingY + touch && stored.CeilingY > fresh.CeilingY;
+            return overlaps || continuesAbove;
+        }
+
+        private static bool SameRun(Run a, Run b)
+        {
+            return Mathf.Abs(a.FloorY - b.FloorY) < SameTopTolerance
+                && Mathf.Abs(a.CeilingY - b.CeilingY) < SameTopTolerance
+                && a.Capped == b.Capped
+                && a.LegacyCap == b.LegacyCap;
         }
 
         /// <summary>Removes the runs in a column that overlap a height band.</summary>
@@ -445,15 +483,18 @@ namespace SailwindVirtualCrew
             return islands;
         }
 
-        private static void Accumulate(ref Island island, PaintedRun painted)
+        // Island statistics count the space cargo may fill (up to each run's effective ceiling), not the probed run,
+        // whose capped top is just the end of the painter's band.
+        private void Accumulate(ref Island island, PaintedRun painted)
         {
             float x0 = painted.Ix * CellSize;
             float z0 = painted.Iz * CellSize;
-            island.Volume += painted.Run.Height * CellSize * CellSize;
+            float usable = UsableHeight(painted.Run);
+            island.Volume += usable * CellSize * CellSize;
             island.Min = Vector3.Min(island.Min, new Vector3(x0, painted.Run.FloorY, z0));
-            island.Max = Vector3.Max(island.Max, new Vector3(x0 + CellSize, painted.Run.CeilingY, z0 + CellSize));
-            island.MinHeight = Mathf.Min(island.MinHeight, painted.Run.Height);
-            island.MaxHeight = Mathf.Max(island.MaxHeight, painted.Run.Height);
+            island.Max = Vector3.Max(island.Max, new Vector3(x0 + CellSize, painted.Run.FloorY + usable, z0 + CellSize));
+            island.MinHeight = Mathf.Min(island.MinHeight, usable);
+            island.MaxHeight = Mathf.Max(island.MaxHeight, usable);
         }
 
         internal static long Key(int ix, int iz)

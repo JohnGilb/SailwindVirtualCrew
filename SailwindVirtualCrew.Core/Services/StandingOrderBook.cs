@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>A sail as standing orders see it: its identifier and what sheets it has.</summary>
+    public struct StandingOrderSail
+    {
+        public StandingOrderSail(string id, string sheetKind, bool twoSheets)
+        {
+            Id = id;
+            SheetKind = sheetKind;
+            TwoSheets = twoSheets;
+        }
+
+        /// <summary>The sail's default identifier (mast and sail name).</summary>
+        public string Id { get; }
+        /// <summary>Sails with the same non-null kind take the same sheet orders (one sheet; two sheets of one rig).</summary>
+        public string SheetKind { get; }
+        /// <summary>Port and starboard sheets, which swap when an order is mirrored to the other tack.</summary>
+        public bool TwoSheets { get; }
+    }
+
+    /// <summary>
+    /// The current vessel's standing orders (architecture step 6): for each wind state or trigger, the targets of
+    /// each sail, kept in the vessel's save record. Empty conditions are dropped, so the save holds only orders.
+    /// </summary>
+    public sealed class StandingOrderBook
+    {
+        private readonly Func<List<StandingOrderConditionSaveData>> _orders;
+
+        /// <param name="orders">The current vessel's list of conditions (created if missing), or null with no vessel.</param>
+        public StandingOrderBook(Func<List<StandingOrderConditionSaveData>> orders)
+        {
+            _orders = orders ?? throw new ArgumentNullException(nameof(orders));
+        }
+
+        public bool TryGet(StandingOrderWindState state, string sailId, out StandingOrderTargets targets)
+        {
+            targets = null;
+            if (state == StandingOrderWindState.None || string.IsNullOrEmpty(sailId))
+                return false;
+            var saved = Condition(state, create: false)?.sails?.FirstOrDefault(s => s.sailIdentifier == sailId);
+            if (saved == null)
+                return false;
+            targets = StandingOrderTargets.FromSaveData(saved);
+            return targets.HasAny;
+        }
+
+        /// <summary>The sail's targets for the state, or empty ones to fill in.</summary>
+        public StandingOrderTargets GetOrNew(StandingOrderWindState state, string sailId) =>
+            TryGet(state, sailId, out var existing) ? existing : new StandingOrderTargets();
+
+        public void Save(StandingOrderWindState state, string sailId, StandingOrderTargets targets)
+        {
+            if (state == StandingOrderWindState.None || string.IsNullOrEmpty(sailId) || targets == null)
+                return;
+            var condition = Condition(state, create: true);
+            if (condition == null)
+                return;
+            var saved = condition.sails.FirstOrDefault(s => s.sailIdentifier == sailId);
+            if (saved == null)
+                condition.sails.Add(saved = new StandingOrderSailSaveData { sailIdentifier = sailId });
+            targets.ApplyTo(saved);
+        }
+
+        public void Clear(StandingOrderWindState state, string sailId)
+        {
+            if (state == StandingOrderWindState.None || string.IsNullOrEmpty(sailId))
+                return;
+            var condition = Condition(state, create: false);
+            if (condition?.sails == null)
+                return;
+            condition.sails.RemoveAll(s => s.sailIdentifier == sailId);
+            Prune(condition);
+        }
+
+        /// <summary>A sail leaves the vessel's groups: every order for it goes.</summary>
+        public void ClearSail(string sailId)
+        {
+            var orders = _orders();
+            if (orders == null || string.IsNullOrEmpty(sailId))
+                return;
+            foreach (var condition in orders.ToList())
+            {
+                if (condition?.sails == null)
+                    continue;
+                condition.sails.RemoveAll(s => s.sailIdentifier == sailId);
+                Prune(condition);
+            }
+        }
+
+        /// <summary>
+        /// A sail joins a group: for each state, it takes the orders of the first other member with the same sheets,
+        /// or failing that the first member's halyard alone.
+        /// </summary>
+        public void Inherit(StandingOrderSail added, IEnumerable<StandingOrderSail> groupMembers)
+        {
+            var orders = _orders();
+            if (orders == null || string.IsNullOrEmpty(added.Id))
+                return;
+            var others = groupMembers.Where(m => m.Id != added.Id).ToList();
+            foreach (var condition in orders.ToList())
+            {
+                if (condition == null || condition.windState == StandingOrderWindState.None)
+                    continue;
+                if (TryInheritFrom(condition.windState, added, others, out var inherited))
+                    Save(condition.windState, added.Id, inherited);
+            }
+        }
+
+        private bool TryInheritFrom(StandingOrderWindState state, StandingOrderSail added, List<StandingOrderSail> others,
+                                    out StandingOrderTargets inherited)
+        {
+            inherited = null;
+            StandingOrderTargets halyardOnly = null;
+            foreach (var member in others)
+            {
+                if (!TryGet(state, member.Id, out var targets))
+                    continue;
+                if (member.SheetKind != null && member.SheetKind == added.SheetKind)
+                {
+                    inherited = targets.Clone();
+                    return true;
+                }
+                if (halyardOnly == null && targets.HasHalyard)
+                    halyardOnly = new StandingOrderTargets { HasHalyard = true, Halyard = targets.Halyard };
+            }
+            inherited = halyardOnly;
+            return inherited != null && inherited.HasAny;
+        }
+
+        /// <summary>Copies each port state's orders to its starboard state, swapping two-sheet sails' sheets.</summary>
+        /// <param name="twoSheets">Whether the sail with this identifier has port and starboard sheets.</param>
+        public void MirrorPortToStarboard(Func<string, bool> twoSheets)
+        {
+            foreach (var portState in StandingOrderStates.PortStates)
+                if (StandingOrderStates.TryGetMirroredStarboardState(portState, out var starboardState))
+                    Mirror(portState, starboardState, twoSheets);
+        }
+
+        private void Mirror(StandingOrderWindState sourceState, StandingOrderWindState targetState, Func<string, bool> twoSheets)
+        {
+            if (_orders() == null)
+                return;
+            var source = Condition(sourceState, create: false);
+            var target = Condition(targetState, create: true);
+            target.sails.Clear();
+            if (source?.sails != null)
+                foreach (var sourceSail in source.sails)
+                {
+                    if (sourceSail == null || string.IsNullOrEmpty(sourceSail.sailIdentifier))
+                        continue;
+                    var mirrored = StandingOrderTargets.FromSaveData(sourceSail).Mirrored(twoSheets(sourceSail.sailIdentifier));
+                    var saved = new StandingOrderSailSaveData { sailIdentifier = sourceSail.sailIdentifier };
+                    mirrored.ApplyTo(saved);
+                    target.sails.Add(saved);
+                }
+            Prune(target);
+        }
+
+        private StandingOrderConditionSaveData Condition(StandingOrderWindState state, bool create)
+        {
+            var orders = _orders();
+            if (orders == null || state == StandingOrderWindState.None)
+                return null;
+            var condition = orders.FirstOrDefault(c => c != null && c.windState == state);
+            if (condition == null && create)
+                orders.Add(condition = new StandingOrderConditionSaveData { windState = state });
+            if (condition != null && condition.sails == null)
+                condition.sails = new List<StandingOrderSailSaveData>();
+            return condition;
+        }
+
+        private void Prune(StandingOrderConditionSaveData condition)
+        {
+            if (condition != null && (condition.sails == null || condition.sails.Count == 0))
+                _orders()?.Remove(condition);
+        }
+    }
+}

@@ -65,6 +65,16 @@ namespace SailwindVirtualCrew
             return best;
         }
 
+        internal static GameObject FindOakumPrefab()
+        {
+            foreach (var prefab in Directory())
+            {
+                if (prefab && prefab.GetComponent<ShipItemOakum>() != null)
+                    return prefab;
+            }
+            return null;
+        }
+
         internal static GameObject FindBroomPrefab()
         {
             foreach (var prefab in Directory())
@@ -250,6 +260,8 @@ namespace SailwindVirtualCrew
 
         internal GameObject Object { get; }
         internal object Task { get; }
+        /// <summary>How far a cup or bottle is raised to the lips, 0 (held) to 1 (drinking): see ICrewBodyAnimator.SetHeldItem.</summary>
+        internal float Sip { get; set; }
         internal Transform Transform => Object ? Object.transform : null;
 
         private CrewHeldProp(GameObject copy, object task)

@@ -7,7 +7,8 @@ namespace SailwindVirtualCrew
 {
     internal sealed class ProxyNavMeshNavigationProvider
     {
-        private const string Phase = "Phase05";
+        private const string Phase = "NavMeshBake";
+        internal const float AgentRadius = 0.18f, AgentHeight = 1.7f, AgentClimb = 0.45f, AgentSlope = 50f, MinRegionArea = 0.05f;
         private readonly ProxyBoat _proxy;
         private readonly List<NavMeshBuildSource> _sources = new List<NavMeshBuildSource>();
         private NavMeshData _navMeshData;
@@ -41,20 +42,20 @@ namespace SailwindVirtualCrew
                 markups,
                 _sources);
 
-            CrewDebugLog.Ok(Phase, "Build sources=" + _sources.Count);
+            CrewDebugLog.Debug(Phase, "Build sources=" + _sources.Count);
             DumpBuildSourceSummary();
             if (_sources.Count == 0)
             {
-                CrewDebugLog.Fail(Phase, "No NavMesh build sources were collected from the proxy.");
+                CrewDebugLog.Error(Phase, "No NavMesh build sources were collected from the proxy.");
                 return false;
             }
 
             var settings = NavMesh.GetSettingsByID(0);
-            settings.agentRadius = 0.18f;
-            settings.agentHeight = 1.7f;
-            settings.agentClimb = 0.45f;
-            settings.agentSlope = 50f;
-            settings.minRegionArea = 0.05f;
+            settings.agentRadius = AgentRadius;
+            settings.agentHeight = AgentHeight;
+            settings.agentClimb = AgentClimb;
+            settings.agentSlope = AgentSlope;
+            settings.minRegionArea = MinRegionArea;
 
             Bounds localBounds = GetExpandedLocalBounds(_proxy);
             _navMeshData = NavMeshBuilder.BuildNavMeshData(
@@ -64,22 +65,22 @@ namespace SailwindVirtualCrew
                 _proxy.Root.transform.position,
                 _proxy.Root.transform.rotation);
 
-            CrewDebugLog.Ok(Phase, "NavMeshData created=" + (_navMeshData != null));
+            CrewDebugLog.Debug(Phase, "NavMeshData created=" + (_navMeshData != null));
             if (_navMeshData == null)
             {
-                CrewDebugLog.Fail(Phase, "NavMeshBuilder.BuildNavMeshData returned null.");
+                CrewDebugLog.Error(Phase, "NavMeshBuilder.BuildNavMeshData returned null.");
                 return false;
             }
 
             _navMeshDataInstance = NavMesh.AddNavMeshData(_navMeshData);
-            CrewDebugLog.Ok(Phase, "NavMeshDataInstance valid=" + _navMeshDataInstance.valid);
+            CrewDebugLog.Debug(Phase, "NavMeshDataInstance valid=" + _navMeshDataInstance.valid);
             DumpTriangulationDiagnostics(Vector3.zero, "after-bake");
 
             if (_navMeshDataInstance.valid
                 && _proxy.GeneratedDeckSurfaceCount == 0
                 && CountProxyVertices(NavMesh.CalculateTriangulation().vertices) == 0)
             {
-                CrewDebugLog.Warn(Phase, "Proxy NavMesh bake produced zero vertices; generating synthetic deck surfaces and retrying.");
+                CrewDebugLog.Debug(Phase, "Proxy NavMesh bake produced zero vertices; generating synthetic deck surfaces and retrying.");
                 Clear();
                 int generated = ProxyBoatBuilder.GenerateSyntheticDeckSurfaces(_proxy);
                 if (generated > 0)
@@ -106,13 +107,13 @@ namespace SailwindVirtualCrew
             hit = new NavMeshHit();
             if (_proxy == null || !_proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "No proxy boat exists; cannot sample NavMesh.");
+                CrewDebugLog.Debug(Phase, "No proxy boat exists; cannot sample NavMesh.");
                 return false;
             }
 
             Vector3 world = _proxy.Root.transform.TransformPoint(localPosition);
             bool success = NavMesh.SamplePosition(world, out hit, maxDistance, NavMesh.AllAreas);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "SamplePosition local=" + Format(localPosition)
                 + " success=" + success
                 + " hit=" + Format(hit.position));
@@ -123,14 +124,14 @@ namespace SailwindVirtualCrew
         {
             if (_proxy == null || !_proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Sample diagnostics unavailable; proxy is missing label='" + label + "'");
+                CrewDebugLog.Debug(Phase, "Sample diagnostics unavailable; proxy is missing label='" + label + "'");
                 return;
             }
 
             Vector3 proxyWorld = _proxy.Root.transform.TransformPoint(localPosition);
             Bounds localBounds = GetExpandedLocalBounds(_proxy);
             bool withinExpandedBounds = localBounds.Contains(localPosition);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Sample diagnostics label='" + label
                 + "' local=" + Format(localPosition)
                 + " proxyWorld=" + Format(proxyWorld)
@@ -140,7 +141,7 @@ namespace SailwindVirtualCrew
                 + " withinExpandedBounds=" + withinExpandedBounds);
 
             bool success = NavMesh.SamplePosition(proxyWorld, out var hit, maxDistance, NavMesh.AllAreas);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Sample diagnostics result label='" + label
                 + "' success=" + success
                 + " hitWorld=" + Format(hit.position)
@@ -171,6 +172,24 @@ namespace SailwindVirtualCrew
 
             worldPosition = hit.position;
             return true;
+        }
+
+        /// <summary>
+        /// Whether an agent at <paramref name="fromLocal"/> can walk all the way to <paramref name="toWorld"/> (a point
+        /// already on the NavMesh). A partial path, such as to another deck with no way down, is not enough.
+        /// </summary>
+        internal bool HasCompletePathQuiet(Vector3 fromLocal, Vector3 toWorld, float maxDistance)
+        {
+            if (_proxy == null || !_proxy.IsValid)
+                return false;
+
+            Vector3 from = _proxy.Root.transform.TransformPoint(fromLocal);
+            if (!NavMesh.SamplePosition(from, out var fromHit, maxDistance, NavMesh.AllAreas))
+                return false;
+
+            var path = new NavMeshPath();
+            return NavMesh.CalculatePath(fromHit.position, toWorld, NavMesh.AllAreas, path)
+                && path.status == NavMeshPathStatus.PathComplete;
         }
 
         internal Vector3 WorldToProxyLocal(Vector3 worldPosition)
@@ -218,19 +237,19 @@ namespace SailwindVirtualCrew
         {
             if (_proxy == null || !_proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "No proxy boat exists; cannot calculate path.");
+                CrewDebugLog.Debug(Phase, "No proxy boat exists; cannot calculate path.");
                 return false;
             }
 
             if (!SampleLocal(fromLocal, 6f, out var fromHit) || !SampleLocal(toLocal, 6f, out var toHit))
             {
-                CrewDebugLog.Warn(Phase, "Test path endpoints could not be sampled onto the NavMesh.");
+                CrewDebugLog.Debug(Phase, "Test path endpoints could not be sampled onto the NavMesh.");
                 return false;
             }
 
             var path = new NavMeshPath();
             bool success = NavMesh.CalculatePath(fromHit.position, toHit.position, NavMesh.AllAreas, path);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Test path success=" + success
                 + " status=" + path.status
                 + " corners=" + path.corners.Length);
@@ -253,7 +272,7 @@ namespace SailwindVirtualCrew
             int meshes = _sources.Count(s => s.shape == NavMeshBuildSourceShape.Mesh);
             int capsules = _sources.Count(s => s.shape == NavMeshBuildSourceShape.Capsule);
             int spheres = _sources.Count(s => s.shape == NavMeshBuildSourceShape.Sphere);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Build source summary box=" + boxes
                 + " mesh=" + meshes
                 + " capsule=" + capsules
@@ -269,7 +288,7 @@ namespace SailwindVirtualCrew
             {
                 Vector3 center = item.Source.transform.MultiplyPoint3x4(Vector3.zero);
                 Vector3 centerLocal = _proxy.Root.transform.InverseTransformPoint(center);
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Build source largest[" + item.Index
                     + "] shape=" + item.Source.shape
                     + " size=" + Format(item.Size)
@@ -284,7 +303,7 @@ namespace SailwindVirtualCrew
             int vertexCount = triangulation.vertices == null ? 0 : triangulation.vertices.Length;
             int triangleIndexCount = triangulation.indices == null ? 0 : triangulation.indices.Length;
             int proxyVertexCount = CountProxyVertices(triangulation.vertices);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "NavMesh triangulation label='" + label
                 + "' vertices=" + vertexCount
                 + " proxyVertices=" + proxyVertexCount
@@ -293,7 +312,7 @@ namespace SailwindVirtualCrew
             if (TryGetNearestNavMeshVertexLocal(localPosition, out var nearestLocal, out var distance))
             {
                 Vector3 delta = nearestLocal - localPosition;
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Nearest proxy NavMesh vertex label='" + label
                     + "' local=" + Format(nearestLocal)
                     + " distance=" + distance.ToString("0.000")
@@ -302,7 +321,7 @@ namespace SailwindVirtualCrew
             }
             else
             {
-                CrewDebugLog.Warn(Phase, "No proxy NavMesh vertices found for diagnostics label='" + label + "'");
+                CrewDebugLog.Debug(Phase, "No proxy NavMesh vertices found for diagnostics label='" + label + "'");
             }
         }
 

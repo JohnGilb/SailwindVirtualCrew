@@ -1,0 +1,99 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Which vessels are the player's and what the crew call them. A vessel is keyed by its <see cref="SaveableObject"/>
+    /// save index (the game keeps those unique, so two boats of one model get their own records); records saved
+    /// before that were keyed by the boat model's name and are adopted the first time a vessel's key is asked for.
+    /// A vessel is the player's when the game counts it so: its save flag is set (what <c>PurchasableBoat.isPurchased</c>
+    /// reads, and what the game checks before setting <c>GameState.lastOwnedBoat</c>), or it is that last owned boat
+    /// (the starter boat is set as it without being bought). Houses are bought the same way but are not vessels.
+    /// </summary>
+    internal static class VesselIdentity
+    {
+        private const string KeyPrefix = "vessel#";
+
+        /// <summary>The vessel's key from its top boat (the transform with the SaveableObject and BoatRefs).</summary>
+        internal static string KeyFor(Transform topBoat)
+        {
+            if (!topBoat)
+                return null;
+            string legacy = ModelName(topBoat);
+            var saveable = topBoat.GetComponent<SaveableObject>();
+            string key = saveable && saveable.sceneIndex != 0 ? KeyPrefix + saveable.sceneIndex : legacy;
+            if (string.IsNullOrEmpty(key))
+                return null;
+
+            var vessels = VirtualCrewManager.Instance.Vessels;
+            vessels.AdoptLegacy(key, legacy);
+            vessels.SetModelName(key, legacy);
+            return key;
+        }
+
+        /// <summary>The boat model's name, which was the vessel's key before save indexes ("dhow").</summary>
+        internal static string ModelName(Transform topBoat)
+        {
+            var world = CrewBoatContextResolver.ResolveWorldBoatFromTopBoat(topBoat);
+            return Clean(world ? world.name : topBoat ? topBoat.name : null);
+        }
+
+        internal static string Clean(string name) =>
+            string.IsNullOrEmpty(name) ? null : name.Replace("(Clone)", "").Trim();
+
+        /// <summary>Whether the top boat is one of the player's vessels.</summary>
+        internal static bool IsOwned(Transform topBoat)
+        {
+            if (!topBoat)
+                return false;
+            var purchasable = topBoat.GetComponent<PurchasableBoat>();
+            if (purchasable && purchasable.isHouse)
+                return false;
+            if (GameState.lastOwnedBoat && GameState.lastOwnedBoat == topBoat)
+                return true;
+            var saveable = topBoat.GetComponent<SaveableObject>();
+            return saveable && saveable.extraSetting;
+        }
+
+        /// <summary>The top boat of a world boat (the boat model the player stands in): its parent.</summary>
+        internal static Transform TopBoatOf(Transform worldBoat) => worldBoat ? worldBoat.parent : null;
+
+        private static float _nextOwnedScan;
+        private static readonly List<Transform> _owned = new List<Transform>();
+
+        /// <summary>
+        /// The player's vessels in the scene, in save index order. Looked up at most once every few seconds (it
+        /// searches the scene); the active vessel is always included.
+        /// </summary>
+        internal static IReadOnlyList<Transform> OwnedVessels()
+        {
+            if (Time.unscaledTime >= _nextOwnedScan)
+            {
+                _nextOwnedScan = Time.unscaledTime + 3f;
+                _owned.Clear();
+                foreach (var refs in Object.FindObjectsOfType<BoatRefs>())
+                {
+                    var top = refs ? refs.transform : null;
+                    if (top && top.GetComponent<SaveableObject>() && IsOwned(top) && !_owned.Contains(top))
+                        _owned.Add(top);
+                }
+                _owned.Sort((a, b) => SceneIndex(a).CompareTo(SceneIndex(b)));
+            }
+            _owned.RemoveAll(t => !t);
+            var active = CrewBoatContextResolver.GetActiveTopBoat();
+            if (active && !_owned.Contains(active))
+                _owned.Insert(0, active);
+            return _owned;
+        }
+
+        /// <summary>Forget the cached list (a boat was just bought).</summary>
+        internal static void InvalidateOwned() => _nextOwnedScan = 0f;
+
+        private static int SceneIndex(Transform top)
+        {
+            var saveable = top ? top.GetComponent<SaveableObject>() : null;
+            return saveable ? saveable.sceneIndex : int.MaxValue;
+        }
+    }
+}

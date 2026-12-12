@@ -1,121 +1,161 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class StandingOrdersWindow : MonoBehaviour, IWindowPosition
+    public sealed class StandingOrdersWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(860, 340, 460, 620);
-        private static readonly int windowId = "VirtualCrewStandingOrdersWindow".GetHashCode();
+        public override string WindowKey => "StandingOrdersWindow";
+        protected override string Title => "Standing Orders";
+        protected override Rect DefaultRect => new Rect(860, 340, 460, 620);
+        // Wide, the selected group's sail positions sit beside the wind states and groups.
+        protected override float[] WidthBreakpoints => WideLayout;
+        private static readonly float[] WideLayout = { 780f };
 
-        private WindowResizer _resizer;
         private SailGroup _selectedGroup;
         private StandingOrderWindState _selectedState = StandingOrderWindState.PortClose;
 
-        private const float DefaultHeight = 620f;
+        // What the widgets were built for: the groups (count and identity) and the palette's shape. Worked out in
+        // Refresh so the per-frame structure check stays free.
+        private int _shape;
 
-        public string WindowKey => "StandingOrdersWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 860f, 340f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        private readonly List<KeyValuePair<StandingOrderWindState, KitButton>> _stateButtons =
+            new List<KeyValuePair<StandingOrderWindState, KitButton>>();
+        private readonly List<KeyValuePair<SailGroup, KitButton>> _groupButtons = new List<KeyValuePair<SailGroup, KitButton>>();
+        private KitLabel _editing;
+        private KitButton _clear;
 
-        public bool IsVisible => showWindow;
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-        public void ToggleWindow()
+        protected override int StructureVersion => _shape;
+
+        protected override void Build(KitPanel body)
         {
-            SetVisible(!showWindow);
+            var manager = Manager;
+            _stateButtons.Clear();
+            _groupButtons.Clear();
+            _editing = null;
+            _clear = null;
+
+            KitPanel detail = body;
+            if (WidthTier > 0 && _selectedGroup != null)
+                body.Split(out body, out detail, 1f, 1f);
+
+            body.Space(4);
+
+            // Wind direction
+            body.Label("Wind Direction");
+            var port = body.Row();
+            StateButton(port, "Port Close", StandingOrderWindState.PortClose, "P Close", "P Cl");
+            StateButton(port, "Port Beam", StandingOrderWindState.PortBeam, "P Beam", "P Bm");
+            StateButton(port, "Port Broad", StandingOrderWindState.PortBroad, "P Broad", "P Br");
+            StateButton(port, "Port Run", StandingOrderWindState.PortRun, "P Run", "P Rn");
+
+            body.Button("Mirror All Port commands to Starboard", () => Manager.MirrorPortStandingOrdersToStarboard())
+                .Short("Mirror Port to Starboard", "Mirror Port to Stbd", "Mirror P to S");
+
+            var stbd = body.Row();
+            StateButton(stbd, "Stbd Close", StandingOrderWindState.StbdClose, "S Close", "S Cl");
+            StateButton(stbd, "Stbd Beam", StandingOrderWindState.StbdBeam, "S Beam", "S Bm");
+            StateButton(stbd, "Stbd Broad", StandingOrderWindState.StbdBroad, "S Broad", "S Br");
+            StateButton(stbd, "Stbd Run", StandingOrderWindState.StbdRun, "S Run", "S Rn");
+
+            body.Label("Special Triggers");
+            var special = body.Row();
+            StateButton(special, "Heel > 20°", StandingOrderWindState.HeelAbove20, "Heel 20", "H20");
+            StateButton(special, "Heel > 40°", StandingOrderWindState.HeelAbove40, "Heel 40", "H40");
+            StateButton(special, "Water > 30%", StandingOrderWindState.WaterAbove30, "Water 30", "W30");
+
+            body.Space(6);
+
+            // Group picker
+            body.Label("Groups (click to edit)");
+            foreach (var group in manager.SailGroups)
+            {
+                var g = group;
+                var button = body.Button(group.Name, () =>
+                {
+                    _selectedGroup = g == _selectedGroup ? null : g;
+                    _shape = ComputeShape(Manager); // rebuilds with (or without) the group's commands
+                });
+                _groupButtons.Add(new KeyValuePair<SailGroup, KitButton>(group, button));
+            }
+
+            body.Space(4);
+
+            // Selected group's commands
+            if (_selectedGroup == null)
+            {
+                body.Label("Select a group to edit saved sail positions.");
+                return;
+            }
+
+            _editing = detail.Label("");
+            KitSailCommandPalette.Build(
+                detail,
+                manager,
+                _selectedGroup,
+                includeTrim: false,
+                onHalyard: (label, target) => Manager.SetStandingOrderHalyard(_selectedState, _selectedGroup, target),
+                onSimpleSheet: (label, target) => Manager.SetStandingOrderSimpleSheet(_selectedState, _selectedGroup, target),
+                onDualSheet: (label, subtype, portTarget, starboardTarget) =>
+                    Manager.SetStandingOrderDualSheet(_selectedState, _selectedGroup, subtype, portTarget, starboardTarget),
+                onTrim: null,
+                onLateen: (what, label, target) => Manager.SetStandingOrderLateen(_selectedState, _selectedGroup, what, target));
+
+            detail.Space(4);
+            _clear = detail.Button("", () => Manager.ClearStandingOrdersForGroup(_selectedState, _selectedGroup));
         }
 
-        public void SetVisible(bool visible)
+        private void StateButton(KitPanel row, string label, StandingOrderWindState state, params string[] shortCaptions)
         {
-            showWindow = visible;
+            var button = row.Button(label, () => _selectedState = state).Short(shortCaptions);
+            _stateButtons.Add(new KeyValuePair<StandingOrderWindState, KitButton>(state, button));
         }
 
-        private void Update()
+        protected override void Refresh()
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : DefaultHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Standing Orders");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-
-            GUILayout.Space(4);
-
-            var manager = VirtualCrewManager.Instance;
+            var manager = Manager;
             if (_selectedGroup != null && !manager.SailGroups.Contains(_selectedGroup))
                 _selectedGroup = null;
 
-            DrawWindStateButtons(manager);
-            GUILayout.Space(6);
-            DrawGroupPicker(manager);
-            GUILayout.Space(4);
-            DrawSelectedGroupCommands(manager);
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
-        }
-
-        private void DrawWindStateButtons(VirtualCrewManager manager)
-        {
-            GUILayout.Label("Wind Direction");
-
-            GUILayout.BeginHorizontal();
-            DrawWindStateButton("Port Close", StandingOrderWindState.PortClose);
-            DrawWindStateButton("Port Beam", StandingOrderWindState.PortBeam);
-            DrawWindStateButton("Port Broad", StandingOrderWindState.PortBroad);
-            DrawWindStateButton("Port Run", StandingOrderWindState.PortRun);
-            GUILayout.EndHorizontal();
-
-            if (GUILayout.Button("Mirror All Port commands to Starboard"))
-                manager.MirrorPortStandingOrdersToStarboard();
-
-            GUILayout.BeginHorizontal();
-            DrawWindStateButton("Stbd Close", StandingOrderWindState.StbdClose);
-            DrawWindStateButton("Stbd Beam", StandingOrderWindState.StbdBeam);
-            DrawWindStateButton("Stbd Broad", StandingOrderWindState.StbdBroad);
-            DrawWindStateButton("Stbd Run", StandingOrderWindState.StbdRun);
-            GUILayout.EndHorizontal();
-
-            GUILayout.Label("Special Triggers");
-            GUILayout.BeginHorizontal();
-            DrawWindStateButton("Heel > 20°", StandingOrderWindState.HeelAbove20);
-            DrawWindStateButton("Heel > 40°", StandingOrderWindState.HeelAbove40);
-            DrawWindStateButton("Water > 30%", StandingOrderWindState.WaterAbove30);
-            GUILayout.EndHorizontal();
-        }
-
-        private void DrawWindStateButton(string label, StandingOrderWindState state)
-        {
-            GUI.color = _selectedState == state ? Color.cyan : Color.white;
-            if (GUILayout.Button(label))
-                _selectedState = state;
-            GUI.color = Color.white;
-        }
-
-        private void DrawGroupPicker(VirtualCrewManager manager)
-        {
-            GUILayout.Label("Groups (click to edit)");
-            foreach (var group in manager.SailGroups)
+            int shape = ComputeShape(manager);
+            if (shape != _shape)
             {
-                string label = group.Name + GetStandingOrderSummary(manager, group);
-                GUI.color = group == _selectedGroup ? Color.cyan : Color.white;
-                if (GUILayout.Button(label))
-                    _selectedGroup = group == _selectedGroup ? null : group;
-                GUI.color = Color.white;
+                _shape = shape;
+                return; // the structure check rebuilds on the next frame and refreshes then
             }
+
+            for (int i = 0; i < _stateButtons.Count; i++)
+                _stateButtons[i].Value.Selected = _stateButtons[i].Key == _selectedState;
+
+            for (int i = 0; i < _groupButtons.Count; i++)
+            {
+                var group = _groupButtons[i].Key;
+                var button = _groupButtons[i].Value;
+                button.Set(group.Name + GetStandingOrderSummary(manager, group));
+                button.Selected = group == _selectedGroup;
+            }
+
+            if (_editing != null && _selectedGroup != null)
+                _editing.Set("Editing: " + WindAngleUtils.GetStateLabel(_selectedState) + " / " + _selectedGroup.Name);
+            if (_clear != null)
+                _clear.Set(WindAngleUtils.IsSpecialTrigger(_selectedState)
+                    ? "Clear saved orders for this group / trigger"
+                    : "Clear saved orders for this group / wind");
+        }
+
+        private int ComputeShape(VirtualCrewManager manager)
+        {
+            var groups = manager.SailGroups;
+            int hash = groups.Count;
+            for (int i = 0; i < groups.Count; i++)
+                hash = hash * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(groups[i]);
+            hash = hash * 31 + (_selectedGroup == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_selectedGroup));
+            hash = hash * 31 + KitSailCommandPalette.StructureKey(manager, _selectedGroup);
+            return hash;
         }
 
         private string GetStandingOrderSummary(VirtualCrewManager manager, SailGroup group)
@@ -133,7 +173,39 @@ namespace SailwindVirtualCrew
             if (!string.IsNullOrEmpty(sheet))
                 parts.Add("[S:" + sheet + "]");
 
+            string pitch = GetAggregateLateenLabel(manager, members, LateenSetTask.Control.Pitch);
+            if (!string.IsNullOrEmpty(pitch))
+                parts.Add("[P:" + pitch + "]");
+            string ease = GetAggregateLateenLabel(manager, members, LateenSetTask.Control.Ease);
+            if (!string.IsNullOrEmpty(ease))
+                parts.Add("[E:" + ease + "]");
+
             return parts.Count == 0 ? "" : " " + string.Join(" ", parts.ToArray());
+        }
+
+        /// <summary>The group's Breathing Lateens pitch or ease order: one setting, "Mixed", or null when none.</summary>
+        private string GetAggregateLateenLabel(VirtualCrewManager manager, List<ICommonSailActions> members, LateenSetTask.Control what)
+        {
+            int configured = 0;
+            string label = null;
+            bool mixed = false;
+            foreach (var member in members)
+            {
+                if (!manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets))
+                    continue;
+                bool has = what == LateenSetTask.Control.Pitch ? targets.HasPitch : targets.HasEase;
+                if (!has)
+                    continue;
+                configured++;
+                string current = KitSailCommandPalette.FormatLateen(what, what == LateenSetTask.Control.Pitch ? targets.Pitch : targets.Ease);
+                if (label == null)
+                    label = current;
+                else if (label != current)
+                    mixed = true;
+            }
+            if (configured == 0)
+                return null;
+            return mixed || configured != members.Count ? "Mixed" : label;
         }
 
         private string GetAggregateHalyardLabel(VirtualCrewManager manager, List<ICommonSailActions> members)
@@ -262,32 +334,6 @@ namespace SailwindVirtualCrew
         private static string FormatPercent(float target)
         {
             return Mathf.RoundToInt(Mathf.Clamp01(target) * 100f) + "%";
-        }
-
-        private void DrawSelectedGroupCommands(VirtualCrewManager manager)
-        {
-            if (_selectedGroup == null)
-            {
-                GUILayout.Label("Select a group to edit saved sail positions.");
-                return;
-            }
-
-            GUILayout.Label("Editing: " + WindAngleUtils.GetStateLabel(_selectedState) + " / " + _selectedGroup.Name);
-            SailGroupCommandPalette.Draw(
-                manager,
-                _selectedGroup,
-                includeTrim: false,
-                onHalyard: (label, target) => manager.SetStandingOrderHalyard(_selectedState, _selectedGroup, target),
-                onSimpleSheet: (label, target) => manager.SetStandingOrderSimpleSheet(_selectedState, _selectedGroup, target),
-                onDualSheet: (label, subtype, portTarget, starboardTarget) =>
-                    manager.SetStandingOrderDualSheet(_selectedState, _selectedGroup, subtype, portTarget, starboardTarget),
-                onTrim: null);
-
-            GUILayout.Space(4);
-            if (GUILayout.Button(WindAngleUtils.IsSpecialTrigger(_selectedState)
-                    ? "Clear saved orders for this group / trigger"
-                    : "Clear saved orders for this group / wind"))
-                manager.ClearStandingOrdersForGroup(_selectedState, _selectedGroup);
         }
     }
 }

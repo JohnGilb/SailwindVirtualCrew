@@ -4,7 +4,7 @@ namespace SailwindVirtualCrew
 {
     internal static class CrewBoatContextResolver
     {
-        private const string Phase = "Phase01";
+        private const string Phase = "BoatContext";
 
         internal static CrewBoatContext ResolveAndLog()
         {
@@ -20,14 +20,14 @@ namespace SailwindVirtualCrew
         {
             if (!TryResolveBoatTransforms(out var topBoat, out var worldBoat, out bool playerEmbarked))
             {
-                //CrewDebugLog.Fail(Phase, "No active vessel context; player may not have visited a boat yet.");
+                //CrewDebugLog.Error(Phase, "No active vessel context; player may not have visited a boat yet.");
                 return null;
             }
 
-            var walkCol = ResolveWalkCol(topBoat, worldBoat);
+            var walkCol = ResolveWalkCol(topBoat, worldBoat, playerEmbarked);
             if (!walkCol)
             {
-                CrewDebugLog.Fail(Phase, "Could not resolve walk collider from BoatRefs or BoatEmbarkCollider.");
+                CrewDebugLog.Error(Phase, "Could not resolve walk collider from BoatRefs or BoatEmbarkCollider.");
                 return null;
             }
 
@@ -64,28 +64,56 @@ namespace SailwindVirtualCrew
             return topBoat && TryResolveBoatTransforms(out var activeTopBoat, out _) && activeTopBoat == topBoat;
         }
 
-        internal static string GetActiveVesselKey()
-        {
-            var worldBoat = GetActiveWorldBoat();
-            return worldBoat ? worldBoat.name.Replace("(Clone)", "").Trim() : null;
-        }
+        internal static string GetActiveVesselKey() => VesselIdentity.KeyFor(GetActiveTopBoat());
 
+        /// <summary>The active vessel's top boat and whether the player is aboard it (no walk collider needed).</summary>
+        internal static bool TryGetActiveVessel(out Transform topBoat, out bool playerEmbarked) =>
+            TryResolveBoatTransforms(out topBoat, out _, out playerEmbarked);
+
+        internal static bool TryGetActiveVessel(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked) =>
+            TryResolveBoatTransforms(out topBoat, out worldBoat, out playerEmbarked);
+
+        /// <summary>
+        /// The active vessel: the boat the player is aboard when it is theirs, otherwise the last of theirs they
+        /// were aboard (the game's <c>GameState.lastOwnedBoat</c>). Boarding a boat that is not theirs (one for sale)
+        /// leaves the crew where they are. Only reads the game's fields, never sets them.
+        /// </summary>
         private static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked)
         {
             topBoat = null;
             worldBoat = null;
             playerEmbarked = false;
 
-            if (GameState.currentBoat)
+            Transform current = GameState.currentBoat;
+            Transform currentTop = current ? (current.parent ? current.parent : GameState.lastBoat) : null;
+            if (current && VesselIdentity.IsOwned(currentTop))
             {
-                worldBoat = GameState.currentBoat;
-                topBoat = worldBoat.parent ? worldBoat.parent : GameState.lastBoat;
-                playerEmbarked = GameState.lastBoat && topBoat == GameState.lastBoat;
+                worldBoat = current;
+                topBoat = currentTop;
+                playerEmbarked = true;
             }
-            else if (GameState.lastBoat)
+            else
             {
-                topBoat = GameState.lastBoat;
-                worldBoat = ResolveWorldBoatFromTopBoat(topBoat);
+                if (GameState.lastOwnedBoat)
+                    topBoat = GameState.lastOwnedBoat;
+                else if (GameState.lastBoat && VesselIdentity.IsOwned(GameState.lastBoat))
+                    topBoat = GameState.lastBoat;
+
+                if (topBoat)
+                    worldBoat = ResolveWorldBoatFromTopBoat(topBoat);
+                else if (current)
+                {
+                    // The game knows of no boat of the player's (a modded boat without the flag, or a save loaded
+                    // aboard before the game set it): as before, the boat the player is on.
+                    worldBoat = current;
+                    topBoat = currentTop;
+                    playerEmbarked = GameState.lastBoat && topBoat == GameState.lastBoat;
+                }
+                else if (GameState.lastBoat)
+                {
+                    topBoat = GameState.lastBoat;
+                    worldBoat = ResolveWorldBoatFromTopBoat(topBoat);
+                }
             }
 
             if (!topBoat && worldBoat && worldBoat.parent)
@@ -99,7 +127,7 @@ namespace SailwindVirtualCrew
 
             if (worldBoat.parent && worldBoat.parent != topBoat)
             {
-                CrewDebugLog.Warn(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Resolved world boat parent differs from top boat. world='"
                     + worldBoat.name + "' parent='" + worldBoat.parent.name
                     + "' top='" + topBoat.name + "'");
@@ -108,7 +136,7 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        private static Transform ResolveWorldBoatFromTopBoat(Transform topBoat)
+        internal static Transform ResolveWorldBoatFromTopBoat(Transform topBoat)
         {
             if (!topBoat)
                 return null;
@@ -125,9 +153,11 @@ namespace SailwindVirtualCrew
             return null;
         }
 
-        private static Transform ResolveWalkCol(Transform topBoat, Transform worldBoat)
+        private static Transform ResolveWalkCol(Transform topBoat, Transform worldBoat, bool playerEmbarked)
         {
-            var playerWalkCol = ResolvePlayerWalkCol();
+            // The player's walk collider is the vessel's only while they are aboard it (not aboard a boat that
+            // isn't theirs, which is not the active vessel).
+            var playerWalkCol = playerEmbarked ? ResolvePlayerWalkCol() : null;
             if (playerWalkCol)
                 return playerWalkCol;
 
@@ -169,30 +199,30 @@ namespace SailwindVirtualCrew
 
         private static void LogContext(CrewBoatContext context)
         {
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "worldBoat='" + context.WorldBoat.name
                 + "', playerEmbarked=" + context.PlayerEmbarked);
 
             var saveable = context.Saveable;
             var rigidbody = context.Rigidbody;
             var boatMass = context.BoatMass;
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "topBoat='" + context.TopBoat.name
                 + "', has SaveableObject=" + (saveable != null)
                 + ", has Rigidbody=" + (rigidbody != null)
                 + ", has BoatMass=" + (boatMass != null));
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "walkCol='" + context.WalkCol.name
                 + "', tag='" + context.WalkCol.tag
                 + "', layer=" + context.WalkCol.gameObject.layer);
 
             if (saveable)
-                CrewDebugLog.Ok(Phase, "sceneIndex=" + context.SaveSceneIndex);
+                CrewDebugLog.Debug(Phase, "sceneIndex=" + context.SaveSceneIndex);
             else
-                CrewDebugLog.Warn(Phase, "Top boat has no SaveableObject; sceneIndex unavailable.");
+                CrewDebugLog.Debug(Phase, "Top boat has no SaveableObject; sceneIndex unavailable.");
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Resolved boat context: top='" + context.TopBoat.name
                 + "', world='" + context.WorldBoat.name
                 + "', walkCol='" + context.WalkCol.name

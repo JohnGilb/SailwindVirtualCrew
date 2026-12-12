@@ -4,7 +4,7 @@ namespace SailwindVirtualCrew
 {
     internal sealed class CrewDebugLocalMarker
     {
-        private const string Phase = "Phase02";
+        private const string Phase = "DebugMarker";
         private readonly GameObject _walkMarker;
         private readonly GameObject _realMarker;
 
@@ -46,13 +46,13 @@ namespace SailwindVirtualCrew
             Vector3 roundTripLocal = mapper.WorldBoatLocalFromWalkWorld(walkWorld);
             float error = Vector3.Distance(WorldBoatLocalPosition, roundTripLocal);
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Stored marker localPos=" + Format(WorldBoatLocalPosition)
                 + ", localRot=" + Format(WorldBoatLocalRotation.eulerAngles));
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Real world pos=" + Format(realWorld)
                 + ", mapped walk pos=" + Format(walkWorld));
-            CrewDebugLog.Ok(Phase, "Mapping roundtrip error=" + error.ToString("0.0000") + "m");
+            CrewDebugLog.Debug(Phase, "Mapping roundtrip error=" + error.ToString("0.0000") + "m");
         }
 
         internal void Destroy()

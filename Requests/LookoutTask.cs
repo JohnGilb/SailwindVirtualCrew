@@ -1,23 +1,40 @@
+using SailwindVirtualCrew.Core;
+
 namespace SailwindVirtualCrew
 {
-    public class LookoutTask
+    /// <summary>
+    /// The lookout's watch: patrolling, bells and island identification run in the coordinator for this task. Started
+    /// at once for the chosen lookout (TaskBoard.AssignNow) and held until stood down, the shift changes, or they are
+    /// fired. Not preemptible. A board task (architecture step 4).
+    /// </summary>
+    public sealed class LookoutTask : CrewTask
     {
-        public Crewman AssignedCrewman { get; }
-        public bool SuppressFirstLandBell { get; }
+        private readonly Crewman crewman;
 
         public LookoutTask(Crewman crewman, bool suppressFirstLandBell = false)
         {
-            AssignedCrewman     = crewman;
+            this.crewman = crewman;
             SuppressFirstLandBell = suppressFirstLandBell;
-            crewman.CurrentTask = this;
-            CrewNavigationCoordinator.Instance.BeginLookout(this);
         }
 
-        public void Cancel()
+        public Crewman AssignedCrewman => crewman;
+        public bool SuppressFirstLandBell { get; }
+
+        public override string Label => "On Watch";
+        public override bool Preemptible => false;
+        public override bool CanBeDoneBy(ICrewMember member) => ReferenceEquals(member, crewman);
+
+        protected override void OnBegin()
+        {
+            StartWorking();
+            CrewNavigationCoordinator.Instance.BeginLookout(this);
+            CrewRuntime.Publish(new PostChanged { Post = "lookout", CrewId = crewman.Id, Name = crewman.Name });
+        }
+
+        protected override void OnFinished()
         {
             CrewNavigationCoordinator.Instance.Cancel(this);
-            if (AssignedCrewman.CurrentTask == this)
-                AssignedCrewman.CurrentTask = null;
+            CrewRuntime.Publish(new PostChanged { Post = "lookout" });
         }
     }
 }

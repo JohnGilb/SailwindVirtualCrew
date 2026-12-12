@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew
     {
         private static readonly MethodInfo EnterBoatMethod = AccessTools.Method(typeof(ShipItem), "EnterBoat");
         private static readonly FieldInfo StayedEmbarkColField = AccessTools.Field(typeof(ShipItem), "currentlyStayedEmbarkCol");
+        private static readonly AccessTools.FieldRef<GoPointerButton, bool> OverrideEnableOutlineRef =
+            AccessTools.FieldRefAccess<GoPointerButton, bool>("overrideEnableOutline");
 
         private readonly ShipItem item;
         private Collider itemCollider;
@@ -41,6 +43,9 @@ namespace SailwindVirtualCrew
         {
             if (IsSuspended || !item)
                 return;
+
+            // Its colliders are about to go off, which the warehouse trigger won't notice: tell it the crate left.
+            WarehouseLedger.NoteCarriedAway(item);
 
             itemCollider = item.GetComponent<Collider>();
             if (itemCollider != null)
@@ -89,6 +94,16 @@ namespace SailwindVirtualCrew
             }
 
             IsSuspended = true;
+        }
+
+        /// <summary>
+        /// Clears the outline the game puts on contract goods (ShipItem.RegisterMissionGood). The game clears it only in
+        /// ShipItem.OnPickup, which a crewman's pickup bypasses, so without this the goods stay highlighted until reload.
+        /// </summary>
+        internal static void ClearMissionOutline(ShipItem item)
+        {
+            if (item)
+                OverrideEnableOutlineRef(item) = false;
         }
 
         /// <summary>Moves the carried item (and its physics body, wherever that lives) to a world pose.</summary>
@@ -150,6 +165,9 @@ namespace SailwindVirtualCrew
             childColliderStates = null;
             bodyColliders = null;
             bodyColliderStates = null;
+
+            // Set down in a warehouse area (put back on the dock after a cancel, say): count it there again.
+            WarehouseLedger.NoteSetDown(item);
         }
 
         /// <summary>Hands a frozen item back to the physics simulation.</summary>
@@ -180,17 +198,7 @@ namespace SailwindVirtualCrew
             if (!item || !worldBoat || EnterBoatMethod == null)
                 return false;
 
-            Collider embarkCol = null;
-            foreach (var embark in worldBoat.GetComponentsInChildren<BoatEmbarkCollider>(true))
-            {
-                var collider = embark.GetComponent<Collider>();
-                if (collider && collider.CompareTag("EmbarkCol") && embark.transform.parent == worldBoat)
-                {
-                    embarkCol = collider;
-                    break;
-                }
-            }
-
+            Collider embarkCol = FindItemEmbarkCollider(item, worldBoat);
             if (!embarkCol)
                 return false;
 
@@ -199,6 +207,35 @@ namespace SailwindVirtualCrew
             StayedEmbarkColField?.SetValue(item, embarkCol);
             item.frameCounter = 0;
             return true;
+        }
+
+        /// <summary>
+        /// The boat's item embark trigger: the collider that will actually report the item leaving. Boats carry spares
+        /// the game never uses (the junk's embark object has a disabled capsule beside its live mesh collider; the
+        /// large junk keeps an inactive older embark object), and a dead collider never sends OnTriggerExit, so an
+        /// item given one stays aboard for good: carried ashore, its physics body stays in the walk collider and it
+        /// falls through the dock. Prefers a live trigger whose bounds hold the item.
+        /// </summary>
+        private static Collider FindItemEmbarkCollider(ShipItem item, Transform worldBoat)
+        {
+            Collider fallback = null;
+            foreach (var embark in worldBoat.GetComponentsInChildren<BoatEmbarkCollider>(true))
+            {
+                if (embark.transform.parent != worldBoat || !embark.gameObject.activeInHierarchy || !embark.CompareTag("EmbarkCol"))
+                    continue;
+
+                foreach (var collider in embark.GetComponents<Collider>())
+                {
+                    if (!collider || !collider.enabled || !collider.isTrigger)
+                        continue;
+                    if (collider.bounds.Contains(item.transform.position))
+                        return collider;
+                    if (!fallback)
+                        fallback = collider;
+                }
+            }
+
+            return fallback;
         }
 
         private void SyncBody(Vector3 position, Quaternion rotation)

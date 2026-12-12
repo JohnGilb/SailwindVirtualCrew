@@ -13,9 +13,12 @@ namespace SailwindVirtualCrew
     {
         internal static void Initialize(Harmony harmony)
         {
+            // Not a crew-gated feature: lateen trim support follows the mod being installed.
+            BreathingLateens.Initialize(harmony);
+
             if (!ShouldManageExternalModFeatures())
             {
-                Debug.Log("[VirtualCrew] Profit Percent and Cargo Controller integration gates disabled by config.");
+                CrewDebugLog.Info("Integrations", "Profit Percent and Cargo Controller integration gates disabled by config.");
                 return;
             }
 
@@ -39,14 +42,14 @@ namespace SailwindVirtualCrew
                 var uiType = AccessTools.TypeByName("CargoController.CargoControllerUI");
                 if (uiType == null)
                 {
-                    Debug.LogWarning("[VirtualCrew] CargoController found but CargoControllerUI type not located.");
+                    CrewDebugLog.Warn("Integrations", "CargoController found but CargoControllerUI type not located.");
                     return;
                 }
 
                 var setVisible = uiType.GetMethod("SetVisible", new[] { typeof(bool) });
                 if (setVisible == null)
                 {
-                    Debug.LogWarning("[VirtualCrew] CargoControllerUI.SetVisible not found.");
+                    CrewDebugLog.Warn("Integrations", "CargoControllerUI.SetVisible not found.");
                     return;
                 }
 
@@ -61,18 +64,18 @@ namespace SailwindVirtualCrew
                         typeof(CargoControllerBoatGoodsSellHook), nameof(CargoControllerBoatGoodsSellHook.PickupGoodPrefix)));
                     harmony.Patch(doGoodsUi, transpiler: new HarmonyMethod(
                         typeof(CargoControllerBoatGoodsSellHook), nameof(CargoControllerBoatGoodsSellHook.DoGoodsUiTranspiler)));
-                    Debug.Log("[VirtualCrew] CargoController goods right-click Supercargo sales enabled.");
+                    CrewDebugLog.Info("Integrations", "CargoController goods right-click Supercargo sales enabled.");
                 }
                 else
                 {
-                    Debug.LogWarning("[VirtualCrew] CargoController goods right-click setup skipped: expected UI methods were not found.");
+                    CrewDebugLog.Warn("Integrations", "CargoController goods right-click setup skipped: expected UI methods were not found.");
                 }
 
-                Debug.Log("[VirtualCrew] CargoController gated: awake Quartermaster required.");
+                CrewDebugLog.Info("Integrations", "CargoController gated: awake Quartermaster required.");
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[VirtualCrew] CargoController gate setup failed: {ex.Message}");
+                CrewDebugLog.Warn("Integrations", $"CargoController gate setup failed: {ex.Message}");
             }
         }
 
@@ -86,7 +89,7 @@ namespace SailwindVirtualCrew
                 var showGoodPage = AccessTools.Method(typeof(EconomyUI), "ShowGoodPage");
                 if (showGoodPage == null)
                 {
-                    Debug.LogWarning("[VirtualCrew] ProfitPercent found but EconomyUI.ShowGoodPage not located.");
+                    CrewDebugLog.Warn("Integrations", "ProfitPercent found but EconomyUI.ShowGoodPage not located.");
                     return;
                 }
 
@@ -95,11 +98,45 @@ namespace SailwindVirtualCrew
                 harmony.Patch(showGoodPage, postfix: new HarmonyMethod(
                     typeof(ProfitPercentGate), nameof(ProfitPercentGate.ShowGoodPagePostfix))
                 { priority = Priority.Low });
-                Debug.Log("[VirtualCrew] ProfitPercent gated: awake Supercargo required.");
+                CrewDebugLog.Info("Integrations", "ProfitPercent gated: awake Supercargo required.");
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[VirtualCrew] ProfitPercent gate setup failed: {ex.Message}");
+                CrewDebugLog.Warn("Integrations", $"ProfitPercent gate setup failed: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// NANDTweaks' Drunken Sleep (com.nandbrew.nandtweaks, Plugin.drunkenSleep): alcohol drains the sleep bar while
+    /// asleep too. The steward offers a measured oblivion only with it on (docs/Galley.md).
+    /// </summary>
+    internal static class NandTweaksDrunkenSleep
+    {
+        private const string Guid = "com.nandbrew.nandtweaks";
+        private static bool _looked;
+        private static FieldInfo _field;
+
+        /// <summary>Installed, and the setting is on (read each time: it can be changed in game).</summary>
+        internal static bool On
+        {
+            get
+            {
+                if (!_looked)
+                {
+                    _looked = true;
+                    if (Chainloader.PluginInfos.TryGetValue(Guid, out var info) && info.Instance != null)
+                        _field = AccessTools.Field(info.Instance.GetType(), "drunkenSleep");
+                    CrewDebugLog.Info("Integrations", _field != null ? "NANDTweaks Drunken Sleep found." : "NANDTweaks Drunken Sleep not found.");
+                }
+                try
+                {
+                    return _field?.GetValue(null) is BepInEx.Configuration.ConfigEntry<bool> entry && entry.Value;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
             }
         }
     }
@@ -144,10 +181,10 @@ namespace SailwindVirtualCrew
 
             rightClickRequested = false;
             int queued = SupercargoTradeService.MarkCargoTypeForSale(good);
-            NotificationUi.instance?.ShowNotification(
-                queued > 0
-                    ? "Queued " + queued + " cargo for port sale"
-                    : "No matching cargo available to sell");
+            if (queued > 0)
+                CrewAnnounce.UnlessSpoken("bark.cargo.sell_order", "Queued " + queued + " cargo for port sale");
+            else
+                CargoLoadService.Announce("bark.cargo.nothing_to_sell", null, "No matching cargo available to sell");
             return false;
         }
     }
@@ -183,6 +220,8 @@ namespace SailwindVirtualCrew
         private static FieldInfo missionGoodsField;
         private static FieldInfo nonMissionGoodsField;
         private static MethodInfo pickupGoodMethod;
+        private static MethodInfo validateGoodMethod;
+        private static FieldInfo itemsOnBoatField;
         private static PropertyInfo enabledProperty;
         private static bool initialized;
         private static bool failed;
@@ -195,13 +234,15 @@ namespace SailwindVirtualCrew
 
             if (Plugin.CargoControllerGrabPortCargoKey == null
                 || Plugin.CargoControllerGrabPortCargoKey.Value.MainKey == KeyCode.None
-                || !Plugin.CargoControllerGrabPortCargoKey.Value.IsDown())
+                || !Plugin.CargoControllerGrabPortCargoKey.Value.IsDown()
+                || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
                 return;
 
-            TryPickupTopPortCargo();
+            TryPickupTopCargo();
         }
 
-        private static void TryPickupTopPortCargo()
+        // Aboard: grab the top port cargo. Ashore in port: mirror it and grab the top boat cargo.
+        private static void TryPickupTopCargo()
         {
             if (!CargoControllerGate.CanUseCargoController())
                 return;
@@ -220,21 +261,23 @@ namespace SailwindVirtualCrew
             if (!IsPortCargoListAvailable(ui))
                 return;
 
-            var good = GetTopPortGood(ui);
+            bool fromBoat = GameState.currentBoat == null;
+            var good = fromBoat ? GetTopBoatGood(ui) : GetTopPortGood(ui);
             if (good == null)
                 return;
 
+            string source = fromBoat ? "boat" : "port";
             try
             {
                 pickupGoodMethod.Invoke(ui, new object[] { good });
             }
             catch (TargetInvocationException ex)
             {
-                Debug.LogWarning($"[VirtualCrew] CargoController port pickup failed: {ex.InnerException?.Message ?? ex.Message}");
+                CrewDebugLog.Warn("Integrations", $"CargoController {source} pickup failed: {ex.InnerException?.Message ?? ex.Message}");
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[VirtualCrew] CargoController port pickup failed: {ex.Message}");
+                CrewDebugLog.Warn("Integrations", $"CargoController {source} pickup failed: {ex.Message}");
             }
         }
 
@@ -258,6 +301,11 @@ namespace SailwindVirtualCrew
                 maximumPortDistanceField = AccessTools.Field(cargoControllerUiType, "maximumPortDistance");
                 pickupGoodMethod = AccessTools.Method(cargoControllerUiType, "PickupGood");
                 enabledProperty = AccessTools.Property(cargoControllerType, "Enabled");
+                // Boat-side pickup reuses CargoController's own filter (drops opened crates/bottles).
+                validateGoodMethod = AccessTools.Method(cargoControllerUiType, "ValidateGood", new[] { typeof(Good) });
+                itemsOnBoatField = AccessTools.Field(typeof(BoatMass), "itemsOnBoat");
+                if (validateGoodMethod == null || itemsOnBoatField == null)
+                    CrewDebugLog.Warn("Integrations", "CargoController boat cargo hotkey disabled: ValidateGood or BoatMass.itemsOnBoat not found.");
 
                 if (cargoControllerType == null
                     || cargoControllerUiType == null
@@ -268,7 +316,7 @@ namespace SailwindVirtualCrew
                     || pickupGoodMethod == null
                     || enabledProperty == null)
                 {
-                    Debug.LogWarning("[VirtualCrew] CargoController hotkey setup failed: expected CargoController members were not found.");
+                    CrewDebugLog.Warn("Integrations", "CargoController hotkey setup failed: expected CargoController members were not found.");
                     failed = true;
                     return false;
                 }
@@ -290,18 +338,18 @@ namespace SailwindVirtualCrew
 
                 if (missionGoodsField == null || nonMissionGoodsField == null)
                 {
-                    Debug.LogWarning("[VirtualCrew] CargoController hotkey setup failed: expected cargo lists were not found.");
+                    CrewDebugLog.Warn("Integrations", "CargoController hotkey setup failed: expected cargo lists were not found.");
                     failed = true;
                     return false;
                 }
 
                 initialized = true;
-                Debug.Log("[VirtualCrew] CargoController port cargo hotkey enabled.");
+                CrewDebugLog.Info("Integrations", "CargoController port cargo hotkey enabled.");
                 return true;
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[VirtualCrew] CargoController hotkey setup failed: {ex.Message}");
+                CrewDebugLog.Warn("Integrations", $"CargoController hotkey setup failed: {ex.Message}");
                 failed = true;
                 return false;
             }
@@ -354,6 +402,48 @@ namespace SailwindVirtualCrew
             var firstNonMission = nonMissionGoods.FirstOrDefault(good =>
                 good != null && good.GetMissionIndex() == -1);
             return firstNonMission;
+        }
+
+        // Mirrors CargoController's "Goods :: Boat" list (GameState.lastBoat, ValidateGood),
+        // minus cargo the player keeps aboard (KEPT mark) and cargo nailed down.
+        private static Good GetTopBoatGood(object ui)
+        {
+            if (validateGoodMethod == null || itemsOnBoatField == null)
+                return null;
+            var boat = GameState.lastBoat;
+            if (boat == null)
+                return null;
+            var mass = boat.GetComponent<BoatMass>();
+            if (mass == null || !(itemsOnBoatField.GetValue(mass) is List<ItemRigidbody> items))
+                return null;
+
+            var goods = new List<Good>();
+            foreach (var body in items)
+            {
+                var item = body ? body.GetShipItem() : null;
+                if (!item || item.nailed || item.held != null)
+                    continue;
+                var good = item.GetComponent<Good>();
+                if (good == null || SupercargoTradeService.IsMarkedKeep(item))
+                    continue;
+                if (!(bool)validateGoodMethod.Invoke(ui, new object[] { good }))
+                    continue;
+                goods.Add(good);
+            }
+
+            if (PlayerMissions.missions != null)
+            {
+                foreach (var mission in PlayerMissions.missions)
+                {
+                    if (mission == null)
+                        continue;
+                    var missionGood = goods.FirstOrDefault(good => good.GetMissionIndex() == mission.missionIndex);
+                    if (missionGood != null)
+                        return missionGood;
+                }
+            }
+
+            return goods.FirstOrDefault(good => good.GetMissionIndex() == -1);
         }
 
         private static List<Good> GetGoods(FieldInfo field, object ui)
@@ -421,7 +511,7 @@ namespace SailwindVirtualCrew
             return mgr != null && mgr.Crew.Any(c =>
                 c.Role == role
                 && !c.IsExhausted
-                && !(c.CurrentTask is SleepRequest));
+                && !(c.CurrentTask?.IsRest ?? false));
         }
     }
 }

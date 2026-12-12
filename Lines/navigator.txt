@@ -1,0 +1,437 @@
+# Virtual Crew lines: the navigator's reports and navigator maps (docs/NavigatorMaps.md). Format: see the top of
+# barks.txt.
+#
+# REPORTS. Looking at a navigator: after 2 seconds they report the last fix and, once the chip log has been heaved,
+# the speed it gave (look.nav.log); a few seconds more the course made good
+# since the day before, and (when the First Officer has the Pilot holding for a destination) a few seconds more its
+# bearing and distance.
+#   {position}   the fix as the navigator says it ("22°14'N 15°15'E", or "about 22 north" from a weak navigator)
+#   {age}        how long ago ("three hours ago", "yesterday")
+#   {direction}  16-point compass ("north-north-east")   {distance} game miles (140 to a degree)   {speed} "about 3½ knots"
+#   {northing}   "north" or "south" (latitude-only reports)   {destination} the island steered for
+#
+# MAPS. Asking a navigator for a chart (a charting kit aboard): they ask what goes on it, the Captain answers and
+# frames it, they hand it over. nav.map.ask.* are the questions in order.
+
+## ---------------------------------------------------------------- reports
+[look.nav.fix]
+@cooldown 0s
+Captain, {age} I fixed our position at {position}.
+{age}, the sun put us at {position}, Captain.
+Last fix was {age}: {position}.
+(cha>=4) {age}, Captain, we were at {position}. I'd stake my sextant on it.
+(cha<=2) {position}. {age}. Anything else?
+(int<=2) I make it {position}, {age}. Give or take.
+(int<=1) {position}...I think. Wait, is this upside down?
+(int<=1) Our position? Um, uh, ... {position}!
+(int<=1) We're at {position}! I mean, we were there, when I checked, which I absolutely did.
+
+[look.nav.fix.stale]
+@cooldown 0s
+No good sight since {age}, Captain. Last I had us at {position}; it's dead reckoning since.
+The sky's not been kind. Best I have is {position}, {age}.
+
+[look.nav.dr]
+# Dead reckoning newer than the last fix (docs/DeadReckoning.md 7). {position} the reckoned position, {age} when the
+# log was last heaved, {fixage} when the last fix was taken; has_fix: whether there was one.
+@cooldown 0s
+By my reckoning we're at {position}, Captain, as of {age}.
+(has_fix=yes) Dead reckoning puts us at {position}. Last true fix was {fixage}.
+(has_fix=no) No sight of the sky to go by, Captain, but the log and the compass put us at {position}.
+(int<=2) {position}, by the reckoning. Roughly. Very roughly.
+(cha>=4) Log and compass say {position}, Captain, {age}. I'd not bet the ship on it, but near enough.
+
+[look.nav.dr.nocompass]
+# The chip log was heaved with no compass aboard ({age}: since when), so the reckoning stopped. has_position: yes when
+# there was a reckoned position before that ({position}, as of {fixage}).
+@cooldown 0s
+(has_position=yes) No compass aboard since {age}, Captain, so I can't reckon our heading. Last I had us at {position}, {fixage}.
+(has_position=yes) I've lost the reckoning, Captain: no compass since {age}. Best I had was {position}, {fixage}.
+(has_position=no) The log tells me our speed, Captain, but with no compass aboard since {age} I can't say which way we've gone.
+(has_position=no, cha<=2) No compass since {age}. Can't reckon a thing.
+(int<=1) Which way have we been going? I'd need a compass for that. We haven't had one since {age}.
+
+[look.nav.fix.lat]
+@cooldown 0s
+Only a latitude, Captain: {position}, {age}. Without a chronometer I can't say how far east.
+{age}, the sun gave us {position}. Longitude's anyone's guess.
+
+[look.nav.fix.none]
+@cooldown 0s
+No fix yet, Captain. Give me a clear noon and the instruments for it.
+I haven't fixed our position yet, Captain.
+
+[look.nav.log]
+# Said right after the fix. {speed} as read off the chip log ("about 5½ knots"), {age} when it was heaved.
+@cooldown 0s
+The log gave {speed}, {age}.
+Last heave of the log, {age}, she was making {speed}.
+(cha>=4) By the log she was doing {speed}, {age}. Noted in the book.
+(int<=2) Log said {speed}. {age}. I think I read it right.
+
+[look.nav.cmg]
+@cooldown 0s
+Compared to the day before, we appear to be travelling {direction}, Captain. {distance} miles, {speed}.
+We've made {distance} miles {direction} since the day before, {speed}.
+(cha>=4) {distance} miles {direction} since yesterday's fix, Captain. {speed}, and she's not done yet.
+
+[look.nav.cmg.lat]
+@cooldown 0s
+We've run {distance} miles {northing} since the day before, Captain. East and west I can't say.
+
+[look.nav.cmg.none]
+@cooldown 0s
+I'll need another day's fix to tell you our course made good.
+
+[look.nav.dest]
+@cooldown 0s
+{destination} lies {distance} miles {direction} of our last fix, Captain.
+From the last fix, {destination} bears {direction}, {distance} miles.
+
+[look.nav.dest.dr]
+@cooldown 0s
+By my reckoning {destination} lies {distance} miles {direction}, Captain.
+From where I reckon we are, {destination} bears {direction}, {distance} miles.
+
+## ---------------------------------------------------------------- maps
+[nav.map.ask.paper]
+@cooldown 0s
+A chart, Captain? How much paper should I use?
+
+[nav.map.ask.kind]
+# Navigation goes on to nav.map.ask.islands; a Single Island Depth Chart (docs/NavigatorMaps.md 12) to the island,
+# tide and wind below.
+@cooldown 0s
+What kind of chart shall I draw you? One to navigate by, or the soundings round a single island?
+A chart to steer by, Captain, or the depths about one island?
+
+[nav.map.ask.island]
+# Depth chart: which region first ({region} is given once one is picked, in nav.map.ask.island.pick).
+@cooldown 0s
+Which island shall I sound? What waters is it in?
+Soundings of which island, Captain? Which waters first.
+
+[nav.map.ask.island.pick]
+@cooldown 0s
+Which island in {region}?
+{region}. Which one?
+
+[nav.map.ask.tide]
+# Only with Simple Tides installed.
+@cooldown 0s
+At what tide shall I draw it?
+Low water shows the worst of it. What tide, Captain?
+
+[nav.map.ask.wind]
+@cooldown 0s
+How much wind shall I allow for? The troughs run deeper in a blow.
+And the weather? I'll allow for the troughs it brings.
+
+[nav.map.depth.none]
+# Asked for a depth chart with no island visited, none surveyed and nowhere moored.
+@cooldown 0s
+We've not called anywhere I could sound yet, Captain.
+I'd need an island we've been to. There's none yet.
+
+[nav.map.depth.notmoored]
+# An island with no soundings yet, and the vessel isn't moored or anchored there. {island}
+@cooldown 0s
+I've no soundings of {island}, Captain. Moor or anchor us there and I'll take them.
+I'd have to sound {island} myself first. Bring us in there and make fast.
+(int<=2) {island}? I never sounded it. We'd have to go there.
+
+[nav.map.depth.sounding]
+# The survey is being taken (a few seconds). {island}
+@cooldown 0s
+Give me a moment to take the soundings round {island}.
+I'll sound around {island} first. Won't be long.
+
+[nav.map.depth.failed]
+# The survey couldn't be taken or was interrupted (the island sank from view, its scene unloaded). {island}
+@cooldown 0s
+I lost the soundings of {island}, Captain. Ask me again once we're settled here.
+Couldn't finish sounding {island}. Another try when we're steady.
+
+[nav.map.depth.handover]
+# The depth chart is handed over. {island}
+@cooldown 0s
+Here's {island}, Captain. Red is where we'd touch bottom, yellow where a big sea might put us on it.
+{island}, sounded and drawn. Mind the red.
+
+[nav.map.ask.islands]
+@cooldown 0s
+Shall I put the islands on it?
+
+[nav.map.ask.coast]
+@cooldown 0s
+Their coastlines too, or a mark for each?
+
+[nav.map.ask.names]
+@cooldown 0s
+Which names shall I letter?
+
+[nav.map.ask.track]
+@cooldown 0s
+And our track?
+
+[nav.map.ask.history]
+@cooldown 0s
+How far back?
+
+[nav.map.ask.reckoning]
+@cooldown 0s
+And my dead reckoning? How many days of it?
+Shall I put my reckoning on it, in blue? How far back?
+
+[nav.map.ask.current]
+@cooldown 0s
+Shall I keep it current as we go?
+
+[nav.map.ask.grid]
+@cooldown 0s
+Gridlines?
+
+[nav.map.ask.frame]
+@cooldown 0s
+Show me where you want it, Captain.
+
+[nav.map.ask.depthframe]
+# Framing a depth chart: the whole island to start, wheel in for a harbour. {island}
+@cooldown 0s
+Show me what you want on it, Captain. All of {island}, or just the harbour?
+How close shall I draw {island}? The whole island, or only the approaches?
+
+[nav.map.handover]
+@cooldown 0s
+Here you are, Captain. Hang it where I can reach it, and I'll keep it current.
+There. Ink's still wet, mind.
+
+[nav.map.cancel]
+@cooldown 0s
+Another time, then.
+
+[nav.map.nokit]
+@cooldown 0s
+I'd need a charting kit aboard to draw you anything, Captain.
+
+[nav.map.return]
+@cooldown 0s
+I'll scrape it clean for the next one.
+Thank you, Captain.
+
+[nav.map.redraw]
+@cooldown 0s
+Aye, I'll redraw it.
+I'll start it fresh from the log, Captain.
+
+[nav.map.crowded]
+@cooldown 0s
+That chart's getting crowded with old fixes, Captain. A redraw would clear it.
+
+[bark.navmap.update]
+@chance 50%
+Inking in the day's fix.
+Adding what we've learned to the chart.
+Bringing the reckoning up to date.
+
+[bark.navmap.redraw]
+@chance 70%
+Redrawing the chart from the log.
+Fresh chart coming up.
+
+## ---------------------------------------------------------------- island log
+# THE ISLAND LOG (docs/ScrambledSeasCharting.md 9). Looking at a navigator, the log key (L): which waters, which
+# island, then a report and the island's sights, which the Captain may strike out.
+#   {island}     the island asked about        {region}  the waters ("Al'Ankh")      {here}  the port we lie at
+#   {count}      sights, in words ("six")       {sights}  "sight" or "sights"         {day}   the latest sight's day
+#   {position}   where the sights put it, as the navigator says it
+#   {distance}   "175 miles", "about 70 miles", "between 60 and 90 miles"
+#   {direction} {direction2}   16-point compass ("south-southeast")
+#   has_fix      yes when we have a fix of our own (the report then says where the island lies from it)
+#   has_board    yes when a trader's board gives the distance between here and the island (Scrambled Seas)
+#   {fixes_needed}  "a fix or two", or "fixed a second island" once one is fixed
+
+[nav.log.ask.region]
+@cooldown 0s
+Which waters, Captain?
+Which part of the world shall I look up?
+(cha<=2) Which waters?
+
+[nav.log.ask.island]
+@cooldown 0s
+{region}. Which island?
+{region}, then. Which one?
+
+[nav.log.empty]
+@cooldown 0s
+The log's empty, Captain. I've no sights of any island yet.
+Nothing in the island log yet, Captain. Moor us somewhere and I'll take a sight.
+
+[nav.log.empty.port]
+@cooldown 0s
+I've nothing on any island yet, Captain, not even this one. Give me a clear sky and I'll take a sight.
+
+[nav.log.report]
+@cooldown 0s
+(has_fix=yes) {island}: {count} {sights}, the last on day {day}. I put her at {position}, {distance} {direction} of our last fix.
+(has_fix=yes) {island}. {count} {sights} in the log, the newest from day {day}: {position}. That's {distance} {direction} of our last fix.
+(has_fix=no) {island}: {count} {sights}, the last on day {day}. I put her at {position}.
+(has_fix=no, cha<=2) {island}. {position}. {count} {sights}.
+
+[nav.log.report.lat]
+@cooldown 0s
+{island}: {count} {sights}, the last on day {day}. I have her latitude only, {position}; one more sight and I can tell you where she lies.
+
+[nav.log.report.lon]
+@cooldown 0s
+{island}: {count} {sights}, the last on day {day}. I have her longitude only, {position}; a noon sight there would settle it.
+
+[nav.log.report.none]
+@cooldown 0s
+{island}? I've no sights of her in the log, Captain. Next time we're near I'll take one.
+
+[nav.log.disagree]
+@cooldown 0s
+Though the sights don't agree well.
+Mind, the sights don't agree well.
+(cha<=2) Not that the sights agree.
+
+[nav.log.port.sights]
+@cooldown 0s
+I have {count} {sights} of her in the log, too.
+
+[nav.log.port.here]
+@cooldown 0s
+We're lying at {here} now, Captain. Ask me about another.
+
+[nav.log.port.cantsolve]
+@cooldown 0s
+(has_board=yes) Well, we're at {here} now. {island} is {distance} away, but my other measurements aren't helping to narrow that down; I can't fix the island at all.
+(has_board=no) Well, we're at {here} now. I can't fix {island} at all; my measurements won't agree on her.
+
+[nav.log.port.offsheet]
+@cooldown 0s
+Well, we're at {here} now. {island} is {distance} away, and that's all the boards tell me.
+
+[nav.log.port.nothing]
+@cooldown 0s
+Well, we're at {here} now. I've nothing on {island} from here yet.
+
+[nav.log.port.hereunknown]
+@cooldown 0s
+We're at {here}, Captain, but I'm not sure enough where that puts us to say where {island} lies.
+
+[nav.log.port.nonorth]
+@cooldown 0s
+Well, we're at {here} now. {island} is {distance} away, but until I've {fixes_needed} I can't say which way.
+
+[nav.log.port.distanceonly]
+@cooldown 0s
+Well, we're at {here} now. I'm not sure where {island} is at all, other than {distance} away.
+
+[nav.log.port.toward]
+@cooldown 0s
+Well, we're at {here} now. {island} is {distance} away, to the {direction}.
+We're at {here}, so {island} lies {direction}, {distance} off.
+
+[nav.log.port.either]
+@cooldown 0s
+Well, we're at {here} now. {island} is {distance} away and either {direction} or {direction2}; I'm not sure which way yet.
+
+[nav.log.port.between]
+@cooldown 0s
+Well, we're at {here} now. {island} is {distance} away, somewhere between {direction} and {direction2}.
+
+[nav.log.port.towardfar]
+@cooldown 0s
+Well, we're at {here} now. {island} lies to the {direction}, but how far I can't yet say.
+
+[nav.log.port.betweenfar]
+@cooldown 0s
+Well, we're at {here} now. {island} lies somewhere between {direction} and {direction2}, but how far I can't yet say.
+
+[nav.cantsolve]
+# The solver can't place {island} (one name, or "A and B"): the chart's Can't Solve box gained it. Names, never explains.
+@cooldown 0s
+My sums won't close on {island}, Captain. I'll go over them again.
+(int>=4) The boards and my sights won't agree on {island}. Something in the log is wrong.
+(cha<=2) {island} won't come out.
+
+[nav.log.strike]
+@cooldown 0s
+Struck out, Captain.
+Gone from the log.
+(cha<=2) If you say so.
+(int>=4) Fair. I never liked that one.
+
+[nav.log.bye]
+@cooldown 0s
+Aye, Captain.
+Back to it, then.
+
+## ---------------------------------------------------------------- naming uncharted land
+# Looking at a navigator while land the Captain has set foot on is still unnamed (Terra Incognita), the Name Island
+# key asks what to record it as. {island}: what it goes by now ("Atoll"); {type}: its kind.
+[nav.name.ask.island]
+@cooldown 0s
+Which island are we naming, Captain?
+More than one to name. Which shall it be?
+
+[nav.name.ask]
+@cooldown 0s
+What shall I write for the {island}, Captain?
+A name for the {island}? I'll ink it in.
+Name it, Captain, and it's on the chart.
+
+[nav.name.done]
+# The name is recorded. {island}: the new name.
+@cooldown 0s
+{island}. I'll record it so.
+{island} it is. It'll be on every chart I draw.
+(cha>=4) {island}! Has a fine ring to it, Captain.
+
+[nav.name.cancel]
+@cooldown 0s
+As you like. It'll keep till you've a name for it.
+Another time, then.
+
+## ---------------------------------------------------------------- trader boards (Scrambled Seas)
+# A navigator copies a port's trader board while moored by it. {port} the port; {count} entries copied, in words;
+# {hint} what the board gives besides distances ("none", "heading", "coords"); finished: no when the boat left first.
+
+[bark.nav.board]
+@chance 70%
+I'll copy the trader's board while we're here.
+Let's see where this lot trade to.
+
+[nav.board.copied]
+@cooldown 0s
+(finished=yes) Copied {port}'s board, Captain: {count} ports.
+(finished=yes, hint=heading) {port}'s board is copied: {count} ports, with their headings.
+(finished=yes, hint=coords) {port}'s board is copied: {count} ports, and roughly where each lies.
+(finished=no) We left before I'd finished {port}'s board. I got {count} ports down.
+
+## ---------------------------------------------------------------- lookout bearings from port
+# Lying in port with a compass aboard, the lookout calls each other island in sight (at full certainty) to the
+# navigator, who writes the bearing in the board book. {bearing16} the first new island's bearing from here; {island}
+# its name, only when the Captain has been there (visited), else "land"; {here} the port we lie at; {navigator} and
+# {lookout} the two of them; count: how many new bearings were called at once.
+
+[bark.lookout.bearing]
+@cooldown 0s
+(count=1, visited) {navigator}! {island} bears {bearing16} from here.
+(count=1, visited) {island}, {navigator}. {bearing16}, by the compass.
+(count=1, !visited) {navigator}! Land bearing {bearing16}, by the compass.
+(count=1, !visited) Land to the {bearing16}, {navigator}. Never been there myself.
+(count>1) {navigator}, land {bearing16}, and more besides. I'll give you them all.
+(count>1) Several islands in sight, {navigator}. First one's {bearing16}.
+
+[bark.nav.lookout_bearing]
+@cooldown 0s
+@delay 2-3s
+(count=1) Noted: {bearing16} of {here}. Thank you, {lookout}.
+(count=1) {bearing16} from {here}. In the book.
+(count=1, int>=4) {bearing16} of {here}. That'll narrow it down on the chart.
+(count>1) Got them all down, {lookout}.
+(count>1, int>=4) Every one of those helps the chart. Thank you, {lookout}.
+(cha<=2) Aye. Written down.

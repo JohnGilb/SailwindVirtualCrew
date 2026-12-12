@@ -5,7 +5,7 @@ namespace SailwindVirtualCrew
 {
     internal sealed class ProxyLogicAgent
     {
-        private const string Phase = "Phase06";
+        private const string Phase = "NavAgent";
         private readonly GameObject _root;
         private readonly NavMeshAgent _agent;
         private readonly Transform _proxyRoot;
@@ -41,7 +41,7 @@ namespace SailwindVirtualCrew
             _agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
             _agent.Warp(startWorld);
 
-            CrewDebugLog.Ok(Phase, "Agent placed on navmesh=" + _agent.isOnNavMesh);
+            CrewDebugLog.Debug(Phase, "Agent placed on navmesh=" + _agent.isOnNavMesh);
             DumpState();
         }
 
@@ -74,7 +74,7 @@ namespace SailwindVirtualCrew
         {
             if (!IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Logic agent does not exist.");
+                CrewDebugLog.Debug(Phase, "Logic agent does not exist.");
                 return;
             }
 
@@ -92,7 +92,7 @@ namespace SailwindVirtualCrew
             _nextProgressLogTime = Time.time + 2f;
 
             bool destinationSet = _agent.SetDestination(destinationWorld);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Destination set local=" + Format(destinationLocal)
                 + " success=" + destinationSet
                 + " teleportIfUnreachable=" + teleportIfUnreachable
@@ -114,7 +114,7 @@ namespace SailwindVirtualCrew
                 else if (Time.time >= _nextProgressLogTime)
                 {
                     _nextProgressLogTime = Time.time + 3f;
-                    CrewDebugLog.Ok(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "Waiting to teleport unreachable agent; remaining="
                         + Mathf.Max(0f, _unreachableTeleportAtTime - Time.time).ToString("0.000")
                         + " local=" + Format(CurrentLocalPosition));
@@ -127,7 +127,7 @@ namespace SailwindVirtualCrew
             if (!_agent.pathPending && !_pathReadyLogged)
             {
                 _pathReadyLogged = true;
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Agent path ready; status=" + _agent.pathStatus
                     + " hasPath=" + _agent.hasPath
                     + " directDistance=" + directDistance.ToString("0.000")
@@ -143,7 +143,7 @@ namespace SailwindVirtualCrew
             if (!_agent.pathPending && directDistance <= _agent.stoppingDistance + 0.12f)
             {
                 _arrivalLogged = true;
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Agent arrived; final local=" + Format(CurrentLocalPosition)
                     + " directDistance=" + directDistance.ToString("0.000"));
                 return;
@@ -152,7 +152,7 @@ namespace SailwindVirtualCrew
             if (!_agent.pathPending && Time.time >= _nextProgressLogTime)
             {
                 _nextProgressLogTime = Time.time + 3f;
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Agent moving; directDistance=" + directDistance.ToString("0.000")
                     + " velocity=" + Format(_agent.velocity)
                     + " local=" + Format(CurrentLocalPosition));
@@ -163,11 +163,11 @@ namespace SailwindVirtualCrew
         {
             if (!IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Logic agent does not exist.");
+                CrewDebugLog.Debug(Phase, "Logic agent does not exist.");
                 return;
             }
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Agent state isOnNavMesh=" + _agent.isOnNavMesh
                 + " hasPath=" + _agent.hasPath
                 + " pathPending=" + _agent.pathPending
@@ -209,7 +209,7 @@ namespace SailwindVirtualCrew
             _teleportIfUnreachable = false;
             _pendingUnreachableTeleport = false;
             _pendingTeleportReason = null;
-            CrewDebugLog.Ok(Phase, "Agent stopped.");
+            CrewDebugLog.Debug(Phase, "Agent stopped.");
         }
 
         internal void WarpToLocal(Vector3 localPosition, Quaternion localRotation)
@@ -248,7 +248,7 @@ namespace SailwindVirtualCrew
             _unreachableTeleportAtTime = Time.time + _unreachableTeleportDelay;
             _pathReadyLogged = true;
 
-            CrewDebugLog.Warn(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Scheduled teleport to unreachable destination reason='" + reason
                 + "' delay=" + _unreachableTeleportDelay.ToString("0.000")
                 + " destinationLocal=" + Format(_lastDestinationLocal));
@@ -270,7 +270,7 @@ namespace SailwindVirtualCrew
             _teleportIfUnreachable = false;
             _pendingUnreachableTeleport = false;
             _pendingTeleportReason = null;
-            CrewDebugLog.Warn(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Teleported agent to unreachable destination reason='" + reason
                 + "' destinationLocal=" + Format(_lastDestinationLocal)
                 + " finalLocal=" + Format(CurrentLocalPositionInternal()));

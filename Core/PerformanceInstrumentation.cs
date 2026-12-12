@@ -104,7 +104,7 @@ namespace SailwindVirtualCrew
                     startedRealtime = Time.realtimeSinceStartup;
                     nextFlushRealtime = startedRealtime + GetFlushIntervalSeconds();
                     IsRunning = true;
-                    Console.WriteLine("[VirtualCrew][Instrumentation][INFO] Started profiling session " + sessionId + " at " + OutputDirectory);
+                    CrewDebugLog.Info("Instrumentation", "Started profiling session " + sessionId + " at " + OutputDirectory);
                     return true;
                 }
                 catch (Exception ex)
@@ -112,7 +112,7 @@ namespace SailwindVirtualCrew
                     LastError = ex.Message;
                     CloseWriter();
                     IsRunning = false;
-                    Console.WriteLine("[VirtualCrew][Instrumentation][FAIL] Failed to start profiling: " + ex);
+                    CrewDebugLog.Error("Instrumentation", "Failed to start profiling: " + ex);
                     return false;
                 }
             }
@@ -129,12 +129,12 @@ namespace SailwindVirtualCrew
                 {
                     FlushLocked();
                     WriteFoldedStacksLocked();
-                    Console.WriteLine("[VirtualCrew][Instrumentation][INFO] Stopped profiling session " + sessionId + " with " + eventCount + " events.");
+                    CrewDebugLog.Info("Instrumentation", "Stopped profiling session " + sessionId + " with " + eventCount + " events.");
                 }
                 catch (Exception ex)
                 {
                     LastError = ex.Message;
-                    Console.WriteLine("[VirtualCrew][Instrumentation][FAIL] Failed to stop profiling cleanly: " + ex);
+                    CrewDebugLog.Error("Instrumentation", "Failed to stop profiling cleanly: " + ex);
                 }
                 finally
                 {

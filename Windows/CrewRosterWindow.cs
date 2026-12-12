@@ -1,213 +1,314 @@
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class CrewRosterWindow : MonoBehaviour, IWindowPosition
+    /// <summary>How the Crew Roster lists the crew on the ship. The button cycles in this order.</summary>
+    internal enum CrewRosterSortOrder
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(760, 20, 500, 400);
-        private static readonly int windowId = "VirtualCrewRosterWindow".GetHashCode();
+        /// <summary>Hiring order, the roster's own (then alphabetical, though hiring order has no ties).</summary>
+        DateHired,
+        /// <summary>Day watch, night watch, then ad hoc (then alphabetical).</summary>
+        Watch,
+        /// <summary>By role name (then alphabetical).</summary>
+        Role,
+        /// <summary>By name (then hiring order).</summary>
+        Alphabetical,
+    }
 
-        private WindowResizer _resizer;
+    public sealed class CrewRosterWindow : KitWindow
+    {
+        public override string WindowKey => "CrewRosterWindow";
+        protected override string Title => "Crew Roster";
+        // The IMGUI window sized itself to its rows (plus 400); this is that height for a few crew and nothing
+        // selected. The kit window scrolls when the rows need more.
+        protected override Rect DefaultRect => new Rect(760, 20, 500, 600);
+        // Wide, the selected crewman's details sit beside the lists instead of under their row.
+        protected override float[] WidthBreakpoints => WideLayout;
+        private static readonly float[] WideLayout = { 780f };
+
         private CrewAppearanceWindow _appearanceWindow;
-        private GUIStyle _leftButtonStyle;
-        private GUIStyle _wrappedLabelStyle;
-        private bool _stylesDarkMode;
-
-        public string WindowKey => "CrewRosterWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 760f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
 
         private Crewman selectedShipCrew  = null;
         private Crewman selectedAvailable = null;
         private string  crewRenameBuffer  = "";
         private bool    _renamingShipCrew = false;
         private const string RenameHotkeySuppressContext = "CrewRoster.RenameCrew";
-        private const string CrewRenameControl = "CrewRoster.CrewRename";
 
         private int? bedCount = null;
 
-        private const float RowHeight  = 28f;
-        private const float StatHeight = 24f;
+        // What the widgets were built for (the crew lists, the selection, rename mode). Worked out in Refresh and on
+        // selection, so the per-frame structure check stays free.
+        private int _shape;
 
-        private void Update()
+        private KitLabel _capacity, _salary, _shares, _panic, _availableHeader;
+        private readonly List<KeyValuePair<Crewman, KitButton>> _shipRows = new List<KeyValuePair<Crewman, KitButton>>();
+        private readonly List<KeyValuePair<Crewman, KitButton>> _availableRows = new List<KeyValuePair<Crewman, KitButton>>();
+        private KitLabel _shipStats, _shipScrutiny, _availableStats, _hireReason;
+        private KitButton _editAppearance, _dayShift, _nightShift, _sleep, _pilot, _fire, _remove, _hire;
+
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
+
+        protected override int StructureVersion => _shape;
+
+        protected override void Build(KitPanel body)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
+            var mgr = Manager;
+            _shipRows.Clear();
+            _availableRows.Clear();
+            _shipStats = _shipScrutiny = _availableStats = _hireReason = null;
+            _editAppearance = _dayShift = _nightShift = _sleep = _pilot = _fire = _remove = _hire = null;
 
-            SyncTextInputHotkeySuppression();
-        }
+            KitPanel detail = body;
+            if (WidthTier > 0 && (selectedShipCrew != null || selectedAvailable != null))
+                body.Split(out body, out detail, 1f, 1f);
 
-        private void OnDestroy()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext, false);
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-            SyncTextInputHotkeySuppression();
-            EnsureStyles();
-            var mgr = VirtualCrewManager.Instance;
-
-            windowRect.width = Mathf.Max(windowRect.width, 500f);
-
-            float h = RowHeight * 4f                     // pay totals + "On Ship:" label
-                    + mgr.Crew.Count * RowHeight
-                    + (selectedShipCrew  != null ? StatHeight + RowHeight : 0f)
-                    + 8f + RowHeight;                    // space + "Available at Port:" label
-
-            var avail = mgr.AvailableAtPort;
-            if (avail.Count == 0)
-                h += RowHeight;
-            else
-            {
-                h += avail.Count * RowHeight;
-                if (selectedAvailable != null) h += StatHeight + RowHeight;
-            }
-
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : h + 400f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Crew Roster");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
-
-            var mgr = VirtualCrewManager.Instance;
+            body.Space(4);
 
             // ── Capacity ────────────────────────────────────────────────────
-            GUILayout.BeginHorizontal();
-            string bedLabel = bedCount.HasValue ? $"Beds: {bedCount}" : "Beds: ?";
-            GUILayout.Label($"{bedLabel}  |  Crew: {mgr.Crew.Count}");
-            if (GUILayout.Button("Scan", GUILayout.Width(60)))
-                bedCount = LocatorUtils.CountBeds();
-            GUILayout.EndHorizontal();
-            GUILayout.Space(4);
-            GUILayout.Label($"Pay - salary: {mgr.DailySalaryPay} Al'Ankh Lions (Daily)", _wrappedLabelStyle);
-            GUILayout.Label($"Pay - shares: {mgr.CrewProfitSharePercent}% of ship profits", _wrappedLabelStyle);
-            GUILayout.Space(4);
+            var capacity = FixedRow(body);
+            _capacity = capacity.Label("");
+            _capacity.Size(flexibleWidth: 1f);
+            capacity.Button("Scan", () => bedCount = BedReservations.FindCrewBedsOnBoat().Count, 60);
+            body.Space(4);
+            _salary = body.Label("");
+            _shares = body.Label("");
+            body.Space(4);
 
             // ── On Ship ─────────────────────────────────────────────────────
+            _panic = body.Label("");
+            var sortRow = FixedRow(body);
+            sortRow.Button("Sort Order: " + SortOrderName(SortOrder), CycleSortOrder)
+                .Short("Sort: " + SortOrderName(SortOrder)).Prefer(200f);
+            body.Label("On Ship:");
+            foreach (var c in SortedShipCrew(mgr))
+            {
+                var crewman = c;
+                var row = RowButton(body, () =>
+                {
+                    if (crewman == selectedShipCrew) { selectedShipCrew = null;    crewRenameBuffer = "";           _renamingShipCrew = false; }
+                    else                             { selectedShipCrew = crewman; crewRenameBuffer = crewman.Name; selectedAvailable = null; _renamingShipCrew = false; }
+                    _shape = ComputeShape(Manager);
+                });
+                _shipRows.Add(new KeyValuePair<Crewman, KitButton>(crewman, row));
+            }
+            if (selectedShipCrew != null)
+                BuildSelectedShipCrew(detail, mgr, selectedShipCrew);
+
+            // ── Available at Port ────────────────────────────────────────────
+            body.Space(8);
+            _availableHeader = body.Label("");
+            var avail = mgr.AvailableAtPort;
+            if (avail.Count > 0)
+            {
+                foreach (var c in avail)
+                {
+                    var crewman = c;
+                    var row = RowButton(body, () =>
+                    {
+                        selectedAvailable = crewman == selectedAvailable ? null : crewman;
+                        selectedShipCrew  = null;
+                        crewRenameBuffer  = "";
+                        _renamingShipCrew = false;
+                        _shape = ComputeShape(Manager);
+                    });
+                    _availableRows.Add(new KeyValuePair<Crewman, KitButton>(crewman, row));
+                }
+                if (selectedAvailable != null)
+                {
+                    var hiree = selectedAvailable;
+                    _availableStats = detail.Label(StatLine(hiree));
+                    _hire = detail.Button("Hire " + hiree.Name, () =>
+                    {
+                        CrewCommands.HireCrew(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), hiree);
+                        selectedAvailable = null;
+                        _shape = ComputeShape(Manager);
+                    });
+                    _hireReason = detail.Label("");
+                }
+            }
+        }
+
+        private void BuildSelectedShipCrew(KitPanel body, VirtualCrewManager mgr, Crewman crew)
+        {
+            _shipStats = body.Label(StatLine(crew));
+            // Developer mode: how far First Officers have got with this crewman's bluster.
+            _shipScrutiny = body.Label(SailwindVirtualCrew.Core.BlusterScrutiny.ProgressText(crew));
+            _shipScrutiny.Visible = DeveloperMode.IsEnabled;
+            if (!_renamingShipCrew)
+            {
+                // Buttons at their own widths from the left, as the IMGUI row with a flexible space after them.
+                var row = FixedRow(body);
+                row.Button("Rename", () =>
+                {
+                    _renamingShipCrew = true;
+                    crewRenameBuffer = crew.Name;
+                    _shape = ComputeShape(Manager);
+                }, 80);
+                _editAppearance = row.Button("Edit Appearance", () => GetAppearanceWindow()?.Open(crew))
+                    .Short("Appearance").Prefer(150f);
+            }
+            else
+            {
+                var row = FixedRow(body);
+                var field = Field(row, crewRenameBuffer, v => crewRenameBuffer = v);
+                field.Go.GetComponent<LayoutElement>().minWidth = 120f;
+                row.Button("Set", () =>
+                {
+                    if (crewRenameBuffer.Trim().Length > 0)
+                    {
+                        crew.Rename(crewRenameBuffer.Trim());
+                        _renamingShipCrew = false;
+                        _shape = ComputeShape(Manager);
+                    }
+                }, 64);
+            }
+
+            var shifts = body.Row();
+            _dayShift = shifts.Button("Set Day Shift", () => Manager.SetCrewShift(crew, CrewShift.Day)).Short("Day Shift", "Day");
+            _nightShift = shifts.Button("Set Night Shift", () => Manager.SetCrewShift(crew, CrewShift.Night)).Short("Night Shift", "Night");
+            shifts.Button("Ad-Hoc", () => Manager.SetCrewShift(crew, CrewShift.AdHoc));
+
+            _sleep = body.Button("Sleep", () => Manager.AddSleepRequest(crew, automatic: false));
+            if (crew.Role == ShipRole.Pilot)
+                _pilot = body.Button("Start Piloting", () =>
+                    CrewCommands.PostPilot(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), crew));
+            body.Button("Set Rest Location", () => SetRestLocation(Manager, crew));
+
+            _fire = body.Button("Fire " + crew.Name, () =>
+            {
+                CrewCommands.FireCrew(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), crew);
+                ClearShipSelection();
+            });
+            _remove = body.Button("Remove " + crew.Name, () =>
+            {
+                var m = Manager;
+                bool wasFirstOfficer = crew.Role == ShipRole.ChiefOfficer;
+                m.RemoveFromRoster(crew);
+                if (wasFirstOfficer && !m.HasFirstOfficer)
+                    foreach (var crewman in m.Roster.All)
+                        m.SetCrewShift(crewman, CrewShift.AdHoc);
+                ClearShipSelection();
+            });
+        }
+
+        private void ClearShipSelection()
+        {
+            selectedShipCrew = null;
+            crewRenameBuffer = "";
+            _renamingShipCrew = false;
+            _shape = ComputeShape(Manager);
+        }
+
+        // A row whose fixed-width buttons keep their widths (the flexible widgets take the rest).
+        private static KitPanel FixedRow(KitPanel body)
+        {
+            var row = body.Row();
+            row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            return row;
+        }
+
+        // A crew row: a left-aligned button whose caption is clipped to the window, not wrapped.
+        private static KitButton RowButton(KitPanel body, System.Action onClick)
+        {
+            var button = body.Button("", onClick);
+            button.Text.alignment = TextAnchor.MiddleLeft;
+            button.Text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            button.Go.AddComponent<RectMask2D>();
+            return button;
+        }
+
+        protected override void Refresh()
+        {
+            var mgr = Manager;
+
+            // Kept from the IMGUI draw: leaving the port trader drops the hire selection.
+            if (mgr.CurrentPort != null && !mgr.ValidateCurrentPortDudeForHiring(out _))
+                selectedAvailable = null;
+            var avail = mgr.AvailableAtPort;
+            if (avail.Count == 0 || (selectedAvailable != null && !avail.Contains(selectedAvailable)))
+                selectedAvailable = null;
+            if (selectedShipCrew != null && !mgr.Crew.Contains(selectedShipCrew))
+            {
+                selectedShipCrew = null;
+                crewRenameBuffer = "";
+                _renamingShipCrew = false;
+            }
+
+            int shape = ComputeShape(mgr);
+            if (shape != _shape)
+            {
+                _shape = shape;
+                return; // the structure check rebuilds on the next frame and refreshes then
+            }
+
+            // ── Capacity ────────────────────────────────────────────────────
+            string bedLabel = bedCount.HasValue ? $"Beds: {bedCount}" : "Beds: ?";
+            int offShip = mgr.Roster.All.Count - mgr.Crew.Count;
+            _capacity.Set(offShip > 0
+                ? $"{bedLabel}  |  Crew: {mgr.Crew.Count} aboard, {offShip} off this ship"
+                : $"{bedLabel}  |  Crew: {mgr.Crew.Count}");
+            _salary.Set($"Pay - salary: {mgr.DailySalaryPay} {PlayerGold.GetCurrencyName(mgr.SalaryCurrency)} (Daily)");
+            _shares.Set($"Pay - shares: {mgr.CrewProfitSharePercent}% of ship profits");
+
+            // ── On Ship ─────────────────────────────────────────────────────
+            _panic.Visible = mgr.IsPanicActive;
             if (mgr.IsPanicActive)
             {
                 var remaining = System.TimeSpan.FromSeconds(Mathf.CeilToInt(mgr.PanicRemainingSeconds));
-                GUILayout.Label($"ALL HANDS ON DECK — {remaining.Minutes}:{remaining.Seconds:00} remaining");
+                _panic.Set($"ALL HANDS ON DECK — {remaining.Minutes}:{remaining.Seconds:00} remaining");
             }
-            GUILayout.Label("On Ship:");
-            foreach (var c in mgr.Crew)
+
+            for (int i = 0; i < _shipRows.Count; i++)
             {
+                var c = _shipRows[i].Key;
                 bool sel = c == selectedShipCrew;
                 string fatigue = DeveloperMode.IsEnabled ? "" : $"  [{c.FatigueTag}]";
                 // Sleep status is shown even in developer mode. Asleep replaces the energy tag
                 // (except an Adrenaline Crash, which is worth keeping visible).
-                var sleep = c.CurrentTask as SleepRequest;
-                if (sleep != null && sleep.Status == WorkRequestStatus.InProgress)
+                var sleep = c.CurrentTask as SleepTask;
+                if (sleep != null && sleep.Asleep)
                     fatigue = c.AdrenalineCrash ? "  [Sleeping]  [Adrenaline Crash]" : "  [Sleeping]";
-                else if (sleep != null && sleep.Status == WorkRequestStatus.Positioning)
-                    fatigue += "  [Going to bed]";
-                else if (sleep != null && sleep.Status == WorkRequestStatus.Open)
+                else if (sleep != null && sleep.WaitingForBed)
                     fatigue += "  [Waiting for bed]";
-                string roleName = c.Role.DisplayName();
+                else if (sleep != null && sleep.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Positioning)
+                    fatigue += "  [Going to bed]";
+                if (c.CurrentTask is ShoreLeaveTask)
+                    fatigue += "  [Ashore]";
+                string refreshed = SailwindVirtualCrew.Core.ShoreLeaveRules.Tag(c, ShoreLeave.NowDay);
+                if (refreshed != null)
+                    fatigue += "  [" + refreshed + "]";
+                string roleName = c.RoleInfo.DisplayName;
                 string shiftTag = c.Shift.DisplayTag();
-                string label = sel ? $"► {c.Name}  ({roleName}){shiftTag}{fatigue}" : $"  {c.Name}  ({roleName}){shiftTag}{fatigue}";
-                if (GUILayout.Button(label, _leftButtonStyle))
-                {
-                    if (sel) { selectedShipCrew = null; crewRenameBuffer = ""; _renamingShipCrew = false; }
-                    else     { selectedShipCrew = c;    crewRenameBuffer = c.Name; selectedAvailable = null; _renamingShipCrew = false; }
-                }
+                _shipRows[i].Value.Set(sel ? $"► {c.Name}  ({roleName}){shiftTag}{fatigue}" : $"  {c.Name}  ({roleName}){shiftTag}{fatigue}");
             }
-            if (selectedShipCrew != null)
+
+            var crew = selectedShipCrew;
+            if (crew != null && _shipStats != null)
             {
-                // A long name, role and status make the crew rows wider than the window, and the scroll view
-                // widens with them. Held to the visible width, the controls below stay on screen regardless.
-                GUILayout.BeginVertical(GUILayout.Width(GetVisibleContentWidth()));
-                GUILayout.Label(StatLine(selectedShipCrew));
-                if (!_renamingShipCrew)
-                {
-                    GUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Rename", GUILayout.Width(80)))
-                    {
-                        _renamingShipCrew = true;
-                        crewRenameBuffer = selectedShipCrew.Name;
-                    }
-                    if (PlayerModelCrewBodies.IsEnabled && GUILayout.Button("Edit Appearance", GUILayout.Width(150)))
-                        GetAppearanceWindow()?.Open(selectedShipCrew);
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-                }
-                else
-                {
-                    GUILayout.BeginHorizontal();
-                    GUI.SetNextControlName(TextInputHotkeySuppressor.ControlName(CrewRenameControl));
-                    crewRenameBuffer = GUILayout.TextField(crewRenameBuffer, GUILayout.MinWidth(120));
-                    if (GUILayout.Button("Set", GUILayout.Width(64)) && crewRenameBuffer.Trim().Length > 0)
-                    {
-                        selectedShipCrew.Rename(crewRenameBuffer.Trim());
-                        _renamingShipCrew = false;
-                    }
-                    GUILayout.EndHorizontal();
-                }
-                GUILayout.BeginHorizontal();
-                GUI.enabled = mgr.CanSetCrewShift(CrewShift.Day);
-                if (GUILayout.Button("Set Day Shift"))
-                    mgr.SetCrewShift(selectedShipCrew, CrewShift.Day);
-                GUI.enabled = mgr.CanSetCrewShift(CrewShift.Night);
-                if (GUILayout.Button("Set Night Shift"))
-                    mgr.SetCrewShift(selectedShipCrew, CrewShift.Night);
-                GUI.enabled = true;
-                if (GUILayout.Button("Ad-Hoc"))
-                    mgr.SetCrewShift(selectedShipCrew, CrewShift.AdHoc);
-                GUILayout.EndHorizontal();
-                GUI.enabled = !selectedShipCrew.IsOccupied;
-                if (GUILayout.Button("Sleep"))
-                    mgr.AddSleepRequest(selectedShipCrew, automatic: false);
-                GUI.enabled = true;
-                if (selectedShipCrew.Role == ShipRole.Pilot)
-                {
-                    GUI.enabled = !selectedShipCrew.IsOccupied;
-                    if (GUILayout.Button("Start Piloting"))
-                        mgr.StartPilot(selectedShipCrew);
-                    GUI.enabled = true;
-                }
-                if (selectedShipCrew.Role == ShipRole.Navigator)
-                {
-                    if (GUILayout.Button("Assign as Navigator"))
-                        mgr.AssignNavigator(selectedShipCrew);
-                }
-                if (GUILayout.Button("Set Rest Location"))
-                    SetRestLocation(mgr, selectedShipCrew);
-                if (mgr.CurrentPort != null && GUILayout.Button($"Fire {selectedShipCrew.Name}"))
-                {
-                    mgr.FireCrew(selectedShipCrew);
-                    selectedShipCrew = null;
-                    crewRenameBuffer = "";
-                    _renamingShipCrew = false;
-                }
-                else if (DeveloperMode.IsEnabled && GUILayout.Button($"Remove {selectedShipCrew.Name}"))
-                {
-                    bool wasFirstOfficer = selectedShipCrew.Role == ShipRole.ChiefOfficer;
-                    selectedShipCrew.CurrentTask = null;
-                    mgr.Crew.Remove(selectedShipCrew);
-                    if (wasFirstOfficer && !mgr.HasFirstOfficer)
-                        foreach (var crewman in mgr.Crew)
-                            mgr.SetCrewShift(crewman, CrewShift.AdHoc);
-                    selectedShipCrew = null;
-                    crewRenameBuffer = "";
-                    _renamingShipCrew = false;
-                }
-                GUILayout.EndVertical();
+                _shipStats.Set(StatLine(crew));
+                _shipScrutiny.Visible = DeveloperMode.IsEnabled;
+                if (DeveloperMode.IsEnabled)
+                    _shipScrutiny.Set(SailwindVirtualCrew.Core.BlusterScrutiny.ProgressText(crew));
+                // Always shown: the window edits the voice too, which doesn't need the Player Model mod.
+                if (_editAppearance != null)
+                    _editAppearance.Set(PlayerModelCrewBodies.IsEnabled ? "Edit Appearance" : "Edit Voice",
+                        PlayerModelCrewBodies.IsEnabled ? "Appearance" : "Voice");
+                _dayShift.Interactable = mgr.CanSetCrewShift(CrewShift.Day);
+                _nightShift.Interactable = mgr.CanSetCrewShift(CrewShift.Night);
+                _sleep.Interactable = !crew.IsOccupied;
+                if (_pilot != null)
+                    _pilot.Interactable = !crew.IsOccupied;
+                _fire.Set("Fire " + crew.Name);
+                _fire.Visible = mgr.CurrentPort != null;
+                _remove.Set("Remove " + crew.Name);
+                _remove.Visible = DeveloperMode.IsEnabled;
             }
 
             // ── Available at Port ────────────────────────────────────────────
-            GUILayout.Space(8);
-            if (mgr.CurrentPort != null && !mgr.ValidateCurrentPortDudeForHiring(out _))
-                selectedAvailable = null;
-            var avail = mgr.AvailableAtPort;
             string availableAtPortLabel;
             if (mgr.CurrentPort == null)
                 availableAtPortLabel = "Visit a Port Trader to hire crew";
@@ -215,55 +316,141 @@ namespace SailwindVirtualCrew
                 availableAtPortLabel = $"Crew Available Here: 0. Refresh in {mgr.GetPortCrewRefreshDaysRemaining()} days.";
             else
                 availableAtPortLabel = $"Crew Available Here: {avail.Count}";
-            GUILayout.Label(availableAtPortLabel);
-            if (avail.Count > 0)
+            _availableHeader.Set(availableAtPortLabel);
+
+            for (int i = 0; i < _availableRows.Count; i++)
             {
-                foreach (var c in avail)
-                {
-                    bool sel = c == selectedAvailable;
-                    string roleName = c.Role.DisplayName();
-                    string label = sel ? $"► {c.Name}  ({roleName})" : $"  {c.Name}  ({roleName})";
-                    if (GUILayout.Button(label, _leftButtonStyle))
-                    {
-                        selectedAvailable = sel ? null : c;
-                        selectedShipCrew  = null;
-                        crewRenameBuffer  = "";
-                        _renamingShipCrew = false;
-                    }
-                }
-                if (selectedAvailable != null)
-                {
-                    GUILayout.Label(StatLine(selectedAvailable));
-                    bool canHire = mgr.CanHireCrew(selectedAvailable, out string hireReason);
-                    GUI.enabled = canHire;
-                    if (GUILayout.Button($"Hire {selectedAvailable.Name}"))
-                    {
-                        mgr.HireCrew(selectedAvailable);
-                        selectedAvailable = null;
-                    }
-                    GUI.enabled = true;
-                    if (!canHire)
-                        GUILayout.Label(hireReason);
-                }
-            }
-            else
-            {
-                selectedAvailable = null;
+                var c = _availableRows[i].Key;
+                bool sel = c == selectedAvailable;
+                string roleName = c.RoleInfo.DisplayName;
+                _availableRows[i].Value.Set(sel ? $"► {c.Name}  ({roleName})" : $"  {c.Name}  ({roleName})");
             }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            if (selectedAvailable != null && _hire != null)
+            {
+                _availableStats.Set(StatLine(selectedAvailable));
+                bool canHire = mgr.CanHireCrew(selectedAvailable, out string hireReason);
+                _hire.Set("Hire " + selectedAvailable.Name);
+                _hire.Interactable = canHire;
+                _hireReason.Visible = !canHire;
+                if (!canHire)
+                    _hireReason.Set(hireReason);
+            }
         }
 
-        // The window's inner width, less its padding and room for the vertical scrollbar.
-        private float GetVisibleContentWidth()
+        // ------------------------------------------------------------------ sort order
+
+        private static CrewRosterSortOrder SortOrder
         {
-            float width = windowRect.width
-                - GUI.skin.window.padding.horizontal
-                - GUI.skin.verticalScrollbar.fixedWidth
-                - GUI.skin.verticalScrollbar.margin.horizontal
-                - 8f;
-            return Mathf.Max(200f, width);
+            get => Plugin.CrewRosterSort != null ? Plugin.CrewRosterSort.Value : _sortOrderFallback;
+            set
+            {
+                if (Plugin.CrewRosterSort != null)
+                    Plugin.CrewRosterSort.Value = value;
+                else
+                    _sortOrderFallback = value;
+            }
+        }
+        private static CrewRosterSortOrder _sortOrderFallback = CrewRosterSortOrder.DateHired;
+
+        private void CycleSortOrder()
+        {
+            int count = System.Enum.GetValues(typeof(CrewRosterSortOrder)).Length;
+            SortOrder = (CrewRosterSortOrder)(((int)SortOrder + 1) % count);
+            _shape = ComputeShape(Manager);
+        }
+
+        private static string SortOrderName(CrewRosterSortOrder order)
+        {
+            switch (order)
+            {
+                case CrewRosterSortOrder.Watch:        return "Watch";
+                case CrewRosterSortOrder.Role:         return "Role";
+                case CrewRosterSortOrder.Alphabetical: return "Alphabetical";
+                default:                               return "Date Hired";
+            }
+        }
+
+        private static int WatchRank(CrewShift shift)
+        {
+            switch (shift)
+            {
+                case CrewShift.Day:   return 0;
+                case CrewShift.Night: return 1;
+                default:              return 2; // ad hoc
+            }
+        }
+
+        /// <summary>The crew aboard in the chosen order; hiring order (the roster's) breaks any remaining tie.</summary>
+        private static List<Crewman> SortedShipCrew(VirtualCrewManager mgr)
+        {
+            var crew = mgr.Crew;
+            var hired = mgr.Roster.All;
+            var sorted = new List<Crewman>(crew);
+            System.Comparison<Crewman> byName = (a, b) => string.Compare(a.Name, b.Name, System.StringComparison.CurrentCultureIgnoreCase);
+            System.Comparison<Crewman> byHire = (a, b) => hired.IndexOf(a).CompareTo(hired.IndexOf(b));
+
+            System.Comparison<Crewman> primary, secondary;
+            switch (SortOrder)
+            {
+                case CrewRosterSortOrder.Watch:
+                    primary = (a, b) => WatchRank(a.Shift).CompareTo(WatchRank(b.Shift));
+                    secondary = byName;
+                    break;
+                case CrewRosterSortOrder.Role:
+                    primary = (a, b) => string.Compare(a.RoleInfo.DisplayName, b.RoleInfo.DisplayName, System.StringComparison.CurrentCultureIgnoreCase);
+                    secondary = byName;
+                    break;
+                case CrewRosterSortOrder.Alphabetical:
+                    primary = byName;
+                    secondary = byHire;
+                    break;
+                default:
+                    primary = byHire;
+                    secondary = byName;
+                    break;
+            }
+
+            sorted.Sort((a, b) =>
+            {
+                int c = primary(a, b);
+                if (c == 0) c = secondary(a, b);
+                return c != 0 ? c : byHire(a, b);
+            });
+            return sorted;
+        }
+
+        private int ComputeShape(VirtualCrewManager mgr)
+        {
+            // In display order, so a change that reorders the list (a new watch, a rename) rebuilds the rows.
+            var crew = SortedShipCrew(mgr);
+            int hash = crew.Count * 31 + (int)SortOrder;
+            for (int i = 0; i < crew.Count; i++)
+                hash = hash * 31 + RuntimeHelpers.GetHashCode(crew[i]);
+            var avail = mgr.AvailableAtPort;
+            hash = hash * 31 + avail.Count;
+            for (int i = 0; i < avail.Count; i++)
+                hash = hash * 31 + RuntimeHelpers.GetHashCode(avail[i]);
+            hash = hash * 31 + (selectedShipCrew == null ? 0 : RuntimeHelpers.GetHashCode(selectedShipCrew) ^ (int)selectedShipCrew.Role);
+            hash = hash * 31 + (selectedAvailable == null ? 0 : RuntimeHelpers.GetHashCode(selectedAvailable));
+            hash = hash * 31 + (_renamingShipCrew ? 1 : 0);
+            return hash;
+        }
+
+        // ------------------------------------------------------------------ rename hotkey suppression
+
+        // As before: the mod's hotkeys stay quiet for as long as the rename box is open (not only while it has focus).
+        protected override void Update()
+        {
+            base.Update();
+            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext,
+                showWindow && WindowLayoutUtility.ModLayerVisible && _renamingShipCrew);
+        }
+
+        protected override void OnDestroy()
+        {
+            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext, false);
+            base.OnDestroy();
         }
 
         private CrewAppearanceWindow GetAppearanceWindow()
@@ -271,31 +458,6 @@ namespace SailwindVirtualCrew
             if (_appearanceWindow == null)
                 _appearanceWindow = GetComponent<CrewAppearanceWindow>();
             return _appearanceWindow;
-        }
-
-        private void SyncTextInputHotkeySuppression()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext,
-                showWindow && WindowLayoutUtility.ModLayerVisible && _renamingShipCrew);
-        }
-
-        private void EnsureStyles()
-        {
-            if (_leftButtonStyle != null && !SailwindGuiStyle.HasThemeChanged(_stylesDarkMode))
-                return;
-
-            _stylesDarkMode = SailwindGuiStyle.IsDarkMode;
-            _leftButtonStyle = new GUIStyle(GUI.skin.button)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                clipping = TextClipping.Clip
-            };
-            _wrappedLabelStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                wordWrap = true,
-                clipping = TextClipping.Clip
-            };
         }
 
         private static string StatLine(Crewman c)
@@ -322,7 +484,7 @@ namespace SailwindVirtualCrew
 
             mgr.SetCrewRestLocation(crewman, localPosition, localRotation);
             CrewNavigationCoordinator.Instance.OnRestLocationChanged(crewman);
-            CrewDebugLog.Ok("RuntimeNav", "Set rest location crew='" + crewman.Name + "'");
+            CrewDebugLog.Debug("RuntimeNav", "Set rest location crew='" + crewman.Name + "'");
         }
     }
 }

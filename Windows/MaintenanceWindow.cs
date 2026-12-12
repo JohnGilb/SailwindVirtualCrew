@@ -1,28 +1,33 @@
+using System.Linq;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class MaintenanceWindow : MonoBehaviour, IWindowPosition
+    public class MaintenanceWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(560, 340, 300, 200);
-        private static readonly int windowId = "VirtualCrewMaintenanceWindow".GetHashCode();
+        private const float ButtonHeight = 28f;
 
-        private WindowResizer _resizer;
-
-        public string WindowKey => "MaintenanceWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 560f, 340f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        public override string WindowKey => "MaintenanceWindow";
+        protected override string Title => "Maintenance";
+        // The IMGUI window sized itself to 15 rows of ButtonHeight plus 300; the hull section adds six.
+        protected override Rect DefaultRect => new Rect(560, 340, 300, ButtonHeight * 21 + 300f);
+        // Developer mode shows the water and dirt to two decimals, read live.
+        protected override float RefreshSeconds => DeveloperMode.IsEnabled ? 0.1f : 0.25f;
+        // The developer buttons come and go with developer mode.
+        protected override int StructureVersion => DeveloperMode.IsEnabled ? 1 : 0;
 
         private float waterLevel = 0f;
         private float dirtyLevel = 0f;
-        private float pollTimer = 0f;
+        private float _nextPollTime = 0f;
         private int bucketCount = 0;
         private const float PollInterval = 10f;
-        private const float ButtonHeight = 28f;
-        private const float MugUnits = 3f;
-        private const float BucketUnits = 10f;
+
+        private KitLabel _water, _bucket, _dirty, _hull;
+        private KitButton _bail, _swab, _caulk;
+        private KitSlider _start, _two, _all, _lightAt, _extinguishAt, _caulkAt;
+        private KitToggle _autoLanterns, _refillLanterns, _autoCaulk;
 
         private static BoatDamage GetBoatDamage()
         {
@@ -30,168 +35,164 @@ namespace SailwindVirtualCrew
             return topBoat ? topBoat.GetComponent<BoatDamage>() : null;
         }
 
-        private void Update()
-        {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-            if (DeveloperMode.IsEnabled)
+        protected override void Build(KitPanel body)
+        {
+            var manager = Manager;
+
+            _water = body.Label("");
+            _bucket = body.Label("");
+            _dirty = body.Label("");
+            _hull = body.Label("");
+
+            _bail = body.Button("Bail Until Empty", () =>
             {
                 var bd = GetBoatDamage();
-                if (bd != null) waterLevel = bd.waterLevel;
-                dirtyLevel = SwabDecksRequest.GetDirtiness(SwabDecksRequest.GetCurrentShipCleanable());
-            }
-            else
-            {
-                pollTimer -= Time.deltaTime;
-                if (pollTimer <= 0f)
-                {
-                    var bd = GetBoatDamage();
-                    if (bd != null) waterLevel = bd.waterLevel;
-                    dirtyLevel = SwabDecksRequest.GetDirtiness(SwabDecksRequest.GetCurrentShipCleanable());
-                    pollTimer = PollInterval;
-                }
-            }
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-
-            float contentHeight = ButtonHeight  // water label
-                                + ButtonHeight  // bucket status
-                                + ButtonHeight  // dirty label
-                                + ButtonHeight  // bail button
-                                + ButtonHeight  // swab button
-                                + ButtonHeight  // auto-bailing label
-                                + ButtonHeight * 6 // threshold labels + sliders
-                                + ButtonHeight * 3; // lantern toggles
-
-            if (DeveloperMode.IsEnabled)
-                contentHeight += 4f + ButtonHeight * 2; // dev buttons
-
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : contentHeight + 300f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Maintenance");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
-
-            var manager = VirtualCrewManager.Instance;
-            var bd = GetBoatDamage();
-            var cleanable = SwabDecksRequest.GetCurrentShipCleanable();
-
-            string waterStr = DeveloperMode.IsEnabled
-                ? $"{waterLevel * 100f:F2}%"
-                : $"{waterLevel * 100f:F0}%";
-            GUILayout.Label($"Water: {waterStr}");
-            string bucketLabel = bucketCount > 0 ? $"[{bucketCount}] Bucket" : "[ ] Bucket";
-            GUILayout.Label($"  {bucketLabel}");
-            string dirtyStr = DeveloperMode.IsEnabled
-                ? $"{dirtyLevel * 100f:F2}%"
-                : $"{dirtyLevel * 100f:F0}%";
-            GUILayout.Label($"Dirty: {dirtyStr}");
-
-            GUI.enabled = bd != null && waterLevel > 0.05f;
-            if (GUILayout.Button("Bail Until Empty") && bd != null)
-            {
+                if (bd == null)
+                    return;
                 bucketCount = LocatorUtils.findItemCounts(new[] { "bucket" })[0];
-                int bucketUsersQueued = 0;
-                foreach (var b in manager.BailRequests)
-                    if (b.UnitsPerScoop >= BucketUnits) bucketUsersQueued++;
-                float units = bucketUsersQueued < bucketCount ? BucketUnits : MugUnits;
-                manager.AddBailRequest(new BailRequest(bd, units));
-            }
-            GUI.enabled = true;
+                CrewCommands.Bail(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"), bd);
+            });
 
-            int swabQueued = manager.ActiveSwabDecksRequestCount;
-            int swabCapacity = manager.SwabDecksRequestCapacity;
-            GUI.enabled = cleanable != null && dirtyLevel >= 0.01f && swabQueued < swabCapacity;
-            if (GUILayout.Button($"Swab Decks ({swabQueued}/{swabCapacity})"))
+            _swab = body.Button("Swab Decks", () =>
             {
-                manager.AddSwabDecksRequest(new SwabDecksRequest(cleanable));
-                dirtyLevel = SwabDecksRequest.GetDirtiness(cleanable);
-            }
-            GUI.enabled = true;
+                var cleanable = SwabDecksTask.GetCurrentShipCleanable();
+                if (cleanable == null)
+                    return;
+                CrewCommands.SwabDecks(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"), cleanable);
+                dirtyLevel = SwabDecksTask.GetDirtiness(cleanable);
+            });
 
-            GUILayout.Space(4);
-            GUILayout.Label("Auto-Bailing");
-            DrawThresholdSlider(
-                "Start",
+            _caulk = body.Button("Caulk Hull", () =>
+                CrewCommands.CaulkHull(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance")));
+
+            body.Space(4);
+            body.Label("Auto-Bailing");
+            _start = ThresholdSlider(body, "Start",
                 manager.MaintenanceBailOneDeckhandThresholdPercent,
-                manager.SetMaintenanceBailOneDeckhandThreshold);
-            DrawThresholdSlider(
-                "Two Deckhands",
+                v => Manager.SetMaintenanceBailOneDeckhandThreshold(v));
+            _two = ThresholdSlider(body, "Two Deckhands",
                 manager.MaintenanceBailTwoDeckhandsThresholdPercent,
-                manager.SetMaintenanceBailTwoDeckhandsThreshold);
-            DrawThresholdSlider(
-                "All Deckhands",
+                v => Manager.SetMaintenanceBailTwoDeckhandsThreshold(v));
+            _all = ThresholdSlider(body, "All Deckhands",
                 manager.MaintenanceBailAllDeckhandsThresholdPercent,
-                manager.SetMaintenanceBailAllDeckhandsThreshold);
+                v => Manager.SetMaintenanceBailAllDeckhandsThreshold(v));
 
-            GUILayout.Space(4);
-            GUILayout.Label("Lanterns");
-            bool autoLanterns = GUILayout.Toggle(manager.MaintenanceLanternAutoEnabled, "Automatic light/extinguish");
-            if (autoLanterns != manager.MaintenanceLanternAutoEnabled)
-                manager.SetMaintenanceLanternAutoEnabled(autoLanterns);
+            body.Space(4);
+            body.Label("Lanterns");
+            _autoLanterns = body.Toggle("Automatic light/extinguish", manager.MaintenanceLanternAutoEnabled,
+                v => Manager.SetMaintenanceLanternAutoEnabled(v));
+            _lightAt = HourSlider(body, "Light at", manager.MaintenanceLanternLightHour,
+                v => Manager.SetMaintenanceLanternLightHour(v));
+            _extinguishAt = HourSlider(body, "Extinguish at", manager.MaintenanceLanternExtinguishHour,
+                v => Manager.SetMaintenanceLanternExtinguishHour(v));
+            _refillLanterns = body.Toggle("Quartermaster refills lanterns", manager.MaintenanceLanternRefillEnabled,
+                v => Manager.SetMaintenanceLanternRefillEnabled(v));
 
-            GUI.enabled = manager.MaintenanceLanternAutoEnabled;
-            DrawHourSlider("Light at", manager.MaintenanceLanternLightHour, manager.SetMaintenanceLanternLightHour);
-            DrawHourSlider("Extinguish at", manager.MaintenanceLanternExtinguishHour, manager.SetMaintenanceLanternExtinguishHour);
-            GUI.enabled = true;
-
-            bool refillLanterns = GUILayout.Toggle(manager.MaintenanceLanternRefillEnabled, "Quartermaster refills lanterns");
-            if (refillLanterns != manager.MaintenanceLanternRefillEnabled)
-                manager.SetMaintenanceLanternRefillEnabled(refillLanterns);
+            body.Space(4);
+            body.Label("Hull");
+            _autoCaulk = body.Toggle("Quartermaster caulks with oakum", manager.MaintenanceCaulkEnabled,
+                v => Manager.SetMaintenanceCaulkEnabled(v));
+            _caulkAt = ThresholdSlider(body, "Caulk at damage", manager.MaintenanceCaulkStartDamagePercent,
+                v => Manager.SetMaintenanceCaulkStartDamage(v));
 
             if (DeveloperMode.IsEnabled)
             {
-                GUILayout.Space(4);
-                if (GUILayout.Button("Force Lantern Refill Scan"))
+                body.Space(4);
+                body.Button("Force Lantern Refill Scan", () =>
                 {
-                    int queued = manager.ForceLanternRefillScan();
+                    int queued = CrewCommands.ScanLanternRefills(SailwindVirtualCrew.Core.CommandSource.Player("Maintenance"));
                     NotificationUi.instance?.ShowNotification(
                         queued >= 0
                             ? "Lantern refill scan queued " + queued + " request" + (queued == 1 ? "" : "s")
                             : "Lantern refill scan skipped");
-                }
-                if (GUILayout.Button("Set Half-Flooded"))
+                });
+                body.Button("Set Half-Flooded", () =>
                 {
                     var freshBd = GetBoatDamage();
                     if (freshBd != null)
                     {
                         freshBd.waterLevel = 0.5f;
                         waterLevel = 0.5f;
-                        pollTimer = PollInterval;
+                        _nextPollTime = Time.time + PollInterval;
                     }
-                }
+                });
             }
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
         }
 
-        private static string Check(bool value) => value ? "[x]" : "[ ]";
-
-        private static void DrawThresholdSlider(string label, float value, System.Action<float> setter)
+        // Reads the water and dirt: live in developer mode, otherwise every PollInterval seconds of game time.
+        private void Poll()
         {
-            GUILayout.Label(label + ": " + Mathf.RoundToInt(value) + "%");
-            float next = GUILayout.HorizontalSlider(value, 0f, 100f);
-            if (!Mathf.Approximately(next, value))
-                setter(next);
+            if (!DeveloperMode.IsEnabled)
+            {
+                if (Time.time < _nextPollTime)
+                    return;
+                _nextPollTime = Time.time + PollInterval;
+            }
+            var bd = GetBoatDamage();
+            if (bd != null) waterLevel = bd.waterLevel;
+            dirtyLevel = SwabDecksTask.GetDirtiness(SwabDecksTask.GetCurrentShipCleanable());
         }
 
-        private static void DrawHourSlider(string label, float hour, System.Action<float> setter)
+        protected override void Refresh()
         {
-            GUILayout.Label(label + ": " + FormatHour(hour));
-            float next = GUILayout.HorizontalSlider(hour, 0f, 24f);
-            if (!Mathf.Approximately(next, hour))
-                setter(next);
+            Poll();
+
+            var manager = Manager;
+            var bd = GetBoatDamage();
+            var cleanable = SwabDecksTask.GetCurrentShipCleanable();
+
+            string waterStr = DeveloperMode.IsEnabled
+                ? $"{waterLevel * 100f:F2}%"
+                : $"{waterLevel * 100f:F0}%";
+            _water.Set($"Water: {waterStr}");
+            string bucketLabel = bucketCount > 0 ? $"[{bucketCount}] Bucket" : "[ ] Bucket";
+            _bucket.Set($"  {bucketLabel}");
+            string dirtyStr = DeveloperMode.IsEnabled
+                ? $"{dirtyLevel * 100f:F2}%"
+                : $"{dirtyLevel * 100f:F0}%";
+            _dirty.Set($"Dirty: {dirtyStr}");
+
+            _bail.Interactable = bd != null && waterLevel > 0.05f;
+
+            int swabQueued = manager.ActiveSwabDecksRequestCount;
+            int swabCapacity = manager.SwabDecksRequestCapacity;
+            _swab.Set($"Swab Decks ({swabQueued}/{swabCapacity})");
+            _swab.Interactable = cleanable != null && dirtyLevel >= 0.01f && swabQueued < swabCapacity;
+
+            _start.Value = manager.MaintenanceBailOneDeckhandThresholdPercent;
+            _two.Value = manager.MaintenanceBailTwoDeckhandsThresholdPercent;
+            _all.Value = manager.MaintenanceBailAllDeckhandsThresholdPercent;
+
+            bool auto = manager.MaintenanceLanternAutoEnabled;
+            _autoLanterns.Value = auto;
+            _lightAt.Value = manager.MaintenanceLanternLightHour;
+            _extinguishAt.Value = manager.MaintenanceLanternExtinguishHour;
+            _lightAt.Interactable = auto;
+            _extinguishAt.Interactable = auto;
+            _refillLanterns.Value = manager.MaintenanceLanternRefillEnabled;
+
+            // Damage oakum hasn't covered is what lets water in; the total is shown beside it.
+            float uncaulked = bd != null ? MaintenanceRules.UncaulkedDamage(bd.hullDamage, bd.oakum, bd.waterUnitsCapacity) : 0f;
+            _hull.Set(bd != null && bd.waterUnitsCapacity > 0f
+                ? $"Hull damage: {bd.hullDamage * 100f:F0}% ({uncaulked * 100f:F0}% uncaulked)"
+                : "Hull damage: -");
+            bool caulking = manager.Tasks != null && manager.Tasks.OfType<CaulkHullTask>().Any();
+            _caulk.Set(caulking ? "Caulk Hull (caulking)" : "Caulk Hull");
+            _caulk.Interactable = !caulking && bd != null
+                && MaintenanceRules.OakumNeeded(bd.hullDamage, bd.oakum, bd.waterUnitsCapacity) > MaintenanceRules.CaulkMinUnits;
+            bool autoCaulk = manager.MaintenanceCaulkEnabled;
+            _autoCaulk.Value = autoCaulk;
+            _caulkAt.Value = manager.MaintenanceCaulkStartDamagePercent;
+            _caulkAt.Interactable = autoCaulk;
         }
+
+        private static KitSlider ThresholdSlider(KitPanel body, string label, float value, System.Action<float> setter) =>
+            body.Slider(label, 0f, 100f, value, setter, v => Mathf.RoundToInt(v) + "%");
+
+        private static KitSlider HourSlider(KitPanel body, string label, float hour, System.Action<float> setter) =>
+            body.Slider(label, 0f, 24f, hour, setter, FormatHour);
 
         // 18.5 -> "6:30 PM"; whole hours drop the minutes, e.g. "6 AM".
         private static string FormatHour(float hour)
@@ -202,23 +203,6 @@ namespace SailwindVirtualCrew
             int h12 = h24 % 12 == 0 ? 12 : h24 % 12;
             string suffix = h24 < 12 ? "AM" : "PM";
             return minutes == 0 ? h12 + " " + suffix : h12 + ":" + minutes.ToString("00") + " " + suffix;
-        }
-
-        private Texture2D fillTexture;
-
-        private void DrawProgressBar(float progress)
-        {
-            if (fillTexture == null)
-            {
-                fillTexture = new Texture2D(1, 1);
-                fillTexture.SetPixel(0, 0, Color.cyan);
-                fillTexture.Apply();
-            }
-            Rect bar = GUILayoutUtility.GetRect(0, 14, GUILayout.ExpandWidth(true));
-            GUI.Box(bar, "");
-            float fillWidth = (bar.width - 4) * Mathf.Clamp01(progress / 100f);
-            if (fillWidth > 0f)
-                GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, fillWidth, bar.height - 4), fillTexture);
         }
     }
 }

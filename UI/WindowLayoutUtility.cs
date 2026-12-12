@@ -1,6 +1,5 @@
 using BepInEx.Configuration;
 using UnityEngine;
-using System.Collections.Generic;
 
 namespace SailwindVirtualCrew
 {
@@ -15,13 +14,14 @@ namespace SailwindVirtualCrew
         private static bool _crewKeyLayerWasVisible;
         private static float _crewKeyDownTime;
         private static bool _modLayerVisible;
-        private static readonly Dictionary<int, Vector2> _windowScrollPositions = new Dictionary<int, Vector2>();
-        private static readonly List<Rect> _imguiWindowRects = new List<Rect>();
-        private static int _activeScrollableWindowId;
-        private static bool _activeScrollableWindowEnded;
-        private static int _imguiWindowRectFrame = -1;
 
-        internal static bool ModLayerVisible => _modLayerVisible;
+        // The game's trade book and mission list are world-space; the mod's windows are a screen overlay drawn over
+        // them and in the way of their buttons. While one is open (at the trader or from the Supercargo window) the
+        // windows step aside, and come back when it closes.
+        internal static bool ModLayerVisible => _modLayerVisible && !GameTradeUiOpen;
+
+        internal static bool GameTradeUiOpen =>
+            (EconomyUI.instance && EconomyUI.instance.uiActive) || GameState.inPortMissionList;
 
         // Stored in the BepInEx config so the lock survives restarting the game and loading a save.
         internal static bool WindowPositionsLocked =>
@@ -33,11 +33,6 @@ namespace SailwindVirtualCrew
                 Plugin.LockWindowPositions.Value = locked;
         }
 
-        internal static bool ShouldToggleWindowsThisFrame()
-        {
-            return false;
-        }
-
         // Tap B: show the windows, or hide them (and end free mouse) if already shown.
         // Hold B: show the windows if needed and free the mouse, keeping the windows up on release.
         internal static void TickCrewWindowKey()
@@ -46,7 +41,11 @@ namespace SailwindVirtualCrew
 
             if (!_crewKeyHeld)
             {
-                if (!shortcut.IsDown() || Input.GetMouseButton(0) || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
+                // The trade book / mission list owns the cursor (its buttons are clicked through the game's cursor
+                // pointer): releasing free mouse here would lock the cursor with the book still open and unclickable.
+                // The windows are hidden meanwhile anyway and come back when it closes.
+                if (!shortcut.IsDown() || Input.GetMouseButton(0) || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys
+                    || GameTradeUiOpen)
                     return;
 
                 _crewKeyHeld = true;
@@ -68,109 +67,11 @@ namespace SailwindVirtualCrew
             }
 
             _crewKeyHeld = false;
-            if (_crewKeyLayerWasVisible && !_crewKeyFreedMouse)
+            if (_crewKeyLayerWasVisible && !_crewKeyFreedMouse && !GameTradeUiOpen)
             {
                 _modLayerVisible = false;
                 FreeMouseMode.Disable();
             }
-        }
-
-        internal static float GetScrollableContentHeight(Rect windowRect)
-        {
-            return Mathf.Max(24f, windowRect.height - WindowResizer.HandleHeight - 36f);
-        }
-
-        internal static Rect DrawClampedWindow(int windowId, Rect windowRect, GUI.WindowFunction drawWindow, string title)
-        {
-            return DrawClampedWindow(windowId, windowRect, drawWindow, title, true);
-        }
-
-        internal static Rect DrawClampedWindow(int windowId, Rect windowRect, GUI.WindowFunction drawWindow, string title, bool scrollContent)
-        {
-            if (!_modLayerVisible)
-            {
-                ClampToScreen(ref windowRect);
-                return windowRect;
-            }
-
-            GUI.WindowFunction windowFunction = drawWindow;
-            if (scrollContent)
-            {
-                Rect capturedWindowRect = windowRect;
-                windowFunction = id => DrawScrollableWindow(windowId, capturedWindowRect, id, drawWindow);
-            }
-
-            GUI.WindowFunction measuredWindowFunction = id =>
-            {
-                using (PerformanceInstrumentation.MeasureGui("UI.Window.Draw." + title))
-                    windowFunction(id);
-            };
-
-            using (PerformanceInstrumentation.MeasureGui("UI.Window." + title))
-            {
-                Rect updated = GUI.Window(windowId, windowRect, measuredWindowFunction, title);
-                if (WindowPositionsLocked)
-                {
-                    updated.x = windowRect.x;
-                    updated.y = windowRect.y;
-                }
-
-                ClampToScreen(ref updated);
-                RegisterImguiWindowRect(updated);
-                return updated;
-            }
-        }
-
-        internal static bool IsPointerOverImguiWindow(Vector2 screenPosition)
-        {
-            if (!_modLayerVisible || _imguiWindowRectFrame < Time.frameCount - 1)
-                return false;
-
-            Vector2 guiPoint = new Vector2(screenPosition.x, Screen.height - screenPosition.y);
-            for (int i = _imguiWindowRects.Count - 1; i >= 0; i--)
-                if (_imguiWindowRects[i].Contains(guiPoint))
-                    return true;
-
-            return false;
-        }
-
-        private static void RegisterImguiWindowRect(Rect rect)
-        {
-            if (_imguiWindowRectFrame != Time.frameCount)
-            {
-                _imguiWindowRects.Clear();
-                _imguiWindowRectFrame = Time.frameCount;
-            }
-
-            _imguiWindowRects.Add(rect);
-        }
-
-        private static void DrawScrollableWindow(int windowId, Rect windowRect, int id, GUI.WindowFunction drawWindow)
-        {
-            Vector2 scroll;
-            _windowScrollPositions.TryGetValue(windowId, out scroll);
-            _activeScrollableWindowId = windowId;
-            _activeScrollableWindowEnded = false;
-            scroll = GUILayout.BeginScrollView(scroll, false, false, GUILayout.Height(GetScrollableContentHeight(windowRect)));
-            _windowScrollPositions[windowId] = scroll;
-            drawWindow(id);
-            if (!_activeScrollableWindowEnded)
-            {
-                GUILayout.EndScrollView();
-                _windowScrollPositions[windowId] = scroll;
-            }
-
-            _activeScrollableWindowId = 0;
-            _activeScrollableWindowEnded = false;
-        }
-
-        internal static void EndScrollableContentForResizeHandle()
-        {
-            if (_activeScrollableWindowId == 0 || _activeScrollableWindowEnded)
-                return;
-
-            GUILayout.EndScrollView();
-            _activeScrollableWindowEnded = true;
         }
 
         internal static void ClampToScreen(ref Rect rect)

@@ -1,53 +1,45 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class CrewWindow : MonoBehaviour, IWindowPosition
+    /// <summary>Deck Orders: the vessel, anchors, lanterns, mooring, the sail list and the selected sail's orders.</summary>
+    public sealed class CrewWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(20, 20, 440, 560);
+        public override string WindowKey => "CrewWindow";
+        protected override string Title => "Deck Orders";
+        protected override Rect DefaultRect => new Rect(20, 20, 440, 560);
+        // Wide, the sail list and the selected sail's orders sit side by side.
+        protected override float[] WidthBreakpoints => WideLayout;
+        private static readonly float[] WideLayout = { 720f };
 
-        public string WindowKey => "CrewWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _userHeight };
-        public float[] GetDefaultPosition() => new[] { 20f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight)
-        {
-            windowRect.x = x;
-            windowRect.y = y;
-            _userHeight = userHeight;
-            ApplyWindowRect();
-        }
+        private const float MooringAvailabilityRefreshSeconds = 5f;
 
         private ICommonSailActions selectedSail;
         private string renameBuffer = "";
         private string vesselRenameBuffer = "";
         private bool _renamingSail;
         private bool _renamingVessel;
-        private float _userHeight;
-        private const string RenameHotkeySuppressContext = "DeckOrders.Rename";
+        private bool _rebuildAfterRescan;
 
-        private GameObject _rootObject;
-        private Canvas _canvas;
-        private RectTransform _panelRect;
-        private RectTransform _contentRect;
-        private Image _panelImage;
-        private Image _headerImage;
-        private Image _resizeHandleImage;
-        private Text _vesselLabel;
-        private InputField _vesselRenameInput;
-        private InputField _sailRenameInput;
+        private KitLabel _vesselLabel;
+        private KitField _vesselRenameInput;
+        private KitField _sailRenameInput;
+        private KitButton _dropAnchorButton;
+        private KitButton _raiseAnchorButton;
+        private KitButton _groupButton;
+        private SailGroup _groupButtonGroup;
 
         private readonly HashSet<object> _pendingRopes = new HashSet<object>();
-        private readonly Dictionary<ICommonSailActions, SailButtonBinding> _sailButtons = new Dictionary<ICommonSailActions, SailButtonBinding>();
+        private readonly List<SailButtonBinding> _sailButtons = new List<SailButtonBinding>();
         private readonly List<WinchButtonBinding> _winchButtons = new List<WinchButtonBinding>();
         private readonly List<SailStorageButtonBinding> _sailStorageButtons = new List<SailStorageButtonBinding>();
         private readonly List<MooringButtonBinding> _mooringButtons = new List<MooringButtonBinding>();
-        private Button _dropAnchorButton;
-        private Button _raiseAnchorButton;
+        private KitButton _heaveInButton;
+
         private bool _canMoorPort;
         private bool _canMoorStarboard;
         private bool _isMooringPortUnmoor;
@@ -55,62 +47,18 @@ namespace SailwindVirtualCrew
         private float _nextMooringAvailabilityRefresh;
         private int _lastMooringRequestCount = -1;
 
-        private bool _rebuildRequested = true;
-        private bool _rebuildAfterRescan;
-        private ICommonSailActions _builtSelectedSail;
-        private SailGroup _builtSelectedGroup;
-        private int _builtSailCount = -1;
-        private bool _builtRenamingSail;
-        private bool _builtRenamingVessel;
-        private int _pendingRopeCacheFrame = -1;
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
+        private static SailwindVirtualCrew.Core.CommandSource Source => SailwindVirtualCrew.Core.CommandSource.Player("Deck Orders");
 
-        private Font _buttonFont;
-        private Font _labelFont;
-        private bool _themeApplied;
-        private bool _lastDarkMode;
-
-        private const float DefaultWidth = 440f;
-        private const float DefaultHeight = 560f;
-        private const float HeaderHeight = 24f;
-        private const float ResizeHandleHeight = 10f;
-        private const float Padding = 8f;
-        private const float RowHeight = 28f;
-        private const float RowGap = 4f;
-        private const float MooringAvailabilityRefreshSeconds = 5f;
-        private const int SortingOrder = 1000;
-        private const float ScrollSensitivity = 48f;
-
-        private void Awake()
+        // Rebuilt when the sails or anchors change (a scan), the selected sail group changes, or a selected sail
+        // disappears. Selection and rename changes made here call RequestRebuild themselves.
+        protected override int StructureVersion
         {
-            EnsureUi();
-            UpdateVisibility();
-        }
-
-        private void OnDestroy()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext, false);
-            if (_rootObject)
-                Destroy(_rootObject);
-        }
-
-        private void Update()
-        {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                SetVisible(!showWindow);
-
-            EnsureUi();
-            UpdateVisibility();
-            SyncTextInputHotkeySuppression();
-            if (!_rootObject.activeSelf)
-                return;
-
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.Update"))
+            get
             {
-                ApplyThemeIfNeeded();
-
-                var manager = VirtualCrewManager.Instance;
+                var manager = Manager;
                 var sails = manager.AllSails;
-                if (selectedSail != null && !sails.Contains(selectedSail))
+                if (selectedSail != null && !ContainsSail(sails, selectedSail))
                 {
                     selectedSail = null;
                     renameBuffer = "";
@@ -118,407 +66,332 @@ namespace SailwindVirtualCrew
                     RequestRebuild();
                 }
 
-                SyncTextInputHotkeySuppression();
-                RebuildIfNeeded(manager);
-                RefreshState(manager);
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.ApplyWindowRect"))
-                    ApplyWindowRect();
+                var group = manager.SelectedGroup;
+                int anchors = manager.AnchorWinches != null ? manager.AnchorWinches.Count : 0;
+                unchecked
+                {
+                    int scans = Plugin.Instance != null ? Plugin.Instance.VesselScanCount : 0;
+                    return ((sails.Count * 397 + anchors) * 397 + scans) * 397 + (group != null ? RuntimeHelpers.GetHashCode(group) : 0);
+                }
             }
         }
 
-        public void SetVisible(bool visible)
+        private static bool ContainsSail(IReadOnlyList<ICommonSailActions> sails, ICommonSailActions sail)
         {
-            showWindow = visible;
-            UpdateVisibility();
+            for (int i = 0; i < sails.Count; i++)
+                if (sails[i] == sail)
+                    return true;
+            return false;
         }
 
-        private void EnsureUi()
+        protected override void Build(KitPanel body)
         {
-            if (_rootObject)
-                return;
+            _sailButtons.Clear();
+            _winchButtons.Clear();
+            _sailStorageButtons.Clear();
+            _mooringButtons.Clear();
+            _dropAnchorButton = null;
+            _raiseAnchorButton = null;
+            _groupButton = null;
+            _groupButtonGroup = null;
+            _vesselRenameInput = null;
+            _sailRenameInput = null;
 
-            EnsureEventSystem();
-            AssignLegacyFonts();
-
-            _rootObject = new GameObject("VirtualCrew_DeckOrders_uGUI");
-            _rootObject.transform.SetParent(transform, false);
-            _canvas = _rootObject.AddComponent<Canvas>();
-            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            _canvas.sortingOrder = SortingOrder;
-            _rootObject.AddComponent<GraphicRaycaster>();
-
-            var panel = new GameObject("Panel");
-            panel.transform.SetParent(_rootObject.transform, false);
-            _panelRect = panel.AddComponent<RectTransform>();
-            _panelRect.anchorMin = new Vector2(0f, 1f);
-            _panelRect.anchorMax = new Vector2(0f, 1f);
-            _panelRect.pivot = new Vector2(0f, 1f);
-            _panelImage = panel.AddComponent<Image>();
-            panel.AddComponent<ImguiWindowRaycastBlocker>();
-            var panelDrag = panel.AddComponent<DragHandler>();
-            panelDrag.Initialize(this);
-
-            var header = CreateRect("Header", panel.transform);
-            header.anchorMin = new Vector2(0f, 1f);
-            header.anchorMax = new Vector2(1f, 1f);
-            header.pivot = new Vector2(0.5f, 1f);
-            header.offsetMin = new Vector2(0f, -HeaderHeight);
-            header.offsetMax = Vector2.zero;
-            _headerImage = header.gameObject.AddComponent<Image>();
-            var drag = header.gameObject.AddComponent<DragHandler>();
-            drag.Initialize(this);
-            AddText(header.transform, "Deck Orders", 18, TextAnchor.MiddleCenter);
-
-            var scroll = CreateRect("Scroll View", panel.transform);
-            scroll.anchorMin = new Vector2(0f, 0f);
-            scroll.anchorMax = new Vector2(1f, 1f);
-            scroll.offsetMin = new Vector2(Padding, Padding + ResizeHandleHeight);
-            scroll.offsetMax = new Vector2(-Padding, -HeaderHeight - Padding);
-            var scrollRect = scroll.gameObject.AddComponent<ScrollRect>();
-            scrollRect.horizontal = false;
-            scrollRect.scrollSensitivity = ScrollSensitivity;
-            scrollRect.movementType = ScrollRect.MovementType.Clamped;
-
-            var viewport = CreateRect("Viewport", scroll);
-            viewport.anchorMin = Vector2.zero;
-            viewport.anchorMax = Vector2.one;
-            viewport.offsetMin = Vector2.zero;
-            viewport.offsetMax = Vector2.zero;
-            viewport.gameObject.AddComponent<RectMask2D>();
-
-            _contentRect = CreateRect("Content", viewport);
-            _contentRect.anchorMin = new Vector2(0f, 1f);
-            _contentRect.anchorMax = new Vector2(1f, 1f);
-            _contentRect.pivot = new Vector2(0.5f, 1f);
-            _contentRect.anchoredPosition = Vector2.zero;
-            _contentRect.sizeDelta = Vector2.zero;
-            var layout = _contentRect.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.UpperCenter;
-            layout.spacing = RowGap;
-            layout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(ResizeHandleHeight + Padding));
-            var fitter = _contentRect.gameObject.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            scrollRect.content = _contentRect;
-            scrollRect.viewport = viewport;
-
-            var handle = CreateRect("Resize Handle", panel.transform);
-            handle.anchorMin = new Vector2(0f, 0f);
-            handle.anchorMax = new Vector2(1f, 0f);
-            handle.pivot = new Vector2(0.5f, 0f);
-            handle.offsetMin = Vector2.zero;
-            handle.offsetMax = new Vector2(0f, ResizeHandleHeight);
-            _resizeHandleImage = handle.gameObject.AddComponent<Image>();
-            var resize = handle.gameObject.AddComponent<ResizeHandler>();
-            resize.Initialize(this);
-
-            ApplyTheme();
-            ApplyWindowRect();
+            var manager = Manager;
+            KitPanel left = body, right = body;
+            if (WidthTier > 0 && selectedSail != null)
+                body.Split(out left, out right, 1f, 1.2f);
+            BuildVesselSection(left, manager);
+            BuildAnchorSection(left, manager);
+            BuildMooringSection(left);
+            BuildSailList(left, manager);
+            BuildSelectedSailCommands(right, manager);
         }
 
-        private void RebuildIfNeeded(VirtualCrewManager manager)
+        private void BuildVesselSection(KitPanel body, VirtualCrewManager manager)
         {
-            // After Force Rescan, rebuild once the scan has actually run (on a later Plugin.Update).
-            bool rescanFinished = _rebuildAfterRescan && Plugin.Instance != null && !Plugin.Instance.IsVesselScanPending;
-            if (rescanFinished)
-                _rebuildAfterRescan = false;
-
-            var sails = manager.AllSails;
-            bool structureChanged = _rebuildRequested
-                || rescanFinished
-                || _builtSelectedSail != selectedSail
-                || _builtSelectedGroup != manager.SelectedGroup
-                || _builtSailCount != sails.Count
-                || _builtRenamingSail != _renamingSail
-                || _builtRenamingVessel != _renamingVessel;
-
-            if (!structureChanged)
-                return;
-
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.Rebuild"))
-            {
-                ClearContent();
-                BuildVesselSection(manager);
-                BuildAnchorSection(manager);
-                BuildMooringSection(manager);
-                BuildSailList(manager);
-                BuildSelectedSailCommands(manager);
-            }
-
-            _builtSelectedSail = selectedSail;
-            _builtSelectedGroup = manager.SelectedGroup;
-            _builtSailCount = sails.Count;
-            _builtRenamingSail = _renamingSail;
-            _builtRenamingVessel = _renamingVessel;
-            _rebuildRequested = false;
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.LayoutRebuild"))
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_contentRect);
-                Canvas.ForceUpdateCanvases();
-            }
-        }
-
-        private void BuildVesselSection(VirtualCrewManager manager)
-        {
-            _vesselLabel = AddLabel("");
+            _vesselLabel = body.Heading("");
+            var row = body.Row();
             if (!_renamingVessel)
             {
-                AddRow(
-                    CreateButton("Rename", () =>
-                    {
-                        _renamingVessel = true;
-                        vesselRenameBuffer = manager.CurrentVesselFriendlyName ?? "";
-                        RequestRebuild();
-                    }, 80f),
-                    // Re-reads sails and winches (e.g. after changing rigging). Sail groups are kept.
-                    CreateButton("Force Rescan", () =>
-                    {
-                        Plugin.Instance?.RequestVesselScan();
-                        selectedSail = null; // The scan replaces every sail object.
-                        _rebuildAfterRescan = true;
-                    }, 110f));
+                row.Button("Rename", () =>
+                {
+                    _renamingVessel = true;
+                    vesselRenameBuffer = Manager.CurrentVesselFriendlyName ?? "";
+                    RequestRebuild();
+                }, 80f);
+                // Re-reads sails and winches (e.g. after changing rigging). Sail groups are kept.
+                row.Button("Force Rescan", () =>
+                {
+                    Plugin.Instance?.RequestVesselScan();
+                    selectedSail = null; // The scan replaces every sail object.
+                    _rebuildAfterRescan = true;
+                    RequestRebuild();
+                }, 110f);
             }
             else
             {
-                _vesselRenameInput = CreateInput(vesselRenameBuffer);
-                AddRow(_vesselRenameInput.gameObject, CreateButton("Set", () =>
+                _vesselRenameInput = Field(row, vesselRenameBuffer, v => vesselRenameBuffer = v);
+                row.Button("Set", () =>
                 {
-                    string value = _vesselRenameInput.text != null ? _vesselRenameInput.text.Trim() : "";
+                    string value = _vesselRenameInput.Text != null ? _vesselRenameInput.Text.Trim() : "";
                     if (value.Length == 0) return;
-                    manager.SetVesselFriendlyName(value);
+                    Manager.SetVesselFriendlyName(value);
                     vesselRenameBuffer = value;
                     _renamingVessel = false;
                     RequestRebuild();
-                }, 46f));
+                }, 46f);
             }
         }
 
-        private void BuildAnchorSection(VirtualCrewManager manager)
+        private void BuildAnchorSection(KitPanel body, VirtualCrewManager manager)
         {
             var anchors = manager.AnchorWinches;
-            if (anchors.Count == 0)
+            if (anchors == null || anchors.Count == 0)
                 return;
 
-            _dropAnchorButton = CreateButton("Drop Anchor", () =>
+            // One line when there is room, two pairs when not.
+            var anchorRow = body.Flow(120f);
+            _dropAnchorButton = anchorRow.Button("Drop Anchor", () =>
             {
-                manager.AddWorkRequest(new WorkRequest(null, "Drop Anchor",
+                Manager.AddWorkRequest(new SailWorkTask(null, "Drop Anchor",
                     anchors.Select(w => new WinchTarget(w, 1f)).ToArray()));
-            }).GetComponent<Button>();
-            _raiseAnchorButton = CreateButton("Raise Anchor", () =>
+            });
+            _dropAnchorButton.Short("Drop");
+            _raiseAnchorButton = anchorRow.Button("Raise Anchor", () =>
             {
-                manager.AddWorkRequest(new WorkRequest(null, "Raise Anchor",
+                Manager.AddWorkRequest(new SailWorkTask(null, "Raise Anchor",
                     anchors.Select(w => new WinchTarget(w, 0f)).ToArray()));
-            }).GetComponent<Button>();
-            AddRow(_dropAnchorButton.gameObject, _raiseAnchorButton.gameObject);
-
-            AddRow(
-                CreateButton("Light Lanterns", () => manager.AddLanternRequests(true)),
-                CreateButton("Extinguish Lanterns", () => manager.AddLanternRequests(false)));
+            });
+            _raiseAnchorButton.Short("Raise");
+            anchorRow.Button("Light Lanterns", () => CrewCommands.Lanterns(Source, true)).Short("Light");
+            anchorRow.Button("Extinguish Lanterns", () => CrewCommands.Lanterns(Source, false)).Short("Extinguish", "Douse");
         }
 
-        private void BuildMooringSection(VirtualCrewManager manager)
+        private void BuildMooringSection(KitPanel body)
         {
-            var port = CreateButton("Moor Port", () =>
+            var row = body.Row();
+            var port = row.Button("Moor Port", () =>
             {
-                manager.AddMooringOrUnmooringRequests(MooringSide.Port);
+                CrewCommands.Moor(Source, MooringSide.Port);
                 InvalidateMooringAvailability();
-            }).GetComponent<Button>();
-            var starboard = CreateButton("Moor Starboard", () =>
+            });
+            var starboard = row.Button("Moor Starboard", () =>
             {
-                manager.AddMooringOrUnmooringRequests(MooringSide.Starboard);
+                CrewCommands.Moor(Source, MooringSide.Starboard);
                 InvalidateMooringAvailability();
-            }).GetComponent<Button>();
-            _mooringButtons.Add(new MooringButtonBinding(port, port.GetComponentInChildren<Text>(), MooringSide.Port));
-            _mooringButtons.Add(new MooringButtonBinding(starboard, starboard.GetComponentInChildren<Text>(), MooringSide.Starboard));
+            });
+            _mooringButtons.Add(new MooringButtonBinding(port, MooringSide.Port));
+            _mooringButtons.Add(new MooringButtonBinding(starboard, MooringSide.Starboard));
+            _heaveInButton = body.Row().Button("Heave In", () =>
+            {
+                CrewCommands.HeaveIn(Source);
+                InvalidateMooringAvailability();
+            });
             InvalidateMooringAvailability();
-            AddRow(port.gameObject, starboard.gameObject);
         }
 
-        private void BuildSailList(VirtualCrewManager manager)
+        private void BuildSailList(KitPanel body, VirtualCrewManager manager)
         {
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.Rebuild.SailList"))
+            body.Heading("Sails  (click to select)");
+            var sails = manager.AllSails;
+            if (sails.Count == 0)
             {
-                AddLabel("Sails  (click to select)");
-                var sails = manager.AllSails;
-                if (sails.Count == 0)
-                {
-                    AddLabel("No sails mapped. Press Force Rescan to scan the boat.");
-                    return;
-                }
+                body.Heading("No sails mapped. Press Force Rescan to scan the boat.");
+                return;
+            }
 
-                foreach (var sail in sails)
+            foreach (var sail in sails)
+            {
+                var captured = sail;
+                var button = body.Button(sail.getSailName(), () =>
                 {
-                    var captured = sail;
-                    var button = CreateButton(sail.getSailName(), () =>
+                    if (selectedSail == captured)
                     {
-                        if (selectedSail == captured)
-                        {
-                            selectedSail = null;
-                            renameBuffer = "";
-                            _renamingSail = false;
-                        }
-                        else
-                        {
-                            selectedSail = captured;
-                            renameBuffer = captured.FriendlyName ?? "";
-                            _renamingSail = false;
-                        }
-                        RequestRebuild();
-                    }).GetComponent<Button>();
-                button.gameObject.AddComponent<ButtonSelectionState>();
-                _sailButtons[sail] = new SailButtonBinding(button, button.GetComponentInChildren<Text>());
-                AddRow(button.gameObject);
+                        selectedSail = null;
+                        renameBuffer = "";
+                        _renamingSail = false;
+                    }
+                    else
+                    {
+                        selectedSail = captured;
+                        renameBuffer = captured.FriendlyName ?? "";
+                        _renamingSail = false;
+                    }
+                    RequestRebuild();
+                });
+                _sailButtons.Add(new SailButtonBinding(button, sail));
             }
         }
-        }
 
-        private void BuildSelectedSailCommands(VirtualCrewManager manager)
+        private void BuildSelectedSailCommands(KitPanel body, VirtualCrewManager manager)
         {
-            if (selectedSail == null)
+            var sail = selectedSail;
+            if (sail == null)
                 return;
 
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.Rebuild.SelectedSailCommands"))
+            body.Space(4f);
+            body.Heading("Commands: " + sail.getSailName());
+
+            var renameRow = body.Row();
+            if (!_renamingSail)
             {
-                AddSpacer(4f);
-                AddLabel("Commands: " + selectedSail.getSailName());
-
-                if (!_renamingSail)
+                renameRow.Button("Rename", () =>
                 {
-                    AddRow(CreateButton("Rename", () =>
-                    {
-                        _renamingSail = true;
-                        renameBuffer = selectedSail.FriendlyName ?? "";
-                        RequestRebuild();
-                    }, 80f));
-                }
-                else
+                    _renamingSail = true;
+                    renameBuffer = sail.FriendlyName ?? "";
+                    RequestRebuild();
+                }, 80f);
+            }
+            else
+            {
+                _sailRenameInput = Field(renameRow, renameBuffer, v => renameBuffer = v);
+                renameRow.Button("Set", () =>
                 {
-                    _sailRenameInput = CreateInput(renameBuffer);
-                    AddRow(_sailRenameInput.gameObject, CreateButton("Set", () =>
-                    {
-                        string value = _sailRenameInput.text != null ? _sailRenameInput.text.Trim() : "";
-                        if (value.Length == 0) return;
-                        manager.SetSailFriendlyName(selectedSail, value);
-                        renameBuffer = value;
-                        _renamingSail = false;
-                        RequestRebuild();
-                    }, 46f));
-                }
+                    string value = _sailRenameInput.Text != null ? _sailRenameInput.Text.Trim() : "";
+                    if (value.Length == 0) return;
+                    Manager.SetSailFriendlyName(sail, value);
+                    renameBuffer = value;
+                    _renamingSail = false;
+                    RequestRebuild();
+                }, 46f);
+            }
 
-                var selectedGroup = manager.SelectedGroup;
-                if (selectedGroup != null && !selectedGroup.IsAllSails)
+            var selectedGroup = manager.SelectedGroup;
+            if (selectedGroup != null && !selectedGroup.IsAllSails)
+            {
+                bool inGroup = selectedGroup.Contains(sail);
+                _groupButtonGroup = selectedGroup;
+                _groupButton = body.Row().Button(inGroup ? "Remove from " + selectedGroup.Name : "Add to " + selectedGroup.Name, () =>
                 {
-                    bool inGroup = selectedGroup.Contains(selectedSail);
-                    AddRow(CreateButton(inGroup ? "Remove from " + selectedGroup.Name : "Add to " + selectedGroup.Name, () =>
-                    {
-                        if (selectedGroup.Contains(selectedSail)) manager.RemoveSailFromGroup(selectedGroup, selectedSail);
-                        else manager.AddSailToGroup(selectedGroup, selectedSail);
-                        RequestRebuild();
-                    }));
-                }
+                    if (selectedGroup.Contains(sail)) Manager.RemoveSailFromGroup(selectedGroup, sail);
+                    else Manager.AddSailToGroup(selectedGroup, sail);
+                    RequestRebuild();
+                });
+            }
 
-                if (selectedSail is StowedSail stowed)
+            if (sail is StowedSail stowed)
+            {
+                var restore = body.Row().Button("Restore Sail from Locker", () =>
                 {
-                    var restoreObject = CreateButton("Restore Sail from Locker", () =>
-                    {
-                        manager.AddSailStorageRequest(new SailStorageRequest(stowed.Data));
-                        RequestRebuild();
-                    });
-                    var restoreButton = restoreObject.GetComponent<Button>();
-                    _sailStorageButtons.Add(new SailStorageButtonBinding(restoreButton, stowed, true));
-                    SetButtonInteractable(restoreButton, IsStorageButtonAvailable(manager, stowed, true));
-                    AddRow(restoreObject);
-                    return;
-                }
+                    Manager.AddSailStorageRequest(new SailStorageTask(stowed.Data));
+                    RequestRebuild();
+                });
+                _sailStorageButtons.Add(new SailStorageButtonBinding(restore, stowed, true));
+                return;
+            }
 
-                if (SailStorageService.IsAttachedStaysail(selectedSail))
+            if (SailStorageService.IsAttachedStaysail(sail))
+            {
+                var store = body.Row().Button("Store Sail in Locker", () =>
                 {
-                    var storeObject = CreateButton("Store Sail in Locker", () =>
-                    {
-                        manager.AddSailStorageRequest(new SailStorageRequest(selectedSail));
-                        RequestRebuild();
-                    });
-                    var storeButton = storeObject.GetComponent<Button>();
-                    _sailStorageButtons.Add(new SailStorageButtonBinding(storeButton, selectedSail, false));
-                    SetButtonInteractable(storeButton, IsStorageButtonAvailable(manager, selectedSail, false));
-                    AddRow(storeObject);
-                }
+                    Manager.AddSailStorageRequest(new SailStorageTask(sail));
+                    RequestRebuild();
+                });
+                _sailStorageButtons.Add(new SailStorageButtonBinding(store, sail, false));
+            }
 
-                AddLabel("Halyard:");
-                AddRow(
-                    WinchButton(manager, "Reef", selectedSail.getHalyardWinch(), () => manager.AddWorkRequest(new WorkRequest(selectedSail, "Halyard Reef", new WinchTarget(selectedSail.getHalyardWinch(), 0.00f)))),
-                    WinchButton(manager, "1/4", selectedSail.getHalyardWinch(), () => manager.AddWorkRequest(new WorkRequest(selectedSail, "Halyard 1/4", new WinchTarget(selectedSail.getHalyardWinch(), 0.25f)))),
-                    WinchButton(manager, "1/2", selectedSail.getHalyardWinch(), () => manager.AddWorkRequest(new WorkRequest(selectedSail, "Halyard 1/2", new WinchTarget(selectedSail.getHalyardWinch(), 0.50f)))),
-                    WinchButton(manager, "3/4", selectedSail.getHalyardWinch(), () => manager.AddWorkRequest(new WorkRequest(selectedSail, "Halyard 3/4", new WinchTarget(selectedSail.getHalyardWinch(), 0.75f)))),
-                    WinchButton(manager, "Full", selectedSail.getHalyardWinch(), () => manager.AddWorkRequest(new WorkRequest(selectedSail, "Halyard Full", new WinchTarget(selectedSail.getHalyardWinch(), 1.00f)))));
+            body.Heading("Halyard:");
+            var halyard = body.Row();
+            WinchButton(halyard, "Reef", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0.00f))));
+            WinchButton(halyard, "1/4", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 1/4", new WinchTarget(sail.getHalyardWinch(), 0.25f))));
+            WinchButton(halyard, "1/2", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 1/2", new WinchTarget(sail.getHalyardWinch(), 0.50f))));
+            WinchButton(halyard, "3/4", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 3/4", new WinchTarget(sail.getHalyardWinch(), 0.75f))));
+            WinchButton(halyard, "Full", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Full", new WinchTarget(sail.getHalyardWinch(), 1.00f))));
 
-                AddLabel("Sheet:");
-                if (selectedSail is SimpleSail simple)
-                    BuildSimpleSailCommands(manager, simple);
-                else if (selectedSail is DualSheetSail dual)
-                    BuildDualSailCommands(manager, dual);
+            body.Heading("Sheet:");
+            if (sail is SimpleSail simple)
+                BuildSimpleSailCommands(body, simple);
+            else if (sail is DualSheetSail dual)
+                BuildDualSailCommands(body, dual);
+        }
+
+        private void BuildSimpleSailCommands(KitPanel body, SimpleSail sail)
+        {
+            var row = body.Row();
+            WinchButton(row, "Hard", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Hard", new WinchTarget(sail.getSheetWinch(), 0.00f))));
+            WinchButton(row, "1/4", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 1/4", new WinchTarget(sail.getSheetWinch(), 0.25f))));
+            WinchButton(row, "1/2", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 1/2", new WinchTarget(sail.getSheetWinch(), 0.50f))));
+            WinchButton(row, "3/4", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 3/4", new WinchTarget(sail.getSheetWinch(), 0.75f))));
+            WinchButton(row, "Let Fly", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Let Fly", new WinchTarget(sail.getSheetWinch(), 1.00f))));
+
+            row = body.Row();
+            WinchButton(row, "Harden Up", sail.getSheetWinch(), () =>
+            {
+                var winch = sail.getSheetWinch();
+                Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Harden Up", WinchTarget.Relative(winch, -0.10f)));
+            });
+            WinchButton(row, "Ease Out", sail.getSheetWinch(), () =>
+            {
+                var winch = sail.getSheetWinch();
+                Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Ease Out", WinchTarget.Relative(winch, 0.10f)));
+            });
+            TrimButton(row, sail, new[] { sail.getSheetWinch() }, () => Manager.AddTrimRequest(new TrimTask(sail)));
+
+            // Breathing Lateens: dip the yard across the mast (worked at the reef winch).
+            if (!BreathingLateens.Handles(sail))
+                return;
+            if (sail.getHalyardWinch() != null)
+                WinchButton(body.Row(), "Dip Yard", sail.getHalyardWinch(), () => Manager.AddLateenDipRequest(new LateenDipTask(sail)));
+
+            // Breathing Lateens' own controls: yard pitch at the reef winch, sheet ease at the sheet winch.
+            if (sail.getHalyardWinch() != null)
+            {
+                body.Heading("Yard Pitch:");
+                LateenSetRow(body.Row(), sail, LateenSetTask.Control.Pitch, sail.getHalyardWinch(), "Horizontal", "Vertical");
+            }
+            if (sail.getSheetWinch() != null)
+            {
+                body.Heading("Sheet Ease:");
+                LateenSetRow(body.Row(), sail, LateenSetTask.Control.Ease, sail.getSheetWinch(), "Flat", "Scooped");
             }
         }
 
-        private void BuildSimpleSailCommands(VirtualCrewManager manager, SimpleSail sail)
+        private void LateenSetRow(KitPanel row, SimpleSail sail, LateenSetTask.Control what, GPButtonRopeWinch winch, string zero, string one)
         {
-            AddRow(
-                WinchButton(manager, "Hard", sail.getSheetWinch(), () => manager.AddWorkRequest(new WorkRequest(sail, "Sheet Hard", new WinchTarget(sail.getSheetWinch(), 0.00f)))),
-                WinchButton(manager, "1/4", sail.getSheetWinch(), () => manager.AddWorkRequest(new WorkRequest(sail, "Sheet 1/4", new WinchTarget(sail.getSheetWinch(), 0.25f)))),
-                WinchButton(manager, "1/2", sail.getSheetWinch(), () => manager.AddWorkRequest(new WorkRequest(sail, "Sheet 1/2", new WinchTarget(sail.getSheetWinch(), 0.50f)))),
-                WinchButton(manager, "3/4", sail.getSheetWinch(), () => manager.AddWorkRequest(new WorkRequest(sail, "Sheet 3/4", new WinchTarget(sail.getSheetWinch(), 0.75f)))),
-                WinchButton(manager, "Let Fly", sail.getSheetWinch(), () => manager.AddWorkRequest(new WorkRequest(sail, "Sheet Let Fly", new WinchTarget(sail.getSheetWinch(), 1.00f)))));
-
-            AddRow(
-                WinchButton(manager, "Harden Up", sail.getSheetWinch(), () =>
-                {
-                    var winch = sail.getSheetWinch();
-                    manager.AddWorkRequest(new WorkRequest(sail, "Sheet Harden Up", new WinchTarget(winch, Mathf.Clamp01(winch.rope.currentLength - 0.10f))));
-                }),
-                WinchButton(manager, "Ease Out", sail.getSheetWinch(), () =>
-                {
-                    var winch = sail.getSheetWinch();
-                    manager.AddWorkRequest(new WorkRequest(sail, "Sheet Ease Out", new WinchTarget(winch, Mathf.Clamp01(winch.rope.currentLength + 0.10f))));
-                }),
-                WinchButton(manager, "Trim", sail.getSheetWinch(), () => manager.AddTrimRequest(new TrimRequest(sail))));
+            string[] names = { zero, "1/4", "1/2", "3/4", one };
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                float target = i * 0.25f;
+                WinchButton(row, name, winch, () => Manager.AddLateenSetRequest(new LateenSetTask(sail, what, target, name)));
+            }
         }
 
-        private void BuildDualSailCommands(VirtualCrewManager manager, DualSheetSail sail)
+        private void BuildDualSailCommands(KitPanel body, DualSheetSail sail)
         {
+            KitPanel row;
             if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
             {
-                AddRow(
-                    DualWinchButton(manager, "Full Port", sail, () => AddDualSheetWork(manager, sail, "Full Port", 0.00f, 1.00f)),
-                    DualWinchButton(manager, "1/2 Port", sail, () => AddDualSheetWork(manager, sail, "1/2 Port", 0.25f, 0.75f)),
-                    DualWinchButton(manager, "Ahead", sail, () => AddDualSheetWork(manager, sail, "Ahead", 0.50f, 0.50f)),
-                    DualWinchButton(manager, "1/2 Stbd", sail, () => AddDualSheetWork(manager, sail, "1/2 Stbd", 0.75f, 0.25f)),
-                    DualWinchButton(manager, "Full Stbd", sail, () => AddDualSheetWork(manager, sail, "Full Stbd", 1.00f, 0.00f)));
-                AddRow(DualWinchButton(manager, "Trim", sail, () => manager.AddSquareTrimRequest(new SquareTrimRequest(sail))));
+                row = body.Row();
+                DualWinchButton(row, "Full Port", sail, () => AddDualSheetWork(Manager, sail, "Full Port", 0.00f, 1.00f));
+                DualWinchButton(row, "1/2 Port", sail, () => AddDualSheetWork(Manager, sail, "1/2 Port", 0.25f, 0.75f));
+                DualWinchButton(row, "Ahead", sail, () => AddDualSheetWork(Manager, sail, "Ahead", 0.50f, 0.50f));
+                DualWinchButton(row, "1/2 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/2 Stbd", 0.75f, 0.25f));
+                DualWinchButton(row, "Full Stbd", sail, () => AddDualSheetWork(Manager, sail, "Full Stbd", 1.00f, 0.00f));
+                TrimButton(body.Row(), sail, new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, () => Manager.AddSquareTrimRequest(new SquareTrimTask(sail)));
                 return;
             }
 
-            AddRow(
-                DualWinchButton(manager, "Full Port", sail, () => AddDualSheetWork(manager, sail, "Full Port", 0.00f, 1.00f)),
-                DualWinchButton(manager, "3/4 Port", sail, () => AddDualSheetWork(manager, sail, "3/4 Port", 0.25f, 1.00f)),
-                DualWinchButton(manager, "1/2 Port", sail, () => AddDualSheetWork(manager, sail, "1/2 Port", 0.50f, 1.00f)),
-                DualWinchButton(manager, "1/4 Port", sail, () => AddDualSheetWork(manager, sail, "1/4 Port", 0.75f, 1.00f)));
-            AddRow(DualWinchButton(manager, "Let Fly", sail, () => AddDualSheetWork(manager, sail, "Let Fly", 1.00f, 1.00f)));
-            AddRow(
-                DualWinchButton(manager, "Full Stbd", sail, () => AddDualSheetWork(manager, sail, "Full Stbd", 1.00f, 0.00f)),
-                DualWinchButton(manager, "3/4 Stbd", sail, () => AddDualSheetWork(manager, sail, "3/4 Stbd", 1.00f, 0.25f)),
-                DualWinchButton(manager, "1/2 Stbd", sail, () => AddDualSheetWork(manager, sail, "1/2 Stbd", 1.00f, 0.50f)),
-                DualWinchButton(manager, "1/4 Stbd", sail, () => AddDualSheetWork(manager, sail, "1/4 Stbd", 1.00f, 0.75f)));
-            AddRow(DualWinchButton(manager, "Trim", sail, () => manager.AddJibTrimRequest(new JibTrimRequest(sail))));
+            row = body.Row();
+            DualWinchButton(row, "Full Port", sail, () => AddDualSheetWork(Manager, sail, "Full Port", 0.00f, 1.00f));
+            DualWinchButton(row, "3/4 Port", sail, () => AddDualSheetWork(Manager, sail, "3/4 Port", 0.25f, 1.00f));
+            DualWinchButton(row, "1/2 Port", sail, () => AddDualSheetWork(Manager, sail, "1/2 Port", 0.50f, 1.00f));
+            DualWinchButton(row, "1/4 Port", sail, () => AddDualSheetWork(Manager, sail, "1/4 Port", 0.75f, 1.00f));
+            DualWinchButton(body.Row(), "Let Fly", sail, () => AddDualSheetWork(Manager, sail, "Let Fly", 1.00f, 1.00f));
+            row = body.Row();
+            DualWinchButton(row, "Full Stbd", sail, () => AddDualSheetWork(Manager, sail, "Full Stbd", 1.00f, 0.00f));
+            DualWinchButton(row, "3/4 Stbd", sail, () => AddDualSheetWork(Manager, sail, "3/4 Stbd", 1.00f, 0.25f));
+            DualWinchButton(row, "1/2 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/2 Stbd", 1.00f, 0.50f));
+            DualWinchButton(row, "1/4 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/4 Stbd", 1.00f, 0.75f));
+            TrimButton(body.Row(), sail, new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, () => Manager.AddJibTrimRequest(new JibTrimTask(sail)));
         }
 
         private static void AddDualSheetWork(VirtualCrewManager manager, DualSheetSail sail, string label, float portTarget, float starboardTarget)
         {
             if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
             {
-                manager.AddWorkRequest(new WorkRequest(sail, "Square Sheet " + label,
+                manager.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + label,
                     new WinchTarget(sail.getPortSheetWinch(), portTarget),
                     new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget))
                 {
@@ -527,474 +400,82 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            manager.AddWorkRequest(new WorkRequest(sail, "Port Sheet " + label, new WinchTarget(sail.getPortSheetWinch(), portTarget)));
-            manager.AddWorkRequest(new WorkRequest(sail, "Starboard Sheet " + label, new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget)));
+            manager.AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + label, new WinchTarget(sail.getPortSheetWinch(), portTarget)));
+            manager.AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + label, new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget)));
         }
 
-        private GameObject WinchButton(VirtualCrewManager manager, string text, GPButtonRopeWinch winch, UnityEngine.Events.UnityAction action)
+        private void WinchButton(KitPanel row, string text, GPButtonRopeWinch winch, System.Action action)
         {
-            var buttonObject = CreateButton(text, action);
-            var button = buttonObject.GetComponent<Button>();
-            _winchButtons.Add(new WinchButtonBinding(button, winch, null));
-            SetButtonInteractable(button, !IsWinchPending(manager, winch));
-            return buttonObject;
+            _winchButtons.Add(new WinchButtonBinding(KitSailCommandPalette.Abbreviate(row.Button(text, action)), winch, null));
         }
 
-        private GameObject DualWinchButton(VirtualCrewManager manager, string text, DualSheetSail sail, UnityEngine.Events.UnityAction action)
+        private void DualWinchButton(KitPanel row, string text, DualSheetSail sail, System.Action action)
         {
-            var buttonObject = CreateButton(text, action);
-            var button = buttonObject.GetComponent<Button>();
-            var port = sail.getPortSheetWinch();
-            var starboard = sail.getStarboardSheetWinch();
-            _winchButtons.Add(new WinchButtonBinding(button, port, starboard));
-            SetButtonInteractable(button, !IsWinchPending(manager, port) && !IsWinchPending(manager, starboard));
-            return buttonObject;
+            _winchButtons.Add(new WinchButtonBinding(KitSailCommandPalette.Abbreviate(row.Button(text, action)), sail.getPortSheetWinch(), sail.getStarboardSheetWinch()));
         }
 
-        private void RefreshState(VirtualCrewManager manager)
+        // A trim is limited by the sail's cooldown as well as by its sheets being busy; the caption counts it down.
+        private void TrimButton(KitPanel row, ICommonSailActions sail, GPButtonRopeWinch[] sheets, System.Action action)
         {
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState"))
+            _winchButtons.Add(new WinchButtonBinding(KitSailCommandPalette.Abbreviate(row.Button("Trim", action)), sheets[0], sheets.Length > 1 ? sheets[1] : null, sail));
+        }
+
+        protected override void Refresh()
+        {
+            var manager = Manager;
+
+            // After Force Rescan, rebuild once the scan has actually run (on a later Plugin.Update).
+            if (_rebuildAfterRescan && Plugin.Instance != null && !Plugin.Instance.IsVesselScanPending)
             {
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.VesselLabel"))
-                {
-                    string vesselKey = manager.CurrentVesselKey;
-                    string vesselFriendly = manager.CurrentVesselFriendlyName;
-                    string vesselDisplay = !string.IsNullOrEmpty(vesselFriendly) ? vesselFriendly
-                        : !string.IsNullOrEmpty(vesselKey) ? vesselKey
-                        : "(No vessel - press Force Rescan)";
-                    if (_vesselLabel)
-                        _vesselLabel.text = "Vessel: " + vesselDisplay;
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.AnchorButtons"))
-                {
-                    if (_dropAnchorButton || _raiseAnchorButton)
-                    {
-                        bool anchorBusy = AreAnyWinchesPending(manager, manager.AnchorWinches);
-                        SetButtonInteractable(_dropAnchorButton, !anchorBusy);
-                        SetButtonInteractable(_raiseAnchorButton, !anchorBusy);
-                    }
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.MooringButtons"))
-                {
-                    RefreshMooringButtonState(manager);
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.WinchButtons"))
-                {
-                    foreach (var binding in _winchButtons)
-                        if (binding.Button)
-                            SetButtonInteractable(binding.Button, !IsWinchPending(manager, binding.Primary) && !IsWinchPending(manager, binding.Secondary));
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.SailStorageButtons"))
-                {
-                    foreach (var binding in _sailStorageButtons)
-                        if (binding.Button)
-                            SetButtonInteractable(binding.Button, IsStorageButtonAvailable(manager, binding.Sail, binding.Restore));
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.SailButtons"))
-                {
-                    foreach (var kv in _sailButtons)
-                    {
-                        if (!kv.Value.Button) continue;
-                        if (kv.Value.Text) kv.Value.Text.text = kv.Key.getSailName();
-                        SetButtonSelected(kv.Value.Button, kv.Value.Text, kv.Key == selectedSail);
-                    }
-                }
-            }
-        }
-
-        private void ClearContent()
-        {
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.ClearContent"))
-            {
-                _winchButtons.Clear();
-                _sailStorageButtons.Clear();
-                _mooringButtons.Clear();
-                _sailButtons.Clear();
-                _dropAnchorButton = null;
-                _raiseAnchorButton = null;
-                _vesselLabel = null;
-                _vesselRenameInput = null;
-                _sailRenameInput = null;
-
-                for (int i = _contentRect.childCount - 1; i >= 0; i--)
-                    Destroy(_contentRect.GetChild(i).gameObject);
-            }
-        }
-
-        private Text AddLabel(string text)
-        {
-            var row = CreateRow("Label Row");
-            row.AddComponent<Image>().color = GetLabelColor();
-            var drag = row.AddComponent<DragHandler>();
-            drag.Initialize(this);
-            var label = AddText(row.transform, text, 18, TextAnchor.MiddleCenter);
-            label.font = _labelFont ?? _buttonFont;
-            SetPreferredHeight(row, 24f);
-            return label;
-        }
-
-        private void AddSpacer(float height)
-        {
-            var spacer = new GameObject("Spacer");
-            spacer.transform.SetParent(_contentRect, false);
-            SetPreferredHeight(spacer, height);
-        }
-
-        private void AddRow(params GameObject[] children)
-        {
-            var row = CreateRow("Button Row");
-            var group = row.AddComponent<HorizontalLayoutGroup>();
-            group.spacing = RowGap;
-            group.childControlWidth = true;
-            group.childControlHeight = true;
-            group.childForceExpandWidth = true;
-            group.childForceExpandHeight = true;
-            SetPreferredHeight(row, RowHeight);
-
-            foreach (var child in children)
-                child.transform.SetParent(row.transform, false);
-        }
-
-        private GameObject CreateRow(string name)
-        {
-            var row = new GameObject(name);
-            row.transform.SetParent(_contentRect, false);
-            var rect = row.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            return row;
-        }
-
-        private InputField CreateInput(string text)
-        {
-            var inputObject = new GameObject("Input");
-            var image = inputObject.AddComponent<Image>();
-            image.color = GetFieldColor();
-            var input = inputObject.AddComponent<InputField>();
-
-            var textRect = CreateRect("Text", inputObject.transform);
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(6f, 2f);
-            textRect.offsetMax = new Vector2(-6f, -2f);
-            var textComponent = AddText(textRect.transform, text ?? "", 14, TextAnchor.MiddleLeft);
-            input.textComponent = textComponent;
-            input.text = text ?? "";
-            SetPreferredHeight(inputObject, RowHeight);
-            return input;
-        }
-
-        private GameObject CreateButton(string text, UnityEngine.Events.UnityAction action, float preferredWidth = 0f)
-        {
-            var buttonObject = new GameObject("Button " + text);
-            var image = buttonObject.AddComponent<Image>();
-            image.color = GetButtonNormalColor();
-            var button = buttonObject.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.transition = Selectable.Transition.None;
-            var hover = buttonObject.AddComponent<ButtonHoverState>();
-            hover.Initialize(this, button);
-            ApplyButtonVisual(button);
-            button.onClick.AddListener(() =>
-            {
-                action?.Invoke();
-                _pendingRopeCacheFrame = -1;
-                RefreshState(VirtualCrewManager.Instance);
-            });
-
-            var textRect = CreateRect("Text", buttonObject.transform);
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            AddText(textRect.transform, text, 14, TextAnchor.MiddleCenter);
-
-            var layout = buttonObject.AddComponent<LayoutElement>();
-            layout.preferredHeight = RowHeight;
-            if (preferredWidth > 0f)
-            {
-                layout.preferredWidth = preferredWidth;
-                layout.flexibleWidth = 0f;
-            }
-            else
-            {
-                layout.flexibleWidth = 1f;
+                _rebuildAfterRescan = false;
+                RequestRebuild();
             }
 
-            return buttonObject;
-        }
+            string vesselKey = manager.CurrentVesselKey;
+            string vesselFriendly = manager.CurrentVesselFriendlyName;
+            string vesselDisplay = !string.IsNullOrEmpty(vesselFriendly) ? vesselFriendly
+                : !string.IsNullOrEmpty(vesselKey) ? manager.Vessels.DisplayName(vesselKey)
+                : "(No vessel - press Force Rescan)";
+            _vesselLabel?.Set("Vessel: " + vesselDisplay);
 
-        private Text AddText(Transform parent, string text, int fontSize, TextAnchor alignment)
-        {
-            var textObject = new GameObject("Text");
-            textObject.transform.SetParent(parent, false);
-            var rect = textObject.AddComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            var component = textObject.AddComponent<Text>();
-            component.font = _buttonFont;
-            component.fontSize = fontSize;
-            component.alignment = alignment;
-            component.color = GetTextColor();
-            component.text = text;
-            return component;
-        }
+            BuildPendingRopeCache(manager);
 
-        private RectTransform CreateRect(string name, Transform parent)
-        {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            return obj.AddComponent<RectTransform>();
-        }
-
-        private static void SetPreferredHeight(GameObject obj, float height)
-        {
-            var layout = obj.GetComponent<LayoutElement>() ?? obj.AddComponent<LayoutElement>();
-            layout.preferredHeight = height;
-            layout.minHeight = height;
-        }
-
-        private void SetButtonSelected(Button button, Text text, bool selected)
-        {
-            var selection = button ? button.GetComponent<ButtonSelectionState>() : null;
-            if (selection)
-                selection.Selected = selected;
-
-            ApplyButtonVisual(button);
-            if (text)
-                text.color = GetTextColor();
-        }
-
-        private void SetButtonInteractable(Button button, bool interactable)
-        {
-            if (!button)
-                return;
-
-            button.interactable = interactable;
-            ApplyButtonVisual(button);
-        }
-
-        private void ApplyButtonVisual(Button button)
-        {
-            if (!button || !button.targetGraphic)
-                return;
-
-            button.transition = Selectable.Transition.None;
-            var selection = button.GetComponent<ButtonSelectionState>();
-            var hover = button.GetComponent<ButtonHoverState>();
-            bool selected = selection && selection.Selected;
-            bool hovered = hover && hover.Hovered;
-            button.targetGraphic.color = !button.interactable ? GetButtonDisabledColor()
-                : selected ? GetButtonSelectedColor()
-                : hovered ? GetButtonHoverColor()
-                : GetButtonNormalColor();
-        }
-
-        private Font FindUiFont(string exactName, string partialName)
-        {
-            foreach (Font font in Resources.FindObjectsOfTypeAll<Font>())
-                if (font.name == exactName)
-                    return font;
-
-            foreach (Font font in Resources.FindObjectsOfTypeAll<Font>())
-                if (font.name.IndexOf(partialName, System.StringComparison.OrdinalIgnoreCase) >= 0)
-                    return font;
-
-            return Resources.GetBuiltinResource<Font>("Arial.ttf");
-        }
-
-        private void ApplyThemeIfNeeded()
-        {
-            bool fontsChanged = AssignLegacyFonts();
-            bool dark = SailwindGuiStyle.IsDarkMode;
-            if (!fontsChanged && _themeApplied && _lastDarkMode == dark)
-                return;
-
-            ApplyTheme();
-        }
-
-        private void ApplyTheme()
-        {
-            AssignLegacyFonts();
-
-            bool dark = SailwindGuiStyle.IsDarkMode;
-            _themeApplied = true;
-            _lastDarkMode = dark;
-
-            if (_panelImage) _panelImage.color = GetWindowColor();
-            if (_headerImage) _headerImage.color = GetHeaderColor();
-            if (_resizeHandleImage) _resizeHandleImage.color = GetResizeHandleColor();
-
-            foreach (var button in _rootObject.GetComponentsInChildren<Button>(true))
+            if (_dropAnchorButton != null)
             {
-                ApplyButtonVisual(button);
+                // Orders queue or replace one another (docs/SailOrderDimensions.md): always open.
+                _dropAnchorButton.Interactable = true;
+                _raiseAnchorButton.Interactable = true;
             }
 
-            foreach (var image in _rootObject.GetComponentsInChildren<Image>(true))
+            RefreshMooringButtonState(manager);
+
+            foreach (var binding in _winchButtons)
             {
-                if (image.gameObject.name == "Label Row")
-                    image.color = GetLabelColor();
-                else if (image.gameObject.name == "Input")
-                    image.color = GetFieldColor();
+                // Winch orders queue or replace one another (docs/SailOrderDimensions.md); only a trim needs its sheets free.
+                bool free = true;
+                if (binding.TrimSail != null)
+                {
+                    free = !IsWinchPending(binding.Primary) && !IsWinchPending(binding.Secondary);
+                    float cooldown = manager.TrimCooldownRemaining(binding.TrimSail);
+                    KitSailCommandPalette.SetTrimCaption(binding.Button, cooldown);
+                    free &= cooldown <= 0f;
+                }
+                binding.Button.Interactable = free;
             }
 
-            foreach (var text in _rootObject.GetComponentsInChildren<Text>(true))
-                text.color = GetTextColor();
-        }
+            foreach (var binding in _sailStorageButtons)
+                binding.Button.Interactable = IsStorageButtonAvailable(manager, binding.Sail, binding.Restore);
 
-        private bool AssignLegacyFonts()
-        {
-            var buttonFont = SailwindGuiStyle.ButtonFont ?? FindUiFont("ArchitectsDaughter", "Architects");
-            var labelFont = SailwindGuiStyle.LabelFont ?? FindUiFont("IMMORTAL", "IMMORTAL") ?? buttonFont;
-            bool changed = buttonFont != _buttonFont || labelFont != _labelFont;
-            _buttonFont = buttonFont;
-            _labelFont = labelFont;
+            if (_groupButton != null && selectedSail != null)
+                _groupButton.Set(_groupButtonGroup.Contains(selectedSail)
+                    ? "Remove from " + _groupButtonGroup.Name
+                    : "Add to " + _groupButtonGroup.Name);
 
-            if (!_rootObject || !changed)
-                return changed;
-
-            foreach (var text in _rootObject.GetComponentsInChildren<Text>(true))
-                text.font = IsLabelText(text) ? _labelFont : _buttonFont;
-
-            return changed;
-        }
-
-        private static bool IsLabelText(Text text)
-        {
-            return text && text.transform.parent && text.transform.parent.name == "Label Row";
-        }
-
-        private static Color GetWindowColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(38f / 255f, 32f / 255f, 27f / 255f, 0.74f)
-                : new Color(0.18f, 0.17f, 0.15f, 0.56f);
-        }
-
-        private static Color GetHeaderColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(0.18f, 0.16f, 0.14f, 0.88f)
-                : new Color(0.58f, 0.55f, 0.50f, 0.86f);
-        }
-
-        private static Color GetResizeHandleColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(0.30f, 0.24f, 0.19f, 0.92f)
-                : new Color(116f / 255f, 92f / 255f, 73f / 255f, 0.92f);
-        }
-
-        private static Color GetButtonNormalColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(78f / 255f, 60f / 255f, 47f / 255f, 1f)
-                : new Color(230f / 255f, 187f / 255f, 156f / 255f, 1f);
-        }
-
-        private static Color GetButtonHoverColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(98f / 255f, 76f / 255f, 59f / 255f, 1f)
-                : new Color(244f / 255f, 204f / 255f, 173f / 255f, 1f);
-        }
-
-        private static Color GetButtonDisabledColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(0.16f, 0.14f, 0.12f, 0.72f)
-                : new Color(0.45f, 0.42f, 0.38f, 0.72f);
-        }
-
-        private static Color GetButtonSelectedColor()
-        {
-            return new Color(0f, 0.72f, 0.62f, 1f);
-        }
-
-        private static Color GetLabelColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(55f / 255f, 42f / 255f, 35f / 255f, 0.92f)
-                : new Color(153f / 255f, 103f / 255f, 93f / 255f, 0.92f);
-        }
-
-        private static Color GetFieldColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(46f / 255f, 38f / 255f, 32f / 255f, 1f)
-                : new Color(242f / 255f, 218f / 255f, 190f / 255f, 1f);
-        }
-
-        private static Color GetTextColor()
-        {
-            return SailwindGuiStyle.IsDarkMode
-                ? new Color(0.82f, 0.75f, 0.65f, 1f)
-                : Color.black;
-        }
-
-        private void EnsureEventSystem()
-        {
-            if (FindObjectOfType<EventSystem>() != null)
-                return;
-
-            var obj = new GameObject("EventSystem");
-            obj.AddComponent<EventSystem>();
-            obj.AddComponent<StandaloneInputModule>();
-        }
-
-        private void UpdateVisibility()
-        {
-            if (_rootObject)
-                _rootObject.SetActive(showWindow && WindowLayoutUtility.ModLayerVisible);
-        }
-
-        private void ApplyWindowRect()
-        {
-            if (!_panelRect)
-                return;
-
-            float height = _userHeight > 0f ? _userHeight : DefaultHeight;
-            windowRect.width = Mathf.Max(DefaultWidth, windowRect.width);
-            windowRect.height = Mathf.Max(120f, height);
-            WindowLayoutUtility.ClampToScreen(ref windowRect);
-
-            _panelRect.anchoredPosition = new Vector2(windowRect.x, -windowRect.y);
-            _panelRect.sizeDelta = new Vector2(windowRect.width, windowRect.height);
-        }
-
-        private void MoveWindow(Vector2 screenDelta)
-        {
-            if (WindowLayoutUtility.WindowPositionsLocked)
-                return;
-
-            windowRect.x += screenDelta.x;
-            windowRect.y -= screenDelta.y;
-            ApplyWindowRect();
-        }
-
-        private void ResizeWindow(float deltaY)
-        {
-            _userHeight = Mathf.Max(120f, (_userHeight > 0f ? _userHeight : windowRect.height) - deltaY);
-            ApplyWindowRect();
-        }
-
-        private void RequestRebuild()
-        {
-            _rebuildRequested = true;
-        }
-
-        private void SyncTextInputHotkeySuppression()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext,
-                showWindow && WindowLayoutUtility.ModLayerVisible && (_renamingSail || _renamingVessel));
+            foreach (var binding in _sailButtons)
+            {
+                binding.Button.Set(binding.Sail.getSailName());
+                binding.Button.Selected = binding.Sail == selectedSail;
+            }
         }
 
         private void InvalidateMooringAvailability()
@@ -1005,21 +486,16 @@ namespace SailwindVirtualCrew
 
         private void RefreshMooringButtonState(VirtualCrewManager manager)
         {
-            int requestCount = manager.MooringRequests.Count;
+            int requestCount = manager.MooringTasks.Count();
             bool shouldRefresh = Time.realtimeSinceStartup >= _nextMooringAvailabilityRefresh
                 || requestCount != _lastMooringRequestCount;
 
             if (shouldRefresh)
             {
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.MooringButtons.Scan"))
+                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.MooringAvailabilityScan"))
                 {
-                    int portCount;
-                    int starboardCount;
-                    int portMooredCount;
-                    int starboardMooredCount;
-                    using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.MooringButtons.Scan.AvailabilityCounts"))
-                        MooringLocator.GetAvailableRopeCounts(null, out portCount, out starboardCount);
-                    MooringLocator.GetMooredRopeCounts(null, out portMooredCount, out starboardMooredCount);
+                    MooringLocator.GetAvailableRopeCounts(null, out int portCount, out int starboardCount);
+                    MooringLocator.GetMooredRopeCounts(null, out int portMooredCount, out int starboardMooredCount);
 
                     _isMooringPortUnmoor = portMooredCount > 0;
                     _isMooringStarboardUnmoor = starboardMooredCount > 0;
@@ -1033,104 +509,45 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.RefreshState.MooringButtons.Apply"))
+            foreach (var binding in _mooringButtons)
             {
-                foreach (var binding in _mooringButtons)
-                {
-                    if (!binding.Button)
-                        continue;
+                bool port = binding.Side == MooringSide.Port;
+                bool isUnmoor = port ? _isMooringPortUnmoor : _isMooringStarboardUnmoor;
+                if (isUnmoor)
+                    binding.Button.Set(port ? "Unmoor Port" : "Unmoor Starboard", port ? "Unmoor P" : "Unmoor S");
+                else
+                    binding.Button.Set(port ? "Moor Port" : "Moor Starboard", port ? "Moor P" : "Moor Stbd", port ? "Moor P" : "Moor S");
+                binding.Button.Interactable = port ? _canMoorPort : _canMoorStarboard;
+            }
 
-                    bool isUnmoor = binding.Side == MooringSide.Port
-                        ? _isMooringPortUnmoor
-                        : _isMooringStarboardUnmoor;
-                    if (binding.Text)
-                        binding.Text.text = (isUnmoor ? "Unmoor " : "Moor ") + binding.Side;
-
-                    SetButtonInteractable(binding.Button, binding.Side == MooringSide.Port
-                        ? _canMoorPort
-                        : _canMoorStarboard);
-                }
+            if (_heaveInButton != null)
+            {
+                bool heaving = HeaveInOperation.Current != null;
+                _heaveInButton.Set(heaving ? "Heaving In..." : "Heave In");
+                _heaveInButton.Interactable = !heaving && (_isMooringPortUnmoor || _isMooringStarboardUnmoor);
             }
         }
 
-        private bool IsWinchPending(VirtualCrewManager manager, GPButtonRopeWinch winch)
+        private bool IsWinchPending(GPButtonRopeWinch winch)
         {
-            if (!winch || winch.rope == null)
-                return false;
-
-            EnsurePendingRopeCache(manager);
-            return _pendingRopes.Contains(winch.rope);
+            return winch && winch.rope != null && _pendingRopes.Contains(winch.rope);
         }
 
-        private bool AreAnyWinchesPending(VirtualCrewManager manager, IEnumerable<GPButtonRopeWinch> winches)
-        {
-            EnsurePendingRopeCache(manager);
-            foreach (var winch in winches)
-                if (winch && winch.rope != null && _pendingRopes.Contains(winch.rope))
-                    return true;
 
-            return false;
-        }
-
-        private void EnsurePendingRopeCache(VirtualCrewManager manager)
+        // Every winch a board task claims (sail work, trims, sail storage): the rope is spoken for. Rebuilt each refresh.
+        private void BuildPendingRopeCache(VirtualCrewManager manager)
         {
-            if (_pendingRopeCacheFrame == Time.frameCount)
+            _pendingRopes.Clear();
+            if (manager.Tasks == null)
                 return;
-
-            using (PerformanceInstrumentation.MeasureUGui("Deck Orders.PendingRopeCache.Build"))
+            foreach (var task in manager.Tasks.Tasks)
             {
-                _pendingRopeCacheFrame = Time.frameCount;
-                _pendingRopes.Clear();
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.PendingRopeCache.WorkRequests"))
-                {
-                    foreach (var request in manager.WorkRequests)
-                    {
-                        if (request.Status == WorkRequestStatus.Complete || request.Targets == null)
-                            continue;
-
-                        foreach (var target in request.Targets)
-                            AddPendingRope(target.Winch);
-                    }
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.PendingRopeCache.TrimRequests"))
-                {
-                    foreach (var request in manager.TrimRequests)
-                        if (request.Status != WorkRequestStatus.Complete)
-                            AddPendingRope(request.Sail.getSheetWinch());
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.PendingRopeCache.JibTrimRequests"))
-                {
-                    foreach (var request in manager.JibTrimRequests)
-                    {
-                        if (request.Status == WorkRequestStatus.Complete)
-                            continue;
-
-                        AddPendingRope(request.Sail.getPortSheetWinch());
-                        AddPendingRope(request.Sail.getStarboardSheetWinch());
-                    }
-                }
-
-                using (PerformanceInstrumentation.MeasureUGui("Deck Orders.PendingRopeCache.SquareTrimRequests"))
-                {
-                    foreach (var request in manager.SquareTrimRequests)
-                    {
-                        if (request.Status == WorkRequestStatus.Complete)
-                            continue;
-
-                        AddPendingRope(request.Sail.getPortSheetWinch());
-                        AddPendingRope(request.Sail.getStarboardSheetWinch());
-                    }
-                }
+                if (task.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished)
+                    continue;
+                foreach (var claim in task.Claims)
+                    if (claim is GPButtonRopeWinch winch && winch && winch.rope != null)
+                        _pendingRopes.Add(winch.rope);
             }
-        }
-
-        private void AddPendingRope(GPButtonRopeWinch winch)
-        {
-            if (winch && winch.rope != null)
-                _pendingRopes.Add(winch.rope);
         }
 
         private static bool IsStorageButtonAvailable(VirtualCrewManager manager, ICommonSailActions sail, bool restore)
@@ -1147,39 +564,40 @@ namespace SailwindVirtualCrew
 
         private struct WinchButtonBinding
         {
-            internal readonly Button Button;
+            internal readonly KitButton Button;
             internal readonly GPButtonRopeWinch Primary;
             internal readonly GPButtonRopeWinch Secondary;
+            /// <summary>Set for Trim buttons: the sail whose trim cooldown also gates the button.</summary>
+            internal readonly ICommonSailActions TrimSail;
 
-            internal WinchButtonBinding(Button button, GPButtonRopeWinch primary, GPButtonRopeWinch secondary)
+            internal WinchButtonBinding(KitButton button, GPButtonRopeWinch primary, GPButtonRopeWinch secondary, ICommonSailActions trimSail = null)
             {
                 Button = button;
                 Primary = primary;
                 Secondary = secondary;
+                TrimSail = trimSail;
             }
         }
 
         private struct MooringButtonBinding
         {
-            internal readonly Button Button;
-            internal readonly Text Text;
+            internal readonly KitButton Button;
             internal readonly MooringSide Side;
 
-            internal MooringButtonBinding(Button button, Text text, MooringSide side)
+            internal MooringButtonBinding(KitButton button, MooringSide side)
             {
                 Button = button;
-                Text = text;
                 Side = side;
             }
         }
 
         private struct SailStorageButtonBinding
         {
-            internal readonly Button Button;
+            internal readonly KitButton Button;
             internal readonly ICommonSailActions Sail;
             internal readonly bool Restore;
 
-            internal SailStorageButtonBinding(Button button, ICommonSailActions sail, bool restore)
+            internal SailStorageButtonBinding(KitButton button, ICommonSailActions sail, bool restore)
             {
                 Button = button;
                 Sail = sail;
@@ -1189,96 +607,13 @@ namespace SailwindVirtualCrew
 
         private struct SailButtonBinding
         {
-            internal readonly Button Button;
-            internal readonly Text Text;
+            internal readonly KitButton Button;
+            internal readonly ICommonSailActions Sail;
 
-            internal SailButtonBinding(Button button, Text text)
+            internal SailButtonBinding(KitButton button, ICommonSailActions sail)
             {
                 Button = button;
-                Text = text;
-            }
-        }
-
-        private sealed class ImguiWindowRaycastBlocker : MonoBehaviour, ICanvasRaycastFilter
-        {
-            public bool IsRaycastLocationValid(Vector2 screenPosition, Camera eventCamera)
-            {
-                return !WindowLayoutUtility.IsPointerOverImguiWindow(screenPosition);
-            }
-        }
-
-        private sealed class ButtonSelectionState : MonoBehaviour
-        {
-            internal bool Selected;
-        }
-
-        private sealed class ButtonHoverState : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
-        {
-            private CrewWindow _owner;
-            private Button _button;
-
-            internal bool Hovered;
-
-            internal void Initialize(CrewWindow owner, Button button)
-            {
-                _owner = owner;
-                _button = button;
-            }
-
-            public void OnPointerEnter(PointerEventData eventData)
-            {
-                Hovered = true;
-                if (_owner != null)
-                    _owner.ApplyButtonVisual(_button);
-            }
-
-            public void OnPointerExit(PointerEventData eventData)
-            {
-                Hovered = false;
-                if (_owner != null)
-                    _owner.ApplyButtonVisual(_button);
-            }
-        }
-
-        private sealed class DragHandler : MonoBehaviour, IBeginDragHandler, IDragHandler
-        {
-            private CrewWindow _owner;
-            private Vector2 _last;
-
-            internal void Initialize(CrewWindow owner) => _owner = owner;
-
-            public void OnBeginDrag(PointerEventData eventData)
-            {
-                _last = eventData.position;
-            }
-
-            public void OnDrag(PointerEventData eventData)
-            {
-                if (_owner == null) return;
-                Vector2 delta = eventData.position - _last;
-                _last = eventData.position;
-                _owner.MoveWindow(delta);
-            }
-        }
-
-        private sealed class ResizeHandler : MonoBehaviour, IBeginDragHandler, IDragHandler
-        {
-            private CrewWindow _owner;
-            private Vector2 _last;
-
-            internal void Initialize(CrewWindow owner) => _owner = owner;
-
-            public void OnBeginDrag(PointerEventData eventData)
-            {
-                _last = eventData.position;
-            }
-
-            public void OnDrag(PointerEventData eventData)
-            {
-                if (_owner == null) return;
-                Vector2 delta = eventData.position - _last;
-                _last = eventData.position;
-                _owner.ResizeWindow(delta.y);
+                Sail = sail;
             }
         }
     }

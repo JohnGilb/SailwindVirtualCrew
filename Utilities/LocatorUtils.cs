@@ -156,21 +156,26 @@ namespace SailwindVirtualCrew
             return null;
         }
 
+        // A fixed eye field of view to measure magnification against, so the player's FOV setting doesn't change
+        // how well the lookout sees.
+        private const float SpyglassReferenceFov = 60f;
+
+        // The game's ShipItemSpyglass.maxZoom isn't a magnification: it's the camera field of view (degrees) at full
+        // zoom, so smaller means stronger (level 1: 24, level 2: 18, level 3: 8). Convert it to an angular
+        // magnification against SpyglassReferenceFov and round up: 3x, 4x and 9x.
         private static float GetSpyglassZoom(ShipItemSpyglass spyglass)
         {
-            float zoom = Traverse.Create(spyglass).Field("maxZoom").GetValue<float>();
+            float fov = Traverse.Create(spyglass).Field("maxZoom").GetValue<float>();
+            if (fov <= 0f || fov >= SpyglassReferenceFov)
+                return 1f;
 
-            // Patch for the level 2 spyglass which has a huge zoom for some reason
-            if (zoom > 15)
-                zoom = 4f;
-
-            return zoom;
+            float magnification = Mathf.Tan(SpyglassReferenceFov * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            return Mathf.Max(1f, Mathf.Ceil(magnification - 0.001f));
         }
 
         public static float FindBestLookoutSpyglassZoomOnCurrentVessel()
         {
-            // This used to divide by 5, but it looks like we might just need to patch the level 2 spyglass.
-            return Mathf.Max(1f, FindBestSpyglassZoomOnCurrentVessel() / 1f);
+            return FindBestSpyglassZoomOnCurrentVessel();
         }
 
         // Lenient: also accepts carried items and items near the boat, so the navigator can
@@ -256,7 +261,7 @@ namespace SailwindVirtualCrew
             beds.Add(bed);
         }
 
-        private static Transform GetBedSleepTransform(UnityEngine.Component bed)
+        internal static Transform GetBedSleepTransform(UnityEngine.Component bed)
         {
             var shipBed = bed as ShipItemBed;
             if (shipBed && shipBed.sleepPos)

@@ -37,7 +37,7 @@ namespace SailwindVirtualCrew
             if (scan == null)
                 return;
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Mooring scan boat='" + scan.Context.TopBoat.name
                 + "' ropes=" + scan.Ropes.Count
                 + " docksNear=" + scan.Docks.Count
@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
 
             foreach (var rope in scan.Ropes)
             {
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "rope[" + rope.Index + "] side=" + rope.Side
                     + " moored=" + rope.IsMoored
                     + " sideCoord=" + scan.SideMap.AxisValue(rope.AnchorLocal).ToString("0.000")
@@ -58,7 +58,7 @@ namespace SailwindVirtualCrew
 
             foreach (var dock in scan.Docks.Take(32))
             {
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "dock[" + dock.Index + "] side=" + dock.Side
                     + " occupied=" + dock.IsOccupied
                     + " sideCoord=" + scan.SideMap.AxisValue(dock.LocalPosition).ToString("0.000")
@@ -124,7 +124,7 @@ namespace SailwindVirtualCrew
                     Vector3.up * 0.8f);
             }
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Created mooring markers ropes=" + scan.Ropes.Count
                 + " docks=" + scan.Docks.Count
                 + ". Color key: port=red, starboard=green, dock=open yellow, dock occupied gray.");
@@ -146,7 +146,7 @@ namespace SailwindVirtualCrew
                     Object.Destroy(transform.gameObject);
             }
 
-            CrewDebugLog.Ok(Phase, "Cleared mooring debug markers.");
+            CrewDebugLog.Debug(Phase, "Cleared mooring debug markers.");
         }
 
         private static MooringScan BuildScan(bool logFailures)
@@ -161,7 +161,7 @@ namespace SailwindVirtualCrew
             if (mooringRopes == null)
             {
                 if (logFailures)
-                    CrewDebugLog.Warn(Phase, "Current boat has no BoatMooringRopes component.");
+                    CrewDebugLog.Debug(Phase, "Current boat has no BoatMooringRopes component.");
                 return null;
             }
 

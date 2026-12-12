@@ -23,13 +23,16 @@ namespace SailwindVirtualCrew
             _source.spatialBlend = 0f;
             _source.volume = 1f;
 
-            string dllDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            // The installed DLL's folder. Not Assembly.Location: a hot-reloaded generation is loaded from bytes and
+            // has no location.
+            string dllPath = Plugin.Instance != null ? Plugin.Instance.Info.Location : Assembly.GetExecutingAssembly().Location;
+            string dllDir = Path.GetDirectoryName(dllPath);
             string soundsDir = Path.Combine(dllDir, "Sounds");
 
             if (!Directory.Exists(soundsDir))
             {
                 Directory.CreateDirectory(soundsDir);
-                CrewDebugLog.Ok(Phase, "Created sounds directory: " + soundsDir);
+                CrewDebugLog.Debug(Phase, "Created sounds directory: " + soundsDir);
                 return;
             }
 
@@ -43,7 +46,7 @@ namespace SailwindVirtualCrew
                     {
                         clip.name = name;
                         _clips[name] = clip;
-                        CrewDebugLog.Ok(Phase, "Loaded sound '" + name + "'");
+                        CrewDebugLog.Debug(Phase, "Loaded sound '" + name + "'");
                     }
                 }
                 catch (Exception e)

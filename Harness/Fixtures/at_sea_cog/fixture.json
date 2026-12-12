@@ -1,0 +1,47 @@
+{
+  "description": "at_sea_crewed with the cog (BOAT medi small (40)) marked owned, brought from its shipyard into open water 350 m south of the large dhow, and the player moved aboard it; the 17 crew serve the cog. Wind frozen 8 m/s from the north-east, clear, 10:00 frozen. For sailing trials (trim.heel_lab_cog).",
+  "base": "at_sea_crewed",
+  "setup": [
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "var b = Resources.FindObjectsOfTypeAll<PurchasableBoat>().First(p => p.gameObject.scene.IsValid() && p.name == \"BOAT medi small (40)\"); b.GetComponent<SaveableObject>().extraSetting = true; b.gameObject.SetActive(true); b.name + \" active \" + b.gameObject.activeInHierarchy"
+      }
+    },
+    {
+      "cmd": "boat",
+      "args": {
+        "boat": "_shifting world/BOAT medi small (40)",
+        "near": "island 1 A (gold rock)",
+        "offset": [
+          1523,
+          0,
+          -1450
+        ]
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "var b = Resources.FindObjectsOfTypeAll<PurchasableBoat>().First(p => p.gameObject.scene.IsValid() && p.name == \"BOAT medi small (40)\"); b.GetComponent<SaveableObject>().extraSetting = true; b.gameObject.SetActive(true); b.name + \" active \" + b.gameObject.activeInHierarchy"
+      }
+    },
+    {
+      "cmd": "teleport",
+      "args": {
+        "target": "_shifting world/BOAT medi small (40)",
+        "offset": [
+          0,
+          2.5,
+          0
+        ]
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "H.Then(H.Seconds(10), () => GameState.currentBoat ? GameState.currentBoat.name : \"not aboard\")"
+      }
+    }
+  ]
+}

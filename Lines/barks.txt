@@ -1,0 +1,1189 @@
+# Virtual Crew lines: what a sailor says as they start a job.
+#
+# Every .txt file in this folder is read, in name order, then any VirtualCrewLines folder inside another mod's
+# plugin folder, then BepInEx/config/SailwindVirtualCrew/Lines (yours: mod updates never touch it). Sections with
+# the same [key] add up across files; @replace in a later file drops what earlier files gave that section.
+#
+#   [key]              starts a section: everything a sailor might say for one situation
+#   @option value      tunes the section: @speaker, @chance, @max, @delay, @cooldown, @replace
+#   a plain line       one thing to say; one is picked at random
+#   (conditions) line  only said when every condition holds: (role=navigator, cha>=4, weight=3)
+#                      tests: role sex name str dex con int wis cha hours_at_sea port island time weather exhausted
+#                      operators: = != >= <= > <    !exhausted means "not exhausted"    weight=3: three times as likely
+#   + line             said right after the line above, by the same sailor, as a new bubble
+#   {token}            filled in by the game (sail side cargo tool food task name role); {token|fallback} when it might be missing. A line whose token the
+#                      game can't fill is skipped, so nobody ever says "{sail}".
+#   # comment          ignored
+#
+# Mistakes don't stop the file loading: the line is skipped and a warning with its line number goes to the
+# BepInEx log. The developer window's "Reload Crew Lines" button picks up edits without restarting the game.
+
+[ack]
+@chance 30%
+Aye aye, Captain!
+Aye!
+Right away, Captain.
+On it.
+(cha>=4) Consider it done, Captain!
+(cha<=2) If I must.
+(exhausted) Aye... give me a moment.
+
+## ---------------------------------------------------------------- sails
+[bark.sail.haul]
+@chance 40%
+I'm bringing in the {sail}!
+Hauling on the {sail}!
+Sheeting in the {sail}!
+(cha>=4) {sail}, coming in nice and tight, Captain!
+
+[bark.sail.ease]
+@chance 40%
+Easing the {sail}!
+Letting out the {sail}!
+(cha<=2) {sail}'s out. Happy?
+
+[bark.sail.raise]
+@chance 50%
+Raising the {sail}!
+Hoisting the {sail}!
+(str>=4) Up she goes!
+(str<=2) Heavy one, this {sail|sail}...
+
+[bark.sail.reef]
+@chance 60%
+Reefing the {sail}!
+Taking a reef in the {sail}, she's overpowered!
+Bringing down the {sail}!
+
+[bark.sail.stow]
+@chance 60%
+Stowing the {sail}.
+Bundling up the {sail}.
+
+[bark.sail.restore]
+@chance 60%
+Bending on the {sail}.
+Rigging the {sail} again.
+
+[bark.trim.jib]
+@chance 10%
+@cooldown 2h
+Trimming the {sail|jib}.
+Jib's luffing, I'll see to it.
+
+[bark.trim.square]
+@chance 10%
+@cooldown 2h
+Bracing the {sail|yard} round.
+Trimming the {sail}.
+
+[bark.trim.sail]
+@chance 10%
+@cooldown 2h
+Trimming the {sail}.
+A touch on the {sail}.
+
+## ---------------------------------------------------------------- mooring and anchor
+[bark.mooring]
+@chance 70%
+Mooring {side} side!
+Line ashore, {side} side!
++ Make her fast!
+
+[bark.unmooring]
+@chance 60%
+Casting off, {side} side!
+Letting go the {side} line!
+
+[bark.anchor.drop]
+@chance 70%
+Letting go the anchor!
+Anchor's away!
+
+[bark.anchor.raise]
+@chance 70%
+Weighing anchor!
+Heave! Anchor's coming up!
+(str<=2) Heave... heave... it's a heavy one.
+
+## ---------------------------------------------------------------- man overboard
+# Said loud (heard wherever the Captain is), always, by the deckhand on the rescue line.
+[bark.rescue.throw]
+Captain! I'm throwing you a line! Grab it!
+
+[bark.rescue.stop_ship]
+Stop the ship! Save the captain!
+
+[bark.rescue.haul]
+They've got it! Captain, I'm pulling you in, hold on!
+
+## ---------------------------------------------------------------- cargo
+[bark.cargo.load]
+@chance 30%
+Bringing the {cargo|cargo} aboard.
+Stowing the {cargo|cargo}.
+(str<=2) Who packs these things?
+
+[bark.cargo.sell]
+@chance 30%
+Taking the {cargo|cargo} to the trader.
+This {cargo|lot} should fetch a fair price.
+
+## ---------------------------------------------------------------- ship's work
+[bark.bail]
+@chance 80%
+Bailing, she's taking water!
+Water in the bilge, I'm on it!
+Grabbing a {tool}!
+(cha<=2) Who left the bung out?
+
+[bark.bail.pump]
+@chance 80%
+Manning the pump!
+Water in the bilge, I'm on the pump!
+(str>=4) I'll have her pumped dry in no time.
+(cha<=2) Who left the bung out?
+
+[bark.skull]
+@chance 50%
+To the oars!
+Pulling!
+(str>=4) Put your backs into it!
+
+[bark.lantern.light]
+@chance 30%
+Lighting the lantern.
+A bit of light here.
+
+[bark.lantern.douse]
+@chance 30%
+Putting out the lantern.
+Dousing the light.
+
+[bark.swab]
+@chance 40%
+Swabbing the deck.
+Decks are a disgrace, I'll see to it.
+(cha<=2) Mop, mop, mop...
+
+[bark.qm.lantern_refill]
+@chance 50%
+Fetching oil for the lantern.
+Lantern's running dry, refilling it.
+
+[bark.task]
+@chance 30%
+On it.
+I'll see to it.
+
+## ---------------------------------------------------------------- posts
+[bark.helm.take]
+@chance 60%
+I have the helm.
+Taking the wheel, Captain.
+(cha>=4) Helm's in good hands, Captain.
+
+[bark.lookout.post]
+@chance 50%
+Going aloft.
+Keeping a weather eye out.
+(wis>=4) I'll spot it before it spots us.
+
+## ---------------------------------------------------------------- steward
+[bark.steward.water]
+@chance 70%
+A drink, Captain?
+Some water, Captain. You look parched.
+
+[bark.steward.food]
+@chance 70%
+Something to eat, Captain.
+I've brought you some {food|food}.
+
+[bark.steward.tuck_in]
+Captain, you've been on your feet some time; let's get you rested and hale.
+Off to your bunk, Captain. The ship will keep.
+
+[bark.steward.brew]
+@chance 70%
+Putting the kettle on, Captain.
+One {drink}, coming up.
+(cha>=4) A fresh pot of {drink}. Just the thing.
+(cha<=2) Kettle. Again.
+
+[bark.steward.soup]
+# Setting off to cook a soup (docs/Galley.md): the pot to the water and the stove, the food into it.
+@chance 70%
+I'll get a soup on, Captain.
+A pot of soup, coming up.
+(cha>=4) Something hot in the pot, Captain. You'll feel better for it.
+(cha<=2) Soup. Fine.
+
+[steward.soup.empty]
+# The pot's soup has gone off: the steward tips it out before making a fresh one.
+@cooldown 0s
+This one's gone off. Out it goes.
+(cha>=4) Phew. That soup's had its day. I'll start fresh.
+(cha<=2) Ugh. Rotten.
+
+[bark.steward.stoke]
+@chance 50%
+The galley fire's dying. More wood.
+Stoking the fire for the {drink}.
+
+## ---------------------------------------------------------------- steward: the galley (docs/Galley.md)
+# Ordering refreshments in person, and the steward serving them. All are said loud, so the Captain hears them.
+#   drink      coffee, black tea, green tea or white tea
+#   missing    why a brew can't be made: kettle, kettle_other (it holds another brew), stove, stove_full, water,
+#              brew (none of that tea aboard), firewood, mug, busy (already brewing), steward, ashore
+#   reason     why a brew was given up (steward.brew.failed), in words
+[steward.brew.ask]
+@cooldown 0s
+What'll it be, Captain?
+Something warm, Captain? Coffee, or tea?
+(cha<=2) What now?
+
+[steward.brew.set]
+# An order taken. dish: brew, soup or alcohol.
+@cooldown 0s
+{drink}, coming up.
+(dish=brew) I'll put the kettle on. Your {drink} won't be long.
+(dish=brew, cha>=4) A pot of {drink}. I'll bring you a mug the moment it's brewed.
+(dish=soup) I'll get a soup on, Captain. It'll want a while on the stove.
+(dish=soup, cha>=4) A good soup, Captain. I'll bring you a bowl the moment it's cooked.
+(dish=alcohol, oblivion!=yes) A {drink}, Captain. Right away.
+(dish=alcohol, oblivion=yes) {hours} more in your bunk, Captain. I'll pour you enough {drink} for it.
+(dish=alcohol, oblivion=yes, cha>=4) Enough {drink} for {hours} more of peace, Captain. Your bunk will be waiting.
+
+[steward.brew.cant]
+@cooldown 0s
+(missing=kettle) We've no kettle aboard, Captain.
+(missing=kettle_other) The kettle's full of another brew, Captain. Drink that first.
+(missing=stove) There's no stove aboard to brew on, Captain.
+(missing=stove_full) The stove's full, Captain. No room for the kettle.
+(missing=water) Not enough fresh water for a pot, Captain.
+(missing=brew) We've no {drink} aboard, Captain.
+(missing=firewood) No firewood, Captain. I can't light the stove.
+(missing=mug) Not a mug aboard to serve it in, Captain.
+(missing=busy, dish=brew) I've a brew on already, Captain.
+(missing=busy, dish=soup) There's a soup on already, Captain.
+(missing=busy, dish=alcohol) I'm already pouring you one, Captain.
+(missing=steward) Nobody's free to brew it, Captain.
+(missing=ashore) Once we're aboard, Captain.
+(missing=pot) We've no pot aboard for a soup, Captain.
+(missing=pot_spoiled) The soup in the pot's gone off, Captain. It wants emptying first.
+(missing=food) There's nothing aboard I could put in a soup, Captain.
+(missing=oblivion) There's not enough {drink} aboard to see you through that long, Captain.
+(missing=drunken_sleep) I couldn't promise you any length of sleep, Captain.
+
+[steward.drink.ask]
+# An alcohol chosen, with NANDTweaks' Drunken Sleep on: the steward asks how much longer to sleep (only reachable lengths
+# are offered). hours (steward.brew.set): "an hour" or "4 hours", extra over going to bed without the drink.
+@cooldown 0s
+How long would you care to forget your worries, sir?
+(cha<=2) How long d'you want to be out?
+
+[steward.brew.cancel]
+@cooldown 0s
+Very good, Captain.
+Another time, then.
+
+[steward.brew.failed]
+@cooldown 0s
+Sorry, Captain. No {drink} after all: {reason}.
+The {drink}'s off, Captain. {reason}.
+
+[steward.serve]
+# Held out to the Captain, to be taken with a click. dish: brew, soup, food, water or alcohol.
+@cooldown 0s
+Captain, your {drink}?
+(dish=brew) Your {drink}, Captain. Fresh brewed.
+(dish=brew, cha>=4) Here you are, Captain: {drink}, hot as you like.
+(dish=soup) Your soup, Captain. Mind, it's hot.
+(dish=soup, cha>=4) A bowl of soup, Captain. That'll put the heart back in you.
+(dish=food) Something to eat, Captain? Your {drink}.
+(dish=water) A cup of water, Captain?
+(dish=alcohol, oblivion!=yes) Your {drink}, Captain.
+(dish=alcohol, oblivion!=yes, cha>=4) A drop of {drink}, Captain. Just the one, mind.
+(dish=alcohol, oblivion=yes) Your {drink}, Captain. Drink it down, and mind your step to the bunk.
+(dish=alcohol, oblivion=yes, cha>=4) A good long draught of {drink}, Captain. Sleep well.
+(cha<=2) {drink}. Take it.
+
+[steward.serve.auto]
+# Set before the Captain and taken at once (the Dining Style says not to offer it).
+@cooldown 0s
+@chance 70%
+Your {drink}, Captain.
+(dish=soup) Your soup, Captain.
+(dish=brew) {drink}, Captain. Fresh brewed.
+(cha<=2) There.
+
+[steward.serve.last]
+# The mug holds the last of the kettle (fewer than a full serving), rather than a fresh pot.
+@cooldown 0s
+The last from the kettle, sir. Let me know if you need another.
+The last of the {drink}, Captain. Say the word and I'll brew another pot.
+(cha<=2) Last of the {drink}. Want more, say so.
+
+[steward.serve.again]
+@cooldown 0s
+Your {drink}'s getting cold, Captain.
+Captain? Your {drink}.
+
+[steward.serve.declined]
+@cooldown 0s
+(dish=brew) I'll keep it hot in the kettle, then.
+(dish=soup) Back in the pot it goes.
+(dish=water) I'll pour it back, then.
+(dish=alcohol) Back in the bottle, then.
+Another time, then.
+
+[steward.serve.declined.food]
+@cooldown 0s
+I'll put it back, then.
+Not hungry after all? I'll put it away.
+
+## ---------------------------------------------------------------- steward: policies (the Policies conversation)
+#   soup           yes (soup first) or no (single items first) (steward.policy.soup.set: the Meals policy)
+#   changed        yes, or no when the Captain kept the standing value
+[steward.policy.ask]
+@cooldown 0s
+Which policy, Captain?
+How I keep you fed, Captain? Which part?
+(cha<=2) What about it?
+
+[steward.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Very good, Captain.
+
+[steward.policy.soup.ask]
+@cooldown 0s
+When you're hungry, Captain: a soup, or something to eat?
+A soup when you're peckish, Captain, or just something to eat?
+
+[steward.policy.soup.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, soup=yes) Soup it is. I'll have a pot on whenever you're hungry, just enough to fill you.
+(changed=yes, soup=yes, cha>=4) A good soup, then, whenever you're hungry. And the raw stores into the pot before they turn.
+(changed=yes, soup=no) Something to eat, then. I'll bring you a bite when you're hungry.
+
+[steward.policy.dining.ask]
+@cooldown 0s
+How shall I serve things, Captain? Set before you, or offered for you to take?
+Shall I hand you things, or just set them down?
+
+[steward.policy.dining.set]
+@cooldown 0s
+Very good, Captain. I'll serve them so.
+Understood, Captain.
+
+## ---------------------------------------------------------------- supercargo: policies (the Policies conversation)
+#   aft_first      yes (aft to fore) or no (fore to aft) (supercargo.policy.load.set: the Cargo Load Direction policy)
+#   changed        yes, or no when the Captain kept the standing value
+[supercargo.policy.ask]
+@cooldown 0s
+Which policy, Captain?
+About the cargo, Captain? Which part?
+(cha<=2) What about it?
+
+[supercargo.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Very good, Captain.
+
+[supercargo.policy.load.ask]
+@cooldown 0s
+Which end of the hold do we stow from first, Captain?
+Bow first or stern first, Captain, when we load?
+
+[supercargo.policy.load.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, aft_first=no) Fore to aft, then. We'll fill from the bow and work back.
+(changed=yes, aft_first=yes) Aft to fore, then. We'll fill from the stern and work forward.
+(changed=yes, aft_first=yes, int>=4) Stern first, then. Mind the trim as she fills, Captain.
+
+## ---------------------------------------------------------------- pilot: policies (the Policies conversation)
+# Looking at a pilot and pressing the policies key (L). Wind Response: when the wind heads a heading the Captain
+# ordered, how far off the wind the pilot keeps her, or ignore it and hold the heading.
+#   {points}       the answer ("3 points")     closeness: off (ignore the wind), tight (1-2 points), close (3-4), free (5-8)
+#   changed        yes, or no when the Captain kept the standing value
+[pilot.policy.ask]
+@cooldown 0s
+Which policy, Captain?
+About the helm, Captain?
+(cha<=2) What about it?
+
+[pilot.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Aye, Captain. Nothing changes.
+
+[pilot.policy.wind.ask]
+@cooldown 0s
+If the wind comes round onto the heading you've given me, what do I do?
+Say the wind heads us on your course, Captain. Hold it, or bear off?
+
+[pilot.policy.wind.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, closeness=off) I'll hold your heading, wind or no wind. If she luffs, she luffs.
+(changed=yes, closeness=off) Your heading it is, whatever the wind does.
+(changed=yes, closeness=tight) {points} off the wind, then. I'll pinch her up as close as she'll go.
+(changed=yes, closeness=close) {points} off the wind. If it heads us I'll keep her full and by.
+(changed=yes, closeness=free) {points} off the wind. I'll bear well off and keep her moving.
+(changed=yes, closeness=off, cha<=2) Hold the heading. Fine.
+
+## ---------------------------------------------------------------- orders: failures, preemption, long jobs done
+[fail.no_path]
+# A job given up because they couldn't get there. {task}.
+I can't get there, Captain!
+No way through to that, sorry.
+(cha<=2) Can't reach it. Not my fault.
+
+[fail.exhausted]
+# Stood down, or not posted, because they're spent. station: helm or lookout.
+I'm done in, Captain. I need my bunk.
+Can't keep my eyes open. Someone else, please.
+(station=helm) I'll put us on the rocks like this. Someone else take her.
+
+[fail.busy]
+# The Captain's order needs a winch someone already has. {task}: what they're doing; {sail}.
+Busy with this one, Captain!
+Hold on, I'm still on the {sail}!
+One thing at a time, Captain!
+
+[preempted]
+# Taken off a job for something more urgent. {task}, {new_task}.
+@chance 50%
+Leaving this for now!
+Dropping it, there's {new_task} to do!
+(cha<=2) Make up your mind, Captain.
+
+[done.mooring]
+# Mooring or unmooring done after a long while.
+@chance 35%
+Lines are fast.
+That's her secured.
+Done with the lines, Captain.
+
+[done.bail]
+@chance 35%
+That's the worst of it bailed.
+She's drier now, Captain.
+My arms will remember that.
+
+[done.cargo]
+@chance 35%
+That's the cargo seen to.
+Done hauling, Captain.
+
+## ---------------------------------------------------------------- supercargo
+[bark.cargo.sell_order]
+# The Captain marks cargo for sale. {cargo}, {port}.
+@chance 80%
+I'll see what {port|they}'ll pay for it.
+Selling the {cargo}, aye.
+(int>=4) Let me do the haggling, Captain.
+
+## ---------------------------------------------------------------- quartermaster
+[bark.qm.water_threshold]
+# The bilge crosses a band. level: high, critical (rising) or low (back down after being high).
+(level=high) Water's rising in the bilge, Captain!
+(level=high) We're taking on water. Somebody fetch a bucket!
+(level=critical) She's filling fast! All hands to the bilge!
+(level=low) Bilge is near dry again.
+
+[bark.qm.fuel_low]
+# Fewer lantern refills aboard than lanterns. fuel_left.
+We're nearly out of lantern fuel, Captain.
+(fuel_left=0) Not a drop of fuel left for the lanterns.
+Buy oil at the next port, or we sail dark.
+
+## ---------------------------------------------------------------- steward
+[bark.steward.nutrition]
+# The Captain is low on a nutrient and nothing aboard supplies it. {nutrient}: vitamins or protein.
+(nutrient=vitamins) You need fruit, Captain. We've none aboard.
+(nutrient=vitamins) Your gums will bleed without greens. Buy some at port.
+(nutrient=protein) You need meat or fish, Captain. There's none aboard.
+(nutrient=protein) Some salted fish wouldn't go amiss, Captain.
+
+## ---------------------------------------------------------------- first officer
+# The crewman named answers (a line from [ack]).
+[bark.fo.shift_change]
+# A watch begins. shift: day or night; {target}: who takes the helm or the lookout.
+(shift=day) Day watch, on deck!
+(shift=night) Night watch, on deck! Day watch, to your hammocks.
+{target}, you have the watch.
+(cha>=4) Fresh hands, fresh eyes. Good watch, all.
+(cha<=2) Up! Watch change, and be quick about it!
+
+[bark.fo.station]
+# The first officer posts a pilot or lookout between shifts. {target}; station: helm or lookout.
+(station=helm) {target}, take the helm.
+(station=lookout) {target}, up you go. Eyes open.
+(cha<=2, station=helm) {target}! Helm! Now!
+
+[bark.fo.standing_order]
+# A standing order fires. order: wind, heel or water; {order_name}: the order's condition as said ("Port Beam",
+# "Starboard Run", "heel over 20 degrees", "water over 30 percent"); {sail}.
+@chance 60%
+(order=wind) Wind's shifted. Trim as ordered!
+(order=wind) {order_name}, lads! Trim as ordered!
+(order=wind) Wind's on the {order_name} now. Set her for it!
+(order=heel) She's heeling. Ease the {sail|sails}!
+(order=heel) That's {order_name}. Ease her off!
+(order=water) Water in the bilge. To your stations!
+(order=water) Bilge has {order_name}. To your stations!
+Standing orders, lads! {order_name}!
+
+[bark.fo.trim]
+# The first officer's auto-trim pass (rare).
+@chance 25%
+Trim the sails, lads.
+Let's get some more out of her. Trim!
+
+[bark.fo.praise]
+# Thanks for a job done in a storm. {target}.
+Well done, {target}!
+(cha>=4) That's the stuff, {target}. Captain'll hear of it.
+(cha<=2) About time, {target}.
+
+## ---------------------------------------------------------------- setting a destination
+# Looking at the First Officer and pressing the destination key (J): they ask which region, then which island, from
+# those the navigator has charted. Then the First Officer calls the pilot and the navigator by name, the navigator
+# gives the initial heading, and the pilot acknowledges it.
+#   {region}       the region picked ("Al'Ankh")     {destination} the island
+#   {pilot} {navigator}   their names     navigator_answers: yes, or no when the navigator can't speak up (asleep)
+#   {direction}    the island's bearing, 16 points     {distance} game miles (140 to a degree) (both missing without a course)
+#   {heading}      the heading the pilot takes (fo.dest.ack): the island's bearing, or close-hauled when it's upwind
+#   beating        yes when the island lies closer to the wind than the Destination Navigation policy (3 points
+#                  unless changed) and the pilot must beat for it
+#   missing        navigator or pilot (fo.dest.nocrew)
+[fo.dest.ask.region]
+@cooldown 0s
+Where to, Captain? Which waters?
+Which region are we bound for, Captain?
+(cha<=2) Where now?
+
+[fo.dest.ask.island]
+@cooldown 0s
+{region}. Which island?
+And which island in {region}, Captain?
+
+[fo.dest.cancel]
+@cooldown 0s
+We'll hold as we are, then.
+Very good, Captain. As you were.
+
+[fo.dest.nofix]
+@cooldown 0s
+We don't have a good fix for any islands yet. We need our navigator to take a reading while moored or anchored nearby.
+
+[fo.dest.noposition]
+@cooldown 0s
+We don't know where we are well enough to lay a course, Captain. We need a fix from the navigator first, or land in sight.
+
+[fo.dest.nocrew]
+@cooldown 0s
+(missing=navigator) We've no navigator aboard to lay a course, Captain.
+(missing=pilot) We've no pilot aboard to steer it, Captain.
+
+[fo.dest.order]
+@cooldown 0s
+(navigator_answers=yes) {pilot}, {navigator}, we're bound for {destination}. {navigator}, give us an initial heading.
+(navigator_answers=yes) {navigator}! Course for {destination}. {pilot}, stand by for the heading.
+(navigator_answers=yes, cha<=2) {navigator}, heading for {destination}. Now. {pilot}, listen.
+(navigator_answers=no) {pilot}, we're bound for {destination}. {navigator}'s chart puts it {direction}, {distance} miles.
+(navigator_answers=no) {pilot}, set a course for {destination}. Let {navigator} sleep; I'll work the chart.
+
+[fo.dest.heading]
+@cooldown 0s
+{destination} bears {direction}, {distance} miles from our last reckoning.
+Initial heading {direction}. {distance} miles, give or take.
+(int>=4) {direction}, {distance} miles. Mind the current and I'll correct as we go.
+(int<=2) Erm... {direction}? About {distance} miles. I think.
+
+[fo.dest.ack]
+@cooldown 0s
+(beating=no) Aye, changing course to {heading}. Keep me honest as we go.
+(beating=no) Aye, coming to {heading} for {destination}. Sing out if we drift, {navigator|navigator}.
+(beating=no) {heading} it is. Keep the fixes coming, {navigator|navigator}, and I'll keep her on it.
+(beating=no, cha<=2) {heading}. Fine.
+(beating=yes) Aye, but that's into the wind; I'll get us close for now and hope for better weather. For now, {heading}.
+(beating=yes) Aye, but she won't point that high; I'll get us as close as she'll go and hope the wind backs. For now, {heading}.
+
+## ---------------------------------------------------------------- policies
+# Looking at the First Officer and pressing the policies key (L): they ask which policy, then put its question.
+# Destination Navigation: how close to the wind the pilot steers when the destination lies upwind.
+# Changing Tack: whether the pilot tacks through the wind or wears round the long way.
+#   {points}       the answer ("3 points")     closeness: tight (1-2 points), close (3-4), free (5-8)
+#   how            tack or wear (fo.policy.tack.set)
+# Heeling: the most the First Officer lets her heel; auto-trim reefs and re-trims for the best drive within it.
+#   {degrees}      the answer ("15°", or "No limit")     heel: off, gentle (5-10°), moderate (15-20°), hard (25-30°)
+#   changed        yes, or no when the Captain kept the standing value
+[fo.policy.ask]
+@cooldown 0s
+Which policy, Captain?
+Our policies, Captain? Which one?
+(cha<=2) What about them?
+
+[fo.policy.wind.ask]
+@cooldown 0s
+How close should we approach the wind?
+When the mark's upwind, how close do we point?
+
+[fo.policy.wind.set]
+@cooldown 0s
+(changed=no) {points} it stays, Captain.
+(changed=yes, closeness=tight) {points} off the wind. She'll fight for every yard, but aye.
+(changed=yes, closeness=close) {points} off the wind it is. I'll see the pilot holds her there.
+(changed=yes, closeness=free) {points} off the wind. Slower to windward, but she'll keep her way on.
+(changed=yes, cha<=2) {points}. Fine.
+
+[fo.policy.tack.ask]
+@cooldown 0s
+When we change tack for a destination, how should we come round?
+Tack through the wind, or wear her round the long way?
+
+[fo.policy.tack.set]
+@cooldown 0s
+(changed=no) As we were, then, Captain.
+(changed=yes, how=tack) Aye, we'll tack. Through the wind, smartly.
+(changed=yes, how=tack) Tacking it is. Quicker, if she doesn't hang in irons.
+(changed=yes, how=wear) Aye, we'll wear ship. The long way round, but she won't miss stays.
+(changed=yes, how=wear) Wearing it is. We'll lose some ground, but it's gentler on her.
+
+[fo.policy.heel.ask]
+@cooldown 0s
+When I'm adjusting the sails, what should we consider?
+
+[fo.policy.heel.set]
+@cooldown 0s
+(changed=no) {degrees} it stays, Captain.
+(changed=yes, heel=off) All the wind we can catch, then. I'll keep her driving and leave the reefing to you.
+(changed=yes, heel=gentle) {degrees}. We'll reef early and keep her on her feet.
+(changed=yes, heel=gentle) {degrees}, aye. A dry deck, if a slower one.
+(changed=yes, heel=moderate) {degrees}. I'll shorten sail when she leans past that.
+(changed=yes, heel=moderate) {degrees} it is. She'll stand up to a fair breeze before we reef.
+(changed=yes, heel=hard) {degrees}? She'll be on her ear, but aye. Hold on to something.
+(changed=yes, heel=hard) {degrees}. We'll carry sail hard.
+(changed=yes, cha<=2) {degrees}. Fine.
+
+[fo.autotrim.done]
+# Auto-trim's tune-up is over (config Crew.AutoTrimWatchSeconds): the First Officer hands the trim back to the Captain.
+@cooldown 0s
+She's tuned as near as I'll take her, Captain. The trim's in your hands again.
+That's my touch on the sails, Captain. The rest is yours to judge.
+(cha<=2) Trim's yours now.
+
+[fo.autotrim.start]
+# The Captain switched auto-trim on: the First Officer looks the sails over.
+@cooldown 0s
+Let me take a look at our canvas...
+Let's see how she's drawing, Captain.
+(cha>=4) Give me a moment with her, Captain. I'll see what she'll give us.
+(cha<=2) Fine. I'll look at the sails.
+
+[fo.autotrim.raise]
+# Auto-trim sets more of a sail: she has heel to spare. {sail}.
+@cooldown 0s
+She can handle a little more sail. Let out the {sail} a bit.
+She's standing up well. Shake a reef out of the {sail}.
+(cha>=4) There's more in her yet, lads! Give the {sail} some canvas!
+(cha<=2) More {sail}.
+
+[fo.autotrim.no_more_sail]
+# Auto-trim would set more sail, but she'd heel past the limit. Once per auto-trim.
+@cooldown 0s
+No more sail, I think, or we'll be blown right over.
+She's carrying all she should, Captain.
+(cha>=4) That's as much as she'll bear, Captain. Any more and we'll be swimming.
+(cha<=2) That's enough sail.
+
+[fo.autotrim.reef]
+# Auto-trim shortens a sail: she's heeling past the limit. {sail}.
+@cooldown 0s
+Reef the {sail}, it's overpowered!
+Take in the {sail}, she's leaning too hard!
+(cha>=4) Ease her, lads! A reef in the {sail}, smartly now!
+(cha<=2) Reef the {sail}.
+
+[fo.policy.cancel]
+@cooldown 0s
+As you were, then.
+Very good, Captain. Nothing changes.
+
+## ---------------------------------------------------------------- watch handover
+[status.handover]
+# Shift change: the off-going pilot or lookout to their relief. {target}.
+@chance 60%
+She's all yours, {target}.
+Your watch, {target}. Quiet so far.
+Wake me if anything happens, {target}.
+
+## ---------------------------------------------------------------- idle
+[idle.mutter]
+# An idle crewman to themselves now and then. time, weather.
+(time=morning) Sun's up. Another day.
+(time=night) Too dark to see my own feet.
+(weather=calm) Not a breath of wind.
+(weather=storm) Hold on, hold on...
+(weather=windy) Good wind for it.
+Wonder what's for supper.
+Knots, knots, knots...
+(wis>=4) Sea's never the same twice.
+(cha<=2) Could be worse. Could be raining.
+
+## ---------------------------------------------------------------- legendary crew's own lines
+# A legendary crewman says their own [legend.<name>.<key>] line instead of the plain [<key>] when one fits.
+[legend.rodrigo_de_triana.bark.lookout.land]
+Tierra! Tierra! Land, Captain!
+(visited) Tierra! {island}, to the {bearing16}!
+
+[legend.pytheas.bark.nav.fix]
+{lat}. By the gnomon's shadow, no less.
+The sun never lies, Captain. {lat}.
+
+[legend.francis_chichester.bark.helm.take]
+I've sailed alone round the world. I can manage this.
+Helm's mine, Captain. Let's make good time.
+
+[legend.horatio_nelson.bark.fo.shift_change]
+Every hand will do their duty. {target}, the watch is yours.
+
+[legend.cornelis_de_houtman.bark.qm.water_threshold]
+(level=high) I've seen a ship founder from less. Bail!
+(level=critical) Every hand to the pumps, now!
+
+[legend.jan_huyghen_van_linschoten.bark.cargo.sell_order]
+I know what this fetches in every port from here to the Indies.
+
+[legend.edward_barlow.idle.mutter]
+Must write this in my journal.
+Hard bread and harder work. A sailor's lot.
+
+## ---------------------------------------------------------------- news that used to be the game's banner
+# Said by whoever it concerns; when nobody who would say it can be heard (no body aboard, another deck, too far,
+# speech off), the old banner shows instead.
+[bark.qm.water_refill]
+# The quartermaster refilled the ship's water barrels at port. {count}: how many.
+(count=1) Filled a water barrel, Captain.
+(count>1) Filled {count} water barrels, Captain.
+(count>1) {count} barrels of fresh water aboard.
+(count>1, cha>=4) {count} barrels topped up. We won't go thirsty.
+
+[bark.cargo.load_plan]
+# The Captain asked to load all the dock cargo. {count}: how many items.
+(count=1) One item on the dock. Let's see where it goes.
+(count>1) {count} items on the dock. Let's see what fits.
+(count>1) Right, {count} to load. Making room.
+
+[bark.cargo.load_result]
+# The loading plan is made. {count}: items that fit; {total}; {no_room}: items that don't.
+(no_room=0) It all fits, Captain.
+(no_room=0) Room for every last one.
+(no_room>0) Room for {count} of {total}, Captain. {no_room} stay on the dock.
+(no_room>0, count=0) There's no room for any of it, Captain.
+
+[bark.cargo.loaded]
+# Loading is finished and the cargo settles. {count}.
+That's the last of it stowed.
+Cargo's aboard, Captain.
+All loaded and lashed.
+
+[bark.cargo.no_dock_cargo]
+# Asked to load, but there's nothing of the Captain's on the dock.
+Nothing of ours on the dock, Captain.
+The dock's bare, Captain.
+
+[bark.cargo.scavenge_plan]
+# The Captain asked the quartermaster to scavenge an island's food. {count}: how many pieces.
+(count=1) Just the one thing worth having ashore. We'll fetch it.
+(count>1) {count} pieces of food ashore. We'll bring them in.
+(count>1) Right, {count} to gather. Crates first, then the hold.
+Free food, Captain. I'll send the hands.
+
+[bark.cargo.scavenge_result]
+# The scavenging plan is made. {count}: pieces that fit; {total}; {no_room}: pieces that don't.
+(no_room=0) Room for all of it, Captain.
+(no_room=0) It'll all go in, Captain.
+(no_room>0) Room for {count} of {total}, Captain. {no_room} stay ashore.
+(no_room>0, count=0) No room for any of it, Captain. Paint us a cargo area, or empty a crate.
+
+[bark.cargo.nothing_to_scavenge]
+# Asked to scavenge, but there's no food on the island within reach.
+Nothing worth eating ashore, Captain.
+The island's been picked clean, Captain.
+
+[bark.cargo.not_moored]
+# Asked to load while the ship isn't moored or anchored.
+We'll need to tie up first, Captain.
+Moor or drop anchor first, Captain, then we'll load.
+
+[bark.cargo.nothing_to_sell]
+# Asked to sell, but there's nothing unmarked to sell.
+Nothing left to sell, Captain.
+We've nothing more to sell.
+
+[bark.cargo.not_full]
+# The trader won't buy it: a crate or barrel that isn't full. {cargo}.
+He won't take a half-empty barrel, Captain.
+Trader says the {cargo} isn't full. No sale.
+They only buy full crates and barrels, Captain.
+
+[fail.no_room]
+# A deckhand sent to load finds no room aboard. {cargo}.
+No room aboard for the {cargo}, Captain.
+Can't fit the {cargo} anywhere.
+
+[fail.shore]
+# At anchor, a crewman sent ashore can't get there. reason: no_trader (no trader in reach), surveying (still working
+# out the shore), too_far (anchored too far out), no_exit (no way off the deck).
+(reason=no_trader) There's no trader in reach of here, Captain.
+(reason=surveying) Give me a moment to look over the shore.
+(reason=too_far) We're anchored too far out to land, Captain.
+(reason=too_far) Can't get ashore from here. Bring her closer.
+(reason=no_exit) I can't find a way off the deck, Captain.
+
+## ---------------------------------------------------------------- the appearance window's voice preview
+[voice.preview]
+Aye aye, Captain! {name}, at your service.
+{name} reporting. Where do you want me?
+(cha>=4) Fair winds, Captain! Is this how I sound?
+(cha<=2) What? I'm busy.
+
+## ---------------------------------------------------------------- the crewman themselves
+[status.sleep]
+@chance 30%
+Heading to my hammock.
+I'm turning in.
+(exhausted) I can barely keep my eyes open.
+
+## ---------------------------------------------------------------- the lookout's calls
+[bark.lookout.maybe]
+# Something glimpsed, not yet sure. {bearing8}: "northeast".
+@chance 80%
+Something to the {bearing8}... can't make it out yet.
+Might be land, {bearing8}. Might be cloud.
+Keep an eye {bearing8}, Captain. I'm not sure yet.
+
+[bark.lookout.land]
+# Land made out for certain. {bearing16}: "north-northwest"; {island} only for a place the Captain has been; visited.
+# When the lookout rings the bell for it, this is yelled (loud) and always said, past @chance and the Reactions setting.
+Land ho! {bearing16|Dead ahead}!
+Land ho, to the {bearing16}!
+(visited) Land ho! That's {island}, to the {bearing16}.
+(visited) {island}, Captain! Bearing {bearing16}.
+(!visited) Land ho! Never seen that coast before.
+
+[bark.lookout.lost]
+# Land that was in sight is lost again. {island} when they knew its name.
+@chance 70%
+Lost sight of {island}, Captain.
+Land's gone, Captain. Haze swallowed it.
+Can't see it anymore.
+
+[bark.lookout.sail]
+# Another ship. {bearing16}; {side}: which side of our bow, port or starboard.
+Sail ho! To the {bearing16}!
+Ship off the {side} bow!
+Sail on the horizon, {bearing16}.
+(wis>=4) Sail to the {bearing16}. Trader, by her lines.
+
+[bark.lookout.shoal]
+# The lookout's check sees ground ahead within a minute of sailing (but more than half a minute). {bearing16}, {island}.
+Shoal water ahead, Captain!
+Breakers ahead! Mind the shallows!
+Rocks to the {bearing16}! Bear away, Captain!
+Shallows off {island|the coast}, Captain!
+
+[bark.lookout.uncharted]
+# The Captain set foot on land no chart has (Terra Incognita) for the first time. Yelled (loud) for the Captain
+# ashore, always said. {type}: what kind of land, "Atoll", "Volcanic Bay". The navigator answers ([bark.nav.uncharted]).
+I've never seen or even heard of this place before!
+
+[bark.lookout.collision]
+# The alarm: ground ahead within half a minute. Cuts in over everyone and every limit.
+HARD OVER! We'll hit!
+ROCKS! Rocks dead ahead!
+BRACE! She'll strike!
+
+[bark.helm.small_turn]
+# A new heading up to two points off the old one. {points}: "half a point", "a point and a half". {turn}: port or
+# starboard. cross: tack or gybe when the bow or the stern passes through the wind; {heading}: the new heading.
+@chance 60%
+{points} to {turn}, aye.
+Coming {points} to {turn}.
+(cross=tack) Coming about, {points} to {turn}!
+(cross=gybe) Gybing! Mind the boom!
+
+[bark.helm.large_turn]
+# A bigger change, named by the new heading ("north-northwest").
+@chance 70%
+Coming round to {heading}.
+New heading, {heading}. Aye, Captain.
+(cross=tack) Ready about! Bringing her round to {heading}.
+(cross=gybe) Gybing onto {heading}! Mind your heads!
+(cha>=4) {heading} it is, Captain. Hold on to something.
+
+[bark.helm.reroute]
+# Steering for a destination, the course changed by itself. reason: wind (beating: it's upwind) or course (a new
+# fix or sighting). {heading}, {destination}.
+@chance 60%
+(reason=wind) Wind's against us. Beating up to {destination|it}, coming to {heading}.
+(reason=wind) Can't point any higher. Tacking for {destination|it}.
+(reason=course) Correcting course to {heading}.
+(reason=course) New bearing for {destination|our mark}: {heading}.
+
+[bark.helm.arrived]
+# The autopilot reached its destination; the pilot holds the last course and leaves the approach to the Captain.
+{destination|Our mark}'s right ahead, Captain. Your approach.
+We're here, Captain. {destination|It}'s close.
+(cha>=4) {destination|There she is}, as promised, Captain!
+
+[bark.helm.tack]
+# Beating for a destination, the pilot puts the bow through the wind.
+Coming about!
+Ready about!
++ Helm's a-lee!
+
+[bark.helm.bear_away]
+# Beating for a destination, the pilot falls off the wind instead.
+Bearing away, mind the boom!
+Can't point any higher. Bearing off.
+
+[bark.helm.wear]
+# Changing tack for a destination under the First Officer's Wear policy: the pilot runs off downwind to come round
+# the long way, stern through the wind.
+Wearing ship! Bearing away to come round.
+Stand by to wear! Running off before the wind.
+Wear ship! Mind the boom as she comes across.
+
+[bark.helm.headed]
+# Holding the Captain's heading under the Pilot's Wind Response policy, the wind has come round toward the bow: the
+# pilot bears off to keep her the policy's points off it. {heading} (the course now).
+@chance 80%
+Wind's heading us, Captain. Bearing off to keep her full.
+She won't hold that heading in this wind. Falling off to {heading}.
+(cha>=4) Wind's come round on us, Captain! I'll keep her full and by till it backs.
+(cha<=2) Wind's shifted. Bearing off.
+
+[bark.helm.freed]
+# Wind Response: the wind has freed her, and the pilot comes back to the Captain's ordered heading. {heading}.
+@chance 80%
+Wind's freed us, Captain. Back on {heading}.
+She'll lay the course again. Coming back to {heading}.
+(cha<=2) Back on course.
+
+[bark.helm.steady]
+# The Captain gives the helm back to the pilot on a heading. {heading}.
+@chance 70%
+Steady as she goes, heading {heading}.
+Holding {heading}, Captain.
+I have her. {heading}.
+
+[bark.helm.hand_over]
+# The Captain takes the wheel from the pilot.
+Your helm, Captain.
+She's yours, Captain.
+(cha>=4) All yours, Captain. Mind her, she pulls to port.
+(cha<=2) Fine. Take it.
+
+[bark.helm.irons]
+# Steering head to wind with no way on, for a while.
+We're in irons, Captain! She won't answer the helm.
+Dead in the wind! I can't hold her.
+Sails are luffing, Captain. We need to fall off.
+
+[bark.helm.drowsy]
+# An exhausted pilot, still at the helm, is about to nod off (a few seconds before most microsleeps). time.
+*yawns*
+Mmh... eyes... so heavy...
+Just going to rest my eyes a moment...
+Compass keeps swimming about...
+(time=night) Is this watch ever going to end...
+(cha>=4) Somebody talk to me, Captain, or I'll be snoring on the spokes.
+(cha<=2) Wake me if we hit something.
+
+[bark.helm.doze]
+# The pilot nods off at the wheel; their hands go slack and she wanders. Always said (the Captain's cue).
+Zzz...
+...mmh...
+*snore*
+...five more minutes...
+
+[bark.helm.jolt]
+# The pilot jerks awake by themselves and hauls her back, over-correcting.
+Wha-! I'm awake! I'm awake!
+Huh?! Back on course, back on course!
+(cha>=4) Didn't see that, Captain. Nobody saw that.
+(cha<=2) Who moved the wheel?
+
+[bark.helm.poked]
+# The Captain right-clicks the drowsy pilot. was: asleep (mid-microsleep), groggy (just jolted awake), alert.
+(was=asleep) Hrk-! Sorry, Captain! Eyes open, hands on the spokes.
+(was=asleep) Wha-? I'm up! I'm up! Back on course.
+(was=asleep, cha<=2) Alright, alright, no need to jab.
+(was=groggy) I've got her, I've got her. Steadying up.
+(was=groggy) Easy, easy... there. Back on the heading.
+(was=alert) Awake, Captain. I'll keep my eyes on the compass.
+(was=alert) Right. Focus. Heading, wind, sails. I've got this.
+(was=alert, cha>=4) Talk to me now and then, Captain. It helps.
+
+## ---------------------------------------------------------------- the navigator's calls
+[bark.nav.noon_sight]
+# A sun reading starts (sun compass, chronometer, chronocompass). time.
+@chance 50%
+Taking a sight.
+Sun's near its height. Let's see where we are.
+(time=morning) Early sun, but it'll do.
+Fetching the instruments.
+
+[bark.nav.heave_log]
+# The navigator heaves the chip log to read the ship's speed (the First Officer has it done every hour).
+@chance 15%
+@cooldown 4h
+Heaving the log.
+Let's see what she's making.
+(cha<=2) Log again. Every hour, the log.
+
+[bark.nav.log]
+# A chip log reading is in. {speed}: "about 5½ knots".
+@chance 25%
+@cooldown 3h
+{speed} by the log.
+Log reads {speed}, Captain.
+(cha>=4) Log reads {speed}, Captain. Logged and noted.
+(cha<=2) {speed}. Same as ever.
+
+[bark.nav.star_sight]
+# A quadrant reading starts: the stars, at night.
+@chance 50%
+Taking a star sight.
+Clear stars tonight. Fetching the quadrant.
+Let's ask the stars where we are.
+
+[bark.nav.fix]
+# A position at sea. {lat}: "34 degrees north", {lon}: "12 degrees east"; either may be missing.
+By my reckoning we're at {lat}.
+{lat}, {lon}. Marked on the chart.
+Longitude {lon}, Captain.
+(cha>=4) {lat}, give or take a gull's feather.
+
+[bark.nav.plot_island]
+# A reading taken moored or anchored by an island: it goes on the map. {island}.
+{island}'s on the chart now, Captain.
+Marked {island} on the map.
+Now we'll find {island} again.
+
+[bark.nav.uncharted]
+# The Captain set foot on uncharted land (Terra Incognita) for the first time, after the lookout's call. Yelled (loud),
+# always said. {type}: "Atoll". The navigator can then record a name for it (the Name Island key, looking at them).
+This is uncharted land, Captain. I suppose this means we could name it!
++ Let me know how you want it recorded.
+
+[bark.nav.blocked]
+# A reading that couldn't be taken. reason: rain, storm, weather (can't see), time (missed its window).
+(reason=rain) Can't take a sight through this rain.
+(reason=storm) No sight in this storm, Captain.
+(reason=weather) Too murky to take a sight.
+(reason=time, time=night) Missed the stars. Too late now.
+(reason=time) Missed the sun. We'll try again tomorrow.
+
+[bark.nav.eta]
+# After a fix, with a destination set and way on. {port}: the destination; {days}: "a day and a half".
+At this speed, {port} in {days}.
+{days} to {port}, if the wind holds.
+(cha>=4) {port} in {days}, Captain. I'd bet my sextant on it.
+
+[bark.nav.lost]
+# Too long at sea without a fix. hours_since_fix.
+We've not had a fix in a while, Captain.
+I couldn't tell you where we are. We need a sight.
+(hours_since_fix>=72) Three days blind, Captain. That's how ships are lost.
+
+[bark.nav.course]
+# The Captain sets the pilot on a destination. {port}.
+@chance 60%
+Charting a course for {port}.
+{port}? I know the way.
+
+## ---------------------------------------------------------------- shore leave (docs/ShoreLeave.md)
+[bark.shore.leave]
+# The Captain gives the crew shore leave.
+Shore leave! Last one to the tavern buys!
+Land at last. Come on, lads!
+Shore leave, you heard the Captain!
+(cha>=4) Thank you, Captain! We'll be back... eventually.
+(cha<=2) About time.
+
+[bark.shore.return]
+# All Hands Return: said by someone ashore as they head back.
+All hands back to the ship!
+Back aboard, lads, the Captain wants us.
+Drink up, we're off!
+(cha<=2) Already? We only just got here.
+
+[bark.shore.stranded]
+# The boat stopped being moored or anchored with the crew ashore; they scramble aboard.
+Don't forget about us, captain!
+
+[bark.shore.refreshed.1]
+# After at least 8 hours of shore leave (+1 to every stat for 3 days).
+I feel like a new sailor, Captain.
+That did me good. Refreshed and ready.
+Fresh as a sea breeze, Captain!
+(cha>=4) Energised and eager, Captain. Point us at the horizon.
+
+[bark.shore.refreshed.2]
+# After at least 24 hours of shore leave (+1 for 7 days).
+Ready for a week of sail, Captain!
+A good long rest. I could sail a week straight.
+(cha>=4) Whatever you need this week, Captain, you'll have it.
+(cha<=2) Well rested. Don't make me regret coming back.
+
+[bark.shore.refreshed.3]
+# After at least 48 hours of shore leave (+2 for 14 days).
+I'm champing at the bit, Captain. Give us a long voyage!
+Two days ashore! I could cross the whole sea now.
+Let's find somewhere far away, Captain. I'm ready.
+(cha>=4) Best leave I've had in years. Take us anywhere!
+
+[bark.shore.refresh_ended]
+@chance 50%
+# A shore leave refreshment has worn off.
+The shore leave's worn off, I think.
+Could do with another run ashore soon.
+
+[shore.shop]
+# Ashore at a market stall, looking over the goods. {item} (what they look at) and {price} (what the stall asks) when known.
+@chance 60%
+{item|That}... not bad at all.
+Look at this {item|stuff}.
+(weight=2) {price} for the {item}? Robbery!
+{price} for {item}. Hmm.
+I'd buy some {item} if the Captain paid better.
+(int>=4) That {item} would fetch more in another port.
+(cha<=2) Overpriced junk.
+(wis>=4) Good {item}, this. Well made.
+
+[shore.tavern]
+# At the tavern's bar with a drink.
+@chance 40%
+To the Captain!
+Ahh. That hits the spot.
+(cha>=4) Another round! On the Captain!
+(cha<=2) Watered down, this.
+Now this is shore leave.
+
+[shore.wander]
+# Somewhere on the island, looking around.
+@chance 25%
+What a view.
+Feels strange to stand on ground that doesn't move.
+You can see the whole bay from here.
+(wis>=4) Good to stretch the legs.
+(time=night) Look at all those stars.

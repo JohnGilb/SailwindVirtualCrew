@@ -1,0 +1,229 @@
+# Virtual Crew lines: what crew waiting for hire by a port's trader say.
+#
+# The format is described at the top of barks.txt. Unlike other sections, a recruit's pitch is not picked at
+# random: each recruit always picks the same line from each section (worked out from who they are), so looking
+# at them again gives the same pitch. Their pitch is built from four pieces, said as one paragraph:
+#
+#   [recruit.intro]                greeting, name and role         tokens: {name} {role_name} {a_role} {port}
+#   [recruit.ability.<stat>.<n>]   one clause for each of the two stats their role relies on, as they advertise it
+#                                  (stat: str dex con int wis cha; n is the advertised value, 1 to 8 as the game
+#                                  shows it: 1 poor, 2 fair, 3 decent, 4 good, 5 excellent; past that it can only be
+#                                  bluster, since no one is truly better than 5: 6 and 7 superhuman, 8 unbelievable,
+#                                  even supernatural). Written as a clause: no full stop; it may come second in a
+#                                  sentence.
+#   [recruit.join.good]            joins two good clauses ("and what's more,")
+#   [recruit.join.poor]            joins two poor ones ("and")
+#   [recruit.join.mixed]           joins a good and a poor one ("but")
+#   [recruit.terms]                their price                     tokens: {share} (percent of the profits)
+#
+# [recruit.hail] is a quick call when you walk past without looking at them, once per recruit per visit.
+
+[recruit.hail]
+Looking for hands, Captain?
+Need crew, Captain?
+Captain! Over here!
+Hiring, Captain?
+(cha>=4) Fair winds, Captain! You'll want a word with me.
+(cha<=2) Oi. Hiring?
+Work wanted, Captain!
+Any berths going on your ship?
+
+[recruit.intro]
+Looking for hands, Captain? {name}, {a_role}.
+Need crew, Captain? {name}, {a_role}.
+Fair winds, Captain. {name}, {a_role}.
+Captain! A moment of your time? {name}, {a_role}.
+Hiring, are you? {name}, {a_role}.
+
+[recruit.join.good]
+and
+and what's more,
+and besides,
+
+[recruit.join.poor]
+and
+
+[recruit.join.mixed]
+but
+
+[recruit.terms]
+I'll sail for {share}% of the profits.
+
+## ---------------------------------------------------------------- strength
+[recruit.ability.str.1]
+I'm no great lifter
+lines are a bit rough on my hands, you see
+I rarely carry everything back from the greengrocer in just one trip
+I'm often outmatched in a fight
+I find most cargo to be right difficult to carry
+[recruit.ability.str.2]
+I can pull my weight, mostly
+I can lift if I put my back into it
+I'm strong enough for the work
+[recruit.ability.str.3]
+I'm fair strong
+I eat well and keep active
+I've got good bones for this work
+[recruit.ability.str.4]
+I've a strong back
+you can see I've got some might to me
+I've always been a strong one
+[recruit.ability.str.5]
+I'm strong as an ox
+My strength has never failed me
+I'm the strongest of ten siblings
+I've never lost in a wrassle
+I pray dutifully at the iron church
+[recruit.ability.str.6]
+I've never needed a winch to pull in any line
+if I'm not careful, mugs shatter in my grip
+[recruit.ability.str.7]
+I hauled a loaded brig off a sandbar with my own two hands
+I've bent a crooked mast straight again barehanded
+[recruit.ability.str.8]
+I wrestled a sea serpent to a draw, and only because I felt sorry for it
+I once threw a mooring line a mile to save us the sail
+I'm two-thirds god and one-third man
+I do one hundred push-ups, one hundred sit-ups, one hundred squats, and an hour of running... every day
+
+## ---------------------------------------------------------------- dexterity
+[recruit.ability.dex.1]
+I'm a touch clumsy, truth be told
+they say I have two left feet
+takes me a while to untie a knot
+[recruit.ability.dex.2]
+my hands are steady enough
+I can hustle a bit if needed
+[recruit.ability.dex.3]
+I'm handy with a line and have some pep in my step
+I've got good balance and a light touch
+[recruit.ability.dex.4]
+I'm quick and sure-footed, and have steady hands
+[recruit.ability.dex.5]
+I'm quick as a cat on a yard, and can thread a needle in a blink
+I was a pickpocket before, though I'm an honest sailor now
+[recruit.ability.dex.6]
+nobody in this port ties a knot faster
+I can juggle fruit in a gale and climb as fast a man runs
+[recruit.ability.dex.7]
+I can run the length of a yard in a squall and never touch the footropes
+I tied a bowline round a gull in flight
+[recruit.ability.dex.8]
+I can tie a knot in the wind itself
+I can balance on a cloud and run along a crashing wave
+
+## ---------------------------------------------------------------- constitution
+[recruit.ability.con.1]
+I tire quicker than most
+I find the sailor's life exhausting
+[recruit.ability.con.2]
+I can stand a watch
+I find myself blinking away sleep in the afternoons
+[recruit.ability.con.3]
+I've stamina enough
+I've got what it takes to handle this life
+[recruit.ability.con.4]
+I can go a long while without rest
+With a good meal, I rarely flag
+[recruit.ability.con.5]
+A double watch would be no issue
+I work late into the night, and often greet the sun as well
+[recruit.ability.con.6]
+I've never needed more than a nap
+I stood three watches straight and asked for a fourth
+[recruit.ability.con.7]
+while ashore, I only sleep one day in seven
+I swam home forty miles from a wreck and went straight on watch
+[recruit.ability.con.8]
+I was drowned once, got bored of it, and climbed back aboard
+I once stayed awake for thirty days in a hurricane, keeing the ship together
+
+## ---------------------------------------------------------------- intelligence
+[recruit.ability.int.1]
+I'm not much for figures
+I know what most of the scribbles on a page mean
+[recruit.ability.int.2]
+I can read a chart, given time
+I know my basic sums
+[recruit.ability.int.3]
+I've a head for numbers
+I'm self taught, but I've got the basics down pat
+[recruit.ability.int.4]
+I'm sharp with a chart and a sum
+maths has always come naturally to me
+[recruit.ability.int.5]
+I'm the cleverest hand you'll find here
+No other crew in port has my intellect.
+[recruit.ability.int.6]
+I could teach the masters a thing or two
+I can work a noon sight in my head before the sun's done climbing
+[recruit.ability.int.7]
+I hear some of you don't have perfect recall; must be tough living like that
+the numbers sing to me
+[recruit.ability.int.8]
+the stars ask me for directions
+I worked out the shape of the world from the curve of a single wave
+I've a proof that no three integers x, y, and z can satisfy x+y=z, where each is first raised to the power n (and where n is greater than 1), but this text box is too small to contain it
+
+## ---------------------------------------------------------------- wisdom
+[recruit.ability.wis.1]
+I don't always see what's coming
+I'm often surprised
+[recruit.ability.wis.2]
+I keep my eyes open
+I can see far if I squint
+[recruit.ability.wis.3]
+I've good sense
+I can notice the odd thing out right quick
+[recruit.ability.wis.4]
+I've a sharp eye and a cool head
+I've got the eyes of an eagle
+My parents had sharp eyes their whole life
+[recruit.ability.wis.5]
+I don't miss anything
+I've never been caught flat-footed
+[recruit.ability.wis.6]
+I can smell weather a day off
+I know the count of coins in your purse just by the jingle
+[recruit.ability.wis.7]
+I can use a spyglass blindfolded and still see land before any other
+I can see right through a playing card
+[recruit.ability.wis.8]
+I see storms before the sky's thought of them
+I can hear a gull thinking from three islands away
+I can see the far side of the moon
+I sometimes see the back of my own head in a looking glass
+I always know where Waldo is
+
+## ---------------------------------------------------------------- charisma
+[recruit.ability.cha.1]
+I seem to rub folks the wrong way
+I don't care much about what others think of me
+[recruit.ability.cha.2]
+I get along with most, as long as they're polite
+talking to others is a bit of a chore, to be honest
+[recruit.ability.cha.3]
+I'm easy to work with
+Folks find me right personable
+[recruit.ability.cha.4]
+crews listen to me
+I've always been a natural leader
+[recruit.ability.cha.5]
+I can talk a crew into anything
+I've a booming voice and a natural way with people
+[recruit.ability.cha.6]
+I could charm a gull off a fish cart
+I once talked a press-gang into rowing me home
+[recruit.ability.cha.7]
+I need only point my hand, and the crew will surge into action
+[recruit.ability.cha.8]
+I once talked a storm into going round us
+the sirens row out to hear me sing
+
+[recruit.refused]
+# A recruit turns the Captain down. reason: role_full (no room aboard for their role), not_waiting (they're not
+# waiting for hire here). {role_name}, {a_role}.
+(reason=role_full) You've {a_role} too many already, Captain.
+(reason=role_full) Your ship's got all the {role_name}s it can take.
+(reason=role_full, cha>=4) I'd love to, Captain, but you've no berth for {a_role}.
+(reason=not_waiting) I'm not looking for a ship here, Captain.

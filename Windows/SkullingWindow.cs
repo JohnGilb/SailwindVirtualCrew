@@ -1,116 +1,171 @@
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class SkullingWindow : MonoBehaviour, IWindowPosition
+    public sealed class SkullingWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(880, 340, 260, 260);
-        private static readonly int windowId = "VirtualCrewSkullingWindow".GetHashCode();
-
-        private WindowResizer _resizer;
-        private string lastMessage = "";
+        public override string WindowKey => "SkullingWindow";
+        protected override string Title => "Skulling";
+        protected override Rect DefaultRect => new Rect(880, 340, 260, 260);
+        // The oar pad's buttons are fixed-size: only the height (for the status lines) is worth changing.
+        protected override KitResize Resizable => KitResize.Vertical;
 
         private const float ButtonWidth = 76f;
         private const float ButtonHeight = 28f;
         private const float ButtonSpacing = 4f;
         private const float WideButtonWidth = (3f * ButtonWidth + ButtonSpacing) / 2f;
+        // Counting oars walks every ShipItemOar in the scene, so it runs on its own slower timer.
+        private const float OarScanSeconds = 2f;
 
-        public string WindowKey => "SkullingWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 880f, 340f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        private string lastMessage = "";
 
-        private void Update()
+        private KitLabel _state, _counts, _status, _message;
+        private KitPanel _messageBlock;
+        private int _oars;
+        private float _nextOarScan;
+
+        // Last values shown, so an unchanged status builds no strings.
+        private int _shownStateKind = int.MinValue;
+        private SkullingCommand _shownCommand;
+        private int _shownCrew = -1, _shownStations = -1, _shownOars = -1;
+        private string _shownStatusMessage;
+        private string _shownLastMessage;
+
+        // Fixed set of widgets; status lines and the message are shown or hidden, never rebuilt.
+        protected override int StructureVersion => 0;
+
+        protected override void Build(KitPanel body)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-        }
+            _shownStateKind = int.MinValue;
+            _shownCrew = _shownStations = _shownOars = -1;
+            _shownStatusMessage = null;
+            _shownLastMessage = null;
 
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
+            body.Space(4);
+            _state = body.Label("");
+            _counts = body.Label("");
+            _status = body.Label("");
+            body.Space(6);
 
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : 260f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Skulling");
-        }
+            var ahead = FixedRow(body);
+            Spacer(ahead, ButtonWidth + ButtonSpacing);
+            CommandButton(ahead, "Ahead", SkullingCommand.Ahead);
 
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
+            var middle = FixedRow(body);
+            CommandButton(middle, "Port", SkullingCommand.Port);
+            CommandButton(middle, "Stop", SkullingCommand.Stop);
+            CommandButton(middle, "Stbd", SkullingCommand.Starboard);
 
-            GUILayout.Space(4);
-            DrawStatus();
-            GUILayout.Space(6);
+            var aback = FixedRow(body);
+            Spacer(aback, ButtonWidth + ButtonSpacing);
+            CommandButton(aback, "Aback", SkullingCommand.Aback);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(ButtonWidth + ButtonSpacing);
-            DrawCommandButton("Ahead", SkullingCommand.Ahead);
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            DrawCommandButton("Port", SkullingCommand.Port);
-            DrawCommandButton("Stop", SkullingCommand.Stop);
-            DrawCommandButton("Stbd", SkullingCommand.Starboard);
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(ButtonWidth + ButtonSpacing);
-            DrawCommandButton("Aback", SkullingCommand.Aback);
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(8);
-            GUILayout.BeginHorizontal();
+            body.Space(8);
+            var turns = FixedRow(body);
             // Two buttons spanning the width of the three-button row above, so the longer labels fit.
-            DrawCommandButton("Turn Port", SkullingCommand.TurnPort, WideButtonWidth);
-            DrawCommandButton("Turn Stbd", SkullingCommand.TurnStarboard, WideButtonWidth);
-            GUILayout.EndHorizontal();
+            CommandButton(turns, "Turn Port", SkullingCommand.TurnPort, WideButtonWidth);
+            CommandButton(turns, "Turn Stbd", SkullingCommand.TurnStarboard, WideButtonWidth);
 
-            if (!string.IsNullOrEmpty(lastMessage))
+            _messageBlock = body.Column(0f);
+            _messageBlock.Space(6);
+            _message = _messageBlock.Label("");
+            _messageBlock.Visible = false;
+        }
+
+        protected override void Refresh()
+        {
+            float now = Time.unscaledTime;
+            if (now >= _nextOarScan)
             {
-                GUILayout.Space(6);
-                GUILayout.Label(lastMessage);
+                _nextOarScan = now + OarScanSeconds;
+                _oars = LocatorUtils.FindOarsOnCurrentVessel().Count;
             }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
-        }
-
-        private void DrawStatus()
-        {
-            var request = VirtualCrewManager.Instance.ActiveSkullingRequest;
-            int oars = LocatorUtils.FindOarsOnCurrentVessel().Count;
+            var request = VirtualCrewManager.Instance.ActiveSkullingTask;
             if (request == null)
             {
-                GUILayout.Label("Idle");
-                GUILayout.Label("Oars: " + oars);
-                return;
+                if (_shownStateKind != -1 || _shownOars != _oars)
+                {
+                    _shownStateKind = -1;
+                    _shownOars = _oars;
+                    _shownCrew = _shownStations = -1;
+                    _shownStatusMessage = null;
+                    _state.Set("Idle");
+                    _counts.Set("Oars: " + _oars);
+                    _status.Visible = false;
+                }
+            }
+            else
+            {
+                int stateKind = request.IsWaiting ? 0
+                    : request.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Positioning ? 1
+                    : request.IsForceBurstActive ? 2 : 3;
+                var command = request.Command;
+                if (stateKind != _shownStateKind || command != _shownCommand)
+                {
+                    _shownStateKind = stateKind;
+                    _shownCommand = command;
+                    string state = stateKind == 0 ? "Waiting" : stateKind == 1 ? "Moving" : stateKind == 2 ? "Rowing" : "Recovering";
+                    _state.Set(state + ": " + SkullingTask.GetCommandLabel(command));
+                }
+
+                int crew = request.AssignedCrewCount;
+                int stations = request.ActiveStationCount;
+                if (crew != _shownCrew || stations != _shownStations || _oars != _shownOars)
+                {
+                    _shownCrew = crew;
+                    _shownStations = stations;
+                    _shownOars = _oars;
+                    _counts.Set("Crew: " + crew + "  Stations: " + stations + "  Oars: " + _oars);
+                }
+
+                string statusMessage = request.StatusMessage;
+                if (!ReferenceEquals(statusMessage, _shownStatusMessage))
+                {
+                    _shownStatusMessage = statusMessage;
+                    bool show = !string.IsNullOrEmpty(statusMessage);
+                    _status.Visible = show;
+                    if (show)
+                        _status.Set(statusMessage);
+                }
             }
 
-            string state = request.IsWaiting
-                ? "Waiting"
-                : request.Status == WorkRequestStatus.Positioning
-                    ? "Moving"
-                    : request.IsForceBurstActive ? "Rowing" : "Recovering";
-
-            GUILayout.Label(state + ": " + SkullingRequest.GetCommandLabel(request.Command));
-            GUILayout.Label("Crew: " + request.AssignedCrewCount + "  Stations: " + request.ActiveStationCount + "  Oars: " + oars);
-            if (!string.IsNullOrEmpty(request.StatusMessage))
-                GUILayout.Label(request.StatusMessage);
+            if (!ReferenceEquals(lastMessage, _shownLastMessage))
+            {
+                _shownLastMessage = lastMessage;
+                bool show = !string.IsNullOrEmpty(lastMessage);
+                _messageBlock.Visible = show;
+                if (show)
+                    _message.Set(lastMessage);
+            }
         }
 
-        private void DrawCommandButton(string label, SkullingCommand command, float width = ButtonWidth)
+        private void CommandButton(KitPanel row, string label, SkullingCommand command, float width = ButtonWidth)
         {
-            if (GUILayout.Button(label, GUILayout.Width(width), GUILayout.Height(ButtonHeight)))
+            var button = row.Button(label, () =>
             {
                 string reason;
-                if (VirtualCrewManager.Instance.StartSkulling(command, out reason))
-                    lastMessage = reason;
-                else
-                    lastMessage = reason;
-            }
+                VirtualCrewManager.Instance.StartSkulling(command, out reason);
+                lastMessage = reason;
+            }, width);
+            button.Size(height: ButtonHeight);
+        }
+
+        private static KitPanel FixedRow(KitPanel body)
+        {
+            var row = body.Row(ButtonSpacing);
+            row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            return row;
+        }
+
+        private static void Spacer(KitPanel row, float width)
+        {
+            var rect = KitElement.NewRect("Spacer", row.Go.transform);
+            var layout = rect.gameObject.AddComponent<LayoutElement>();
+            layout.minWidth = layout.preferredWidth = width - ButtonSpacing;
+            layout.flexibleWidth = 0f;
         }
     }
 }

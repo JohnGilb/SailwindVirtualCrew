@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using SailwindVirtualCrew.Core;
+
+namespace SailwindVirtualCrew.Tests
+{
+    /// <summary>Single Island Depth Charts (docs/NavigatorMaps.md 12): the survey format and the pure rules.</summary>
+    [TestFixture]
+    public class DepthChartTests
+    {
+        /// <summary>A small island: a hill in the middle, a shelf, deep water beyond the seabed model, a little town.</summary>
+        private static IslandSurvey SampleSurvey()
+        {
+            int nx = 23, nz = 17;
+            var h = new float[nx * nz];
+            var rng = new Random(7);
+            for (int iz = 0; iz < nz; iz++)
+                for (int ix = 0; ix < nx; ix++)
+                {
+                    float dx = ix - 11, dz = iz - 8;
+                    float r = (float)Math.Sqrt(dx * dx + dz * dz);
+                    // Beyond the model at the corners (the per-row trim), with a few holes inside it too.
+                    bool known = r < 10.5f && !(ix == 4 && iz == 8) && !(ix == 12 && iz == 2);
+                    h[iz * nx + ix] = known ? 60f - r * 7.3f + (float)rng.NextDouble() * 0.37f : float.NaN;
+                }
+            var town = new byte[9 * 5];
+            for (int i = 0; i < town.Length; i++) town[i] = (byte)(i % 3);
+            return new IslandSurvey
+            {
+                Meta = new IslandSurveyMeta
+                {
+                    island = 26, name = "island 26 Lagoon Temple", region = "Region Medi", tides_mod = true,
+                    tide_magnitude = 3.2f, tide_offset = 0.4f, seabed_floor = -21.5f, cell = 5f,
+                    summit = new[] { 0f, 0f, 60.2f },
+                    poi = new Dictionary<string, float[]> { { "port_trader", new[] { 12.5f, -40f } }, { "tavern", new[] { 3f, 7.5f } } },
+                },
+                X0 = -55f, Z0 = -40f, Nx = nx, Nz = nz, Heights = h,
+                Town = town, TownW = 9, TownH = 5, TownX0 = -10f, TownZ1 = 12f, TownRes = 2f,
+            };
+        }
+
+        [Test]
+        public void SurveyRoundTripsWithinQuantization()
+        {
+            var s = SampleSurvey();
+            byte[] blob = IslandSurveyCodec.Encode(s);
+            Assert.That(blob.Take(4).ToArray(), Is.EqualTo(new[] { (byte)'S', (byte)'V', (byte)'C', (byte)'S' }));
+            Assert.That(blob[4], Is.EqualTo((byte)IslandSurveyCodec.Version));
+
+            var back = IslandSurveyCodec.FromBase64(Convert.ToBase64String(blob));
+            Assert.That((back.Nx, back.Nz, back.X0, back.Z0, back.Cell), Is.EqualTo((s.Nx, s.Nz, s.X0, s.Z0, s.Cell)));
+            for (int i = 0; i < s.Heights.Length; i++)
+            {
+                float a = s.Heights[i], b = back.Heights[i];
+                if (float.IsNaN(a)) { Assert.That(float.IsNaN(b), "cell " + i + " stays unknown"); continue; }
+                // 0.1 m steps up to 5 m (half a step either way), 1 m steps above.
+                Assert.That(b, Is.EqualTo(a).Within(a <= IslandSurveyCodec.QuantSplit ? 0.0501f : 0.501f), "cell " + i);
+            }
+            Assert.That(back.Town, Is.EqualTo(s.Town), "the town raster is exact");
+            Assert.That((back.TownW, back.TownH, back.TownX0, back.TownZ1, back.TownRes), Is.EqualTo((9, 5, -10f, 12f, 2f)));
+            var m = back.Meta;
+            Assert.That((m.island, m.name, m.region, m.tides_mod, m.tide_magnitude, m.tide_offset, m.seabed_floor),
+                Is.EqualTo((26, "island 26 Lagoon Temple", "Region Medi", true, 3.2f, 0.4f, -21.5f)));
+            Assert.That(m.summit, Is.EqualTo(new[] { 0f, 0f, 60.2f }));
+            Assert.That(back.TryPoi("port_trader", out float px, out float pz) && px == 12.5f && pz == -40f);
+            Assert.That(back.TryPoi("shipyard_npc", out _, out _), Is.False);
+
+            // Encoding what was decoded gives the same bytes: nothing drifts across saves.
+            Assert.That(IslandSurveyCodec.Encode(back), Is.EqualTo(blob));
+        }
+
+        [Test]
+        public void SurveyWithNoTownOrKnownCellsRoundTrips()
+        {
+            var s = new IslandSurvey { Nx = 3, Nz = 2, Heights = Enumerable.Repeat(float.NaN, 6).ToArray() };
+            var back = IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(s));
+            Assert.That(back.Heights.All(float.IsNaN));
+            Assert.That(back.TownW * back.TownH, Is.EqualTo(0));
+            Assert.That(back.Sample(0f, 0f), Is.EqualTo(back.Meta.seabed_floor), "unknown water is the floor");
+        }
+
+        [Test]
+        public void CorruptSurveysAreRefused()
+        {
+            var blob = IslandSurveyCodec.Encode(SampleSurvey());
+            Assert.Throws<FormatException>(() => IslandSurveyCodec.Decode(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }));
+            var newer = (byte[])blob.Clone();
+            newer[4] = 2;
+            Assert.Throws<FormatException>(() => IslandSurveyCodec.Decode(newer), "a newer version");
+            var damaged = (byte[])blob.Clone();
+            damaged[damaged.Length - 1] ^= 0xFF;
+            Assert.Throws<FormatException>(() => IslandSurveyCodec.Decode(damaged), "checksum");
+        }
+
+        [TestCase(-12.34f, -123)]
+        [TestCase(-0.25f, -2)] // half a step rounds to even, as numpy does
+        [TestCase(4.96f, 50)]
+        [TestCase(5f, 50)]
+        [TestCase(5.4f, 50)]
+        [TestCase(7.6f, 53)]
+        [TestCase(250.2f, 295)]
+        public void HeightsAreQuantizedFinerNearTheSea(float h, int q)
+        {
+            Assert.That(IslandSurveyCodec.Quantize(h), Is.EqualTo(q));
+            Assert.That(IslandSurveyCodec.Dequantize(q), Is.EqualTo(h).Within(h <= 5f ? 0.051f : 0.51f));
+        }
+
+        [Test]
+        public void SampleAndTownLookups()
+        {
+            var s = SampleSurvey();
+            float centre = s.Filled(11, 8);
+            Assert.That(s.Sample(s.X0 + 11 * 5f, s.Z0 + 8 * 5f), Is.EqualTo(centre).Within(1e-4f));
+            Assert.That(s.Sample(s.X0 + 11.5f * 5f, s.Z0 + 8 * 5f), Is.EqualTo((centre + s.Filled(12, 8)) / 2f).Within(1e-4f));
+            Assert.That(s.Sample(-10000f, 0f), Is.EqualTo(-21.5f), "off the grid: the floor");
+            // Row 0 is the north edge: (TownX0, TownZ1) is the top-left pixel.
+            Assert.That(s.TownAt(-9.9f, 11.9f), Is.EqualTo(s.Town[0]));
+            Assert.That(s.TownAt(-9.9f + 0.5f, 11.9f - 0.5f), Is.EqualTo(s.Town[1 * 9 + 1]));
+            Assert.That(s.TownAt(-20f, 0f), Is.EqualTo(0));
+        }
+
+        // ------------------------------------------------------------------ eligibility
+
+        [TestCase(false, false, false, false)]
+        [TestCase(true, false, false, true)]
+        [TestCase(false, true, false, true)]
+        [TestCase(false, false, true, true)]
+        public void IslandsListedWhenVisitedHereOrSurveyed(bool visited, bool here, bool surveyed, bool listed) =>
+            Assert.That(DepthChartRules.Listed(visited, here, surveyed), Is.EqualTo(listed));
+
+        [Test]
+        public void ChartingNeedsTheVesselThereOrAStoredSurvey()
+        {
+            // Visited long ago, no survey, lying elsewhere: listed but refused.
+            Assert.That(DepthChartRules.Refusal(mooredThere: false, hasSurvey: false), Is.EqualTo(DepthChartRefusal.NotMooredThere));
+            Assert.That(DepthChartRules.CanChart(false, false), Is.False);
+            // Moored there with no survey: the survey is taken first.
+            Assert.That(DepthChartRules.CanChart(true, false) && DepthChartRules.NeedsSurvey(true, false));
+            // A stored survey: charted from anywhere, never resampled (even moored there).
+            Assert.That(DepthChartRules.CanChart(false, true) && !DepthChartRules.NeedsSurvey(false, true));
+            Assert.That(DepthChartRules.NeedsSurvey(true, true), Is.False);
+        }
+
+        // ------------------------------------------------------------------ questions
+
+        private static readonly string[] AllQuestions =
+            { "paper", "kind", "island", "tide", "wind", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" };
+
+        [Test]
+        public void KindDecidesWhichQuestionsFollow()
+        {
+            var nav = new NavigatorMapSettings();
+            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(nav, q, tidesInstalled: true)),
+                Is.EqualTo(new[] { "paper", "kind", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" }),
+                "a navigation chart asks what it always did, after the kind");
+            var depth = new NavigatorMapSettings { kind = NavigatorMapKind.IslandDepth };
+            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: true)), Is.EqualTo(new[] { "paper", "kind", "island", "tide", "wind" }));
+            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: false)), Is.EqualTo(new[] { "paper", "kind", "island", "wind" }),
+                "no tide without Simple Tides");
+            Assert.That((depth.tide, depth.wind), Is.EqualTo((DepthChartTide.Low, DepthChartWind.Moderate)), "the defaults offered");
+            Assert.That(new NavigatorMapSettings().kind, Is.EqualTo(NavigatorMapKind.Navigation), "older maps are navigation charts");
+        }
+
+        // ------------------------------------------------------------------ tide, wind, shading
+
+        [Test]
+        public void TideDatumFollowsSimpleTides()
+        {
+            Assert.That(DepthChartRules.Datum(DepthChartTide.Low, true, 3f, 0.5f), Is.EqualTo(-2.5f));
+            Assert.That(DepthChartRules.Datum(DepthChartTide.Mid, true, 3f, 0.5f), Is.EqualTo(-1f));
+            Assert.That(DepthChartRules.Datum(DepthChartTide.High, true, 3f, 0.5f), Is.EqualTo(0.5f));
+            Assert.That(DepthChartRules.Datum(DepthChartTide.Low, false, 3f, 0.5f), Is.EqualTo(0f), "without the mod: the default sea");
+        }
+
+        [TestCase(DepthChartWind.Light, 0.35f, 0.6f)]
+        [TestCase(DepthChartWind.Moderate, 0.7f, 1.2f)]
+        [TestCase(DepthChartWind.Strong, 1.2f, 2.0f)]
+        [TestCase(DepthChartWind.Storm, 1.75f, 3.0f)]
+        public void WindTroughs(DepthChartWind wind, float typical, float worst)
+        {
+            DepthChartRules.Troughs(wind, out float t, out float w);
+            Assert.That((t, w), Is.EqualTo((typical, worst)));
+        }
+
+        [Test]
+        public void ShadingForADraft()
+        {
+            // Datum -1 (mid tide), draft 1.75, moderate wind: aground under 2.45 m, likely under 2.95 m.
+            Assert.That(DepthChartRules.Shade(-0.5f, -1f, 1.75f, DepthChartWind.Moderate, out _), Is.EqualTo(DepthChartShade.Land));
+            Assert.That(DepthChartRules.Shade(-3f, -1f, 1.75f, DepthChartWind.Moderate, out _), Is.EqualTo(DepthChartShade.Aground));
+            Assert.That(DepthChartRules.Shade(-3.7f, -1f, 1.75f, DepthChartWind.Moderate, out _), Is.EqualTo(DepthChartShade.LikelyAground));
+            Assert.That(DepthChartRules.Shade(-4.5f, -1f, 1.75f, DepthChartWind.Moderate, out int band), Is.EqualTo(DepthChartShade.Water));
+            Assert.That(band, Is.EqualTo(1), "3.5 m deep: the 2-4 m band");
+            DepthChartRules.Shade(-40f, -1f, 1.75f, DepthChartWind.Moderate, out band);
+            Assert.That(band, Is.EqualTo(DepthChartRules.DeepBand), "10 m and more");
+            Assert.That(DepthChartRules.Shade(-3.7f, -1f, 1.75f, DepthChartWind.Storm, out _), Is.EqualTo(DepthChartShade.Aground), "a storm's troughs");
+        }
+
+        [Test]
+        public void HullOutlineIsTheConvexHull()
+        {
+            var pts = new List<float[]>
+            {
+                new[] { -1f, -4f }, new[] { 1f, -4f }, new[] { 1.5f, 0f }, new[] { 0f, 5f }, new[] { -1.5f, 0f },
+                new[] { 0f, 0f }, new[] { 0.5f, 1f }, new[] { -1f, -4f },
+            };
+            var hull = DepthChartRules.ConvexHull(pts);
+            Assert.That(hull.Length, Is.EqualTo(10), "five corners; inner points and duplicates dropped");
+            double area = 0;
+            for (int i = 0; i < hull.Length / 2; i++)
+            {
+                int j = (i + 1) % (hull.Length / 2);
+                area += hull[2 * i] * hull[2 * j + 1] - hull[2 * j] * hull[2 * i + 1];
+            }
+            Assert.That(area, Is.GreaterThan(0), "counter-clockwise");
+        }
+
+        // ------------------------------------------------------------------ the map record
+
+        [Test]
+        public void DepthChartsCarryNoTrackAndAreNeverUpdated()
+        {
+            var map = new NavigatorMapSaveData
+            {
+                settings = new NavigatorMapSettings { kind = NavigatorMapKind.IslandDepth },
+                depth = new NavigatorDepthChartSaveData { islandKey = "scene:26", draft = 1.75f },
+            };
+            var track = new List<NavigatorShipLogEntrySaveData>
+            {
+                new NavigatorShipLogEntrySaveData { localDay = 1, latitudeSum = 0f, latitudeCount = 1, longitudeSum = 0f, longitudeCount = 1 },
+            };
+            var islands = new[] { new KnownIsland { Key = "scene:26", Latitude = 0f, Longitude = 0f } };
+            NavigatorMapRules.DrawFully(map, track, islands, 0);
+            Assert.That(map.fixes.Count + map.islands.Count + map.reckoning.Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.PendingAdditions(map, track, islands).Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.IsDepthChart(map) && !NavigatorMapRules.IsDepthChart(new NavigatorMapSaveData()));
+        }
+
+        [Test]
+        public void DepthChartsAndSurveysRoundTripInTheSave()
+        {
+            string survey = IslandSurveyCodec.ToBase64(SampleSurvey());
+            var data = new VirtualCrewSaveData
+            {
+                navigatorMaps = new List<NavigatorMapSaveData>
+                {
+                    new NavigatorMapSaveData
+                    {
+                        instanceId = 77,
+                        settings = new NavigatorMapSettings { kind = NavigatorMapKind.IslandDepth, tide = DepthChartTide.High, wind = DepthChartWind.Storm, paper = NavigatorMapPaper.Huge },
+                        depth = new NavigatorDepthChartSaveData { islandKey = "scene:26", islandName = "Lagoon Temple", vesselName = "BOAT dhow", draft = 1.75f, hullOutline = new[] { 0f, 5f, -1.5f, 0f, 1.5f, 0f }, frameX = 310f, frameZ = -42f, frameHeight = 240f },
+                    },
+                },
+                islandSurveys = new Dictionary<string, string> { { "scene:26", survey } },
+            };
+            string json = ModSaveIO.ToJson(data);
+            var back = ModSaveIO.FromJson(json);
+            Assert.That(ModSaveIO.ToJson(back), Is.EqualTo(json), "lossless");
+            var map = back.navigatorMaps.Single();
+            Assert.That((map.settings.kind, map.settings.tide, map.settings.wind, map.settings.paper),
+                Is.EqualTo((NavigatorMapKind.IslandDepth, DepthChartTide.High, DepthChartWind.Storm, NavigatorMapPaper.Huge)));
+            Assert.That((map.depth.islandKey, map.depth.islandName, map.depth.vesselName, map.depth.draft), Is.EqualTo(("scene:26", "Lagoon Temple", "BOAT dhow", 1.75f)));
+            Assert.That(map.depth.hullOutline, Is.EqualTo(new[] { 0f, 5f, -1.5f, 0f, 1.5f, 0f }));
+            Assert.That((map.depth.frameX, map.depth.frameZ, map.depth.frameHeight), Is.EqualTo((310f, -42f, 240f)), "the frame");
+            Assert.That(back.islandSurveys["scene:26"], Is.EqualTo(survey));
+            Assert.That(IslandSurveyCodec.FromBase64(back.islandSurveys["scene:26"]).Nx, Is.EqualTo(23));
+        }
+
+        [Test]
+        public void VesselLabel_ReadsTheGamesObjectNames()
+        {
+            Assert.That(DepthChartRules.VesselLabel("BOAT dhow large (30)"), Is.EqualTo("Large dhow"));
+            Assert.That(DepthChartRules.VesselLabel("BOAT junk medium (80)"), Is.EqualTo("Medium junk"));
+            Assert.That(DepthChartRules.VesselLabel("BOAT medi small (40)"), Is.EqualTo("Small medi"));
+            Assert.That(DepthChartRules.VesselLabel("cog"), Is.EqualTo("Cog"));
+            Assert.That(DepthChartRules.VesselLabel(null), Is.EqualTo("Our vessel"));
+        }
+
+        [Test]
+        public void OpenWater_RaisesSunkGroundTheSeaCantReach()
+        {
+            // 5 x 5: sea round the edge, a ring of land, a pit in the middle below the datum.
+            const float L = 3f, W = -4f;
+            var h = new[]
+            {
+                W, W, W, W, W,
+                W, L, L, L, W,
+                W, L, -2f, L, W,
+                W, L, L, L, W,
+                W, W, W, W, W,
+            };
+            var open = DepthChartRules.OpenWater(h, 5, 5, -1f);
+            Assert.That(open[12], Is.GreaterThan(-1f), "the pit is land");
+            Assert.That(open[0], Is.EqualTo(W), "the sea is untouched");
+            Assert.That(open[6], Is.EqualTo(L));
+            // Open the ring on one side: the pit is sea again.
+            h[11] = -3f;
+            open = DepthChartRules.OpenWater(h, 5, 5, -1f);
+            Assert.That(open[12], Is.EqualTo(-2f), "a channel lets the sea in");
+        }
+
+        [Test]
+        public void FitFrameHeight_ShowsTheWholeSurveyWithRoom()
+        {
+            // A tall survey is held by its height; a wide one by its width over the frame's aspect.
+            Assert.That(DepthChartRules.FitFrameHeight(1000f, 2000f, 1.2f), Is.EqualTo(2000f / DepthChartRules.FitRoom).Within(1e-3));
+            Assert.That(DepthChartRules.FitFrameHeight(3000f, 1000f, 1.2f), Is.EqualTo(2500f / DepthChartRules.FitRoom).Within(1e-2));
+        }
+
+        [Test]
+        public void ClampFrameHeight_KeepsBetweenAHarbourAndTheWholeIsland()
+        {
+            Assert.That(DepthChartRules.ClampFrameHeight(50f, 3000f), Is.EqualTo(DepthChartRules.MinFrameMetres));
+            Assert.That(DepthChartRules.ClampFrameHeight(5000f, 3000f), Is.EqualTo(3000f));
+            Assert.That(DepthChartRules.ClampFrameHeight(800f, 3000f), Is.EqualTo(800f));
+            // A survey smaller than the closest framing: the whole of it, no closer.
+            Assert.That(DepthChartRules.ClampFrameHeight(50f, 90f), Is.EqualTo(90f));
+            Assert.That(DepthChartRules.ClampFrameCentre(-900f, -500f, 700f), Is.EqualTo(-500f));
+            Assert.That(DepthChartRules.ClampFrameCentre(100f, -500f, 700f), Is.EqualTo(100f));
+        }
+    }
+}

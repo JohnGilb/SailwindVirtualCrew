@@ -1,0 +1,130 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace SailwindVirtualCrew.Harness.Scenarios
+{
+    /// <summary>
+    /// Man overboard (ManOverboardRescue): a deckhand throws the nearest line on the Captain's side, the loop floats
+    /// near the Captain, a line all out with the Captain out of reach stops the ship, and holding the loop gets the
+    /// Captain hauled in and over the rail.
+    /// </summary>
+    [Scenario("rescue.overboard", "at_sea_crewed", Tags = "rescue,tasks,chatter", Dirties = true)]
+    public sealed class ManOverboardScenario : Scenario
+    {
+        public override string Description => "The Captain falls in well away from land: a deckhand throws the nearest line on that side and the loop lands within reach; with the line all out and the Captain out of reach the crew are told to stop the ship (furl, anchor); the Captain takes hold of the loop, is hauled in, and jumps aboard; the line goes back to its cleat.";
+        public override float TimeoutSec => 300f;
+
+        private const string Rescue = "SailwindVirtualCrew.ManOverboardRescue.";
+
+        private static object R(string member) => H.Get(Rescue + member);
+        private static string State => R("State")?.ToString();
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            s.Step("set up");
+            TaskKit.Internal("ChatterSystem", "ResetGate");
+            yield return s.Cmd("crew", new { action = "wake", shift = "AdHoc" });
+            yield return s.Seconds(3f);
+            s.Note("distance to land", GameState.distanceToLand);
+            s.Note("active deckhands", TaskKit.Internal("ManOverboardRescue", "ActiveDeckhandCount"));
+            Transform world = TaskKit.Internal("CrewBoatContextResolver", "GetActiveWorldBoat") as Transform;
+            if (!s.Check(world != null, "a vessel to fall off"))
+                yield break;
+
+            // ------------------------------------------------------------ overboard
+            s.Step("Captain overboard");
+            long mark = s.TraceMark();
+            Vector3 beside = world.position + world.right * 14f;
+            foreach (var dir in new[] { world.right, -world.right, world.forward, -world.forward })
+            {
+                Vector3 p = world.position + dir * 14f;
+                bool overShip = Physics.Raycast(p + Vector3.up * 30f, Vector3.down, out var hit, 60f, ~0, QueryTriggerInteraction.Ignore)
+                    && hit.collider.transform.root == world.root;
+                if (!overShip) { beside = p; break; }
+            }
+            beside.y = world.position.y;
+            yield return s.Cmd("teleport", new { position = beside });
+            yield return s.WaitUntil(() => PlayerSwimming.swimming, 5f, "the Captain is swimming");
+            float overboardAt = Time.time;
+
+            yield return s.WaitUntil(() => State == "LineOut", 8f, "a rescue starts after the Captain has been in the water a few seconds");
+            s.Check(Time.time - overboardAt >= 2.5f, "not before about 3 s in the water");
+            s.Note("side", R("Side"));
+            s.Note("rope", (R("Rope") as Component)?.name);
+            yield return s.WaitUntil(() => (bool)R("LoopInWater"), 40f, "a deckhand throws the line");
+            yield return s.Screenshot("line_thrown");
+            yield return s.Seconds(1f);
+
+            var rope = R("Rope") as PickupableBoatMooringRope;
+            if (!s.Check(rope != null, "the rescue has a rope"))
+                yield break;
+            Vector3 player = (Vector3)TaskKit.Internal("ManOverboardRescue", "PlayerWorld");
+            float loopToPlayer = Flat(rope.transform.position - player);
+            s.Note("loop to Captain (m)", loopToPlayer);
+            s.Note("line length (m)", R("LineLength"));
+            s.Check(loopToPlayer <= 10f, "the loop lands within 10 m of the Captain");
+            s.Check(Spoke(s, mark, "bark.rescue.throw").Any(), "the thrower calls out");
+
+            // ------------------------------------------------------------ all out, out of reach
+            s.Step("line all out, Captain out of reach");
+            mark = s.TraceMark();
+            H.Set(Rescue + "LineLength", 60f);
+            Vector3 away = player + (player - world.position).normalized * 25f;
+            away.y = player.y;
+            yield return s.Cmd("teleport", new { position = away });
+            yield return s.WaitUntil(() => (bool)R("StopShipOrdered"), 6f, "the crew are told to stop the ship");
+            s.Check(Spoke(s, mark, "bark.rescue.stop_ship").Any(), "\"Stop the ship! Save the captain!\"");
+            var board = s.Mgr.Tasks;
+            var stopTasks = board.OfType<SailWorkTask>().Select(t => t.CommandName).ToList();
+            s.Note("stop-ship tasks", string.Join(", ", stopTasks));
+            s.Note("line handed off", R("LineHandedOff"));
+            yield return s.Seconds(5f);
+
+            // ------------------------------------------------------------ holding on
+            s.Step("Captain takes hold");
+            mark = s.TraceMark();
+            Vector3 loop = rope.transform.position;
+            yield return s.Cmd("teleport", new { position = loop + Vector3.up * 0.3f });
+            yield return s.Seconds(1f);
+            var pointer = Object.FindObjectsOfType<GoPointer>().FirstOrDefault(p => p.isActiveAndEnabled);
+            if (!s.Check(pointer != null, "a pointer to take hold with"))
+                yield break;
+            pointer.PickUpItem(rope);
+            yield return s.WaitUntil(() => (bool)R("Grabbed"), 3f, "holding the loop counts as holding on");
+            s.Note("line to haul (m)", R("LineLength"));
+            yield return s.Seconds(3f);
+            s.Check(rope.held != null, "the rope stays in hand (no 30 m auto-drop)");
+
+            // Let go and take hold again: left click drops it into the water, not back to its cleat.
+            pointer.GetHeldItem()?.OnDrop();
+            pointer.DropItem();
+            yield return s.Seconds(1f);
+            s.Check(!(bool)R("Grabbed") && State == "LineOut" && !rope.IsAtInitialPos(), "letting go leaves the loop in the water");
+            pointer.PickUpItem(rope);
+            yield return s.WaitUntil(() => (bool)R("Grabbed"), 3f, "taking hold again");
+
+            // ------------------------------------------------------------ hauled in
+            s.Step("hauled in and aboard");
+            float lineAtGrab = (float)R("LineLength");
+            yield return s.WaitUntil(() => State != "LineOut" || (float)R("LineLength") < lineAtGrab - 2f, 40f, "the deckhand hauls in");
+            yield return s.Screenshot("hauling");
+            yield return s.WaitUntil(() => State == "Idle", 150f, "the rescue ends");
+            s.Note("ended", R("LastEndReason"));
+            s.Check(Equals(R("LastEndReason"), "rescued"), "the Captain is rescued");
+            s.Check(GameState.currentBoat != null && !PlayerSwimming.swimming, "the Captain is aboard, out of the water");
+            s.Check(Spoke(s, mark, "react.player_rescued").Any(), "the crew welcome the Captain back on deck");
+            yield return s.Screenshot("aboard");
+            yield return s.WaitUntil(() => rope.IsAtInitialPos(), 5f, "the line is back at its cleat");
+        }
+
+        private static float Flat(Vector3 v) => new Vector3(v.x, 0f, v.z).magnitude;
+
+        private static IEnumerable<Dictionary<string, object>> Spoke(ScenarioContext s, long mark, string reason) =>
+            s.TraceSince(mark).Where(r => Equals(r["type"], "CrewSpoke") && Equals(Data(r)["Reason"], reason));
+
+        private static Dictionary<string, object> Data(Dictionary<string, object> r) =>
+            r.TryGetValue("data", out var d) ? d as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>();
+    }
+}

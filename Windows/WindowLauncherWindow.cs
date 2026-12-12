@@ -1,22 +1,29 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class WindowLauncherWindow : MonoBehaviour, IWindowPosition
+    /// <summary>
+    /// The "Virtual Crew" launcher: a grid of two-letter buttons that show and hide the other windows, and the
+    /// window-position lock. It is always shown while the mod's window layer is up (it has no close button), and its
+    /// Update drives the crew-window key that raises and lowers that layer.
+    /// </summary>
+    public sealed class WindowLauncherWindow : KitWindow
     {
         private const float ButtonSize = 42f;
         private const float ButtonGap = 4f;
-        private const int Columns = 4;
+        private const int DefaultColumns = 4;
         private const float LockButtonHeight = 24f;
-        private const float TooltipDelaySeconds = 0.25f;
-        private const float TooltipMaxWidth = 220f;
 
-        private static readonly int windowId = "VirtualCrewWindowLauncherWindow".GetHashCode();
+        private const string LockTooltip = "Lock window positions. Windows can still be shown, hidden, and resized.";
+        private const string UnlockTooltip = "Unlock window positions so Virtual Crew windows can be moved again.";
+        private const string ReportTooltip = "Save a zip of recent crew logs, the game's logs and this save to attach to a bug report.";
 
-        private readonly LauncherEntry[] entries =
+        private LauncherEntry[] entries =
         {
             new LauncherEntry("CrewWindow", "Deck Orders", "DO"),
             new LauncherEntry("SailGroupsWindow", "Sail Groups", "SG"),
@@ -31,143 +38,159 @@ namespace SailwindVirtualCrew
             new LauncherEntry("PilotingWindow", "Piloting", "PL"),
             new LauncherEntry("SkullingWindow", "Skulling", "SK"),
             new LauncherEntry("CrewRosterWindow", "Crew Roster", "CR"),
+            new LauncherEntry("ShipManagementWindow", "Ship Management", "SM"),
             new LauncherEntry("LookoutWindow", "Lookout", "LO"),
             new LauncherEntry("FavoriteActionsWindow", "Favorites", "FA"),
             new LauncherEntry("DiagnosticsWindow", "Diagnostics", "DG"),
             new LauncherEntry("DeveloperWindow", "Developer Tools", "DV"),
         };
 
-        private Rect windowRect = new Rect(20, 20, 210, 190);
-        private Vector2 _scroll;
-        private WindowResizer _resizer;
         private readonly Dictionary<string, Component> _componentCache = new Dictionary<string, Component>();
-        private GUIStyle _activeButtonStyle;
-        private GUIStyle _inactiveButtonStyle;
-        private GUIStyle _tooltipStyle;
-        private bool _stylesDarkMode;
-        private string _tooltipThisFrame = "";
-        private string _hoverTooltip = "";
-        private float _hoverTooltipStartTime;
+        private KitButton _lockButton;
+        private KitButton[] _buttons;
+        private int[] _shown;
+        private KitLabel _tooltip;
+        private string _hoverTooltip;
 
-        public string WindowKey => "WindowLauncherWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 20f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        public override string WindowKey => "WindowLauncherWindow";
+        protected override string Title => "Virtual Crew";
 
-        private void Update()
+        // How many icons a row holds; dragging the launcher's width changes it (a toolbar or a strip), and its height
+        // follows the rows.
+        private int _columns = DefaultColumns;
+
+        protected override KitResize Resizable => KitResize.Horizontal;
+        protected override float MinWidth => ButtonSize + ButtonGap + 28f;
+
+        // Width and height as the IMGUI launcher sized itself: four 42px columns, a lock button, the grid's rows.
+        protected override Rect DefaultRect
+        {
+            get
+            {
+                int rows = Mathf.CeilToInt(entries.Length / (float)_columns);
+                float width = Mathf.Max(210f, DefaultColumns * (ButtonSize + ButtonGap) + 28f);
+                float height = 48f + 2f * (LockButtonHeight + ButtonGap) + rows * (ButtonSize + ButtonGap) + 26f;
+                return new Rect(20, 20, width, height);
+            }
+        }
+
+        protected override void Awake()
+        {
+            showWindow = true;
+            // The Navigator Map window is off by default: navigator maps are items the navigator draws now
+            // (docs/NavigatorMaps.md). NavigatorMaps.ShowNavigatorMapWindow brings it back.
+            if (Plugin.ShowNavigatorMapWindow != null && !Plugin.ShowNavigatorMapWindow.Value)
+                entries = Array.FindAll(entries, e => e.WindowKey != "NavigatorMapWindow");
+            base.Awake();
+        }
+
+        protected override void OnResized()
+        {
+            int columns = Mathf.Clamp(Mathf.FloorToInt((BodyWidth + ButtonGap) / (ButtonSize + ButtonGap)), 1, Mathf.Max(1, entries.Length));
+            if (columns == _columns)
+                return;
+            _columns = columns;
+            RequestRebuild(); // the rebuild re-reads DefaultRect, so the height follows the rows
+        }
+
+        // The launcher cannot be closed (only the window layer hides it).
+        protected override bool Closable => false;
+
+        protected override void Update()
         {
             WindowLayoutUtility.TickCrewWindowKey();
+            // Always up with the window layer, as before (nothing else should hide it).
+            showWindow = true;
+            base.Update();
         }
 
-        private void OnGUI()
+        protected override void Build(KitPanel body)
         {
-            if (!WindowLayoutUtility.ModLayerVisible) return;
-            SailwindGuiStyle.Apply();
-
-            int rows = Mathf.CeilToInt(entries.Length / (float)Columns);
-            float defaultHeight = 48f + LockButtonHeight + ButtonGap + rows * (ButtonSize + ButtonGap) + 26f;
-            windowRect.width = Mathf.Max(windowRect.width, Columns * (ButtonSize + ButtonGap) + 28f);
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : defaultHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Virtual Crew", false);
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-
-            EnsureStyles();
-            _tooltipThisFrame = "";
-            GUILayout.Space(4);
-            DrawLockButton();
-            GUILayout.Space(ButtonGap);
-            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(WindowLayoutUtility.GetScrollableContentHeight(windowRect)));
-
-            for (int i = 0; i < entries.Length; i += Columns)
+            _lockButton = body.Button("Lock Windows", () =>
             {
-                GUILayout.BeginHorizontal();
-                for (int column = 0; column < Columns && i + column < entries.Length; column++)
-                    DrawLauncherButton(entries[i + column]);
-                GUILayout.EndHorizontal();
+                WindowLayoutUtility.SetWindowPositionsLocked(!WindowLayoutUtility.WindowPositionsLocked);
+                if (_hoverTooltip != null)
+                    ShowTooltip(LockButtonTooltip());
+            });
+            _lockButton.Size(height: LockButtonHeight);
+            AddHover(_lockButton, LockButtonTooltip);
+
+            var report = body.Button("Report Issue", () => ToggleEntry(new LauncherEntry("ReportIssueWindow", "Report Issue", "")));
+            report.Size(height: LockButtonHeight);
+            report.Set("Report Issue", "Report");
+            AddHover(report, () => ReportTooltip);
+
+            _buttons = new KitButton[entries.Length];
+            _shown = new int[entries.Length];
+            for (int i = 0; i < entries.Length; i += _columns)
+            {
+                var row = body.Row(ButtonGap);
+                // Fixed-size squares, left aligned (a short last row stays square).
+                row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                for (int column = 0; column < _columns && i + column < entries.Length; column++)
+                {
+                    int index = i + column;
+                    var entry = entries[index];
+                    var button = row.Button(entry.Icon, () => ToggleEntry(entry), ButtonSize);
+                    button.Size(height: ButtonSize, width: ButtonSize);
+                    button.Text.fontSize = 14;
+                    button.Text.fontStyle = FontStyle.Bold;
+                    button.Text.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    AddHover(button, () => entry.Title);
+                    _buttons[index] = button;
+                }
             }
 
-            GUILayout.EndScrollView();
-            UpdateAndDrawTooltip();
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            // The IMGUI launcher showed a hover tooltip by the pointer; here the hovered button's name shows below the grid.
+            _tooltip = body.Label("", KitTextStyle.Small);
         }
 
-        private void DrawLockButton()
+        protected override void Refresh()
         {
-            bool locked = WindowLayoutUtility.WindowPositionsLocked;
-            string label = locked ? "Unlock Windows" : "Lock Windows";
-            string tooltip = locked
-                ? "Unlock window positions so Virtual Crew windows can be moved again."
-                : "Lock window positions. Windows can still be shown, hidden, and resized.";
+            if (WindowLayoutUtility.WindowPositionsLocked)
+                _lockButton.Set("Unlock Windows", "Unlock");
+            else
+                _lockButton.Set("Lock Windows", "Lock");
 
-            if (GUILayout.Button(label, GUILayout.Height(LockButtonHeight)))
-                WindowLayoutUtility.SetWindowPositionsLocked(!locked);
-            TrackTooltip(tooltip);
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var component = GetWindowComponent(entries[i].WindowKey);
+                bool visible;
+                bool canToggle = TryGetVisible(component, out visible);
+                var button = _buttons[i];
+                button.Interactable = canToggle;
+                int shown = canToggle && visible ? 2 : 1;
+                if (_shown[i] != shown)
+                {
+                    _shown[i] = shown;
+                    button.TextColor = shown == 2 ? Color.cyan : (Color?)null;
+                }
+            }
         }
 
-        private void DrawLauncherButton(LauncherEntry entry)
+        private static string LockButtonTooltip() =>
+            WindowLayoutUtility.WindowPositionsLocked ? UnlockTooltip : LockTooltip;
+
+        private void ToggleEntry(LauncherEntry entry)
         {
             var component = GetWindowComponent(entry.WindowKey);
-            bool visible = false;
-            bool canToggle = component != null && WindowVisibilityUtility.TryGetVisible(component, out visible);
-            if (!canToggle)
-            {
-                GUI.enabled = false;
-                visible = false;
-            }
-
-            if (GUILayout.Button(entry.Icon, visible ? _activeButtonStyle : _inactiveButtonStyle, GUILayout.Width(ButtonSize), GUILayout.Height(ButtonSize)))
+            bool visible;
+            if (!TryGetVisible(component, out visible))
+                return;
+            if (component is KitWindow kit)
+                kit.SetVisible(!visible);
+            else
                 WindowVisibilityUtility.TrySetVisible(component, !visible);
-            TrackTooltip(entry.Title);
-
-            GUI.enabled = true;
         }
 
-        private void TrackTooltip(string tooltip)
+        private static bool TryGetVisible(Component component, out bool visible)
         {
-            if (Event.current.type != EventType.Repaint)
-                return;
-
-            Rect rect = GUILayoutUtility.GetLastRect();
-            if (rect.Contains(Event.current.mousePosition))
-                _tooltipThisFrame = tooltip ?? "";
-        }
-
-        private void UpdateAndDrawTooltip()
-        {
-            if (Event.current.type != EventType.Repaint)
-                return;
-
-            string tooltip = _tooltipThisFrame;
-            if (!string.Equals(tooltip, _hoverTooltip, StringComparison.Ordinal))
+            if (component is KitWindow kit)
             {
-                _hoverTooltip = tooltip;
-                _hoverTooltipStartTime = Time.realtimeSinceStartup;
+                visible = kit.IsVisible;
+                return true;
             }
-
-            if (string.IsNullOrEmpty(_hoverTooltip)
-                || Time.realtimeSinceStartup - _hoverTooltipStartTime < TooltipDelaySeconds)
-                return;
-
-            EnsureTooltipStyle();
-
-            var content = new GUIContent(_hoverTooltip);
-            float width = Mathf.Min(TooltipMaxWidth, Mathf.Max(80f, _tooltipStyle.CalcSize(content).x + 12f));
-            float height = _tooltipStyle.CalcHeight(content, width) + 8f;
-            Vector2 mouse = Event.current.mousePosition;
-            Rect rect = new Rect(mouse.x + 12f, mouse.y + 16f, width, height);
-
-            if (rect.xMax > windowRect.width - 4f)
-                rect.x = Mathf.Max(4f, windowRect.width - rect.width - 4f);
-            if (rect.yMax > windowRect.height - WindowResizer.HandleHeight - 4f)
-                rect.y = Mathf.Max(24f, mouse.y - rect.height - 8f);
-
-            GUI.Box(rect, content, _tooltipStyle);
+            return WindowVisibilityUtility.TryGetVisible(component, out visible);
         }
 
         private Component GetWindowComponent(string key)
@@ -176,48 +199,39 @@ namespace SailwindVirtualCrew
             if (_componentCache.TryGetValue(key, out component) && component != null)
                 return component;
 
-            component = GetComponents<IWindowPosition>()
-                .OfType<Component>()
-                .FirstOrDefault(c => string.Equals(((IWindowPosition)c).WindowKey, key, StringComparison.Ordinal));
+            component = null;
+            foreach (var candidate in GetComponents<IWindowPosition>())
+                if (string.Equals(candidate.WindowKey, key, StringComparison.Ordinal))
+                {
+                    component = candidate as Component;
+                    break;
+                }
             _componentCache[key] = component;
             return component;
         }
 
-        private void EnsureStyles()
+        private void AddHover(KitButton button, Func<string> text)
         {
-            if (_activeButtonStyle != null && !SailwindGuiStyle.HasThemeChanged(_stylesDarkMode))
-                return;
-
-            _stylesDarkMode = SailwindGuiStyle.IsDarkMode;
-            _inactiveButtonStyle = new GUIStyle(GUI.skin.button)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 14,
-                fontStyle = FontStyle.Bold,
-                wordWrap = false,
-                clipping = TextClipping.Clip
-            };
-            _activeButtonStyle = new GUIStyle(_inactiveButtonStyle)
-            {
-                normal = { textColor = Color.cyan },
-                hover = { textColor = Color.cyan },
-                active = { textColor = Color.cyan }
-            };
-            _tooltipStyle = null;
+            var hover = button.Go.AddComponent<TooltipHover>();
+            hover.Entered = () => ShowTooltip(text());
+            hover.Exited = () => ShowTooltip(null);
         }
 
-        private void EnsureTooltipStyle()
+        private void ShowTooltip(string text)
         {
-            if (_tooltipStyle != null && !SailwindGuiStyle.HasThemeChanged(_stylesDarkMode))
-                return;
+            _hoverTooltip = text;
+            if (_tooltip != null)
+                _tooltip.Set(_hoverTooltip);
+        }
 
-            _tooltipStyle = new GUIStyle(GUI.skin.box)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontSize = 12,
-                wordWrap = true,
-                padding = new RectOffset(6, 6, 4, 4)
-            };
+        private sealed class TooltipHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+        {
+            internal Action Entered;
+            internal Action Exited;
+            private bool _inside;
+            public void OnPointerEnter(PointerEventData e) { _inside = true; Entered?.Invoke(); }
+            public void OnPointerExit(PointerEventData e) { _inside = false; Exited?.Invoke(); }
+            private void OnDisable() { if (_inside) { _inside = false; Exited?.Invoke(); } }
         }
 
         private struct LauncherEntry

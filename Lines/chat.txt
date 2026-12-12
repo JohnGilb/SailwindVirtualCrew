@@ -1,0 +1,399 @@
+# Virtual Crew lines: idle crew talking among themselves, and a crewman answering the Captain's look. Format: see
+# the top of barks.txt.
+#
+# CONVERSATIONS. When two idle crewmen spend time together, the one who walked over may open with a line from a
+# [chat.<topic>] section (any topic whose lines fit them), and they take turns from [chat.<topic>.reply].
+# - A line id at the end of a line ("... #grey") names it. Reply lines with (answers=grey) answer that line; a reply
+#   can carry its own id for the next turn. The exchange ends at a line without an id, or when nothing answers it.
+# - The first answer can also be a reply line with no "answers" condition (a general "Aye."), so an opener with no
+#   id still gets a word back.
+# - {target} is the one being spoken to; target_role is their role. Other facts: time (morning, afternoon,
+#   evening, night), weather (fair, windy, calm, storm), wind, hours_at_sea, days_at_sea, port (when in one).
+# - At most 4 lines in all. Add a topic by adding a [chat.something] section; no code needed.
+#
+# LOOK. [look.status] is said when the Captain keeps looking at a crewman for 2 seconds (once a gaze, and not again
+# for that crewman within 90 seconds). status is the most pressing thing about them: exhausted, tired, working (on
+# a task) or idle. Also: fatigue (exhausted, tired, rested), job (helm, lookout, navigate, sails, mooring, cargo,
+# bail, lantern, oars, swab, steward, other, none) and {task} (the task's name, when working).
+
+## ---------------------------------------------------------------- the weather
+[chat.weather]
+@cooldown 6h
+(weather=fair) Fair sky, {target}. Can't last. #fair
+(weather=fair) A good day to be up and about. #fair
+(weather=windy) She's blowing up nicely, {target}. #windy
+(weather=windy) A solid breath of wind. We'll make good time today. #windy
+(weather=calm) Not a breath of wind. #calm
+(weather=calm) With this wind, I can't imagine we'll make much way. #calm
+(weather=storm) Think she'll hold together, {target}? #storm
+(weather=storm) Gods, how did we end up in this? #storm
+(time=morning) Red sky this morning, did you see? #red_sky
+
+[chat.weather.reply]
+@cooldown 2h
+@delay 1-2s
+(answers=fair) Hush. You'll curse it. #curse
+(answers=curse) Hah! The sea doesn't listen to the likes of me.
+(answers=fair) Enjoy it while it's here.
+(answers=windy) Good. We'll make some miles. #miles
+(answers=miles) Miles mean coins. I like coins.
+(answers=windy) Long as the rigging holds.
+(answers=calm) Whistle for it. #whistle
+(answers=whistle) Whistling brings storms, you fool!
+(answers=calm) Then we'll sit and rot a while.
+(answers=storm) She's held through worse. #worse
+(answers=worse) Name one time. #name_one
+(answers=name_one) ...I'll tell you when we're dry.
+(answers=storm) Ask me when it's over.
+(answers=red_sky) Sailor's warning. Keep a weather eye.
+(answers=red_sky) I saw. I'm choosing not to think about it.
+Aye.
+Mm.
+
+## ---------------------------------------------------------------- food
+[chat.food]
+@cooldown 6h
+What's for supper, {target}? #supper
+(hours_at_sea>=48) I'd give a week's share for fresh bread. #bread
+I've had better biscuit in a jail cell. #biscuit
+
+[chat.food.reply]
+@cooldown 2h
+@delay 1-2s
+(answers=supper) Same as yesterday. #same
+(answers=same) And the day before that.
+(answers=supper) Whatever the Captain bought, and not a crumb more.
+(answers=bread) Only a week's? I'd give two. #two_weeks
+(answers=two_weeks) Your share's not worth two weeks of anything.
+(answers=bread) Next port. Hold on till then.
+(answers=biscuit) You've been in a jail cell? #jail
+(answers=jail) Long story. Don't tell the Captain.
+(answers=biscuit) Dunk it in your grog. Softens it.
+Don't talk about food.
+Aye, my belly agrees.
+
+## ---------------------------------------------------------------- home and the shore
+[chat.home]
+@cooldown 6h
+Do you ever miss home, {target}? #miss
+(port) Going ashore in {port}? #ashore
+Where'd you grow up, {target}? #grow_up
+
+[chat.home.reply]
+@cooldown 2h
+@delay 1-2s
+(answers=miss) Every night. Then the sun comes up and I forget. #forget
+(answers=forget) That's the sea for you.
+(answers=miss) Home's wherever the hammock is.
+(answers=ashore) If the Captain lets us. #lets_us
+(answers=lets_us) Ask nicely. Or don't ask, and be back by dawn.
+(answers=ashore) Not with what I've got in my purse.
+(answers=grow_up) Fishing town. Smelled of it, too. #smelled
+(answers=smelled) Explains a lot.
+(answers=grow_up) Here and there. Mostly there.
+Hm. Maybe.
+
+## ---------------------------------------------------------------- the night watch
+[chat.night]
+@cooldown 6h
+(time=night) Look at the stars tonight, {target}. #stars
+(time=night) Can't sleep either? #no_sleep
+(time=evening) Another day gone. #day_gone
+
+[chat.night.reply]
+@cooldown 2h
+@delay 1-2s
+(answers=stars) The navigator says you can steer by them. #steer
+(answers=steer) The navigator says a lot of things.
+(answers=stars) Pretty. Doesn't warm you, though.
+(answers=no_sleep) Not with the snoring down there. #snoring
+(answers=snoring) That's not snoring, that's the hull.
+(answers=no_sleep) I'll sleep when I'm dead. Or when it's my watch.
+(answers=day_gone) And another coin earned. #coin
+(answers=coin) A very small coin.
+(answers=day_gone) They all blur together out here.
+Aye.
+
+## ---------------------------------------------------------------- the work
+[chat.work]
+@cooldown 6h
+(target_role=lookout) Seen anything out there, {target}? #seen
+(target_role=pilot) Steady hand on that wheel, {target}. #steady
+(target_role=navigator) Where are we, {target}, honestly? #where
+(target_role=deckhand) My hands are rope burn all over. #rope_burn
+
+[chat.work.reply]
+@cooldown 2h
+@delay 1-2s
+(answers=seen) Water. Lots of water. #water
+(answers=water) Keep looking. It's what we pay you for.
+(answers=seen) A gull. Maybe two.
+(answers=steady) Steadier than yours. #steadier
+(answers=steadier) Ha! Fair enough.
+(answers=steady) She steers herself in this.
+(answers=where) Roughly here. #roughly
+(answers=roughly) Very reassuring.
+(answers=where) Ask me after the noon sight.
+(answers=rope_burn) Wear gloves. #gloves
+(answers=gloves) Gloves are for officers.
+(answers=rope_burn) Mine too. Comes with the job.
+
+## ---------------------------------------------------------------- the Captain
+[chat.captain]
+@cooldown 12h
+What do you make of the Captain, {target}? #make_of
+(hours_at_sea>=72) Think the Captain knows where we're going? #knows
+
+[chat.captain.reply]
+@cooldown 4h
+@delay 1-2s
+(answers=make_of) Pays on time. That's all I ask. #pays
+(answers=pays) Fair point.
+(answers=make_of) Quiet. I like quiet.
+(answers=knows) Course they do. #course
+(answers=course) ...Right?
+(answers=knows) Keep your voice down.
+
+## ---------------------------------------------------------------- the Captain's look
+[look.status]
+@cooldown 0s
+(status=exhausted) I'm dead on my feet, Captain.
+(status=exhausted) Need rest, Captain. Can't keep my eyes open.
+(status=exhausted, cha<=2) Let me sleep or let me drown.
+(status=tired) Getting tired, Captain, but I'll manage.
+(status=tired) Could do with a hammock soon.
+(status=working, job=helm) Holding her steady, Captain.
+(status=working, job=lookout) Eyes on the horizon, Captain.
+(status=working, job=navigate) Working out where we are.
+(status=working, job=sails) Seeing to the sails.
+(status=working, job=mooring) Handling the lines.
+(status=working, job=cargo) Moving the cargo, Captain.
+(status=working, job=bail) Bailing, Captain. Don't ask.
+(status=working, job=lantern) Seeing to the lanterns.
+(status=working, job=oars) Pulling hard, Captain!
+(status=working, job=swab) Swabbing. Mind the wet.
+(status=working, job=steward) Seeing to your comfort, Captain.
+(status=working, job=other) Busy, Captain. {task}.
+(status=working, job=other) On it, Captain.
+(status=idle, refreshed, weight=2) Feeling fresh, Captain. That leave did us good.
+(status=idle) Captain?
+(status=idle) Need something, Captain?
+(status=idle) All quiet, Captain.
+(status=idle, weather=fair) Fine day for it, Captain.
+(status=idle, weather=storm) Say the word, Captain.
+(status=idle, time=night) Quiet night, Captain.
+(status=idle, cha>=4) At your service, Captain. Always.
+(status=idle, hours_at_sea>=72) Land soon, Captain?
+
+## ---------------------------------------------------------------- the Captain's look, on shore leave
+# A crewman on shore leave, looked at or right-clicked, when not tired: what they're doing ashore. Nothing fitting
+# falls back to [look.status]. (leave=...): going (aboard, about to go or crossing over), walking (between places),
+# shop (at a market stall), tavern (at the bar with a drink), seated (at a tavern table), wander (somewhere with a
+# view), resting (sat down there), returning (heading back aboard after All Hands Return).
+# At a stall: (open) whether it's trading now; {item} one of its goods and {price} what it asks, when known.
+[look.shore]
+@cooldown 0s
+(leave=going) Ready when you are, Captain.
+(leave=going) Just getting my land legs ready.
+(leave=going, cha>=4) First round's on me, Captain. Probably.
+(leave=walking) Just stretching my legs, Captain.
+(leave=walking) Off to see what this place has to offer.
+(leave=walking, wis>=4) Never been down this way before.
+(leave=walking, time=night) Looking for somewhere still open.
+(leave=shop, open) Just looking, Captain. Just looking.
+(leave=shop, open) What do you make of this {item|lot}, Captain?
+(leave=shop, open, weight=2) {price} for the {item}! Can you believe it, Captain?
+(leave=shop, open) Thinking about some {item}, if you'd ever pay me enough.
+(leave=shop, open, int>=4) We could sell {item} for twice that further on, Captain.
+(leave=shop, open, cha<=2) Don't tell the stallkeeper, but I'm not buying.
+(leave=shop, open, wis>=4) Fine work, this {item}.
+(leave=shop, open=false) They've shut up shop, Captain.
+(leave=shop, open=false) Nobody minding the stall. Could come back in the morning.
+(leave=tavern) Join us, Captain! There's room at the bar.
+(leave=tavern) Just the one, Captain. Honest.
+(leave=tavern, weight=2) Ah, Captain! Your health!
+(leave=tavern, cha>=4) Put the Captain's on my tab!
+(leave=tavern, cha<=2) Don't look at me like that. I've earned this.
+(leave=tavern, con>=4) Strong stuff. Not strong enough.
+(leave=seated) Pull up a chair, Captain.
+(leave=seated) Off my feet at last.
+(leave=seated, weight=2) Best seat in the house, Captain.
+(leave=seated, cha<=2) Find your own table, Captain.
+(leave=seated, time=night) Could sit here all night.
+(leave=wander) Look at that, Captain. Worth the trip.
+(leave=wander) Just taking it all in, Captain.
+(leave=wander) You can see our boat from here.
+(leave=wander, wis>=4) Quiet up here. Good for thinking.
+(leave=wander, time=night) Look at all those stars, Captain.
+(leave=wander, weather=storm) Glad we're not out in that.
+(leave=resting) Just resting my bones, Captain.
+(leave=resting) Don't mind me. I'll be here a while.
+(leave=resting, weight=2) Finest seat on the island.
+(leave=resting, con<=2) My legs still think we're at sea.
+(leave=returning) Coming, Captain, coming.
+(leave=returning) Back to it, then.
+(leave=returning, cha<=2) Couldn't have waited another hour?
+Grand to have land under my feet, Captain.
+Thank you for the leave, Captain.
+(cha<=2) Not calling us back already, are you?
+(refreshed) Feeling better already, Captain.
+
+## ---------------------------------------------------------------- the lookout's report
+# Looking at the lookout on watch: after 2 seconds (or a right-click) the most immediate thing in sight; still looked
+# at, an offer of the full report when there is more than one landmass; still looked at (or right-clicked: "yes"),
+# the full report, one landmass to a line.
+#   {island}     a landmass the lookout has identified and the Captain has visited   {bearing16} "north-northwest"
+#   {count}      how many other landmasses are in sight ("three")   {report} the report's lines, nearest first
+#   {bearings}   the unfamiliar landmasses' bearings in one ("west, southwest and north"); count: how many
+[look.lookout.named]
+@cooldown 0s
+{island} to the {bearing16}.
+{island}, Captain. Bearing {bearing16}.
+(cha<=2) {island}. {bearing16}.
+
+[look.lookout.unfamiliar]
+@cooldown 0s
+I see something unfamiliar, {bearing16}.
+Land to the {bearing16}, Captain. Never seen that coast before.
+
+[look.lookout.unsure]
+@cooldown 0s
+I think I see something, but I'm not sure yet.
+Something out there, Captain. Can't make it out yet.
+
+[look.lookout.none]
+@cooldown 0s
+No land in sight, Captain.
+Nothing but water, Captain.
+(cha<=2) Sea. Lots of it.
+
+[look.lookout.more]
+@cooldown 0s
+(count=1) There's one other landmass in sight; do you want a full report?
+(count>1) We've got {count} other landmasses in sight; do you want a full report?
+
+[look.lookout.report]
+@cooldown 0s
+{report}
+
+# One line of the full report each.
+[look.lookout.item.named]
+@cooldown 0s
+{island}: {bearing16}.
+
+[look.lookout.item.unfamiliar]
+# Every unfamiliar landmass in one row.
+@cooldown 0s
+(count=1) Unknown land to the {bearings}.
+(count>1) Unknown lands to the {bearings}.
+
+[look.lookout.item.unsure]
+@cooldown 0s
+Something, not sure yet: {bearing16}.
+
+## ---------------------------------------------------------------- the pilot's report
+# Looking at the pilot at the helm: after 2 seconds (or a right-click) the heading and point of sail; still looked at,
+# the wind; still looked at, once they've held one course for a game hour, the helm balance; still looked at, while
+# steering for a First Officer destination, what they're aiming for.
+#   {heading}      the ship's heading, 16 points ("north-northwest")
+#   point          irons, close, beam, broad or run (the apparent wind)     tack: starboard or port (the wind's side)
+#   wind_band      calm, light_air, light, gentle, moderate, fresh, strong, near_gale, gale or storm: under 1, 3, 6,
+#                  9, 13, 18, 24, 30, 36, and over (game wind runs ~4-24 near land, 10-40 offshore, ~50 in a storm)
+#   {wind_from}    where the wind blows from, 16 points (missing when calm)
+#   helm           weather, lee or balanced: the hour's average rudder (under 1.5 degrees either way is balanced;
+#                  weather is held to bear away, so she wants to round up)
+#   helm_strength  slight or strong (5 degrees and more)
+#   {destination}  the island steered for    {fo} the First Officer    {navigator} the navigator
+[look.pilot.heading]
+@cooldown 0s
+(point=close) We're bearing {heading}, running close.
+(point=close) Bearing {heading}, Captain, close-hauled on the {tack} tack.
+(point=beam) We're bearing {heading}, on a beam reach.
+(point=beam) Bearing {heading}, Captain. Wind's on the {tack} beam.
+(point=broad) We're bearing {heading}, on a broad reach.
+(point=broad) Bearing {heading}, Captain, broad reach on the {tack} tack.
+(point=run) We're bearing {heading}, on a run.
+(point=run) Bearing {heading}, Captain, running before the wind.
+(point=irons) We're bearing {heading}, but she's head to wind. In irons, near enough.
+(point=irons, cha<=2) {heading}. Into the wind. Not my idea.
+
+[look.pilot.wind]
+@cooldown 0s
+(wind_band=calm) Not a breath of wind, Captain. We're going nowhere.
+(wind_band=calm) Flat calm. The sails are just hanging there.
+(wind_band=light_air) Barely a breath, Captain. Light airs from the {wind_from|nowhere much}.
+(wind_band=light_air) Hardly enough wind to stir a feather.
+(wind_band=light) A light breeze from the {wind_from|wherever it pleases}, Captain.
+(wind_band=light) Light wind. She's ghosting along.
+(wind_band=gentle) A gentle breeze out of the {wind_from|open sea}. Pleasant sailing.
+(wind_band=gentle) Gentle breeze, Captain. She's moving nicely.
+(wind_band=moderate) A good moderate breeze from the {wind_from|sea}, Captain.
+(wind_band=moderate) Steady breeze. She likes this.
+(wind_band=fresh) A fresh breeze from the {wind_from|sea}. She's lively.
+(wind_band=fresh) Fresh wind, Captain. Whitecaps all round.
+(wind_band=strong) Strong wind from the {wind_from|sea}, Captain. Might want a reef in.
+(wind_band=strong) She's pressed hard. Strong wind and building.
+(wind_band=near_gale) Near a gale from the {wind_from|sea}, Captain! Hard work holding her.
+(wind_band=near_gale) Wind's howling, Captain. Near a gale.
+(wind_band=gale) A full gale, Captain! Shorten sail if you love her!
+(wind_band=gale) Gale from the {wind_from|sea}! I can barely hold her!
+(wind_band=storm) It's a storm, Captain! Everything we've got just to keep her head up!
+(wind_band=storm) Storm-force wind! Lash down everything!
+
+[look.pilot.helm]
+@cooldown 0s
+(helm=weather, helm_strength=strong) For the past hour, she's had a strong weather helm; should we adjust the balance?
+(helm=weather, helm_strength=strong) She's fighting me all the way, Captain. Wants to round up something fierce. Ease the mains, maybe?
+(helm=weather, helm_strength=strong, cha<=2) My arms are done. She keeps trying to head up. Fix the sails or find another pilot.
+(helm=weather, helm_strength=slight) A touch of weather helm this past hour, Captain. Just how I like her.
+(helm=weather, helm_strength=slight) She leans up into the wind a little. A bit of weather helm, nothing to fret over.
+(helm=lee, helm_strength=strong) She's had a strong lee helm all hour, Captain. Keeps falling off; should we trim her up forward?
+(helm=lee, helm_strength=strong) She won't hold her head up, Captain. Heavy lee helm. Something's out of balance.
+(helm=lee, helm_strength=slight) A slight lee helm this past hour. She wants to fall away a little.
+(helm=lee, helm_strength=slight) She drifts off the wind if I let her, Captain. Just a touch of lee helm.
+(helm=balanced) Ship holds course like a dream, sir. Just a feather touch needed on the helm.
+(helm=balanced) Balanced as a scale, Captain. She all but steers herself.
+(helm=balanced) Not a pull on the wheel all hour. She's trimmed just right.
+
+[look.pilot.dest]
+@cooldown 0s
+I'm aiming for {destination}; {fo|the First Officer} and {navigator|the navigator} are keeping me on track.
+Steering for {destination}, Captain. {fo|The First Officer} and {navigator|the navigator} are keeping me honest.
+(cha<=2) {destination}. {fo|The First Officer}'s orders. {navigator|The navigator}'s sums.
+
+## ---------------------------------------------------------------- shore leave (docs/ShoreLeave.md)
+# Started on purpose when two crew meet at a stall or at the tavern's bar; (ashore) keeps them out of chats at sea.
+[chat.shore_shop]
+(ashore) Would you look at the prices here, {target}. #prices
+(ashore) Seen anything worth the coin, {target}? #worth
+(ashore) My mother would love one of these. #mother
+
+[chat.shore_shop.reply]
+@delay 1-2s
+(answers=prices) Robbery. Pure robbery. #robbery
+(answers=robbery) Still cheaper than the last port.
+(answers=prices) Port prices. What did you expect?
+(answers=worth) Not on what the Captain pays us. #pay
+(answers=pay) Don't let the Captain hear you.
+(answers=worth) That knife's not bad.
+(answers=mother) Your mother would love anything that isn't you at sea.
+Aye.
+
+[chat.shore_tavern]
+(ashore) Your round, {target}. #round
+(ashore) To dry land! #toast
+(ashore) Best drink I've had in a month, {target}. #best
+(ashore) Don't tell the Captain how many I've had. #many
+
+[chat.shore_tavern.reply]
+@delay 1-2s
+(answers=round) Mine? I bought the last one! #last
+(answers=last) Did not!
+(answers=round) Fine, fine.
+(answers=toast) To dry land! #toast2
+(answers=toast2) May it never move under us.
+(answers=best) The only drink you've had in a month. #only
+(answers=only) That's what makes it the best.
+(answers=many) Captain'd be impressed, I reckon.
+(answers=many) I lost count after you did.
+Aye!

@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fast loop without the game (docs/ValidationTooling.md): NUnit tests for logic in the mod and the harness
+    that runs without Unity. Run with:  node tools/harness/vc-harness.mjs test   (builds the mod first)
+    or:  dotnet test Tests/SailwindVirtualCrew.Tests.csproj  (after the mod is built into .harness/stage/mod).
+
+    Restores only from the local NuGet cache (no network); the packages below are already there.
+    Unity and game assemblies are copied next to the tests so plain managed code (Mathf, Vector3, game enums)
+    works; anything that calls into the engine (Time, Debug.Log, GameObject) cannot run here.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>SailwindVirtualCrew.Tests</AssemblyName>
+    <RootNamespace>SailwindVirtualCrew.Tests</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <RestoreSources>$(UserProfile)\.nuget\packages</RestoreSources>
+    <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
+    <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
+    <ModDll Condition="'$(ModDll)' == ''">$(MSBuildThisFileDirectory)..\.harness\stage\mod\SailwindVirtualCrew.dll</ModDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Harness\SailwindVirtualCrew.Harness.csproj" />
+    <ProjectReference Include="..\SailwindVirtualCrew.Core\SailwindVirtualCrew.Core.csproj" />
+    <Reference Include="SailwindVirtualCrew"><HintPath>$(ModDll)</HintPath></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(ManagedDir)\UnityEngine.PhysicsModule.dll</HintPath></Reference>
+    <Reference Include="0Harmony"><HintPath>$(SailwindDir)\BepInEx\core\0Harmony.dll</HintPath></Reference>
+    <Reference Include="BepInEx"><HintPath>$(SailwindDir)\BepInEx\core\BepInEx.dll</HintPath></Reference>
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+</Project>

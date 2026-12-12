@@ -5,7 +5,7 @@ namespace SailwindVirtualCrew
 {
     internal static class CrewDebugObjects
     {
-        private const string Phase = "Phase01";
+        private const string Phase = "BoatContext";
         private const string Prefix = "VC_Debug_";
         private static readonly List<GameObject> Objects = new List<GameObject>();
         private static CrewDebugLocalMarker _localMarker;
@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew
             CreateMarker("WorldBoat", context.WorldBoat, Color.green, 0.55f);
             CreateMarker("WalkCol", context.WalkCol, Color.cyan, 0.45f);
 
-            CrewDebugLog.Ok(Phase, "Created context highlight markers for topBoat, worldBoat, and walkCol origins.");
+            CrewDebugLog.Debug(Phase, "Created context highlight markers for topBoat, worldBoat, and walkCol origins.");
         }
 
         internal static void Clear()
@@ -56,7 +56,7 @@ namespace SailwindVirtualCrew
                     Object.Destroy(transform.gameObject);
             }
 
-            CrewDebugLog.Ok(Phase, "Cleared debug objects.");
+            CrewDebugLog.Debug(Phase, "Cleared debug objects.");
         }
 
         internal static void Tick()
@@ -89,7 +89,7 @@ namespace SailwindVirtualCrew
 
             if (Refs.observerMirror == null)
             {
-                CrewDebugLog.Fail("Phase02", "Refs.observerMirror is null; cannot place marker at player.");
+                CrewDebugLog.Debug("DebugMarker", "Refs.observerMirror is null; cannot place marker at player.");
                 return;
             }
 
@@ -100,14 +100,14 @@ namespace SailwindVirtualCrew
             _localMarker = new CrewDebugLocalMarker(localPosition, localRotation);
             _localMarker.Update(mapper);
             _localMarker.LogPose(mapper);
-            CrewDebugLog.Ok("Phase02", "Spawned test marker at player.");
+            CrewDebugLog.Debug("DebugMarker", "Spawned test marker at player.");
         }
 
         internal static void MoveTestMarkerForwardLocal()
         {
             if (_localMarker == null)
             {
-                CrewDebugLog.Warn("Phase02", "No local marker exists; spawn one before moving it.");
+                CrewDebugLog.Debug("DebugMarker", "No local marker exists; spawn one before moving it.");
                 return;
             }
 
@@ -119,7 +119,7 @@ namespace SailwindVirtualCrew
         {
             if (_localMarker == null)
             {
-                CrewDebugLog.Warn("Phase02", "No local marker exists; spawn one before dumping pose.");
+                CrewDebugLog.Debug("DebugMarker", "No local marker exists; spawn one before dumping pose.");
                 return;
             }
 
@@ -138,7 +138,7 @@ namespace SailwindVirtualCrew
             {
                 _localMarker.Destroy();
                 _localMarker = null;
-                CrewDebugLog.Ok("Phase02", "Cleared local-space test marker.");
+                CrewDebugLog.Debug("DebugMarker", "Cleared local-space test marker.");
             }
         }
 
@@ -152,7 +152,7 @@ namespace SailwindVirtualCrew
 
             if (Refs.observerMirror == null)
             {
-                CrewDebugLog.Fail("Phase03", "Refs.observerMirror is null; cannot place crew visual near player.");
+                CrewDebugLog.Debug("CrewVisuals", "Refs.observerMirror is null; cannot place crew visual near player.");
                 return;
             }
 
@@ -174,7 +174,7 @@ namespace SailwindVirtualCrew
 
             _testCrew.Destroy();
             _testCrew = null;
-            CrewDebugLog.Ok("Phase03", "Despawned test crew visual.");
+            CrewDebugLog.Debug("CrewVisuals", "Despawned test crew visual.");
         }
 
         internal static void DumpTestCrewPose()
@@ -215,7 +215,7 @@ namespace SailwindVirtualCrew
 
             ProxyBoatBuilder.Destroy(_proxyBoat);
             _proxyBoat = null;
-            CrewDebugLog.Ok("Phase04", "Destroyed nav proxy.");
+            CrewDebugLog.Debug("NavProxy", "Destroyed nav proxy.");
         }
 
         internal static void DumpProxyBounds()
@@ -249,7 +249,7 @@ namespace SailwindVirtualCrew
 
             _navMeshProvider.Clear();
             _navMeshProvider = null;
-            CrewDebugLog.Ok("Phase05", "Cleared proxy NavMesh.");
+            CrewDebugLog.Debug("NavMeshBake", "Cleared proxy NavMesh.");
         }
 
         internal static void SampleNavMeshAtMarker()
@@ -281,7 +281,7 @@ namespace SailwindVirtualCrew
 
             if (!TryFindAgentStart(out var local, out var world))
             {
-                CrewDebugLog.Fail("Phase06", "Could not place logic agent on the proxy NavMesh.");
+                CrewDebugLog.Debug("NavAgent", "Could not place logic agent on the proxy NavMesh.");
                 return;
             }
 
@@ -302,7 +302,7 @@ namespace SailwindVirtualCrew
         {
             if (_logicAgent == null)
             {
-                CrewDebugLog.Warn("Phase06", "No logic agent exists.");
+                CrewDebugLog.Debug("NavAgent", "No logic agent exists.");
                 return;
             }
 
@@ -318,14 +318,14 @@ namespace SailwindVirtualCrew
 
             _logicAgent.Destroy();
             _logicAgent = null;
-            CrewDebugLog.Ok("Phase06", "Destroyed logic agent.");
+            CrewDebugLog.Debug("NavAgent", "Destroyed logic agent.");
         }
 
         private static void MoveLogicAgentToBoundsEnd(float direction, string label)
         {
             if (_logicAgent == null || !_logicAgent.IsValid)
             {
-                CrewDebugLog.Warn("Phase06", "No logic agent exists; spawn one first.");
+                CrewDebugLog.Debug("NavAgent", "No logic agent exists; spawn one first.");
                 return;
             }
 
@@ -337,12 +337,12 @@ namespace SailwindVirtualCrew
             destinationLocal.y = localDeckSearchY(destinationLocal.y);
             if (!_navMeshProvider.TryGetWorldOnNavMesh(destinationLocal, GetNavMeshSearchDistance(), out var destinationWorld))
             {
-                CrewDebugLog.Fail("Phase06", "Could not sample " + label + " destination onto the proxy NavMesh.");
+                CrewDebugLog.Debug("NavAgent", "Could not sample " + label + " destination onto the proxy NavMesh.");
                 return;
             }
 
             Vector3 sampledDestinationLocal = _navMeshProvider.WorldToProxyLocal(destinationWorld);
-            CrewDebugLog.Ok("Phase06",
+            CrewDebugLog.Debug("NavAgent",
                 "Moving logic agent to " + label
                 + " sampledLocal=" + Format(sampledDestinationLocal));
             _logicAgent.SetDestination(destinationWorld, sampledDestinationLocal);
@@ -352,7 +352,7 @@ namespace SailwindVirtualCrew
         {
             if (_logicAgent == null || !_logicAgent.IsValid)
             {
-                CrewDebugLog.Warn("Phase07", "No logic agent exists; spawn one before syncing a visual.");
+                CrewDebugLog.Debug("PoseSync", "No logic agent exists; spawn one before syncing a visual.");
                 return;
             }
 
@@ -366,7 +366,7 @@ namespace SailwindVirtualCrew
             _poseSync = new ProxyToBoatPoseSync(_testCrew, _logicAgent, context);
             _poseSync.SetPaused(false);
             _poseSync.Tick();
-            CrewDebugLog.Ok("Phase07", "Started visual sync from proxy agent.");
+            CrewDebugLog.Debug("PoseSync", "Started visual sync from proxy agent.");
         }
 
         internal static void MoveSyncedAgentToBow()
@@ -387,7 +387,7 @@ namespace SailwindVirtualCrew
         {
             if (_poseSync == null)
             {
-                CrewDebugLog.Warn("Phase07", "Visual sync is not active.");
+                CrewDebugLog.Debug("PoseSync", "Visual sync is not active.");
                 return;
             }
 
@@ -398,7 +398,7 @@ namespace SailwindVirtualCrew
         {
             if (_poseSync == null)
             {
-                CrewDebugLog.Warn("Phase07", "Visual sync is not active.");
+                CrewDebugLog.Debug("PoseSync", "Visual sync is not active.");
                 return;
             }
 
@@ -426,15 +426,15 @@ namespace SailwindVirtualCrew
         {
             if (_stations == null || _stations.Count == 0)
             {
-                CrewDebugLog.Warn("Phase08", "No stations scanned.");
+                CrewDebugLog.Debug("Stations", "No stations scanned.");
                 return;
             }
 
-            CrewDebugLog.Ok("Phase08", "Station count=" + _stations.Count + ", selectedIndex=" + _selectedStationIndex);
+            CrewDebugLog.Debug("Stations", "Station count=" + _stations.Count + ", selectedIndex=" + _selectedStationIndex);
             for (int i = 0; i < _stations.Count; i++)
             {
                 var station = _stations[i];
-                CrewDebugLog.Ok("Phase08",
+                CrewDebugLog.Debug("Stations",
                     "station[" + i + "] id='" + station.Id
                     + "' type='" + station.TypeName
                     + "' projected=" + station.Projected
@@ -447,20 +447,20 @@ namespace SailwindVirtualCrew
         {
             if (_stations == null || _stations.Count == 0)
             {
-                CrewDebugLog.Warn("Phase08", "No stations scanned.");
+                CrewDebugLog.Debug("Stations", "No stations scanned.");
                 return;
             }
 
             _selectedStationIndex = (_selectedStationIndex + 1) % _stations.Count;
             var station = _stations[_selectedStationIndex];
-            CrewDebugLog.Ok("Phase08", "Selected station index=" + _selectedStationIndex + " id='" + station.Id + "'");
+            CrewDebugLog.Debug("Stations", "Selected station index=" + _selectedStationIndex + " id='" + station.Id + "'");
         }
 
         internal static void ShowStationMarkers()
         {
             if (_stations == null || _stations.Count == 0)
             {
-                CrewDebugLog.Warn("Phase08", "No stations scanned.");
+                CrewDebugLog.Debug("Stations", "No stations scanned.");
                 return;
             }
 
@@ -513,14 +513,14 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            CrewDebugLog.Ok("Phase08", "Created station markers count=" + created);
+            CrewDebugLog.Debug("Stations", "Created station markers count=" + created);
         }
 
         internal static void MoveAgentToSelectedStation()
         {
             if (_stations == null || _stations.Count == 0)
             {
-                CrewDebugLog.Warn("Phase08", "No stations scanned.");
+                CrewDebugLog.Debug("Stations", "No stations scanned.");
                 return;
             }
 
@@ -533,7 +533,7 @@ namespace SailwindVirtualCrew
             var station = _stations[_selectedStationIndex];
             if (!station.Projected)
             {
-                CrewDebugLog.Warn("Phase08", "Selected station is not projected: " + station.Id);
+                CrewDebugLog.Debug("Stations", "Selected station is not projected: " + station.Id);
                 return;
             }
 
@@ -541,7 +541,7 @@ namespace SailwindVirtualCrew
                 SyncVisualFromProxy();
 
             Vector3 destinationWorld = _navMeshProvider.Proxy.Root.transform.TransformPoint(station.ProjectedLocalStand);
-            CrewDebugLog.Ok("Phase08", "Moving agent to selected station='" + station.Id + "'");
+            CrewDebugLog.Debug("Stations", "Moving agent to selected station='" + station.Id + "'");
             _logicAgent.SetDestination(destinationWorld, station.ProjectedLocalStand);
         }
 
@@ -549,7 +549,7 @@ namespace SailwindVirtualCrew
         {
             if (_stations == null || _stations.Count == 0)
             {
-                CrewDebugLog.Warn("Phase09", "No stations scanned.");
+                CrewDebugLog.Debug("StationTask", "No stations scanned.");
                 return;
             }
 
@@ -565,7 +565,7 @@ namespace SailwindVirtualCrew
             var station = _stations[_selectedStationIndex];
             if (!station.Projected)
             {
-                CrewDebugLog.Warn("Phase09", "Selected station is not projected: " + station.Id);
+                CrewDebugLog.Debug("StationTask", "Selected station is not projected: " + station.Id);
                 return;
             }
 
@@ -589,7 +589,7 @@ namespace SailwindVirtualCrew
         {
             if (_stationTask == null)
             {
-                CrewDebugLog.Ok("Phase09", "Task state=None reservedStation='none'");
+                CrewDebugLog.Debug("StationTask", "Task state=None reservedStation='none'");
                 return;
             }
 
@@ -600,7 +600,7 @@ namespace SailwindVirtualCrew
         {
             if (_navMeshProvider == null || !_navMeshProvider.IsBaked)
             {
-                CrewDebugLog.Warn("Phase05", "Proxy NavMesh is not baked; click Bake Proxy NavMesh first.");
+                CrewDebugLog.Debug("NavMeshBake", "Proxy NavMesh is not baked; click Bake Proxy NavMesh first.");
                 return false;
             }
 

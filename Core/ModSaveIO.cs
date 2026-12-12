@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Json;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Builds the mod's save data from live state and restores live state from it. Used by the game's save and
+    /// load (SaveLoadPatches) and by hot reload, which hands one generation's state to the next in memory.
+    ///
+    /// The save is JSON (architecture step 8): a versioned envelope around <see cref="VirtualCrewSaveData"/>, written
+    /// with the core's <see cref="JsonData"/> and stored by ModSaveBackups as a string. Since version 2 (step 6) the
+    /// data is in one section per service (<see cref="SectionLayout"/>); version 1 held the members flat. Saves from
+    /// before step 8 hold the BinaryFormatter object itself. All of them still load, and the next save writes the
+    /// current version. Sections this build does not know are kept and written back.
+    /// </summary>
+    internal static class ModSaveIO
+    {
+        internal const string SaveFormat = "SailwindVirtualCrew";
+        /// <summary>Raise when a change needs converting old saves; <see cref="FromJson"/> is where that goes.</summary>
+        internal const int SaveVersion = 2;
+
+        /// <summary>Each service's section of the save and the members it holds (version 2).</summary>
+        internal static readonly Dictionary<string, string[]> SectionLayout = new Dictionary<string, string[]>
+        {
+            { "settings", new[]
+                {
+                    "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
+                    "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
+                    "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
+                    "stewardSoupEnabled", "stewardHailMask",
+                    "supercargoLoadDirection",
+                    "pilotWindResponsePoints",
+                    "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
+                    "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
+                    "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
+                    "maintenanceLanternLightHour", "maintenanceLanternExtinguishHour",
+                    "maintenanceCaulkEnabled", "maintenanceCaulkStartDamagePercent",
+                }
+            },
+            { "roster", new[] { "shipCrew", "panicRemainingSeconds" } },
+            { "ports", new[] { "portCrewPools", "lastPortCrewRefreshDay" } },
+            { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords" } },
+            { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
+            { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
+            { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys" } },
+            { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay" } },
+            { "vessels", new[] { "vessels" } },
+            { "piloting", new[] { "piloting" } },
+            { "windows", new[] { "windowPositions", "windowVisibility" } },
+            { "mooring", new[] { "tendedMooringLines" } },
+            { "shoreLeave", new[] { "shoreLeave" } },
+        };
+
+        public sealed class SaveEnvelope
+        {
+            public string format;
+            public int version;
+            /// <summary>Version 2: sections by name; version 1: the save's members, flat.</summary>
+            public object data;
+        }
+
+        // Sections a newer version or another mod wrote, kept from the last load so the next save writes them back.
+        private static Dictionary<string, object> _unknownSections;
+
+        internal static string ToJson(VirtualCrewSaveData data)
+        {
+            var sections = SaveSections.Split(SaveSections.ToTree(data), SectionLayout, _unknownSections);
+            return JsonData.Serialize(new SaveEnvelope { format = SaveFormat, version = SaveVersion, data = sections });
+        }
+
+        internal static VirtualCrewSaveData FromJson(string json)
+        {
+            var envelope = JsonData.Deserialize<SaveEnvelope>(json);
+            if (envelope == null || envelope.format != SaveFormat)
+                throw new FormatException("not a Virtual Crew save");
+            if (envelope.version > SaveVersion)
+                CrewDebugLog.Warn("Save", "Save version " + envelope.version + " is newer than this mod (" + SaveVersion + "); loading what it understands.");
+            if (!(envelope.data is Dictionary<string, object> tree))
+                return null;
+
+            var flat = tree;
+            _unknownSections = null;
+            if (envelope.version >= 2)
+            {
+                flat = SaveSections.Merge(tree, SectionLayout, out var unknown);
+                _unknownSections = unknown.Count > 0 ? unknown : null;
+            }
+            return (VirtualCrewSaveData)JsonData.FromTree(flat, typeof(VirtualCrewSaveData));
+        }
+
+        /// <summary>
+        /// What ModSaveBackups handed back: a JSON string (since step 8) or a pre-step-8 BinaryFormatter object.
+        /// Null when it is neither.
+        /// </summary>
+        internal static VirtualCrewSaveData FromStored(object stored, out string kind)
+        {
+            switch (stored)
+            {
+                case string json:
+                    kind = "json";
+                    return FromJson(json);
+                case VirtualCrewSaveData legacy:
+                    kind = "legacy binary";
+                    return legacy;
+                default:
+                    kind = stored?.GetType().FullName ?? "nothing";
+                    return null;
+            }
+        }
+
+        private static Dictionary<string, float[]> _loadedWindowPositions;
+        private static Dictionary<string, bool> _loadedWindowVisibility;
+
+        internal static VirtualCrewSaveData Capture()
+        {
+            var runtime = CrewRuntime.Current;
+            var mgr = VirtualCrewManager.Instance;
+
+            // Sync the current vessel's user-created groups into AllVesselsData before serialising.
+            mgr.StoreCurrentSailGroups();
+
+            CargoAreaPainter.WriteToSaveData(mgr.AllVesselsData);
+
+            var windowPositions = new Dictionary<string, float[]>();
+            foreach (var w in runtime.WindowPositions)
+                windowPositions[w.WindowKey] = w.GetPosition();
+            var windowVisibility = new Dictionary<string, bool>();
+            foreach (var w in runtime.WindowPositions)
+                if (w is UnityEngine.Component component && WindowVisibilityUtility.TryGetVisible(component, out var visible))
+                    windowVisibility[w.WindowKey] = visible;
+
+            var data = new VirtualCrewSaveData
+            {
+                firstOfficerSettingsVersion = 1,
+                firstOfficerAutoTrimEnabled = mgr.FirstOfficerAutoTrimEnabled,
+                firstOfficerStandingOrdersEnabled = mgr.FirstOfficerStandingOrdersEnabled,
+                firstOfficerDestinationWindPoints = mgr.FirstOfficerDestinationWindPoints,
+                firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
+                firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
+                stewardSettingsVersion = StewardSettings.CurrentVersion,
+                stewardSoupEnabled = mgr.Settings.Steward.PreferSoup,
+                stewardHailMask = mgr.Settings.Steward.HailMask,
+                supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
+                pilotWindResponsePoints = mgr.PilotWindResponsePoints,
+                stewardThirstLimitPercent = mgr.StewardThirstLimitPercent,
+                stewardHungerLimitPercent = mgr.StewardHungerLimitPercent,
+                stewardTuckInEnabled = mgr.StewardTuckInEnabled,
+                maintenanceSettingsVersion = MaintenanceSettings.CurrentVersion,
+                maintenanceBailOneDeckhandThresholdPercent = mgr.MaintenanceBailOneDeckhandThresholdPercent,
+                maintenanceBailTwoDeckhandsThresholdPercent = mgr.MaintenanceBailTwoDeckhandsThresholdPercent,
+                maintenanceBailAllDeckhandsThresholdPercent = mgr.MaintenanceBailAllDeckhandsThresholdPercent,
+                maintenanceLanternAutoEnabled = mgr.MaintenanceLanternAutoEnabled,
+                maintenanceLanternRefillEnabled = mgr.MaintenanceLanternRefillEnabled,
+                maintenanceLanternLightHour = mgr.MaintenanceLanternLightHour,
+                maintenanceLanternExtinguishHour = mgr.MaintenanceLanternExtinguishHour,
+                maintenanceCaulkEnabled = mgr.MaintenanceCaulkEnabled,
+                maintenanceCaulkStartDamagePercent = mgr.MaintenanceCaulkStartDamagePercent,
+                vessels      = new Dictionary<string, VesselSaveData>(mgr.AllVesselsData),
+                shipCrew     = mgr.Roster.All.Select(c => c.ToSaveData()).ToList(),
+                portCrewPools = mgr.PortCrewPools.ToDictionary(
+                    kv => kv.Key,
+                    kv => kv.Value.Select(c => c.ToSaveData()).ToList()),
+                // Without windows (-vcNoWindows) keep what was loaded rather than saving an empty layout.
+                windowPositions = runtime.HasWindows ? windowPositions : _loadedWindowPositions,
+                windowVisibility = runtime.HasWindows ? windowVisibility : _loadedWindowVisibility,
+                // Older builds read only totalSalaryPay, which was always Al'Ankh Lions.
+                totalSalaryPay = mgr.TotalSalaryPayByCurrency[0],
+                totalSalaryPayByCurrency = mgr.TotalSalaryPayByCurrency.ToArray(),
+                totalSharePayByCurrency = mgr.TotalSharePayByCurrency != null
+                    ? mgr.TotalSharePayByCurrency.ToArray()
+                    : new int[4],
+                cargoPayRecords = mgr.GetCargoPayRecordsSnapshot(),
+                lastPortCrewRefreshDay = mgr.LastPortCrewRefreshDay,
+                lookoutCertainties = mgr.GetLookoutCertaintySnapshot(),
+                lookoutIdentifiedNames = mgr.GetLookoutIdentifiedNamesSnapshot(),
+                lookoutIgnoredUntil = mgr.GetLookoutIgnoredUntilSnapshot(),
+                visitedPorts = mgr.GetVisitedPortsSnapshot(),
+                landedIslands = mgr.NavigatorLog.LandedIslandsSnapshot(),
+                givenIslandNames = mgr.NavigatorLog.GivenNamesSnapshot(),
+                quartermasterWaterRefillNextAllowedDay = mgr.GetQuartermasterWaterRefillSnapshot(),
+                navigatorToolScan = runtime.NavigatorTools.GetSaveData(),
+                navigatorIslandMap = mgr.GetNavigatorIslandMapSnapshot(),
+                piloting = runtime.Autopilot.GetPilotingSaveData(),
+                panicRemainingSeconds = mgr.PanicRemainingSeconds,
+                tendedMooringLines = MooringLineTender.Capture(),
+                shoreLeave = ShoreLeave.CaptureSave(),
+                navigatorBoardLedger = ScrambledSeasCharting.Ledger.Snapshot(),
+            };
+            runtime.NavigatorMaps.Capture(data);
+            return data;
+        }
+
+        internal static void Restore(VirtualCrewSaveData data)
+        {
+            var runtime = CrewRuntime.Current;
+            if (data.vessels != null)
+                VirtualCrewManager.Instance.AllVesselsData = data.vessels;
+            VirtualCrewManager.Instance.RestoreShipCrew(data.shipCrew);
+            VirtualCrewManager.Instance.RestorePanic(data.panicRemainingSeconds);
+            VirtualCrewManager.Instance.RestorePortPools(data.portCrewPools);
+            VirtualCrewManager.Instance.RestorePortCrewRefreshDay(data.lastPortCrewRefreshDay);
+            VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords);
+            VirtualCrewManager.Instance.RestoreFirstOfficerSettings(
+                data.firstOfficerSettingsVersion,
+                data.firstOfficerAutoTrimEnabled,
+                data.firstOfficerStandingOrdersEnabled,
+                data.firstOfficerDestinationWindPoints,
+                data.firstOfficerDestinationWear);
+            VirtualCrewManager.Instance.RestoreFirstOfficerMaxHeel(data.firstOfficerMaxHeelDegrees);
+            VirtualCrewManager.Instance.RestoreStewardSettings(data.stewardSettingsVersion, data.stewardThirstLimitPercent, data.stewardHungerLimitPercent,
+                data.stewardTuckInEnabled);
+            VirtualCrewManager.Instance.Settings.Steward.RestorePolicies(data.stewardSettingsVersion, data.stewardSoupEnabled,
+                data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
+            VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
+            VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
+            VirtualCrewManager.Instance.RestoreMaintenanceSettings(
+                data.maintenanceSettingsVersion,
+                data.maintenanceBailOneDeckhandThresholdPercent,
+                data.maintenanceBailTwoDeckhandsThresholdPercent,
+                data.maintenanceBailAllDeckhandsThresholdPercent,
+                data.maintenanceLanternAutoEnabled,
+                data.maintenanceLanternRefillEnabled,
+                data.maintenanceLanternLightHour,
+                data.maintenanceLanternExtinguishHour,
+                data.maintenanceCaulkEnabled,
+                data.maintenanceCaulkStartDamagePercent);
+            VirtualCrewManager.Instance.StoreLookoutCertainties(WithoutSharedKey(data.lookoutCertainties));
+            VirtualCrewManager.Instance.StoreLookoutIdentifiedNames(WithoutSharedKey(data.lookoutIdentifiedNames));
+            VirtualCrewManager.Instance.StoreLookoutIgnoredUntil(WithoutSharedKey(data.lookoutIgnoredUntil));
+            VirtualCrewManager.Instance.StoreVisitedPorts(data.visitedPorts);
+            VirtualCrewManager.Instance.StoreIslandLandings(data.landedIslands, data.givenIslandNames);
+            VirtualCrewManager.Instance.StoreQuartermasterWaterRefills(data.quartermasterWaterRefillNextAllowedDay);
+            VirtualCrewManager.Instance.StoreNavigatorIslandMap(WithoutSharedKey(data.navigatorIslandMap));
+            runtime.NavigatorTools.RestoreSaveData(data.navigatorToolScan);
+            runtime.Autopilot.RestorePilotingSaveData(data.piloting);
+            runtime.NavigatorMaps.Restore(data);
+            MooringLineTender.Restore(data.tendedMooringLines);
+            ShoreLeave.RestoreSave(data.shoreLeave);
+            ScrambledSeasCharting.Ledger.Restore(data.navigatorBoardLedger);
+            _loadedWindowPositions = data.windowPositions;
+            _loadedWindowVisibility = data.windowVisibility;
+            if (data.windowPositions != null)
+                foreach (var w in runtime.WindowPositions)
+                    if (data.windowPositions.TryGetValue(w.WindowKey, out var pos) && pos.Length >= 2)
+                        w.SetPosition(pos[0], pos[1], pos.Length >= 3 ? pos[2] : 0f, pos.Length >= 4 ? pos[3] : 0f);
+            if (data.windowVisibility != null)
+                foreach (var w in runtime.WindowPositions)
+                    if (data.windowVisibility.TryGetValue(w.WindowKey, out var visible) && w is UnityEngine.Component component)
+                        WindowVisibilityUtility.TrySetVisible(component, visible);
+        }
+
+        /// <summary>
+        /// Without "scene:0", which every Terra Incognita island shared before they got keys of their own: what was
+        /// recorded under it belongs to no one island, so it is dropped.
+        /// </summary>
+        private static Dictionary<string, T> WithoutSharedKey<T>(Dictionary<string, T> byIslandKey)
+        {
+            if (byIslandKey == null || !byIslandKey.ContainsKey(IslandNames.RetiredSharedKey))
+                return byIslandKey;
+            var copy = new Dictionary<string, T>(byIslandKey);
+            copy.Remove(IslandNames.RetiredSharedKey);
+            return copy;
+        }
+
+        // ------------------------------------------------------------------ hot reload hand-over
+
+        /// <summary>Serialises this generation's state for the next one (called by the harness through reflection).</summary>
+        internal static byte[] CaptureForReload()
+        {
+            VirtualCrewManager.Instance.SettleHaulSellRequestsForSave();
+            return Encoding.UTF8.GetBytes(ToJson(Capture()));
+        }
+
+        /// <summary>
+        /// Restores state captured by another generation. The hand-over is the save's JSON, which names no
+        /// assembly, so it reads the same whatever each generation's assembly is called.
+        /// </summary>
+        internal static void RestoreAfterReload(byte[] bytes)
+        {
+            Restore(FromJson(Encoding.UTF8.GetString(bytes)));
+            CrewRuntime.Current?.RequestEmbarkedVesselScan();
+        }
+    }
+}

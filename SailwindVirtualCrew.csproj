@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -43,6 +43,12 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\..\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\Assembly-CSharp-firstpass.dll</HintPath>
     </Reference>
+    <!-- GameInput/InputName (the game's rebindable keys) live here. -->
+    <Reference Include="Oculus.VR">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\..\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\Oculus.VR.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="BepInEx">
       <HintPath>D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\core\BepInEx.dll</HintPath>
     </Reference>
@@ -57,6 +63,7 @@
       <Private>False</Private>
     </Reference>
     <Reference Include="System" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Data.DataSetExtensions" />
@@ -70,6 +77,14 @@
     <Reference Include="UnityEngine.AudioModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\..\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule">
+      <HintPath>D:\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.UnityWebRequestModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestAudioModule">
+      <HintPath>D:\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.UnityWebRequestAudioModule.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>D:\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
@@ -90,6 +105,10 @@
     <Reference Include="UnityEngine.AIModule">
       <HintPath>D:\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.AIModule.dll</HintPath>
     </Reference>
+    <Reference Include="UnityEngine.ClothModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\..\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.ClothModule.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.PhysicsModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\..\Program Files (x86)\Steam\steamapps\common\Sailwind\Sailwind_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
@@ -106,33 +125,54 @@
   <ItemGroup>
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutGroundingRisk.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutIslandKnowledge.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\LookoutReport.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />
+    <Compile Include="AccessoryCrewLogic\Piloting\Autopilot.cs" />
+    <Compile Include="AccessoryCrewLogic\Piloting\PilotDrowsiness.cs" />
+    <Compile Include="AccessoryCrewLogic\Navigation\NavigatorTools.cs" />
     <Compile Include="Cargo\CargoArea.cs" />
     <Compile Include="Cargo\CargoAreaOverlay.cs" />
     <Compile Include="Cargo\CargoAreaPainter.cs" />
     <Compile Include="Cargo\CargoLoadPlanner.cs" />
     <Compile Include="Cargo\CargoLoadService.cs" />
+    <Compile Include="Cargo\IslandScavengeService.cs" />
     <Compile Include="Cargo\CargoPackingSolver.cs" />
     <Compile Include="Cargo\FrozenCargo.cs" />
     <Compile Include="Cargo\CargoSolverClaims.cs" />
+    <Compile Include="Core\BuiltInRoles.cs" />
+    <Compile Include="Core\GameMoney.cs" />
+    <Compile Include="Core\GamePorts.cs" />
+    <Compile Include="Core\CrewRuntime.cs" />
+    <Compile Include="Core\CrewRosterAdapter.cs" />
+    <Compile Include="Core\GameCrewmanRules.cs" />
+    <Compile Include="Core\VesselIdentity.cs" />
+    <Compile Include="Core\VesselRecords.cs" />
+    <Compile Include="Core\CrewCommands.cs" />
+    <Compile Include="Core\UnityGameClock.cs" />
     <Compile Include="Core\DeveloperMode.cs" />
+    <Compile Include="Core\ModSaveIO.cs" />
+    <Compile Include="Sails\VesselScanner.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
-    <Compile Include="Core\LegendaryCrewCatalog.cs" />
     <Compile Include="Core\ModIntegrations.cs" />
     <Compile Include="Core\ShipRole.cs" />
     <Compile Include="Core\SupercargoTradeService.cs" />
+    <Compile Include="Core\WarehouseLedger.cs" />
+    <Compile Include="Core\PlayClock.cs" />
     <Compile Include="Core\PlayerWaitingState.cs" />
     <Compile Include="Core\PerformanceInstrumentation.cs" />
-    <Compile Include="Core\StandingOrderTargets.cs" />
     <Compile Include="Core\VirtualCrewManager.cs" />
     <Compile Include="Core\VirtualCrewSaveData.cs" />
     <Compile Include="Crew\CrewAgent.cs" />
     <Compile Include="Crew\CrewLanternService.cs" />
-    <Compile Include="Crew\Crewman.cs" />
+    <Compile Include="Crew\CrewLookHint.cs" />
+    <Compile Include="Crew\CrewNameTags.cs" />
+    <Compile Include="Crew\CrewmanSave.cs" />
     <Compile Include="Crew\CrewSoundPlayer.cs" />
     <Compile Include="Crew\CrewTemporaryItems.cs" />
     <Compile Include="Crew\CrewVisualFactory.cs" />
+    <Compile Include="Crew\PortRecruits.cs" />
+    <Compile Include="Crew\HammockProfile.cs" />
     <Compile Include="Crew\PlayerModelCrewBodies.cs" />
     <Compile Include="CrewMovement\CrewBoatContext.cs" />
     <Compile Include="CrewMovement\CrewBoatContextResolver.cs" />
@@ -140,9 +180,14 @@
     <Compile Include="CrewMovement\Shore\ColliderStandInBuilder.cs" />
     <Compile Include="CrewMovement\Shore\ShoreNavMesh.cs" />
     <Compile Include="CrewMovement\Shore\ShoreRoute.cs" />
+    <Compile Include="CrewMovement\Shore\ShoreWalk.cs" />
     <Compile Include="CrewMovement\Shore\ShoreNavMeshProbe.cs" />
+    <Compile Include="ShoreLeave\ShoreLeave.cs" />
+    <Compile Include="ShoreLeave\ShoreLeaveSpots.cs" />
+    <Compile Include="Requests\ShoreLeaveTask.cs" />
     <Compile Include="CrewMovement\CrewNavigationCoordinator.cs" />
     <Compile Include="CrewMovement\CrewSpaceMapper.cs" />
+    <Compile Include="CrewMovement\CrowsNestRigging.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyBoat.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyBoatBuilder.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyLogicAgent.cs" />
@@ -156,48 +201,123 @@
     <Compile Include="Debug\CrewDebugObjects.cs" />
     <Compile Include="Diagnostics\DiagJson.cs" />
     <Compile Include="Diagnostics\DiagnosticLog.cs" />
+    <Compile Include="Diagnostics\CrewReport.cs" />
     <Compile Include="Diagnostics\DiagnosticRecorder.cs" />
+    <Compile Include="Diagnostics\LogRing.cs" />
+    <Compile Include="Diagnostics\BlueprintGeometry.cs" />
+    <Compile Include="Diagnostics\VesselBlueprint.cs" />
+    <Compile Include="Diagnostics\BlueprintRing.cs" />
+    <Compile Include="Diagnostics\BlueprintWatcher.cs" />
+    <Compile Include="Diagnostics\SessionArchive.cs" />
+    <Compile Include="Diagnostics\ReportBuffers.cs" />
     <Compile Include="Mooring\MooringDebugVisualizer.cs" />
+    <Compile Include="Mooring\HeaveInOperation.cs" />
+    <Compile Include="Mooring\HeaveInSurvey.cs" />
+    <Compile Include="Mooring\MooringLineTender.cs" />
     <Compile Include="Mooring\MooringLocator.cs" />
     <Compile Include="Mooring\MooringRopeThrowAnimator.cs" />
-    <Compile Include="Requests\BailRequest.cs" />
+    <Compile Include="Mooring\ManOverboardRescue.cs" />
+    <Compile Include="Requests\BailTask.cs" />
     <Compile Include="Requests\CarriedCargo.cs" />
-    <Compile Include="Requests\HaulLoadRequest.cs" />
-    <Compile Include="Requests\HaulSellRequest.cs" />
+    <Compile Include="Requests\HaulLoadTask.cs" />
+    <Compile Include="Requests\BoardTask.cs" />
+    <Compile Include="Requests\HaulSellTask.cs" />
     <Compile Include="Requests\LookoutTask.cs" />
-    <Compile Include="Requests\MooringRequest.cs" />
+    <Compile Include="Requests\HeaveInTask.cs" />
+    <Compile Include="Requests\MooringTask.cs" />
+    <Compile Include="Requests\OverboardLineTask.cs" />
     <Compile Include="Requests\PilotTask.cs" />
-    <Compile Include="Requests\SleepRequest.cs" />
-    <Compile Include="Requests\StewardFoodRequest.cs" />
-    <Compile Include="Requests\StewardPhilosophyRequest.cs" />
+    <Compile Include="Requests\SleepTask.cs" />
+    <Compile Include="Galley\Galley.cs" />
+    <Compile Include="Galley\GalleyInventory.cs" />
+    <Compile Include="Galley\GalleyMug.cs" />
+    <Compile Include="Galley\GalleyPortion.cs" />
+    <Compile Include="Galley\SoupJob.cs" />
+    <Compile Include="Galley\GalleySteps.cs" />
+    <Compile Include="Galley\GalleyTask.cs" />
+    <Compile Include="Requests\StewardFoodTask.cs" />
+    <Compile Include="Requests\StewardPhilosophyTask.cs" />
     <Compile Include="Requests\StewardRequestNavigation.cs" />
-    <Compile Include="Requests\StewardTuckInRequest.cs" />
-    <Compile Include="Requests\StewardWaterRequest.cs" />
-    <Compile Include="Requests\SkullingRequest.cs" />
-    <Compile Include="Requests\SwabDecksRequest.cs" />
+    <Compile Include="Requests\StewardTuckInTask.cs" />
+    <Compile Include="Requests\StewardWaterTask.cs" />
+    <Compile Include="Requests\SkullingTask.cs" />
+    <Compile Include="Requests\SwabDecksTask.cs" />
+    <Compile Include="Requests\CaulkHullTask.cs" />
     <Compile Include="UI\DepthTestedTextMaterial.cs" />
+    <Compile Include="Speech\AnimaleseBank.cs" />
+    <Compile Include="Speech\CrewSpeech.cs" />
+    <Compile Include="Speech\SpeechBalloons.cs" />
+    <Compile Include="Speech\SpeechStack.cs" />
+    <Compile Include="Speech\ChatterSystem.cs" />
+    <Compile Include="Speech\CrewReactions.cs" />
+    <Compile Include="Speech\ShipWatch.cs" />
+    <Compile Include="Speech\CrewChats.cs" />
+    <Compile Include="Speech\CrewLookTargeting.cs" />
+    <Compile Include="Speech\NavigatorReports.cs" />
+    <Compile Include="Speech\PilotReports.cs" />
+    <Compile Include="Speech\YelledReport.cs" />
+    <Compile Include="Speech\HelmDrowsiness.cs" />
+    <Compile Include="Speech\LookoutReports.cs" />
+    <Compile Include="Speech\RoleWatch.cs" />
+    <Compile Include="Speech\CrewAnnounce.cs" />
+    <Compile Include="UI\CommandWheelController.cs" />
+    <Compile Include="UI\CommandWheelOverlay.cs" />
+    <Compile Include="UI\FirstOfficerDestinationDialog.cs" />
+    <Compile Include="UI\FirstOfficerPoliciesDialog.cs" />
+    <Compile Include="UI\StewardOrderDialog.cs" />
+    <Compile Include="UI\StewardPoliciesDialog.cs" />
+    <Compile Include="UI\SupercargoPoliciesDialog.cs" />
+    <Compile Include="UI\PilotPoliciesDialog.cs" />
     <Compile Include="UI\FreeMouseMode.cs" />
+    <Compile Include="UI\MissingDependencyNotice.cs" />
     <Compile Include="UI\IWindowPosition.cs" />
+    <Compile Include="UI\Kit\KitTheme.cs" />
+    <Compile Include="UI\Kit\KitWidgets.cs" />
+    <Compile Include="UI\Kit\KitLayout.cs" />
+    <Compile Include="UI\Kit\KitWindow.cs" />
+    <Compile Include="UI\Kit\ConversationWindow.cs" />
+    <Compile Include="UI\ConversationRules.cs" />
+    <Compile Include="UI\Kit\KitSailCommandPalette.cs" />
     <Compile Include="UI\TextInputHotkeySuppressor.cs" />
+    <Compile Include="UI\LookControlLines.cs" />
     <Compile Include="UI\WindowVisibilityUtility.cs" />
     <Compile Include="UI\WindowLayoutUtility.cs" />
-    <Compile Include="UI\SailGroupCommandPalette.cs" />
     <Compile Include="UI\SailwindGuiStyle.cs" />
-    <Compile Include="UI\WindowResizer.cs" />
     <Compile Include="Utilities\CrewApiProbe.cs" />
+    <Compile Include="Utilities\BedReservations.cs" />
     <Compile Include="Utilities\LocatorUtils.cs" />
+    <Compile Include="Utilities\ShoreProximity.cs" />
     <Compile Include="Utilities\WeatherUtils.cs" />
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
     <Compile Include="Windows\DiagnosticsWindow.cs" />
+    <Compile Include="Windows\ReportIssueWindow.cs" />
+    <Compile Include="Windows\ShipManagementWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
     <Compile Include="Windows\CrewAppearanceWindow.cs" />
     <Compile Include="Windows\CrewRosterWindow.cs" />
     <Compile Include="Windows\LookoutWindow.cs" />
     <Compile Include="Windows\DeveloperWindow.cs" />
-    <Compile Include="Requests\NavigateRequest.cs" />
-    <Compile Include="Requests\NavigationResult.cs" />
-    <Compile Include="Requests\SailStorageRequest.cs" />
+    <Compile Include="Requests\NavigateTask.cs" />
+    <Compile Include="Requests\NavigatorMapTask.cs" />
+    <Compile Include="Requests\CopyBoardTask.cs" />
+    <Compile Include="NavigatorMaps\Coastlines.cs" />
+    <Compile Include="NavigatorMaps\DeadReckoningService.cs" />
+    <Compile Include="NavigatorMaps\IslandNaming.cs" />
+    <Compile Include="NavigatorMaps\NavigatorMapDialog.cs" />
+    <Compile Include="NavigatorMaps\IslandLogDialog.cs" />
+    <Compile Include="NavigatorMaps\IslandLandings.cs" />
+    <Compile Include="NavigatorMaps\NameIslandDialog.cs" />
+    <Compile Include="NavigatorMaps\ScrambledSeasCharting.cs" />
+    <Compile Include="NavigatorMaps\LookoutBearings.cs" />
+    <Compile Include="NavigatorMaps\NavigatorMapItem.cs" />
+    <Compile Include="NavigatorMaps\NavigatorMapRenderer.cs" />
+    <Compile Include="NavigatorMaps\NavigatorMapService.cs" />
+    <Compile Include="NavigatorMaps\NavigatorMapsHarness.cs" />
+    <Compile Include="NavigatorMaps\IslandDepthChartRenderer.cs" />
+    <Compile Include="NavigatorMaps\IslandSurveyCapture.cs" />
+    <Compile Include="NavigatorMaps\VesselHullOutline.cs" />
+    <Compile Include="Requests\SailStorageTask.cs" />
     <Compile Include="Windows\MaintenanceWindow.cs" />
     <Compile Include="Windows\SupercargoWindow.cs" />
     <Compile Include="Windows\StewardWindow.cs" />
@@ -206,17 +326,32 @@
     <Compile Include="Windows\FirstOfficerDestinationWindow.cs" />
     <Compile Include="Windows\NavigatorWindow.cs" />
     <Compile Include="Windows\NavigatorMapWindow.cs" />
+    <Compile Include="UI\Kit\KitNavigatorChart.cs" />
     <Compile Include="Windows\NavigatorShipLogWindow.cs" />
+    <Compile Include="Patches\BedReservationPatches.cs" />
+    <Compile Include="Patches\PointerWindShadowPatch.cs" />
+    <Compile Include="Patches\GameInputSuppressionPatches.cs" />
     <Compile Include="Patches\CargoSolverPatches.cs" />
     <Compile Include="Patches\CrewPayPatches.cs" />
+    <Compile Include="Patches\IslandTallTerrainPatches.cs" />
+    <Compile Include="Patches\OverboardRopePatches.cs" />
     <Compile Include="Patches\LookoutVisitPatches.cs" />
+    <Compile Include="Patches\WarehouseLedgerPatches.cs" />
     <Compile Include="Patches\PlayerEmbarkPatches.cs" />
+    <Compile Include="Patches\CommandWheelPatches.cs" />
+    <Compile Include="Patches\NavigatorMapPatches.cs" />
+    <Compile Include="Patches\MapLookTextPlacementPatch.cs" />
+    <Compile Include="Patches\AnchorPatches.cs" />
+    <Compile Include="Patches\ShipyardPatches.cs" />
     <Compile Include="Patches\PortDudePatches.cs" />
+    <Compile Include="Patches\RecruitLookPatches.cs" />
     <Compile Include="Patches\TemporaryItemPatches.cs" />
     <Compile Include="Patches\SleepPatches.cs" />
     <Compile Include="Patches\SupercargoTradePatches.cs" />
     <Compile Include="Patches\WaitingWaterIntakePatches.cs" />
     <Compile Include="Patches\WaitingItemProtectionPatches.cs" />
+    <Compile Include="Patches\WalkColliderFixPatches.cs" />
+    <Compile Include="Patches\RudderOptionSwitchPatches.cs" />
     <Compile Include="Windows\PilotingWindow.cs" />
     <Compile Include="Windows\SkullingWindow.cs" />
     <Compile Include="Windows\CrewWindow.cs" />
@@ -230,19 +365,33 @@
     <Compile Include="Sails\SailStorageService.cs" />
     <Compile Include="Sails\StowedSail.cs" />
     <Compile Include="Patches\GPButtonRopeWinchPatches.cs" />
-    <Compile Include="Patches\RudderPatches.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Sails\SailCapability.cs" />
+    <Compile Include="Sails\SailDimension.cs" />
     <Compile Include="Sails\SailGroup.cs" />
     <Compile Include="Sails\SimpleSail.cs" />
-    <Compile Include="Requests\TrimRequest.cs" />
-    <Compile Include="Requests\JibTrimRequest.cs" />
-    <Compile Include="Requests\LanternRefillRequest.cs" />
-    <Compile Include="Requests\LanternRequest.cs" />
-    <Compile Include="Requests\SquareTrimRequest.cs" />
+    <Compile Include="Sails\SailTrimSolver.cs" />
+    <Compile Include="Sails\BreathingLateens.cs" />
+    <Compile Include="Sails\LateenTrimSolver.cs" />
+    <Compile Include="Sails\SailPlanBuilder.cs" />
+    <Compile Include="Sails\HeelTrimDirector.cs" />
+    <Compile Include="Sails\SailPlanDiagnostics.cs" />
+    <Compile Include="Sails\SailShadowMap.cs" />
+    <Compile Include="Requests\LateenTrimTask.cs" />
+    <Compile Include="Requests\TrimTask.cs" />
+    <Compile Include="Requests\JibTrimTask.cs" />
+    <Compile Include="Requests\LanternRefillTask.cs" />
+    <Compile Include="Requests\LanternTask.cs" />
+    <Compile Include="Requests\SquareTrimTask.cs" />
     <Compile Include="Patches\SaveLoadPatches.cs" />
-    <Compile Include="Requests\WorkRequest.cs" />
+    <Compile Include="Requests\SailWorkTask.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Logic with no Unity reference (docs/ArchitectureReview.md, step 3); ships as SailwindVirtualCrew.Core.dll. -->
+    <ProjectReference Include="SailwindVirtualCrew.Core\SailwindVirtualCrew.Core.csproj">
+      <Name>SailwindVirtualCrew.Core</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="CreateReleaseZip" AfterTargets="Build">
@@ -250,8 +399,11 @@
   </Target>
   <PropertyGroup>
     <PostBuildEvent>xcopy "$(TargetDir)$(TargetName).dll" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\" /Y
+xcopy "$(TargetDir)SailwindVirtualCrew.Core.dll" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\" /Y
 xcopy "$(ProjectDir)audio\shipbell.wav" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\" /Y
 xcopy "$(ProjectDir)audio\fourbells.wav" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\" /Y
+xcopy "$(ProjectDir)audio\Animalese" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\Animalese\" /Y /E /I
+xcopy "$(ProjectDir)Lines" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Lines\" /Y /E /I
 </PostBuildEvent>
   </PropertyGroup>
 </Project>

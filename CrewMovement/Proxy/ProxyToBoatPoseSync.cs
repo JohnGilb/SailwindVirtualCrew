@@ -4,7 +4,7 @@ namespace SailwindVirtualCrew
 {
     internal sealed class ProxyToBoatPoseSync
     {
-        private const string Phase = "Phase07";
+        private const string Phase = "PoseSync";
         private readonly CrewAgent _visualAgent;
         private readonly ProxyLogicAgent _logicAgent;
         private readonly CrewBoatContext _context;
@@ -27,7 +27,7 @@ namespace SailwindVirtualCrew
         internal void SetPaused(bool paused)
         {
             _paused = paused;
-            CrewDebugLog.Ok(Phase, paused ? "Paused visual sync." : "Resumed visual sync.");
+            CrewDebugLog.Debug(Phase, paused ? "Paused visual sync." : "Resumed visual sync.");
         }
 
         internal void Tick()
@@ -50,11 +50,11 @@ namespace SailwindVirtualCrew
                 _nextLogTime = Time.time + 4f;
                 float syncError = Vector3.Distance(visualTransform.localPosition, proxyLocal);
                 // Phase 7 stuff is pretty spammmy, disabling this for now.
-                /*CrewDebugLog.Ok(Phase,
+                /*CrewDebugLog.Debug(Phase,
                     "proxyLocal=" + Format(proxyLocal)
                     + ", realMapped=" + Format(_context.WorldBoat.TransformPoint(proxyLocal))
                     + ", syncError=" + syncError.ToString("0.0000"));
-                CrewDebugLog.Ok(Phase, "visual parent='" + visualTransform.parent.name + "'");
+                CrewDebugLog.Debug(Phase, "visual parent='" + visualTransform.parent.name + "'");
                 */
             }
         }
@@ -63,13 +63,13 @@ namespace SailwindVirtualCrew
         {
             if (_visualAgent == null || !_visualAgent.VisualRoot || _logicAgent == null || !_logicAgent.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Cannot dump sync state; visual or logic agent is missing.");
+                CrewDebugLog.Debug(Phase, "Cannot dump sync state; visual or logic agent is missing.");
                 return;
             }
 
             Vector3 proxyLocal = _logicAgent.CurrentLocalPosition;
             Vector3 visualLocal = _visualAgent.VisualRoot.transform.localPosition;
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "proxyLocal=" + Format(proxyLocal)
                 + ", visualLocal=" + Format(visualLocal)
                 + ", syncError=" + Vector3.Distance(proxyLocal, visualLocal).ToString("0.0000"));
@@ -79,7 +79,7 @@ namespace SailwindVirtualCrew
         {
             _rotationOverride = localRotation;
             _hasRotationOverride = true;
-            CrewDebugLog.Ok(Phase, "Applied visual rotation override.");
+            CrewDebugLog.Debug(Phase, "Applied visual rotation override.");
         }
 
         internal void SetPoseOverride(Vector3 localPosition, Quaternion localRotation)
@@ -88,7 +88,7 @@ namespace SailwindVirtualCrew
             _rotationOverride = localRotation;
             _hasPoseOverride = true;
             _hasRotationOverride = true;
-            CrewDebugLog.Ok(Phase, "Applied visual pose override.");
+            CrewDebugLog.Debug(Phase, "Applied visual pose override.");
         }
 
         internal void ClearPoseOverride()
@@ -97,7 +97,7 @@ namespace SailwindVirtualCrew
                 return;
 
             _hasPoseOverride = false;
-            CrewDebugLog.Ok(Phase, "Cleared visual pose override.");
+            CrewDebugLog.Debug(Phase, "Cleared visual pose override.");
         }
 
         internal void ClearRotationOverride()
@@ -106,7 +106,7 @@ namespace SailwindVirtualCrew
                 return;
 
             _hasRotationOverride = false;
-            CrewDebugLog.Ok(Phase, "Cleared visual rotation override.");
+            CrewDebugLog.Debug(Phase, "Cleared visual rotation override.");
         }
 
         private static string Format(Vector3 value)

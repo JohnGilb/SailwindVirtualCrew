@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>
+    /// When the first officer issues standing orders (architecture step 6), from one reading a second:
+    /// <list type="bullet">
+    /// <item>Special triggers (heel above 40 and 20 degrees, water above 30%) fire once their reading has stayed
+    /// above the threshold for three readings, and re-arm only once it drops a margin below. When heel 40 fires,
+    /// heel 20 counts as fired too, so its gentler orders don't follow and fight it.</item>
+    /// <item>Wind-state orders are issued when the apparent wind settles into a new state; going back to the state
+    /// before waits an hour of game time, so a wind wavering on a boundary doesn't flip the sails back and forth.</item>
+    /// </list>
+    /// Triggers come first, so their (usually safety) orders claim the winches before a wind change's in the same tick.
+    /// </summary>
+    public sealed class StandingOrderDirector
+    {
+        public const int TriggerSustainReadings = 3;
+        public const float HeelRearmMarginDegrees = 5f;
+        public const float WaterRearmMarginPercent = 5f;
+        public const float ReturnDelayHours = 1f;
+
+        private readonly Dictionary<StandingOrderWindState, int> _sustain = new Dictionary<StandingOrderWindState, int>();
+        private readonly HashSet<StandingOrderWindState> _fired = new HashSet<StandingOrderWindState>();
+        private StandingOrderWindState _lastIssued, _previousIssued, _pendingReturn, _lastObserved;
+        private float _returnStartedHours = -1f;
+
+        /// <summary>Diagnostic lines (wind changes, triggers, delays).</summary>
+        public event Action<string> Log;
+
+        public StandingOrderWindState LastIssued => _lastIssued;
+
+        /// <summary>Forgets everything: standing orders switched off, a load, a reset.</summary>
+        public void Reset()
+        {
+            _lastIssued = _previousIssued = _pendingReturn = _lastObserved = StandingOrderWindState.None;
+            _returnStartedHours = -1f;
+            _sustain.Clear();
+            _fired.Clear();
+        }
+
+        /// <summary>
+        /// One reading. <paramref name="apparentWindAngle"/>, <paramref name="heelDegrees"/> and
+        /// <paramref name="waterPercent"/> are null when they could not be read. Returns the states whose orders to
+        /// issue now, in order.
+        /// </summary>
+        public List<StandingOrderWindState> Tick(float gameHours, float? apparentWindAngle, float? heelDegrees, float? waterPercent)
+        {
+            var issue = new List<StandingOrderWindState>();
+
+            if (heelDegrees.HasValue)
+            {
+                if (TickTrigger(StandingOrderWindState.HeelAbove40, heelDegrees.Value, 40f, HeelRearmMarginDegrees, issue))
+                {
+                    _fired.Add(StandingOrderWindState.HeelAbove20);
+                    _sustain[StandingOrderWindState.HeelAbove20] = 0;
+                }
+                TickTrigger(StandingOrderWindState.HeelAbove20, heelDegrees.Value, 20f, HeelRearmMarginDegrees, issue);
+            }
+            if (waterPercent.HasValue)
+                TickTrigger(StandingOrderWindState.WaterAbove30, waterPercent.Value, 30f, WaterRearmMarginPercent, issue);
+
+            if (!apparentWindAngle.HasValue)
+                return issue;
+
+            var state = StandingOrderStates.Classify(apparentWindAngle.Value);
+            if (state != _lastObserved)
+            {
+                Log?.Invoke("Wind changed from " + StandingOrderStates.Label(_lastObserved) + " to " + StandingOrderStates.Label(state)
+                    + " angle=" + apparentWindAngle.Value.ToString("0.0", CultureInfo.InvariantCulture)
+                    + " lastIssued=" + StandingOrderStates.Label(_lastIssued));
+                _lastObserved = state;
+            }
+
+            if (state == StandingOrderWindState.None)
+                return issue;
+
+            if (_lastIssued == StandingOrderWindState.None)
+            {
+                Issue(state, issue);
+                return issue;
+            }
+
+            if (state == _lastIssued)
+            {
+                _pendingReturn = StandingOrderWindState.None;
+                _returnStartedHours = -1f;
+                return issue;
+            }
+
+            if (state == _previousIssued)
+            {
+                if (_pendingReturn != state)
+                {
+                    _pendingReturn = state;
+                    _returnStartedHours = gameHours;
+                    Log?.Invoke("Delaying return to " + StandingOrderStates.Label(state) + " for "
+                        + ReturnDelayHours.ToString("0.00", CultureInfo.InvariantCulture) + " game hours.");
+                    return issue;
+                }
+                if (gameHours - _returnStartedHours < ReturnDelayHours)
+                    return issue;
+            }
+
+            Issue(state, issue);
+            return issue;
+        }
+
+        private void Issue(StandingOrderWindState state, List<StandingOrderWindState> issue)
+        {
+            issue.Add(state);
+            _previousIssued = _lastIssued;
+            _lastIssued = state;
+            _pendingReturn = StandingOrderWindState.None;
+            _returnStartedHours = -1f;
+        }
+
+        private bool TickTrigger(StandingOrderWindState trigger, float value, float threshold, float rearmMargin,
+                                 List<StandingOrderWindState> issue)
+        {
+            if (_fired.Contains(trigger))
+            {
+                if (value < threshold - rearmMargin)
+                {
+                    _fired.Remove(trigger);
+                    Log?.Invoke(StandingOrderStates.Label(trigger) + " re-armed at " + value.ToString("0.0", CultureInfo.InvariantCulture) + ".");
+                }
+                return false;
+            }
+
+            if (value <= threshold)
+            {
+                _sustain[trigger] = 0;
+                return false;
+            }
+
+            _sustain.TryGetValue(trigger, out int readings);
+            readings++;
+            _sustain[trigger] = readings;
+            if (readings < TriggerSustainReadings)
+                return false;
+
+            _sustain[trigger] = 0;
+            _fired.Add(trigger);
+            Log?.Invoke(StandingOrderStates.Label(trigger) + " triggered at " + value.ToString("0.0", CultureInfo.InvariantCulture) + ".");
+            issue.Add(trigger);
+            return true;
+        }
+    }
+}

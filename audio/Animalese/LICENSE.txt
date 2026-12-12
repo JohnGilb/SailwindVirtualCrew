@@ -1,0 +1,12 @@
+Animalese letter samples
+========================
+
+The .ogg files in these folders (deep, light, robot, squeaky, tired; one per letter a-z and digit 0-9) are from
+"Animalese Voices" by Pinguis (https://pinguisxii.itch.io/animalese-voices), used under the Creative Commons
+Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/).
+
+Changes: the files are unchanged, only renamed from snd_<voice>_<char>.ogg to <voice>/<char>.ogg (light/s is a WAV
+file in the pack despite its name, so it is light/s.wav here). The mod plays
+them back at varying speeds and mixes them into spoken lines.
+
+The pack's author asks that the sounds not be used to train AI models.

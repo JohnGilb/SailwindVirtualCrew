@@ -4,8 +4,10 @@ namespace SailwindVirtualCrew
 {
     internal static class PlayerWaitingState
     {
-        private const float WaitTimeScale = 16f;
-        private const float WaitFixedDeltaMultiplier = 10f;
+        // Half the game's sleep rate (16x, 10x step): the 0.22 s physics step at 16x made the boat misbehave.
+        // Halving the step multiplier too keeps the same physics steps per real second (16/10 = 8/5).
+        private const float WaitTimeScale = 8f;
+        private const float WaitFixedDeltaMultiplier = 5f;
         private const float MaxWaterLevel = 0.1f;
 
         // Fraction of incoming water that still reaches the hull while waiting (see WaitingWaterIntakePatches).
@@ -44,6 +46,15 @@ namespace SailwindVirtualCrew
             owner = null;
         }
 
+        /// <summary>Restores time scale and physics step if a wait is running (mod teardown).</summary>
+        internal static void ForceEnd()
+        {
+            if (owner == null)
+                return;
+            RestoreTime();
+            owner = null;
+        }
+
         internal static void Interrupt(string reason)
         {
             if (GameState.sleeping && Sleep.instance != null)
@@ -56,7 +67,7 @@ namespace SailwindVirtualCrew
             }
 
             if (!string.IsNullOrEmpty(reason))
-                CrewDebugLog.Ok("PlayerWait", "Interrupted waiting state: " + reason);
+                CrewDebugLog.Debug("PlayerWait", "Interrupted waiting state: " + reason);
         }
 
         internal static void Tick()

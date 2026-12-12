@@ -49,12 +49,25 @@ namespace SailwindVirtualCrew
         // Shrink each probe box so it doesn't touch the neighbouring column or voxel.
         private const float HorizontalHalfExtent = VoxelSize * 0.49f;
         private const float VerticalInset = 0.001f;
+        // Voxel probes instead reach slightly past the voxel's top and bottom, so neighbouring voxels overlap. Were they
+        // inset, a floor (a single-sided mesh) lying within the inset of a voxel boundary would touch neither voxel,
+        // leaving a strip of unsupported "no floor" columns wherever a gently sloping floor crosses a boundary (the
+        // large dhow's hold floor at y = -1.1). A surface on the boundary now blocks both voxels; the run's floor and
+        // ceiling are refined to the real surface either way.
+        private const float VoxelProbeOverlap = 0.002f;
         private const float MinBrushRadius = 0.3f;
         private const float MaxBrushRadius = 3f;
-        private const float MinHeightCap = 0.5f;
-        private const float MaxHeightCap = 3f;
-        // Voxels tracked per cached column; must cover the band (BandBelow + MaxHeightCap) with room to spare.
-        private const int ColumnCacheVoxels = 64;
+        private const float MinEraseHeight = 0.5f;
+        private const float MaxEraseHeight = 3f;
+        // How far above the player's floor painting probes for structure. It reaches past the highest stack height (with
+        // a metre to spare for floors that rise across the brush), so a run whose top is the end of the band rather than
+        // structure ("capped") has been checked clear for as high as cargo may ever be stacked on it. Where a floor rises
+        // further than that, the capped top is lower than the stack height and limits stacking: unprobed space is never
+        // offered.
+        internal const float ProbeHeight = CargoArea.MaxStackHeight + 1f;
+        // Voxels tracked per cached column; must cover the band (BandBelow + ProbeHeight) plus the margin, with room
+        // to spare so the player can climb a little without the cache being rebuilt.
+        private const int ColumnCacheVoxels = 128;
         private const int ColumnCacheMargin = 12;
 
         /// <summary>
@@ -74,8 +87,8 @@ namespace SailwindVirtualCrew
         private sealed class ColumnCache
         {
             public int BaseIy;
-            public ulong Known;
-            public ulong Blocked;
+            public readonly bool[] Known = new bool[ColumnCacheVoxels];
+            public readonly bool[] Blocked = new bool[ColumnCacheVoxels];
             public int RunsBandLo = int.MinValue;
             public int RunsBandHi = int.MinValue;
             public readonly List<ColumnRun> Runs = new List<ColumnRun>(2);
@@ -109,7 +122,7 @@ namespace SailwindVirtualCrew
         private static Transform collidersWalkCol;
         private static float nextStampTime;
         private static float brushRadius = 1f;
-        private static float heightCap = 1.5f;
+        private static float eraseHeight = 1.5f;
         private static int stampQueries;
 
         internal static CargoPaintMode Mode { get; private set; } = CargoPaintMode.Off;
@@ -139,11 +152,14 @@ namespace SailwindVirtualCrew
             set => brushRadius = Mathf.Clamp(value, MinBrushRadius, MaxBrushRadius);
         }
 
-        /// <summary>How far above the player's floor free space is painted where there is no ceiling.</summary>
-        internal static float HeightCap
+        /// <summary>
+        /// How far above the player's floor erasing reaches: runs overlapping that band go. Kept short so erasing in a
+        /// hold leaves the deck above alone. Painting always probes <see cref="ProbeHeight"/>.
+        /// </summary>
+        internal static float EraseHeight
         {
-            get => heightCap;
-            set => heightCap = Mathf.Clamp(value, MinHeightCap, MaxHeightCap);
+            get => eraseHeight;
+            set => eraseHeight = Mathf.Clamp(value, MinEraseHeight, MaxEraseHeight);
         }
 
         internal static void SetMode(CargoPaintMode mode)
@@ -183,12 +199,12 @@ namespace SailwindVirtualCrew
             var area = context != null ? GetArea(context) : null;
             if (area == null)
             {
-                CrewDebugLog.Warn(Phase, "No active vessel; nothing to log.");
+                CrewDebugLog.Debug(Phase, "No active vessel; nothing to log.");
                 return;
             }
 
             var islands = area.FindIslands();
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Cargo area boat='" + context.TopBoat.name
                 + "' columns=" + area.ColumnCount
                 + " runs=" + area.RunCount
@@ -202,7 +218,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < islands.Count; i++)
             {
                 var island = islands[i];
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "island[" + i + "] level=" + island.Level + " columns=" + island.ColumnCount
                     + " volume=" + island.Volume.ToString("0.00") + "m3"
                     + " min=" + Format(island.Min)
@@ -222,7 +238,7 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Rejected columns: blocked=" + blocked
                 + " noFloor=" + noFloor
                 + " lowHeadroom=" + lowHeadroom
@@ -239,21 +255,21 @@ namespace SailwindVirtualCrew
             var context = CrewBoatContextResolver.Resolve();
             if (context == null || !context.WalkCol || !context.WorldBoat)
             {
-                CrewDebugLog.Warn(Phase, "Inspect: no active vessel.");
+                CrewDebugLog.Debug(Phase, "Inspect: no active vessel.");
                 return;
             }
 
             EnsureBoatColliders(context.WalkCol);
             if (!TryGetPlayerFloor(context, out Vector3 feetLocal, out float playerFloorY))
             {
-                CrewDebugLog.Warn(Phase, "Inspect: " + LastProblem);
+                CrewDebugLog.Debug(Phase, "Inspect: " + LastProblem);
                 return;
             }
 
             int ix = CargoArea.ToIndex(feetLocal.x);
             int iz = CargoArea.ToIndex(feetLocal.z);
             int bandLo = Mathf.FloorToInt((playerFloorY - BandBelow) / VoxelSize);
-            int bandHi = Mathf.CeilToInt((playerFloorY + heightCap) / VoxelSize);
+            int bandHi = ProbeBandHi(playerFloorY);
             float bandMin = bandLo * VoxelSize;
             float bandMax = bandHi * VoxelSize;
 
@@ -261,14 +277,14 @@ namespace SailwindVirtualCrew
             Physics.queriesHitBackfaces = true;
             try
             {
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Inspect column (" + ix + ", " + iz + ") feetLocal=" + Format(feetLocal)
                     + " playerFloorY=" + playerFloorY.ToString("0.000")
                     + " band=" + bandMin.ToString("0.00") + ".." + bandMax.ToString("0.00"));
 
                 foreach (var run in GetColumnRuns(context.WalkCol, ix, iz, bandLo, bandHi))
                 {
-                    CrewDebugLog.Ok(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "  run floor=" + run.Run.FloorY.ToString("0.000")
                         + " ceiling=" + run.Run.CeilingY.ToString("0.000") + (run.Run.Capped ? " (capped)" : "")
                         + " supported=" + run.Supported);
@@ -287,12 +303,12 @@ namespace SailwindVirtualCrew
                     Physics.AllLayers,
                     QueryTriggerInteraction.Collide);
 
-                CrewDebugLog.Ok(Phase, "  colliders touching 3x3 cells around the column: " + count);
+                CrewDebugLog.Debug(Phase, "  colliders touching 3x3 cells around the column: " + count);
                 for (int i = 0; i < count; i++)
                 {
                     var collider = OverlapBuffer[i];
                     Bounds local = LocalBounds(context.WalkCol, collider.bounds);
-                    CrewDebugLog.Ok(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "    " + (BoatColliders.Contains(collider) ? "STRUCTURE " : "ignored   ")
                         + collider.GetType().Name
                         + (collider.isTrigger ? " trigger" : "")
@@ -317,7 +333,7 @@ namespace SailwindVirtualCrew
                         continue;
 
                     meshes++;
-                    CrewDebugLog.Ok(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "    mesh '" + filter.sharedMesh.name + "' verts=" + filter.sharedMesh.vertexCount
                         + " boatLocalY=" + meshBounds.min.y.ToString("0.00") + ".." + meshBounds.max.y.ToString("0.00")
                         + " size=" + Format(meshBounds.size)
@@ -325,7 +341,7 @@ namespace SailwindVirtualCrew
                         + " path='" + GetPath(filter.transform) + "'");
                 }
 
-                CrewDebugLog.Ok(Phase, "  visible meshes reaching the column: " + meshes);
+                CrewDebugLog.Debug(Phase, "  visible meshes reaching the column: " + meshes);
             }
             finally
             {
@@ -399,7 +415,7 @@ namespace SailwindVirtualCrew
             if (context == null || !context.TopBoat || !context.WalkCol || !context.WorldBoat)
                 return null;
 
-            string key = context.WorldBoat.name.Replace("(Clone)", "").Trim();
+            string key = VesselIdentity.KeyFor(context.TopBoat);
             if (string.IsNullOrEmpty(key))
                 return null;
 
@@ -411,7 +427,7 @@ namespace SailwindVirtualCrew
                     : new CargoArea();
                 Areas[key] = area;
                 if (area.RunCount > 0)
-                    CrewDebugLog.Ok(Phase, "Loaded cargo area vessel='" + key + "' runs=" + area.RunCount);
+                    CrewDebugLog.Debug(Phase, "Loaded cargo area vessel='" + key + "' runs=" + area.RunCount);
             }
 
             return area;
@@ -460,12 +476,10 @@ namespace SailwindVirtualCrew
             try
             {
                 int bandLo = Mathf.FloorToInt((playerFloorY - BandBelow) / VoxelSize);
-                int bandHi = Mathf.CeilToInt((playerFloorY + heightCap) / VoxelSize);
-
                 if (Mode == CargoPaintMode.Paint)
-                    PaintStamp(context.WalkCol, area, feetLocal, playerFloorY, bandLo, bandHi);
+                    PaintStamp(context.WalkCol, area, feetLocal, playerFloorY, bandLo, ProbeBandHi(playerFloorY));
                 else if (Mode == CargoPaintMode.Erase)
-                    EraseStamp(area, feetLocal, bandLo, bandHi);
+                    EraseStamp(area, feetLocal, bandLo, Mathf.CeilToInt((playerFloorY + eraseHeight) / VoxelSize));
             }
             finally
             {
@@ -474,6 +488,12 @@ namespace SailwindVirtualCrew
 
             LastStampQueries = stampQueries;
             LastStampMilliseconds = (float)stopwatch.Elapsed.TotalMilliseconds;
+        }
+
+        // The top (exclusive voxel index) of the band painting probes.
+        private static int ProbeBandHi(float playerFloorY)
+        {
+            return Mathf.CeilToInt((playerFloorY + ProbeHeight) / VoxelSize);
         }
 
         private static void PaintStamp(Transform walkCol, CargoArea area, Vector3 feetLocal, float playerFloorY, int bandLo, int bandHi)
@@ -674,8 +694,8 @@ namespace SailwindVirtualCrew
             if (bandLo < column.BaseIy || bandHi > column.BaseIy + ColumnCacheVoxels)
             {
                 column.BaseIy = bandLo - ColumnCacheMargin;
-                column.Known = 0;
-                column.Blocked = 0;
+                System.Array.Clear(column.Known, 0, ColumnCacheVoxels);
+                System.Array.Clear(column.Blocked, 0, ColumnCacheVoxels);
             }
 
             float x = CargoArea.CellCenter(ix);
@@ -739,8 +759,8 @@ namespace SailwindVirtualCrew
 
         private static void Classify(Transform walkCol, float x, float z, ColumnCache column, int lo, int hi)
         {
-            float bottom = lo * VoxelSize + VerticalInset;
-            float top = hi * VoxelSize - VerticalInset;
+            float bottom = lo * VoxelSize - VoxelProbeOverlap;
+            float top = hi * VoxelSize + VoxelProbeOverlap;
             var center = new Vector3(x, (bottom + top) * 0.5f, z);
             var halfExtents = new Vector3(HorizontalHalfExtent, (top - bottom) * 0.5f, HorizontalHalfExtent);
 
@@ -764,22 +784,18 @@ namespace SailwindVirtualCrew
 
         private static bool IsKnown(ColumnCache column, int iy)
         {
-            return (column.Known & (1UL << (iy - column.BaseIy))) != 0;
+            return column.Known[iy - column.BaseIy];
         }
 
         private static bool IsBlocked(ColumnCache column, int iy)
         {
-            return (column.Blocked & (1UL << (iy - column.BaseIy))) != 0;
+            return column.Blocked[iy - column.BaseIy];
         }
 
         private static void SetVoxel(ColumnCache column, int iy, bool blocked)
         {
-            ulong bit = 1UL << (iy - column.BaseIy);
-            column.Known |= bit;
-            if (blocked)
-                column.Blocked |= bit;
-            else
-                column.Blocked &= ~bit;
+            column.Known[iy - column.BaseIy] = true;
+            column.Blocked[iy - column.BaseIy] = blocked;
         }
 
         // Sweeps a thin slab of the column's footprint from a voxel boundary into the neighbouring blocked voxel and
@@ -856,7 +872,7 @@ namespace SailwindVirtualCrew
             }
 
             collidersWalkCol = walkCol;
-            CrewDebugLog.Ok(Phase, "Collected " + BoatColliders.Count + " structural colliders from walkCol='" + walkCol.name + "'");
+            CrewDebugLog.Debug(Phase, "Collected " + BoatColliders.Count + " structural colliders from walkCol='" + walkCol.name + "'");
         }
 
         // Ray in walk-collider local space; returns the local distance to the nearest structural hit.

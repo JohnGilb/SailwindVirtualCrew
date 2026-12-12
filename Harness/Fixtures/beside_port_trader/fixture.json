@@ -1,0 +1,9 @@
+{
+  "description": "Player on the Gold Rock dock, 2 m in front of the port trader (PortDude) and facing him; crew still aboard the dhow. Midday, clear, time frozen.",
+  "base": "goldrock_dhow_crewed",
+  "setup": [
+    { "cmd": "time", "args": { "hour": 12, "freeze": true } },
+    { "cmd": "weather", "args": { "preset": "clear" } },
+    { "cmd": "teleport", "args": { "target": "island 1 A (gold rock)/port dude", "localOffset": [0, 1.2, 2], "lookAt": "island 1 A (gold rock)/port dude" } }
+  ]
+}

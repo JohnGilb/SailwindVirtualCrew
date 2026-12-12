@@ -1,0 +1,362 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using SailwindVirtualCrew.Core;
+
+namespace SailwindVirtualCrew.Tests
+{
+    /// <summary>Settings, panic, day cooldowns and the navigator's records as core services (architecture step 6).</summary>
+    [TestFixture]
+    public class CrewSettingsTests
+    {
+        [Test]
+        public void BailThresholdsStayInOrderWhicheverMoves()
+        {
+            var m = new MaintenanceSettings();
+            m.SetBailOneDeckhand(50f);
+            Assert.That(new[] { m.BailOneDeckhandPercent, m.BailTwoDeckhandsPercent, m.BailAllDeckhandsPercent }, Is.EqualTo(new[] { 50f, 50f, 66f }));
+            m.SetBailAllDeckhands(20f);
+            Assert.That(new[] { m.BailOneDeckhandPercent, m.BailTwoDeckhandsPercent, m.BailAllDeckhandsPercent }, Is.EqualTo(new[] { 20f, 20f, 20f }));
+            m.SetBailTwoDeckhands(140f);
+            Assert.That(new[] { m.BailOneDeckhandPercent, m.BailTwoDeckhandsPercent, m.BailAllDeckhandsPercent }, Is.EqualTo(new[] { 20f, 100f, 100f }), "clamped to 100");
+        }
+
+        [Test]
+        public void LanternHoursSnapToQuarterHoursAndMidnightWraps()
+        {
+            Assert.That(MaintenanceSettings.SnapLanternHour(18.1f), Is.EqualTo(18f));
+            Assert.That(MaintenanceSettings.SnapLanternHour(18.2f), Is.EqualTo(18.25f));
+            Assert.That(MaintenanceSettings.SnapLanternHour(24f), Is.EqualTo(0f));
+            Assert.That(MaintenanceSettings.SnapLanternHour(-3f), Is.EqualTo(0f));
+            Assert.That(MaintenanceSettings.SnapLanternHour(30f), Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void OldSavesGetTheDefaultsTheirVersionPredates()
+        {
+            var m = new MaintenanceSettings();
+            m.Restore(0, 1f, 2f, 3f, false, false, 20f, 4f);
+            Assert.That(new[] { m.BailOneDeckhandPercent, m.BailTwoDeckhandsPercent, m.BailAllDeckhandsPercent }, Is.EqualTo(new[] { 15f, 35f, 66f }));
+            Assert.That(m.LanternAutoEnabled && m.LanternRefillEnabled, Is.True);
+            Assert.That(m.LanternLightHour, Is.EqualTo(18f));
+            m.Restore(1, 40f, 30f, 90f, false, false, 20f, 4f);
+            Assert.That(new[] { m.BailOneDeckhandPercent, m.BailTwoDeckhandsPercent, m.BailAllDeckhandsPercent }, Is.EqualTo(new[] { 30f, 30f, 90f }), "put back in order");
+            Assert.That(m.LanternAutoEnabled && m.LanternRefillEnabled, Is.True, "version 1 predates the lantern switches");
+            m.Restore(3, 10f, 20f, 30f, false, true, 20.1f, 4f);
+            Assert.That(m.LanternAutoEnabled, Is.False);
+            Assert.That(m.LanternLightHour, Is.EqualTo(20f));
+            Assert.That(m.LanternExtinguishHour, Is.EqualTo(4f));
+            m.RestoreCaulk(3, false, 40f);
+            Assert.That((m.CaulkEnabled, m.CaulkStartDamagePercent), Is.EqualTo((true, 15f)), "version 3 predates caulking");
+            m.RestoreCaulk(4, false, 140f);
+            Assert.That((m.CaulkEnabled, m.CaulkStartDamagePercent), Is.EqualTo((false, 100f)), "clamped to 100");
+
+            var s = new StewardSettings();
+            s.Restore(0, 10f, 10f, true);
+            Assert.That((s.ThirstLimitPercent, s.HungerLimitPercent, s.TuckInEnabled), Is.EqualTo((50f, 50f, false)));
+            s.Restore(1, 120f, 30f, true);
+            Assert.That((s.ThirstLimitPercent, s.HungerLimitPercent, s.TuckInEnabled), Is.EqualTo((100f, 30f, false)), "tuck-in came with version 2");
+            s.Restore(2, 20f, 30f, true);
+            Assert.That(s.TuckInEnabled, Is.True);
+
+            var f = new FirstOfficerSettings();
+            f.Restore(0, false, true);
+            Assert.That((f.AutoTrimEnabled, f.StandingOrdersEnabled), Is.EqualTo((true, false)));
+            f.Restore(1, false, true);
+            Assert.That((f.AutoTrimEnabled, f.StandingOrdersEnabled), Is.EqualTo((false, true)));
+        }
+
+        [Test]
+        public void DestinationWindPolicyIsInPointsAndClamps()
+        {
+            var f = new FirstOfficerSettings();
+            Assert.That(f.DestinationWindPoints, Is.EqualTo(3));
+            Assert.That(f.DestinationWindDegrees, Is.EqualTo(33.75f));
+            f.SetDestinationWindPoints(0);
+            Assert.That(f.DestinationWindPoints, Is.EqualTo(1));
+            f.SetDestinationWindPoints(12);
+            Assert.That(f.DestinationWindPoints, Is.EqualTo(8));
+            Assert.That(f.DestinationWindDegrees, Is.EqualTo(90f));
+            Assert.That(f.DestinationWear, Is.False, "tack by default");
+            f.RestorePolicies(0, false);
+            Assert.That(f.DestinationWindPoints, Is.EqualTo(3), "saves from before the policy");
+            f.RestorePolicies(5, true);
+            Assert.That((f.DestinationWindPoints, f.DestinationWear), Is.EqualTo((5, true)));
+        }
+
+        [Test]
+        public void PilotWindResponseIgnoresTheWindByDefaultAndClamps()
+        {
+            var p = new PilotSettings();
+            Assert.That((p.WindResponsePoints, p.WindResponseEnabled), Is.EqualTo((0, false)));
+            p.SetWindResponsePoints(3);
+            Assert.That((p.WindResponseEnabled, p.WindResponseDegrees), Is.EqualTo((true, 33.75f)));
+            p.SetWindResponsePoints(12);
+            Assert.That(p.WindResponsePoints, Is.EqualTo(8));
+            p.SetWindResponsePoints(-1);
+            Assert.That(p.WindResponsePoints, Is.EqualTo(0));
+            p.RestorePolicies(5);
+            Assert.That(p.WindResponsePoints, Is.EqualTo(5));
+            p.RestorePolicies(0);
+            Assert.That(p.WindResponseEnabled, Is.False, "saves from before the policy");
+        }
+
+        [Test]
+        public void CargoLoadDirectionIsForeToAftByDefault()
+        {
+            var s = new SupercargoSettings();
+            Assert.That(s.LoadDirection, Is.EqualTo(CargoLoadDirection.ForeToAft));
+            s.RestorePolicies((int)CargoLoadDirection.AftToFore);
+            Assert.That(s.LoadDirection, Is.EqualTo(CargoLoadDirection.AftToFore));
+            s.RestorePolicies(0);
+            Assert.That(s.LoadDirection, Is.EqualTo(CargoLoadDirection.ForeToAft), "saves from before the policy");
+            s.RestorePolicies(7);
+            Assert.That(s.LoadDirection, Is.EqualTo(CargoLoadDirection.ForeToAft), "unknown values");
+        }
+
+        [Test]
+        public void MaxHeelPolicyIsOffByDefaultAndSnapsToFiveDegrees()
+        {
+            var f = new FirstOfficerSettings();
+            Assert.That(f.MaxHeelEnabled, Is.False, "off by default (and in saves from before the policy)");
+            f.SetMaxHeelDegrees(13f);
+            Assert.That(f.MaxHeelDegrees, Is.EqualTo(15f));
+            f.SetMaxHeelDegrees(3f);
+            Assert.That(f.MaxHeelDegrees, Is.EqualTo(5f));
+            f.SetMaxHeelDegrees(80f);
+            Assert.That(f.MaxHeelDegrees, Is.EqualTo(30f));
+            f.SetMaxHeelDegrees(1f);
+            Assert.That((f.MaxHeelEnabled, f.MaxHeelDegrees), Is.EqualTo((false, 0f)));
+            f.SetMaxHeelDegrees(float.NaN);
+            Assert.That(f.MaxHeelEnabled, Is.False);
+        }
+    }
+
+    [TestFixture]
+    public class PanicClockTests
+    {
+        [Test]
+        public void LastsFiveMinutesAndWearsOffOnce()
+        {
+            float now = 10f;
+            var panic = new PanicClock(() => now);
+            Assert.That(panic.IsActive, Is.False);
+            Assert.That(panic.Activate(), Is.True);
+            Assert.That(panic.Activate(), Is.False, "already on");
+            now += 100f;
+            Assert.That(panic.RemainingSeconds, Is.EqualTo(200f));
+            Assert.That(panic.Expire(), Is.False);
+            now += 200f;
+            Assert.That(panic.Expire(), Is.True);
+            Assert.That(panic.Expire(), Is.False, "only once");
+            Assert.That(panic.IsActive, Is.False);
+            Assert.That(panic.RemainingSeconds, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void RestoresTheTimeLeft()
+        {
+            float now = 50f;
+            var panic = new PanicClock(() => now);
+            panic.Restore(30f);
+            Assert.That(panic.IsActive && panic.RemainingSeconds == 30f, Is.True);
+            panic.Restore(0f);
+            Assert.That(panic.IsActive, Is.False);
+        }
+    }
+
+    [TestFixture]
+    public class DayCooldownsTests
+    {
+        [Test]
+        public void ReadyAgainFromTheDayAndSnapshotsDropExpired()
+        {
+            int day = 3;
+            var c = new DayCooldowns(() => day);
+            Assert.That(c.IsReady("Gold Rock"), Is.True);
+            Assert.That(c.IsReady(null), Is.False);
+            c.Start("Gold Rock", 7);
+            day = 9;
+            Assert.That(c.IsReady("Gold Rock"), Is.False);
+            Assert.That(c.Snapshot(), Is.EqualTo(new Dictionary<string, int> { { "Gold Rock", 10 } }));
+            day = 10;
+            Assert.That(c.IsReady("Gold Rock"), Is.True);
+            Assert.That(c.Snapshot(), Is.Empty);
+
+            c.Restore(new Dictionary<string, int> { { "a", 11 }, { "b", 10 }, { "", 20 } });
+            Assert.That(c.Snapshot().Keys, Is.EquivalentTo(new[] { "a" }));
+        }
+    }
+
+    [TestFixture]
+    public class NavigatorLogTests
+    {
+        private float _hours = 48f;
+        private NavigatorLog NewLog() => new NavigatorLog(() => _hours);
+
+        [Test]
+        public void KeepsTheLastThreeResultsNewestFirst()
+        {
+            var log = NewLog();
+            foreach (var r in new[] { "1", "2", "3", "4" })
+                log.AddResult(r);
+            Assert.That(log.RecentResults, Is.EqualTo(new[] { "4", "3", "2" }));
+        }
+
+        [Test]
+        public void AFrequentReadingKeepsOneLine()
+        {
+            var log = NewLog();
+            log.AddResult("fix A");
+            log.AddResult("fix B");
+            log.AddResultReplacing("log 5", r => r.StartsWith("log"));
+            log.AddResultReplacing("log 6", r => r.StartsWith("log"));
+            Assert.That(log.RecentResults, Is.EqualTo(new[] { "log 6", "fix B", "fix A" }), "the fixes stay");
+        }
+
+        [Test]
+        public void ToolCooldownsRunByGameHours()
+        {
+            var log = NewLog();
+            Assert.That(log.IsToolOnCooldown("Quadrant"), Is.False);
+            Assert.That(log.ToolCooldownProgress("Quadrant"), Is.EqualTo(1f));
+            log.StartToolCooldown("Quadrant", 8f);
+            Assert.That(log.IsToolOnCooldown("Quadrant"), Is.True);
+            Assert.That(log.ToolCooldownProgress("Quadrant"), Is.EqualTo(0f));
+            _hours += 2f;
+            Assert.That(log.ToolCooldownProgress("Quadrant"), Is.EqualTo(0.25f));
+            Assert.That(log.IsToolOnCooldown("SunCompass"), Is.False, "per tool");
+            _hours += 6f;
+            Assert.That(log.IsToolOnCooldown("Quadrant"), Is.False);
+            Assert.That(log.ToolCooldownProgress("Quadrant"), Is.EqualTo(1f));
+        }
+
+        [Test]
+        public void VisitedPortsRoundTrip()
+        {
+            var log = NewLog();
+            log.VisitPort("Gold Rock");
+            log.VisitPort("");
+            Assert.That(log.HasVisitedPort("Gold Rock") && !log.HasVisitedPort("Dragon Cliffs"), Is.True);
+            var other = NewLog();
+            other.RestoreVisitedPorts(new Dictionary<string, bool>(log.VisitedPortsSnapshot()) { { "False Port", false } });
+            Assert.That(other.VisitedPortsSnapshot().Keys, Is.EquivalentTo(new[] { "Gold Rock" }));
+        }
+
+        [Test]
+        public void IslandsAverageTheirReadingsAndRestoreWithoutEmptyOnes()
+        {
+            var log = NewLog();
+            log.AddIslandReading("k1", "Old", true, 10f, false, 0f);
+            log.AddIslandReading("k1", "Gold Rock", true, 12f, true, -30f);
+            var island = log.Islands["k1"];
+            Assert.That(island.Name, Is.EqualTo("Gold Rock"), "renamed to the latest");
+            // The newer reading weighs 1, the older 0.65.
+            Assert.That(island.Latitude, Is.EqualTo((12f + 10f * 0.65f) / 1.65f).Within(1e-4f));
+            Assert.That((island.Longitude, island.LatitudeCount, island.LongitudeCount), Is.EqualTo((-30f, 2, 1)));
+            log.AddIslandReading("k2", null, true, 5f, false, 0f);
+            Assert.That(log.PlottedIslands().Select(i => i.Key), Is.EqualTo(new[] { "k1" }), "only islands with both coordinates");
+            Assert.That(log.Islands["k2"].DisplayName, Is.EqualTo("Island"));
+
+            var restored = NewLog();
+            restored.RestoreIsland("k1", "Gold Rock", 22f, 2, -30f, 1);
+            restored.RestoreIsland("k3", "Nothing", 0f, 0, 0f, 0);
+            Assert.That(restored.Islands.Keys, Is.EquivalentTo(new[] { "k1" }));
+            Assert.That(restored.Islands["k1"].Latitude, Is.EqualTo(11f));
+        }
+
+        [Test]
+        public void HourWindows()
+        {
+            Assert.That(WatchClock.IsHourInWindow(23f, 18f, 6f), Is.True, "wraps midnight");
+            Assert.That(WatchClock.IsHourInWindow(6f, 18f, 6f), Is.False, "end excluded");
+            Assert.That(WatchClock.IsHourInWindow(12f, 11f, 13f), Is.True);
+            Assert.That(WatchClock.IsHourInWindow(3f, 5f, 5f), Is.True, "equal ends: all day");
+            Assert.That(NavigatorLog.IsNearLocalNoon(12.9f), Is.True);
+            Assert.That(NavigatorLog.IsNearLocalNoon(13.5f), Is.False);
+        }
+    }
+
+    [TestFixture]
+    public class PortCrewPoolsTests
+    {
+        private int _day = 10;
+        private readonly HashSet<string> _aboard = new HashSet<string>();
+        private int _drawn;
+
+        private PortCrewPools NewPools() => new PortCrewPools(() => _day,
+            hub => new Crewman("Recruit" + (++_drawn), hub ? ShipRole.Navigator : ShipRole.Deckhand, new System.Random(_drawn)),
+            id => _aboard.Contains(id));
+
+        [Test]
+        public void HubsOfferFiveOthersOneAndAVisitKeepsThePool()
+        {
+            var pools = NewPools();
+            var hub = pools.PoolAt("Fort Aestrin", hub: true);
+            Assert.That(hub.Count, Is.EqualTo(5));
+            Assert.That(pools.PoolAt("Fort Aestrin", hub: true), Is.SameAs(hub), "drawn once");
+            Assert.That(pools.PoolAt("Gold Rock", hub: false).Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void LegendaryCrewWaitOnlyAtHomeAndNotWhenAboard()
+        {
+            var pytheas = LegendaryCrewCatalog.All.First(d => d.HomePort == "Chronos");
+            var pools = NewPools();
+            var home = pools.PoolAt("Chronos", hub: false);
+            Assert.That(home.Count(c => c.Id == pytheas.Id), Is.EqualTo(1));
+            pools.PoolAt("Chronos", hub: false);
+            Assert.That(home.Count(c => c.Id == pytheas.Id), Is.EqualTo(1), "not added twice");
+
+            pools.Remove(pytheas.Id);
+            _aboard.Add(pytheas.Id);
+            pools.PoolAt("Chronos", hub: false);
+            Assert.That(home.Any(c => c.Id == pytheas.Id), Is.False, "aboard: not waiting");
+
+            // Fired at another port, a legendary goes home; anyone else stays where they were let go.
+            _aboard.Remove(pytheas.Id);
+            var legend = LegendaryCrewCatalog.Create(pytheas);
+            Assert.That(pools.Return(legend, "Gold Rock"), Is.EqualTo("Chronos"));
+            var plain = new Crewman("Bob", ShipRole.Deckhand, new System.Random(1));
+            Assert.That(pools.Return(plain, "Gold Rock"), Is.EqualTo("Gold Rock"));
+            Assert.That(pools.Pools["Gold Rock"], Has.Member(plain));
+            Assert.That(pools.Return(new Crewman("Al", ShipRole.Deckhand, new System.Random(2)), null), Is.Null, "no port, nowhere to wait");
+        }
+
+        [Test]
+        public void RedrawsEveryKnownPortWeekly()
+        {
+            var pools = NewPools();
+            Assert.That(pools.IsRefreshDue(), Is.False, "the first day seen is the baseline");
+            Assert.That(pools.LastRefreshDay, Is.EqualTo(10));
+            var before = pools.PoolAt("Gold Rock", hub: false)[0];
+            _day = 16;
+            Assert.That(pools.IsRefreshDue(), Is.False);
+            Assert.That(pools.DaysUntilRefresh(16 * 24f + 12f), Is.EqualTo(1), "half a day left rounds up");
+            _day = 17;
+            Assert.That(pools.IsRefreshDue(), Is.True);
+            pools.RefreshAll(new Dictionary<string, bool> { { "Fort Aestrin", true } });
+            Assert.That(pools.Pools["Fort Aestrin"].Count, Is.EqualTo(5));
+            Assert.That(pools.Pools["Gold Rock"].Count, Is.EqualTo(1), "a port seen before is redrawn too");
+            Assert.That(pools.Pools["Gold Rock"][0], Is.Not.SameAs(before));
+            Assert.That(pools.LastRefreshDay, Is.EqualTo(17));
+            Assert.That(pools.DaysUntilRefresh(17 * 24f), Is.EqualTo(7));
+        }
+
+        [Test]
+        public void RestorePlacesLegendaryCrewAndKeepsTheDay()
+        {
+            var pools = NewPools();
+            pools.RestoreLastRefreshDay(4);
+            var nelson = LegendaryCrewCatalog.All.First(d => d.Role == ShipRole.ChiefOfficer);
+            pools.Restore(new Dictionary<string, List<Crewman>>
+            {
+                { "Gold Rock", new List<Crewman> { LegendaryCrewCatalog.Create(nelson) } },
+                { nelson.HomePort, new List<Crewman>() },
+            }, pools.LastRefreshDay);
+            Assert.That(pools.LastRefreshDay, Is.EqualTo(4));
+            Assert.That(pools.Pools["Gold Rock"], Is.Empty, "a legendary away from home is sent back");
+            Assert.That(pools.Pools[nelson.HomePort].Select(c => c.Id), Is.EqualTo(new[] { nelson.Id }));
+        }
+    }
+}

@@ -1,154 +1,188 @@
+using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.CompilerServices;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class FavoriteActionsWindow : MonoBehaviour, IWindowPosition
+    public sealed class FavoriteActionsWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(20, 840, 500, 560);
-        private static readonly int windowId = "VirtualCrewFavoriteActionsWindow".GetHashCode();
+        public override string WindowKey => "FavoriteActionsWindow";
+        protected override string Title => "Favorite Actions";
+        protected override Rect DefaultRect => new Rect(20, 840, 500, 560);
+        // Wide, the favorite being edited sits beside the list.
+        protected override float[] WidthBreakpoints => WideLayout;
+        private static readonly float[] WideLayout = { 820f };
 
-        private WindowResizer _resizer;
         private string _captureActionId;
+        private int _captureEndedFrame = -1;
         private FavoriteAction _selectedAction;
         private SailGroup _selectedGroup;
         private string _newActionName = "New Favorite";
         private string _selectedActionNameBuffer = "";
-        private const string TextInputHotkeySuppressContext = "FavoriteActions.TextInput";
-        private const string NewActionNameControl = "FavoriteActions.NewActionName";
-        private const string SelectedActionNameControl = "FavoriteActions.SelectedActionName";
 
-        public string WindowKey => "FavoriteActionsWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 20f, 840f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        // What the widgets were built for (the favorites, the groups, the selection and the palette's shape).
+        // Worked out in Refresh and on selection, so the per-frame structure check stays free.
+        private int _shape;
 
-        private void Update()
+        private KitLabel _captureHint;
+        private readonly List<KeyValuePair<FavoriteAction, KitButton>> _actionButtons = new List<KeyValuePair<FavoriteAction, KitButton>>();
+        private readonly List<KeyValuePair<SailGroup, KitButton>> _groupButtons = new List<KeyValuePair<SailGroup, KitButton>>();
+        private KitLabel _legacy;
+        private KitButton _dropAnchor, _raiseAnchor, _moorPort, _moorStarboard;
+        private KitLabel _commandsLabel;
+
+        private static KeyCode[] _keyCodes;
+
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
+
+        protected override int StructureVersion => _shape;
+
+        /// <summary>
+        /// True while the player is binding a key to a favorite; the hotkeys pause meanwhile (and on the frame the
+        /// binding key is pressed, so it does not also run the favorite).
+        /// </summary>
+        internal bool IsCapturingHotkey => !string.IsNullOrEmpty(_captureActionId) || Time.frameCount == _captureEndedFrame;
+
+        protected override void Build(KitPanel body)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
+            var mgr = Manager;
+            var actions = mgr.FavoriteActions;
+            _actionButtons.Clear();
+            _groupButtons.Clear();
+            _legacy = null;
+            _dropAnchor = _raiseAnchor = _moorPort = _moorStarboard = null;
+            _commandsLabel = null;
 
-            SyncTextInputHotkeySuppression();
+            KitPanel editor = body;
+            if (WidthTier > 0 && _selectedAction != null && actions.Count > 0)
+                body.Split(out body, out editor, 1f, 1.2f);
 
-            if (!string.IsNullOrEmpty(_captureActionId))
-                return;
+            body.Space(4);
 
-            if (TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
-                return;
-
-            var mgr = VirtualCrewManager.Instance;
-            foreach (var action in mgr.FavoriteActions.ToList())
+            // Create
+            var create = FixedRow(body);
+            Field(create, _newActionName, v => _newActionName = v);
+            create.Button("Create", () =>
             {
-                if (action.Key != KeyCode.None && Input.GetKeyDown(action.Key))
-                    mgr.InvokeFavoriteAction(action);
-            }
-        }
+                var action = Manager.CreateFavoriteAction(_newActionName.Trim());
+                _newActionName = "New Favorite";
+                SelectAction(action);
+                RequestRebuild(); // the name field shows "New Favorite" again
+            }, 80);
 
-        private void OnGUI()
-        {
-            if (!showWindow)
+            _captureHint = body.Label("Press a key. Esc cancels, Backspace clears.");
+
+            if (actions.Count == 0)
             {
-                SyncTextInputHotkeySuppression();
+                body.Label("No favorite actions yet.");
                 return;
             }
-            SailwindGuiStyle.Apply();
 
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : 560f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Favorite Actions");
-            SyncTextInputHotkeySuppression();
+            for (int i = 0; i < actions.Count; i++)
+            {
+                var action = actions[i];
+                var row = FixedRow(body);
+                var select = row.Button(action.DisplayName, () => SelectAction(action == _selectedAction ? null : action));
+                row.Button("Run", () => Manager.InvokeFavoriteAction(action), 48);
+                row.Button("Set Key", () => _captureActionId = action.id).Short("Key").Prefer(70f);
+                row.Button("X", () => Remove(action), 28);
+                _actionButtons.Add(new KeyValuePair<FavoriteAction, KitButton>(action, select));
+            }
+
+            body.Space(6);
+            if (_selectedAction != null)
+                BuildSelectedActionEditor(editor, mgr);
         }
 
-        private void OnDestroy()
+        private void BuildSelectedActionEditor(KitPanel body, VirtualCrewManager mgr)
         {
-            TextInputHotkeySuppressor.SetActive(TextInputHotkeySuppressContext, false);
+            body.Label("Editing Favorite");
+            var rename = FixedRow(body);
+            Field(rename, _selectedActionNameBuffer, v => _selectedActionNameBuffer = v);
+            rename.Button("Rename", () => Manager.SetFavoriteActionName(_selectedAction, _selectedActionNameBuffer), 80);
+
+            _legacy = body.Label("Legacy favorite. Editing it here converts it to a custom favorite.");
+
+            // Ship orders
+            body.Label("Ship Orders");
+            var anchors = body.Row();
+            _dropAnchor = ShipActionButton(anchors, FavoriteShipAction.DropAnchor, a => a.dropAnchor);
+            _raiseAnchor = ShipActionButton(anchors, FavoriteShipAction.RaiseAnchor, a => a.raiseAnchor);
+            var moor = body.Row();
+            _moorPort = ShipActionButton(moor, FavoriteShipAction.MoorPort, a => a.moorPort);
+            _moorStarboard = ShipActionButton(moor, FavoriteShipAction.MoorStarboard, a => a.moorStarboard);
+
+            // Group picker
+            body.Label("Groups (click to edit)");
+            foreach (var group in mgr.SailGroups)
+            {
+                var g = group;
+                var button = body.Button(group.Name, () =>
+                {
+                    _selectedGroup = g == _selectedGroup ? null : g;
+                    _shape = ComputeShape(Manager); // rebuilds with (or without) the group's commands
+                });
+                _groupButtons.Add(new KeyValuePair<SailGroup, KitButton>(group, button));
+            }
+
+            body.Space(4);
+
+            // Group commands
+            if (_selectedGroup == null)
+            {
+                body.Label("Select a group to add Halyard and Sheet actions.");
+                return;
+            }
+
+            _commandsLabel = body.Label("");
+            KitSailCommandPalette.Build(
+                body,
+                mgr,
+                _selectedGroup,
+                includeTrim: true,
+                onHalyard: (label, target) => Manager.SetFavoriteActionHalyard(_selectedAction, _selectedGroup, target),
+                onSimpleSheet: (label, target) => Manager.SetFavoriteActionSimpleSheet(_selectedAction, _selectedGroup, target),
+                onDualSheet: (label, subtype, portTarget, starboardTarget) =>
+                    Manager.SetFavoriteActionDualSheet(_selectedAction, _selectedGroup, portTarget, starboardTarget),
+                onTrim: () => Manager.SetFavoriteActionTrim(_selectedAction, _selectedGroup),
+                onLateen: (what, label, target) => Manager.SetFavoriteActionLateen(_selectedAction, _selectedGroup, what, target));
+
+            body.Space(4);
+            body.Button("Clear this group from favorite", () => Manager.ClearFavoriteActionGroup(_selectedAction, _selectedGroup));
         }
 
-        private void DrawWindow(int id)
+        // A row whose fixed-width buttons keep their widths (the flexible widgets take the rest).
+        private static KitPanel FixedRow(KitPanel body)
         {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
+            var row = body.Row();
+            row.Go.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>().childForceExpandWidth = false;
+            return row;
+        }
 
-            CapturePendingKey();
+        // "Add X" / "Remove X": the caption follows the favorite in Refresh.
+        private KitButton ShipActionButton(KitPanel row, FavoriteShipAction kind, Func<FavoriteAction, bool> enabled)
+        {
+            return row.Button("", () =>
+            {
+                if (_selectedAction != null)
+                    Manager.SetFavoriteShipAction(_selectedAction, kind, !enabled(_selectedAction));
+            });
+        }
 
-            GUILayout.Space(4);
-            var mgr = VirtualCrewManager.Instance;
-            var actions = mgr.FavoriteActions.ToList();
-            if (_selectedAction != null && !actions.Contains(_selectedAction))
+        private void Remove(FavoriteAction remove)
+        {
+            if (_captureActionId == remove.id)
+                _captureActionId = null;
+            if (_selectedAction == remove)
             {
                 _selectedAction = null;
                 _selectedGroup = null;
                 _selectedActionNameBuffer = "";
             }
-
-            DrawCreateControls(mgr);
-
-            if (!string.IsNullOrEmpty(_captureActionId))
-                GUILayout.Label("Press a key. Esc cancels, Backspace clears.");
-
-            if (actions.Count == 0)
-            {
-                GUILayout.Label("No favorite actions yet.");
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
-                return;
-            }
-
-            FavoriteAction remove = null;
-            foreach (var action in actions)
-                DrawFavoriteActionRow(mgr, action, ref remove);
-
-            if (remove != null)
-            {
-                if (_captureActionId == remove.id)
-                    _captureActionId = null;
-                if (_selectedAction == remove)
-                {
-                    _selectedAction = null;
-                    _selectedGroup = null;
-                    _selectedActionNameBuffer = "";
-                }
-                mgr.RemoveFavoriteAction(remove);
-            }
-
-            GUILayout.Space(6);
-            if (_selectedAction != null)
-                DrawSelectedActionEditor(mgr);
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
-        }
-
-        private void DrawCreateControls(VirtualCrewManager mgr)
-        {
-            GUILayout.BeginHorizontal();
-            GUI.SetNextControlName(TextInputHotkeySuppressor.ControlName(NewActionNameControl));
-            _newActionName = GUILayout.TextField(_newActionName);
-            if (GUILayout.Button("Create", GUILayout.Width(80)))
-            {
-                var action = mgr.CreateFavoriteAction(_newActionName.Trim());
-                SelectAction(action);
-                _newActionName = "New Favorite";
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        private void DrawFavoriteActionRow(VirtualCrewManager mgr, FavoriteAction action, ref FavoriteAction remove)
-        {
-            GUILayout.BeginHorizontal();
-            GUI.color = action == _selectedAction ? Color.cyan : Color.white;
-            if (GUILayout.Button(action.DisplayName + "  [" + action.HotkeyLabel + "]"))
-                SelectAction(action == _selectedAction ? null : action);
-            GUI.color = Color.white;
-
-            if (GUILayout.Button("Run", GUILayout.Width(48)))
-                mgr.InvokeFavoriteAction(action);
-            if (GUILayout.Button("Set Key", GUILayout.Width(70)))
-                _captureActionId = action.id;
-            if (GUILayout.Button("X", GUILayout.Width(28)))
-                remove = action;
-            GUILayout.EndHorizontal();
+            Manager.RemoveFavoriteAction(remove);
+            _shape = ComputeShape(Manager);
         }
 
         private void SelectAction(FavoriteAction action)
@@ -156,60 +190,134 @@ namespace SailwindVirtualCrew
             _selectedAction = action;
             _selectedGroup = null;
             _selectedActionNameBuffer = action != null ? action.DisplayName : "";
+            _shape = ComputeShape(Manager);
+            RequestRebuild(); // the name field shows the new buffer even if the shape matches
         }
 
-        private void DrawSelectedActionEditor(VirtualCrewManager mgr)
+        protected override void Refresh()
         {
-            GUILayout.Label("Editing Favorite");
-            GUILayout.BeginHorizontal();
-            GUI.SetNextControlName(TextInputHotkeySuppressor.ControlName(SelectedActionNameControl));
-            _selectedActionNameBuffer = GUILayout.TextField(_selectedActionNameBuffer);
-            if (GUILayout.Button("Rename", GUILayout.Width(80)))
-                mgr.SetFavoriteActionName(_selectedAction, _selectedActionNameBuffer);
-            GUILayout.EndHorizontal();
-
-            if (!_selectedAction.IsCustom)
+            var mgr = Manager;
+            if (_selectedAction != null && !Contains(mgr.FavoriteActions, _selectedAction))
             {
-                GUILayout.Label("Legacy favorite. Editing it here converts it to a custom favorite.");
+                _selectedAction = null;
+                _selectedGroup = null;
+                _selectedActionNameBuffer = "";
             }
 
-            DrawShipActionEditor(mgr);
-            DrawGroupPicker(mgr);
-            GUILayout.Space(4);
-            DrawGroupCommandEditor(mgr);
-        }
-
-        private void DrawShipActionEditor(VirtualCrewManager mgr)
-        {
-            GUILayout.Label("Ship Orders");
-            GUILayout.BeginHorizontal();
-            DrawShipActionToggle(mgr, "Drop Anchor", FavoriteShipAction.DropAnchor, _selectedAction.dropAnchor);
-            DrawShipActionToggle(mgr, "Raise Anchor", FavoriteShipAction.RaiseAnchor, _selectedAction.raiseAnchor);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            DrawShipActionToggle(mgr, "Moor Port", FavoriteShipAction.MoorPort, _selectedAction.moorPort);
-            DrawShipActionToggle(mgr, "Moor Starboard", FavoriteShipAction.MoorStarboard, _selectedAction.moorStarboard);
-            GUILayout.EndHorizontal();
-        }
-
-        private void DrawShipActionToggle(VirtualCrewManager mgr, string label, FavoriteShipAction actionKind, bool enabled)
-        {
-            if (GUILayout.Button((enabled ? "Remove " : "Add ") + label))
-                mgr.SetFavoriteShipAction(_selectedAction, actionKind, !enabled);
-        }
-
-        private void DrawGroupPicker(VirtualCrewManager mgr)
-        {
-            GUILayout.Label("Groups (click to edit)");
-            foreach (var group in mgr.SailGroups)
+            int shape = ComputeShape(mgr);
+            if (shape != _shape)
             {
-                string label = group.Name + GetFavoriteGroupSummary(mgr, group);
-                GUI.color = group == _selectedGroup ? Color.cyan : Color.white;
-                if (GUILayout.Button(label))
-                    _selectedGroup = group == _selectedGroup ? null : group;
-                GUI.color = Color.white;
+                _shape = shape;
+                return; // the structure check rebuilds on the next frame and refreshes then
             }
+
+            _captureHint.Visible = !string.IsNullOrEmpty(_captureActionId);
+
+            for (int i = 0; i < _actionButtons.Count; i++)
+            {
+                var action = _actionButtons[i].Key;
+                var button = _actionButtons[i].Value;
+                button.Set(action.DisplayName + "  [" + action.HotkeyLabel + "]");
+                button.Selected = action == _selectedAction;
+            }
+
+            if (_selectedAction == null)
+                return;
+
+            _legacy.Visible = !_selectedAction.IsCustom;
+            _dropAnchor.Set((_selectedAction.dropAnchor ? "Remove " : "Add ") + "Drop Anchor");
+            _raiseAnchor.Set((_selectedAction.raiseAnchor ? "Remove " : "Add ") + "Raise Anchor");
+            _moorPort.Set((_selectedAction.moorPort ? "Remove " : "Add ") + "Moor Port");
+            _moorStarboard.Set((_selectedAction.moorStarboard ? "Remove " : "Add ") + "Moor Starboard");
+
+            for (int i = 0; i < _groupButtons.Count; i++)
+            {
+                var group = _groupButtons[i].Key;
+                var button = _groupButtons[i].Value;
+                button.Set(group.Name + GetFavoriteGroupSummary(mgr, group));
+                button.Selected = group == _selectedGroup;
+            }
+
+            if (_commandsLabel != null && _selectedGroup != null)
+                _commandsLabel.Set("Commands: " + _selectedGroup.Name);
         }
+
+        private int ComputeShape(VirtualCrewManager mgr)
+        {
+            var actions = mgr.FavoriteActions;
+            int hash = actions.Count;
+            for (int i = 0; i < actions.Count; i++)
+                hash = hash * 31 + RuntimeHelpers.GetHashCode(actions[i]);
+            hash = hash * 31 + (_selectedAction == null ? 0 : RuntimeHelpers.GetHashCode(_selectedAction));
+            if (_selectedAction != null)
+            {
+                var groups = mgr.SailGroups;
+                hash = hash * 31 + groups.Count;
+                for (int i = 0; i < groups.Count; i++)
+                    hash = hash * 31 + RuntimeHelpers.GetHashCode(groups[i]);
+                hash = hash * 31 + (_selectedGroup == null ? 0 : RuntimeHelpers.GetHashCode(_selectedGroup));
+                hash = hash * 31 + KitSailCommandPalette.StructureKey(mgr, _selectedGroup);
+            }
+            return hash;
+        }
+
+        private static bool Contains(IReadOnlyList<FavoriteAction> actions, FavoriteAction action)
+        {
+            for (int i = 0; i < actions.Count; i++)
+                if (actions[i] == action)
+                    return true;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ key binding
+
+        protected override void Update()
+        {
+            base.Update();
+            if (!string.IsNullOrEmpty(_captureActionId) && IsVisible && WindowLayoutUtility.ModLayerVisible && Input.anyKeyDown)
+                CapturePendingKey();
+        }
+
+        private void CapturePendingKey()
+        {
+            // Keyboard keys only (mouse buttons and joystick buttons start at Mouse0), as the IMGUI KeyDown event was.
+            if (_keyCodes == null)
+                _keyCodes = (KeyCode[])Enum.GetValues(typeof(KeyCode));
+            KeyCode pressed = KeyCode.None;
+            for (int i = 0; i < _keyCodes.Length; i++)
+            {
+                var key = _keyCodes[i];
+                if (key == KeyCode.None || key >= KeyCode.Mouse0)
+                    continue;
+                if (Input.GetKeyDown(key))
+                {
+                    pressed = key;
+                    break;
+                }
+            }
+            if (pressed == KeyCode.None)
+                return;
+
+            var mgr = Manager;
+            var actions = mgr.FavoriteActions;
+            FavoriteAction action = null;
+            for (int i = 0; i < actions.Count; i++)
+                if (actions[i].id == _captureActionId) { action = actions[i]; break; }
+
+            if (action != null && pressed != KeyCode.Escape)
+            {
+                if (pressed == KeyCode.Backspace || pressed == KeyCode.Delete)
+                    mgr.SetFavoriteActionKey(action, KeyCode.None);
+                else
+                    mgr.SetFavoriteActionKey(action, pressed);
+            }
+
+            _captureActionId = null;
+            _captureEndedFrame = Time.frameCount;
+            AfterInput();
+        }
+
+        // ------------------------------------------------------------------ summaries
 
         private string GetFavoriteGroupSummary(VirtualCrewManager mgr, SailGroup group)
         {
@@ -225,6 +333,10 @@ namespace SailwindVirtualCrew
                 parts.Add("[S:" + sheet + "]");
             if (targets.HasTrim)
                 parts.Add("[T:Trim]");
+            if (targets.HasPitch)
+                parts.Add("[P:" + KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, targets.Pitch) + "]");
+            if (targets.HasEase)
+                parts.Add("[E:" + KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, targets.Ease) + "]");
 
             return parts.Count == 0 ? "" : " " + string.Join(" ", parts.ToArray());
         }
@@ -243,59 +355,6 @@ namespace SailwindVirtualCrew
                 return "Mixed";
 
             return "P" + FormatPercent(targets.PortSheet) + "/S" + FormatPercent(targets.StarboardSheet);
-        }
-
-        private void DrawGroupCommandEditor(VirtualCrewManager mgr)
-        {
-            if (_selectedGroup == null)
-            {
-                GUILayout.Label("Select a group to add Halyard and Sheet actions.");
-                return;
-            }
-
-            GUILayout.Label("Commands: " + _selectedGroup.Name);
-            SailGroupCommandPalette.Draw(
-                mgr,
-                _selectedGroup,
-                includeTrim: true,
-                onHalyard: (label, target) => mgr.SetFavoriteActionHalyard(_selectedAction, _selectedGroup, target),
-                onSimpleSheet: (label, target) => mgr.SetFavoriteActionSimpleSheet(_selectedAction, _selectedGroup, target),
-                onDualSheet: (label, subtype, portTarget, starboardTarget) =>
-                    mgr.SetFavoriteActionDualSheet(_selectedAction, _selectedGroup, portTarget, starboardTarget),
-                onTrim: () => mgr.SetFavoriteActionTrim(_selectedAction, _selectedGroup));
-
-            GUILayout.Space(4);
-            if (GUILayout.Button("Clear this group from favorite"))
-                mgr.ClearFavoriteActionGroup(_selectedAction, _selectedGroup);
-        }
-
-        private void CapturePendingKey()
-        {
-            if (string.IsNullOrEmpty(_captureActionId))
-                return;
-
-            var e = Event.current;
-            if (e.type != EventType.KeyDown || e.keyCode == KeyCode.None)
-                return;
-
-            var action = VirtualCrewManager.Instance.FavoriteActions.FirstOrDefault(a => a.id == _captureActionId);
-            if (action != null)
-            {
-                if (e.keyCode == KeyCode.Escape)
-                {
-                    _captureActionId = null;
-                    e.Use();
-                    return;
-                }
-
-                if (e.keyCode == KeyCode.Backspace || e.keyCode == KeyCode.Delete)
-                    VirtualCrewManager.Instance.SetFavoriteActionKey(action, KeyCode.None);
-                else
-                    VirtualCrewManager.Instance.SetFavoriteActionKey(action, e.keyCode);
-            }
-
-            _captureActionId = null;
-            e.Use();
         }
 
         private static string FormatHalyardTarget(float target)
@@ -326,15 +385,6 @@ namespace SailwindVirtualCrew
         private static string FormatPercent(float target)
         {
             return Mathf.RoundToInt(Mathf.Clamp01(target) * 100f) + "%";
-        }
-
-        private void SyncTextInputHotkeySuppression()
-        {
-            TextInputHotkeySuppressor.SetActive(TextInputHotkeySuppressContext,
-                showWindow
-                && WindowLayoutUtility.ModLayerVisible
-                && (TextInputHotkeySuppressor.IsFocusedControl(NewActionNameControl)
-                    || TextInputHotkeySuppressor.IsFocusedControl(SelectedActionNameControl)));
         }
     }
 }

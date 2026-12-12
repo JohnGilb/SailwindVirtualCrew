@@ -5,7 +5,7 @@ namespace SailwindVirtualCrew
 {
     internal sealed class CrewStationScanner
     {
-        private const string Phase = "Phase08";
+        private const string Phase = "Stations";
         private readonly CrewBoatContext _context;
         private readonly ProxyNavMeshNavigationProvider _navMesh;
 
@@ -22,8 +22,21 @@ namespace SailwindVirtualCrew
             AddControls(stations, _context.WorldBoat.GetComponentsInChildren<GPButtonRopeWinch>(true), "rope", 0.85f);
             AddControls(stations, _context.WorldBoat.GetComponentsInChildren<BilgePump>(true), "bilge", 0.9f);
 
-            CrewDebugLog.Ok(Phase, "Scanned stations count=" + stations.Count);
+            CrewDebugLog.Debug(Phase, "Scanned stations count=" + stations.Count);
             return stations;
+        }
+
+        /// <summary>Every control the scan looks at on <paramref name="worldBoat"/>, with its station type, live or not.</summary>
+        internal static List<KeyValuePair<Component, string>> Candidates(Transform worldBoat)
+        {
+            var list = new List<KeyValuePair<Component, string>>();
+            foreach (var c in worldBoat.GetComponentsInChildren<GPButtonSteeringWheel>(true))
+                list.Add(new KeyValuePair<Component, string>(c, "helm"));
+            foreach (var c in worldBoat.GetComponentsInChildren<GPButtonRopeWinch>(true))
+                list.Add(new KeyValuePair<Component, string>(c, "rope"));
+            foreach (var c in worldBoat.GetComponentsInChildren<BilgePump>(true))
+                list.Add(new KeyValuePair<Component, string>(c, "bilge"));
+            return list;
         }
 
         private void AddControls<T>(List<CrewStation> stations, T[] controls, string typeName, float standDistance) where T : Component
@@ -44,17 +57,22 @@ namespace SailwindVirtualCrew
             }
 
             if (skipped > 0)
-                CrewDebugLog.Ok(Phase, "Skipped inactive/unrendered controls type='" + typeName + "' count=" + skipped);
+                CrewDebugLog.Debug(Phase, "Skipped inactive/unrendered controls type='" + typeName + "' count=" + skipped);
         }
 
-        private static bool IsLiveControl<T>(T control) where T : Component
+        private static bool IsLiveControl(Component control) => RejectReason(control) == null;
+
+        /// <summary>Why the scan leaves this control out, or null when it becomes a station.</summary>
+        internal static string RejectReason(Component control)
         {
-            if (!control || !control.gameObject.activeInHierarchy)
-                return false;
+            if (!control)
+                return "destroyed";
+            if (!control.gameObject.activeInHierarchy)
+                return "inactive";
 
             var behaviour = control as Behaviour;
             if (behaviour != null && !behaviour.enabled)
-                return false;
+                return "disabled";
 
             bool hasEnabledCollider = false;
             var colliders = control.GetComponentsInChildren<Collider>(false);
@@ -78,7 +96,7 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            return hasEnabledCollider || hasEnabledRenderer;
+            return hasEnabledCollider || hasEnabledRenderer ? null : "no enabled collider or renderer";
         }
 
         private CrewStation BuildStation(Component control, string typeName, int index, float standDistance)
@@ -90,13 +108,13 @@ namespace SailwindVirtualCrew
             Vector3 projectedLocal = requestedLocal;
             bool projected = false;
 
-            if (TryProjectStation(typeName, requestedLocal, out var hitWorld))
+            Vector3 controlLocal = _context.WorldBoat.InverseTransformPoint(anchorWorld);
+            if (TryProjectStation(typeName, requestedLocal, controlLocal.y, out var hitWorld))
             {
                 projectedLocal = _navMesh.WorldToProxyLocal(hitWorld);
                 projected = true;
             }
 
-            Vector3 controlLocal = _context.WorldBoat.InverseTransformPoint(anchorWorld);
             Vector3 facing = controlLocal - projectedLocal;
             facing.y = 0f;
             if (facing.sqrMagnitude < 0.001f)
@@ -130,19 +148,24 @@ namespace SailwindVirtualCrew
             station.HasCustomLocation = true;
         }
 
-        private bool TryProjectStation(string typeName, Vector3 requestedLocal, out Vector3 hitWorld)
+        private bool TryProjectStation(string typeName, Vector3 requestedLocal, float anchorLocalY, out Vector3 hitWorld)
         {
             hitWorld = Vector3.zero;
             if (_navMesh == null || !_navMesh.IsBaked)
                 return false;
 
-            if (typeName == "helm" && TryProjectHelmToHighestDeck(requestedLocal, out hitWorld))
+            if (typeName == "helm" && TryProjectHelmToHighestDeck(requestedLocal, anchorLocalY, out hitWorld))
                 return true;
 
             return _navMesh.TryGetWorldOnNavMeshQuiet(requestedLocal, 4f, out hitWorld);
         }
 
-        private bool TryProjectHelmToHighestDeck(Vector3 requestedLocal, out Vector3 hitWorld)
+        // Probes upward so a wheel on a raised quarterdeck lands on that deck rather than the main deck below, but
+        // the helmsman's feet are never above the wheel's center: anything higher is overhead structure that the
+        // bake left a navmesh island on (the dhow large's cabin awning ridge pole sits ~1.6 m above its helm).
+        private const float HelmStandMaxAboveAnchor = 0.25f;
+
+        private bool TryProjectHelmToHighestDeck(Vector3 requestedLocal, float anchorLocalY, out Vector3 hitWorld)
         {
             hitWorld = Vector3.zero;
             Vector3 bestWorld = Vector3.zero;
@@ -162,6 +185,9 @@ namespace SailwindVirtualCrew
                 if (Vector2.Distance(requestedXZ, candidateXZ) > 2.25f)
                     continue;
 
+                if (candidateLocal.y > anchorLocalY + HelmStandMaxAboveAnchor)
+                    continue;
+
                 if (!found || candidateLocal.y > bestLocal.y)
                 {
                     found = true;
@@ -174,7 +200,7 @@ namespace SailwindVirtualCrew
                 return false;
 
             hitWorld = bestWorld;
-            CrewDebugLog.Ok(Phase, "Helm station projected to highest deck local=" + Format(bestLocal));
+            CrewDebugLog.Debug(Phase, "Helm station projected to highest deck local=" + Format(bestLocal));
             return true;
         }
 
@@ -226,7 +252,7 @@ namespace SailwindVirtualCrew
 
         private void LogStation(CrewStation station)
         {
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Found control type=" + station.Control.GetType().Name
                 + " path='" + station.TransformPath + "'");
 
@@ -237,12 +263,12 @@ namespace SailwindVirtualCrew
                 + " requestedLocal=" + Format(station.RequestedLocalStand);
 
             if (station.Projected)
-                CrewDebugLog.Ok(Phase, message);
+                CrewDebugLog.Debug(Phase, message);
             else
-                CrewDebugLog.Warn(Phase, message + "; projection failed.");
+                CrewDebugLog.Debug(Phase, message + "; projection failed.");
         }
 
-        private static string GetPath(Transform transform, Transform root)
+        internal static string GetPath(Transform transform, Transform root)
         {
             string path = transform.name;
             var current = transform.parent;

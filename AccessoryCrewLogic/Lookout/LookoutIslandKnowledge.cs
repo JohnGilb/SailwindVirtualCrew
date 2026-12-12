@@ -53,8 +53,10 @@ namespace SailwindVirtualCrew
             if (island == null)
                 return info;
 
-            info.HasPortName = TryGetPortName(island, out info.IslandName);
-            info.HasVisited = info.HasPortName && HasPlayerVisitedPort(info.IslandName);
+            info.HasPortName = TryGetPortName(island, out _);
+            // A port by its name; land without a port by its own, once the Captain has set foot there.
+            info.IslandName = IslandNaming.NameOf(island);
+            info.HasVisited = HasPlayerVisitedIsland(island);
 
             if (lookout != null
                 && LookoutVisibility.TryEvaluate(island, observerWorld, lookout, spyglassZoom, out var visibility))
@@ -65,14 +67,17 @@ namespace SailwindVirtualCrew
                 info.AngleLargeEnough = info.EffectiveAngleDeg > IdentificationAngleDeg;
             }
 
-            info.Identified = info.HasPortName
+            info.Identified = !string.IsNullOrEmpty(info.IslandName)
                 && info.HasVisited
                 && info.AngleLargeEnough;
             return info;
         }
 
+        /// <summary>The Captain has set foot on the island, or traded at its port (here or, by the SailAdex mod, before).</summary>
         internal static bool HasPlayerVisitedIsland(IslandHorizon island)
         {
+            if (IslandNaming.HasLanded(island))
+                return true;
             if (!TryGetPortName(island, out string portName))
                 return false;
 

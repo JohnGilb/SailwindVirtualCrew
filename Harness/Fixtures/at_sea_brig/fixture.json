@@ -1,0 +1,44 @@
+{
+  "description": "goldrock_brig_crewed with the brig moved into open water 1.1 km south-east of Gold Rock (the at_sea_crewed spot), unmoored, player and 17 crew aboard. Wind frozen 8 m/s from the north-east, clear, 10:00 frozen. For sailing trials (trim.heel_lab_brig).",
+  "base": "goldrock_brig_crewed",
+  "setup": [
+    {
+      "cmd": "boat",
+      "args": {
+        "near": "island 1 A (gold rock)",
+        "offset": [
+          1523,
+          0,
+          -1093
+        ]
+      }
+    },
+    {
+      "cmd": "wind",
+      "args": {
+        "from": 45,
+        "speed": 8,
+        "freeze": true
+      }
+    },
+    {
+      "cmd": "weather",
+      "args": {
+        "preset": "clear"
+      }
+    },
+    {
+      "cmd": "time",
+      "args": {
+        "hour": 10,
+        "freeze": true
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "H.Then(H.Seconds(10), () => GameState.currentBoat ? GameState.currentBoat.name : \"not aboard\")"
+      }
+    }
+  ]
+}

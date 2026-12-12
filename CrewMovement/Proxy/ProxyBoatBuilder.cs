@@ -7,7 +7,7 @@ namespace SailwindVirtualCrew
 {
     internal static class ProxyBoatBuilder
     {
-        private const string Phase = "Phase04";
+        private const string Phase = "NavProxy";
         private static readonly Vector3 ProxyOrigin = new Vector3(10000f, -5000f, 10000f);
         private const int ProxyLayer = 2;
 
@@ -79,22 +79,22 @@ namespace SailwindVirtualCrew
         {
             if (proxy == null || !proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "No proxy boat exists.");
+                CrewDebugLog.Debug(Phase, "No proxy boat exists.");
                 return;
             }
 
-            CrewDebugLog.Ok(Phase, "Proxy root='" + proxy.Root.name + "'");
-            CrewDebugLog.Ok(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
-            CrewDebugLog.Ok(Phase, "Source colliders=" + proxy.SourceColliderCount + ", copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount);
-            CrewDebugLog.Ok(Phase, "Generated deck surfaces=" + proxy.GeneratedDeckSurfaceCount);
-            CrewDebugLog.Ok(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
+            CrewDebugLog.Debug(Phase, "Proxy root='" + proxy.Root.name + "'");
+            CrewDebugLog.Debug(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
+            CrewDebugLog.Debug(Phase, "Source colliders=" + proxy.SourceColliderCount + ", copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount);
+            CrewDebugLog.Debug(Phase, "Generated deck surfaces=" + proxy.GeneratedDeckSurfaceCount);
+            CrewDebugLog.Debug(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
         }
 
         internal static void LogProxyColliderDiagnostics(ProxyBoat proxy, Vector3 sampleLocal)
         {
             if (proxy == null || !proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Proxy collider diagnostics unavailable; proxy is missing.");
+                CrewDebugLog.Debug(Phase, "Proxy collider diagnostics unavailable; proxy is missing.");
                 return;
             }
 
@@ -103,7 +103,7 @@ namespace SailwindVirtualCrew
             int capsules = colliders.Count(c => c is CapsuleCollider);
             int spheres = colliders.Count(c => c is SphereCollider);
             int meshes = colliders.Count(c => c is MeshCollider);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Proxy collider diagnostics count=" + colliders.Length
                 + " box=" + boxes
                 + " capsule=" + capsules
@@ -120,7 +120,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < candidates.Count; i++)
             {
                 var c = candidates[i];
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Proxy collider candidate[" + i
                     + "] type=" + c.TypeName
                     + " path='" + c.Path
@@ -161,7 +161,7 @@ namespace SailwindVirtualCrew
         {
             if (proxy == null || !proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "Mesh normal diagnostics unavailable; proxy is missing.");
+                CrewDebugLog.Debug(Phase, "Mesh normal diagnostics unavailable; proxy is missing.");
                 return;
             }
 
@@ -171,14 +171,14 @@ namespace SailwindVirtualCrew
                 .Take(8)
                 .ToList();
 
-            CrewDebugLog.Ok(Phase, "Mesh normal diagnostics candidates=" + meshCandidates.Count + " sampleLocal=" + Format(sampleLocal));
+            CrewDebugLog.Debug(Phase, "Mesh normal diagnostics candidates=" + meshCandidates.Count + " sampleLocal=" + Format(sampleLocal));
             for (int i = 0; i < meshCandidates.Count; i++)
             {
                 var candidate = meshCandidates[i];
                 var meshCollider = candidate.Collider as MeshCollider;
                 if (!meshCollider || !meshCollider.sharedMesh)
                 {
-                    CrewDebugLog.Warn(Phase, "Mesh normal candidate[" + i + "] missing mesh path='" + candidate.Path + "'");
+                    CrewDebugLog.Debug(Phase, "Mesh normal candidate[" + i + "] missing mesh path='" + candidate.Path + "'");
                     continue;
                 }
 
@@ -188,7 +188,7 @@ namespace SailwindVirtualCrew
                 }
                 catch (Exception ex)
                 {
-                    CrewDebugLog.Warn(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "Mesh normal candidate[" + i
                         + "] unreadable path='" + candidate.Path
                         + "' error='" + ex.GetType().Name + ": " + ex.Message + "'");
@@ -200,14 +200,14 @@ namespace SailwindVirtualCrew
         {
             if (proxy == null || !proxy.IsValid)
             {
-                CrewDebugLog.Warn(Phase, "No proxy boat exists; create one before showing proxy markers.");
+                CrewDebugLog.Debug(Phase, "No proxy boat exists; create one before showing proxy markers.");
                 return;
             }
 
             CreateMarker(proxy.Root.transform, "VC_Proxy_Marker_Origin", Vector3.zero, Color.magenta, 1.5f);
             Vector3 localCenter = proxy.Root.transform.InverseTransformPoint(proxy.Bounds.center);
             CreateMarker(proxy.Root.transform, "VC_Proxy_Marker_BoundsCenter", localCenter, Color.yellow, 1f);
-            CrewDebugLog.Ok(Phase, "Created proxy markers at origin and bounds center.");
+            CrewDebugLog.Debug(Phase, "Created proxy markers at origin and bounds center.");
         }
 
         private static Dictionary<Transform, Transform> BuildTransformMirror(Transform sourceRoot, Transform proxyRoot)
@@ -242,30 +242,52 @@ namespace SailwindVirtualCrew
 
         private static bool ShouldCopy(Collider source)
         {
-            if (!source || !source.enabled || source.isTrigger || !source.gameObject.activeInHierarchy)
-                return false;
+            string reason = SkipReason(source);
+            if (reason == "zero scale")
+                CrewDebugLog.Debug(Phase, "Skipping proxy collider with zero scale path='" + GetPath(source.transform) + "'");
+            else if (reason == "hatch or trapdoor")
+                CrewDebugLog.Debug(Phase, "Skipping dynamic walk collider path='" + GetPath(source.transform) + "'");
+            return reason == null;
+        }
 
-            if (HasZeroScale(source.transform))
-            {
-                CrewDebugLog.Warn(Phase, "Skipping proxy collider with zero scale path='" + GetPath(source.transform) + "'");
-                return false;
-            }
+        /// <summary>
+        /// Why a walk collider is left out of the proxy (and so of the NavMesh), or null when it is copied. A copied
+        /// collider can still fail to copy: see <see cref="CopyFailReason"/>.
+        /// </summary>
+        internal static string SkipReason(Collider source)
+        {
+            if (!source)
+                return "destroyed";
 
-            if (IsDynamicWalkColAttachment(source.transform))
-            {
-                CrewDebugLog.Ok(Phase, "Skipping dynamic walk collider path='" + GetPath(source.transform) + "'");
-                return false;
-            }
-
-            // Skip colliders owned by ship items so they don't carve holes in the NavMesh.
+            // Skip colliders owned by ship items so they don't carve holes in the NavMesh. First, so an item whose
+            // collider is off still reads as an item (the blueprint leaves items out: they are the save, not the boat).
             // ItemRigidbody.EnterBoat() reparents the physics body directly to walkCol, so
             // there is no ShipItem in its parent chain — check both types.
-            if (source.GetComponentInParent<ShipItem>() != null)
-                return false;
-            if (source.GetComponentInParent<ItemRigidbody>() != null)
-                return false;
+            if (source.GetComponentInParent<ShipItem>() != null || source.GetComponentInParent<ItemRigidbody>() != null)
+                return "ship item";
 
-            return true;
+            if (!source.gameObject.activeInHierarchy)
+                return "inactive";
+            if (!source.enabled)
+                return "disabled";
+            if (source.isTrigger)
+                return "trigger";
+            if (HasZeroScale(source.transform))
+                return "zero scale";
+            if (IsDynamicWalkColAttachment(source.transform))
+                return "hatch or trapdoor";
+
+            return null;
+        }
+
+        /// <summary>Why <see cref="CopyCollider"/> would not copy this collider, or null when it can.</summary>
+        internal static string CopyFailReason(Collider source)
+        {
+            if (source is BoxCollider || source is CapsuleCollider || source is SphereCollider)
+                return null;
+            if (source is MeshCollider mesh)
+                return mesh.sharedMesh ? null : "no mesh";
+            return "unsupported type";
         }
 
         private static Vector3 SanitizeScale(Vector3 scale, Transform source)
@@ -276,7 +298,7 @@ namespace SailwindVirtualCrew
                 Mathf.Max(0.001f, Mathf.Abs(scale.z)));
 
             if (sanitized != scale)
-                CrewDebugLog.Warn(Phase, "Normalizing proxy transform scale path='" + GetPath(source) + "' sourceScale=" + Format(scale));
+                CrewDebugLog.Debug(Phase, "Normalizing proxy transform scale path='" + GetPath(source) + "' sourceScale=" + Format(scale));
 
             return sanitized;
         }
@@ -301,8 +323,7 @@ namespace SailwindVirtualCrew
         {
             for (var current = transform; current != null; current = current.parent)
             {
-                string name = current.name.ToLowerInvariant();
-                if (name.Contains("trapdoor") || name.Contains("hatch"))
+                if (Core.WalkColliderRules.IsMovingHatchName(current.name))
                     return true;
             }
 
@@ -326,7 +347,7 @@ namespace SailwindVirtualCrew
             }
 
             if (created > 0)
-                CrewDebugLog.Ok(Phase, "Generated synthetic deck surface tiles count=" + created);
+                CrewDebugLog.Debug(Phase, "Generated synthetic deck surface tiles count=" + created);
 
             return created;
         }
@@ -376,7 +397,7 @@ namespace SailwindVirtualCrew
 
             if (perMesh > 0)
             {
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Generated deck surface tiles from mesh path='" + GetPath(meshCollider.transform)
                     + "' tiles=" + perMesh
                     + " transition=" + transitionNamed
@@ -580,7 +601,7 @@ namespace SailwindVirtualCrew
             }
 
             float averageY = total > 0 ? sumNormalY / total : 0f;
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Mesh normal candidate[" + index
                 + "] path='" + candidate.Path
                 + "' triangles=" + total
@@ -629,10 +650,10 @@ namespace SailwindVirtualCrew
 
         private static void LogCreated(ProxyBoat proxy)
         {
-            CrewDebugLog.Ok(Phase, "Created proxy root='" + proxy.Root.name + "'");
-            CrewDebugLog.Ok(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
-            CrewDebugLog.Ok(Phase, "Source colliders copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount + ", total=" + proxy.SourceColliderCount + ", generatedDeckSurfaces=" + proxy.GeneratedDeckSurfaceCount);
-            CrewDebugLog.Ok(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
+            CrewDebugLog.Debug(Phase, "Created proxy root='" + proxy.Root.name + "'");
+            CrewDebugLog.Debug(Phase, "Proxy origin=" + Format(proxy.Root.transform.position));
+            CrewDebugLog.Debug(Phase, "Source colliders copied=" + proxy.CopiedColliderCount + ", skipped=" + proxy.SkippedColliderCount + ", total=" + proxy.SourceColliderCount + ", generatedDeckSurfaces=" + proxy.GeneratedDeckSurfaceCount);
+            CrewDebugLog.Debug(Phase, "Proxy bounds center=" + Format(proxy.Bounds.center) + ", size=" + Format(proxy.Bounds.size));
         }
 
         private static string Format(Vector3 value)

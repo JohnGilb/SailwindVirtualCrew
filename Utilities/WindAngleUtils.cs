@@ -2,24 +2,6 @@ using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public enum StandingOrderWindState
-    {
-        None,
-        PortClose,
-        PortBeam,
-        PortBroad,
-        PortRun,
-        StbdClose,
-        StbdBeam,
-        StbdBroad,
-        StbdRun,
-        // Special triggers. These are not wind directions, but share the same saved
-        // standing-order storage; they fire once when their condition becomes true.
-        HeelAbove20,
-        HeelAbove40,
-        WaterAbove30
-    }
-
     internal static class WindAngleUtils
     {
         public static bool TryGetApparentWindAngle(out float angle)
@@ -79,80 +61,12 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        public static bool IsSpecialTrigger(StandingOrderWindState state)
-        {
-            return state == StandingOrderWindState.HeelAbove20
-                || state == StandingOrderWindState.HeelAbove40
-                || state == StandingOrderWindState.WaterAbove30;
-        }
-
-        public static StandingOrderWindState ClassifyStandingOrderWindState(float angle)
-        {
-            float abs = Mathf.Abs(angle);
-            if (abs < 10f)
-                return StandingOrderWindState.None;
-
-            bool starboard = angle >= 0f;
-            if (abs < 60f)
-                return starboard ? StandingOrderWindState.StbdClose : StandingOrderWindState.PortClose;
-            if (abs < 115f)
-                return starboard ? StandingOrderWindState.StbdBeam : StandingOrderWindState.PortBeam;
-            if (abs < 160f)
-                return starboard ? StandingOrderWindState.StbdBroad : StandingOrderWindState.PortBroad;
-
-            return starboard ? StandingOrderWindState.StbdRun : StandingOrderWindState.PortRun;
-        }
-
-        public static string FormatWindAngleCoarse(float angle)
-        {
-            float abs = Mathf.Abs(angle);
-            string side = angle >= 0f ? "Stbd" : "Port";
-            if (abs < 10f) return "Ahead";
-            if (abs < 60f) return side + " Close";
-            if (abs < 115f) return side + " Beam";
-            if (abs < 160f) return side + " Broad";
-            return side + " Run";
-        }
-
-        public static string GetStateLabel(StandingOrderWindState state)
-        {
-            switch (state)
-            {
-                case StandingOrderWindState.PortClose: return "Port Close";
-                case StandingOrderWindState.PortBeam: return "Port Beam";
-                case StandingOrderWindState.PortBroad: return "Port Broad";
-                case StandingOrderWindState.PortRun: return "Port Run";
-                case StandingOrderWindState.StbdClose: return "Stbd Close";
-                case StandingOrderWindState.StbdBeam: return "Stbd Beam";
-                case StandingOrderWindState.StbdBroad: return "Stbd Broad";
-                case StandingOrderWindState.StbdRun: return "Stbd Run";
-                case StandingOrderWindState.HeelAbove20: return "Heel > 20°";
-                case StandingOrderWindState.HeelAbove40: return "Heel > 40°";
-                case StandingOrderWindState.WaterAbove30: return "Water > 30%";
-                default: return "Ahead";
-            }
-        }
-
-        public static bool TryGetMirroredStarboardState(StandingOrderWindState portState, out StandingOrderWindState starboardState)
-        {
-            switch (portState)
-            {
-                case StandingOrderWindState.PortClose:
-                    starboardState = StandingOrderWindState.StbdClose;
-                    return true;
-                case StandingOrderWindState.PortBeam:
-                    starboardState = StandingOrderWindState.StbdBeam;
-                    return true;
-                case StandingOrderWindState.PortBroad:
-                    starboardState = StandingOrderWindState.StbdBroad;
-                    return true;
-                case StandingOrderWindState.PortRun:
-                    starboardState = StandingOrderWindState.StbdRun;
-                    return true;
-                default:
-                    starboardState = StandingOrderWindState.None;
-                    return false;
-            }
-        }
+        // The pure parts are the core's (step 6: StandingOrderStates).
+        public static bool IsSpecialTrigger(StandingOrderWindState state) => StandingOrderStates.IsSpecialTrigger(state);
+        public static StandingOrderWindState ClassifyStandingOrderWindState(float angle) => StandingOrderStates.Classify(angle);
+        public static string FormatWindAngleCoarse(float angle) => StandingOrderStates.FormatAngleCoarse(angle);
+        public static string GetStateLabel(StandingOrderWindState state) => StandingOrderStates.Label(state);
+        public static bool TryGetMirroredStarboardState(StandingOrderWindState portState, out StandingOrderWindState starboardState) =>
+            StandingOrderStates.TryGetMirroredStarboardState(portState, out starboardState);
     }
 }

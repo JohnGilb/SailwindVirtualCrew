@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The mod's core: logic with no Unity or game reference (docs/ArchitectureReview.md, step 3). The compiler
+    enforces the boundary: nothing here can touch UnityEngine or Assembly-CSharp, so everything here can be
+    unit-tested under .NET Framework (Tests/). The BepInEx plugin (SailwindVirtualCrew.dll) references this
+    project and ships SailwindVirtualCrew.Core.dll next to itself.
+
+    Types are public so the plugin can use them across a hot reload (each generation's assemblies are renamed,
+    which would break InternalsVisibleTo). Public here does not mean a stable API: the public API for other mods
+    is a separate, versioned namespace added after 1.0.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>SailwindVirtualCrew.Core</AssemblyName>
+    <RootNamespace>SailwindVirtualCrew.Core</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.2.3</Version>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+</Project>

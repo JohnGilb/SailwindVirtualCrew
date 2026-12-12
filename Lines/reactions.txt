@@ -1,0 +1,427 @@
+# Virtual Crew lines: reactions to things that happen on the ship, and to a crewman's own state. Format: see the
+# top of barks.txt.
+#
+# [react.X] is said first, by a free crewman in the @speaker role (a comma list is tried in order; "any" means
+# anyone). Then [react.X.reply] lets up to @max others answer: each rolls @chance (scaled by Chattiness and their
+# charisma) and speaks after a @delay pause once the line before has finished. Nobody speaks twice in one reaction
+# and no reply repeats another. Either section can be left out.
+#
+# Facts these events supply: hours_at_sea (since the last mooring or anchoring), port, island and visited (land
+# sighted: the name only for islands you have been to), target (a hired or fired crewman's name).
+
+## ---------------------------------------------------------------- land
+[react.land_sighted]
+@speaker lookout
+Land ho! {bearing|Dead ahead}!
+(visited) Land ho! That's {island}!
+(hours_at_sea>=72) Land ho! Land at last!
+(!visited, weight=2) Land ho! Never seen that coast before.
+
+[react.land_sighted.reply]
+@chance 60%
+@max 3
+@delay 1-3s
+Feels like it's been ages since I've seen something other than sea and sun!
+I hope the Captain grants us shore leave...
+Fresh water and fresh bread, gods willing!
+(hours_at_sea>=72) About time. My boots have forgotten what dirt feels like.
+(visited) {island}! I know a tavern there.
+(!visited) New land. Wonder what they trade.
+(role=navigator, weight=3) I'll mark {island|it} on the chart.
+(role=pilot, weight=3) Adjusting course to close the land.
+
+## ---------------------------------------------------------------- arriving and leaving
+[react.moored]
+@speaker deckhand, any
+All fast! Lines are secure.
+(port=Gold Rock) Fast alongside at Gold Rock.
+Moored, Captain.
+
+[react.moored.reply]
+@chance 50%
+@max 2
+@delay 1-3s
+Nicely done.
+First round's on me!
+I need a nap that lasts a week.
+(hours_at_sea>=48) Solid ground, finally.
+(port=Gold Rock) Gold Rock again. Mind your purse, lads.
+
+[react.anchored]
+@speaker deckhand, any
+Anchor's holding.
+She's riding easy on the anchor.
+
+[react.anchored.reply]
+@chance 30%
+@max 1
+@delay 1-2s
+Quiet spot.
+Time for a breather.
+
+[react.depart]
+@speaker deckhand, any
+We're off!
+Under way, Captain.
+(port) Farewell, {port}!
+
+[react.depart.reply]
+@chance 40%
+@max 2
+@delay 1-3s
+Back to sea.
+Fair winds, I hope.
+(cha<=2) Already? I'd only just found a good tavern.
+
+## ---------------------------------------------------------------- trouble
+[react.panic]
+@speaker chiefofficer, any
+All hands! All hands on deck!
+Everybody up, now!
+(cha>=4) Steady, lads! All hands, and quick about it!
+(cha<=2) Move, you lot! All hands!
+
+[react.panic.reply]
+@chance 50%
+@max 2
+@delay 0.3-1s
+Coming!
+On my way!
+What now?!
+
+## ---------------------------------------------------------------- crew coming and going
+# [react.crew_hired] is said by the new hire, {target} is their name.
+[react.crew_hired]
+@speaker any
+You won't regret it, Captain!
+Glad to be aboard.
+(cha>=4) Point me at the work, Captain.
+
+[react.crew_hired.reply]
+@chance 50%
+@max 2
+@delay 1-2s
+Welcome aboard, {target}!
+Another pair of hands. Good.
+(cha<=2) Hope you pull your weight, {target}.
+
+[react.crew_fired.reply]
+@chance 40%
+@max 2
+@delay 1-3s
+Fair winds, {target}.
+Shame to see {target} go.
+(cha<=2) Good riddance.
+More grog for the rest of us.
+
+## ---------------------------------------------------------------- the day
+[react.dawn]
+@speaker any
+@chance 30%
+Morning, all.
+Sun's up.
+(exhausted) Is it morning already?
+
+[react.dusk]
+@speaker any
+@chance 30%
+Sun's going down.
+Lanterns soon.
+Another day done.
+
+## ---------------------------------------------------------------- a crewman's own state
+[status.wake]
+@chance 30%
+Back on my feet.
+Right, where was I?
+(cha<=2) Who's been at my rations?
+
+[status.tired]
+@chance 50%
+I'm flagging, Captain.
+Could do with a rest soon.
+
+[status.exhausted]
+@chance 80%
+I'm dead on my feet.
+Can't... keep... going.
+
+[status.crash]
+@chance 80%
+I need to sit down...
+That's all I had in me.
+
+## ---------------------------------------------------------------- weather
+# storm_near: the lookout sees a storm, once the game shows it ({bearing8}: "northeast"). storm_in: the ship is inside
+# one (wind: its speed). storm_clear: out the other side. All three wait for the crew to be free to talk while still true. becalmed: next to no wind for two minutes, in open water.
+# overpowered: the deck heeled hard for a few seconds (heel: degrees).
+[react.storm_near]
+@speaker lookout, any
+Storm to the {bearing8}, Captain!
+Dark sky to the {bearing8}. That's weather coming.
+(role=lookout) Storm clouds, {bearing8}! Looks a big one.
+(wis>=4) I can smell rain. Storm to the {bearing8}.
+
+[react.storm_near.reply]
+@chance 60%
+@max 2
+@delay 0.5-2s
+Here we go again...
+Hold onto your hats!
+(role=deckhand, weight=3) Best reef her down before it hits.
+(role=pilot, weight=3) Say the word and I'll steer clear of it.
+(cha<=2) Wonderful.
+
+[react.storm_in]
+@speaker any
+(first) My first real storm! Is it always like this?
+Here it comes!
+Hold on, everyone!
+(wind>=20) This is a proper blow!
+(role=deckhand) Watch your footing on deck!
+
+[react.storm_in.reply]
+@chance 50%
+@max 2
+@delay 0.3-1.5s
+Lash everything down!
+(con<=2) I'm soaked to the bone already.
+(role=pilot, weight=2) I've got her, Captain. Just about.
+(wis>=4) Keep her steady and she'll ride it out.
+
+[react.storm_clear]
+@speaker any
+We're through the worst of it.
+Blue sky ahead!
+That's the storm behind us.
+
+[react.storm_clear.reply]
+@chance 50%
+@max 2
+@delay 1-3s
+Thank the winds for that.
+I'll wring out my shirt, then.
+(cha>=4) Fine sailing through that, Captain!
+
+[react.becalmed]
+@speaker any
+Not a breath of wind...
+The wind's died on us, Captain.
+(role=pilot) She won't answer the helm with no way on.
+
+[react.becalmed.reply]
+@chance 45%
+@max 2
+@delay 0.3-4s
+Whistle for it, someone.
+(role=deckhand) The sails are just hanging there, Captain.
+(cha<=2) Lovely. We'll sit here till we rot.
+(wis>=4) It'll come back. It always does.
+
+[react.overpowered]
+@speaker deckhand, pilot, any
+She's heeling hard, Captain!
+Too much sail! She's overpowered!
+(heel>=35) She's on her ear! Ease the sheets!
+
+[react.overpowered.reply]
+@chance 50%
+@max 1
+@delay 0.3-1s
+(role=deckhand, weight=3) Shall I take a reef in?
+Hold on to something!
+
+## ---------------------------------------------------------------- bilge
+# Only crew standing on the lowest deck notice (deck=lowest), before anyone is told to bail.
+[react.bilge]
+@speaker any
+My feet are wet. We're taking on water!
+There's water in the bilge, Captain!
+(role=quartermaster) The bilge needs bailing.
+(cha<=2) Who left the sea in?
+
+[react.bilge.reply]
+@chance 40%
+@max 1
+@delay 0.5-1.5s
+(role=deckhand) I'll find a bucket.
+
+## ---------------------------------------------------------------- the captain
+# player_aboard: back aboard after half an hour or more ashore (minutes_ashore, game time).
+# player_overboard: the player in the water right beside the ship.
+[react.player_aboard]
+@speaker any
+Welcome back, Captain!
+Captain's aboard!
+(minutes_ashore>=600) Captain! We thought you'd moved ashore for good.
+(cha>=4) Good to have you back, Captain. All's well aboard.
+(cha<=2) Oh. You're back.
+
+[react.player_aboard.reply]
+@chance 30%
+@max 1
+@delay 1-2s
+Where to next, Captain?
+(exhausted) Any chance of a rest now?
+
+[react.player_overboard]
+@speaker any
+Captain overboard!
+Man overboard! It's the Captain!
+(cha<=2) Did the Captain just fall in?
+
+[react.player_overboard.reply]
+@chance 60%
+@max 2
+@delay 0.3-1s
+Throw a line!
+Swim for the side, Captain!
+(cha<=2) Should we wait for them?
+
+# The Captain hauled back aboard by the rescue line. Loud: the crew shout it across the deck. The deckhand who
+# hauled them in opens.
+[react.player_rescued]
+@speaker any
+The Captain's back on deck! Don't worry us like that, Captain!
+Back aboard! You gave us a fright, Captain!
+Got the Captain! Don't you scare us like that again!
+(cha>=4) Welcome back aboard, Captain. Let's keep you on the right side of the rail.
+(cha<=2) Back on deck. Try to stay there this time.
+
+[react.player_rescued.reply]
+@chance 70%
+@max 2
+@delay 0.3-1s
+Thank the winds!
+Captain's safe!
+Don't do that to us again, Captain!
+(str>=4) Good hauling!
+(cha<=2) Somebody fetch the Captain a towel.
+
+# The Captain says they're going for a swim (the command wheel, looking at the sea). Nobody cries overboard or
+# throws a line for a minute in the water.
+[react.captain_swim]
+@speaker any
+Enjoy the water, Captain!
+Aye, Captain. We'll keep an eye on you.
+Mind the sharks, Captain!
+Don't swim too far, Captain.
+(cha>=4) Fair waters, Captain. We'll be right here.
+(cha<=2) Rather you than me.
+
+[react.captain_swim.reply]
+@chance 40%
+@max 1
+@delay 0.5-1.5s
+Looks cold.
+I'll fetch a towel.
+(exhausted) Wish I had the energy.
+
+# The Captain's swim ran past the minute and they're still in the water: the crew come for them (the rescue line
+# follows). Loud: the Captain is out in the water.
+[react.swim_overdue]
+@speaker deckhand, any
+I'm worried about the Captain... let's get them back on board.
+That's long enough in the water. Let's fetch the Captain back.
+The Captain's been out there a while. Get a line ready!
+(cha>=4) Captain! Time to come aboard! We're sending you a line.
+(cha<=2) Right, that's enough swimming. Line!
+
+[react.swim_overdue.reply]
+@chance 60%
+@max 1
+@delay 0.3-1s
+Aye, bring them in.
+Better safe than sorry.
+(role=deckhand) I've got a line!
+
+# A crewman asleep in a bed the Captain lies down in gets up and finds another. Only that crewman speaks.
+[react.bed_taken]
+@speaker any
+Oh! Captain. It's all yours.
+Right, right... I'll find another bunk.
+(cha>=4) Of course, Captain. Sleep well.
+(cha<=2) Was warm, that was.
+(exhausted) Couldn't you have picked another bed, Captain?
+
+## ---------------------------------------------------------------- long voyages
+[react.voyage_long]
+@speaker any
+(days_at_sea=7) A week at sea now.
+(days_at_sea=14) Two weeks since we last made port.
+(days_at_sea>=30) A month at sea! My mother won't recognise me.
+
+[react.voyage_long.reply]
+@chance 40%
+@max 2
+@delay 1-3s
+I've forgotten what solid ground feels like.
+(con>=4) I could go another month.
+(con<=2) I'm not built for this.
+
+## ---------------------------------------------------------------- the sale
+# The sale session: goods sold at a port other than the one they were bought at add up until the ship leaves or
+# five minutes pass with no sale. Then one crewman (the supercargo, else the first officer, else anyone) sums up:
+# {profit} ("57 Crowns"), profit_band: loss, none, small, good, great. Then crew with a share each talk about
+# their own: {payout} ("3 Crowns"), payout_band: none, small, good, great (a loss pays nothing).
+[react.sale]
+@speaker supercargo, chiefofficer, any
+(profit_band=great) {profit} profit at {port|this port}! A fine day's trading, Captain!
+(profit_band=good) {profit} profit. A tidy haul!
+(profit_band=small) {profit} profit. Not much, but it's something.
+(profit_band=none) We broke even. Hardly worth the hauling.
+(profit_band=loss) We lost {profit} on that lot.
+
+[react.sale.reply]
+@chance 60%
+@max 3
+@delay 1-3s
+(payout_band=great) {payout} for me! I'll drink to that!
+(payout_band=good) {payout} - a tidy haul!
+(payout_band=good) {payout} in my pocket. Thank you, Captain.
+(payout_band=small) {payout}. Better than nothing.
+(payout_band=small, cha<=2) {payout}? Is that all?
+(payout_band=none) Nothing for me this time.
+
+## ---------------------------------------------------------------- phase 9
+[react.crew_fired.farewell]
+# The crewman let go at a port, as they walk to the trader. Bitter or warm by charisma.
+Fair winds, Captain.
+(cha>=4) It was an honour, Captain. Call on me again.
+(cha>=4) No hard feelings. Look after them, Captain.
+(cha<=2) Your loss.
+(cha<=2) Fine. I never liked this tub anyway.
+
+[react.night_watch]
+# Midnight, whoever is up.
+@chance 40%
+Middle of the night watch.
+(cha>=4) Halfway to morning, lads.
+Stars are out.
+
+[react.night_watch.reply]
+@chance 30%
+@max 1
+@delay 1-3s
+Quiet tonight.
+Aye.
+
+[react.supplies_low]
+# The Captain's food or water won't last. supply: food or water; {days_left}: "half a day"; sealed: more food waits
+# in sealed crates aboard (not counted in days_left). The quartermaster opens.
+(supply=water) Water's running low, Captain. Enough for {days_left}, maybe.
+(supply=food, !sealed) We're short of food, Captain. Enough for {days_left} at most.
+(supply=water, role=quartermaster) Barrels are near dry. Make for port.
+(supply=food, !sealed, role=quartermaster) Larder's bare, Captain. We need to provision.
+(supply=food, sealed) We're short of food, Captain. Enough for {days_left} at most...
++ Should we crack open some of these sealed foodstuffs?
+(supply=food, sealed, role=quartermaster) Larder's running bare, Captain. Enough for {days_left}...
++ Should we crack open some of these sealed foodstuffs?
+
+[react.supplies_low.reply]
+@chance 40%
+@max 1
+@delay 1-3s
+(supply=water) I'll keep my thirst to myself, then.
+(supply=food, !sealed) Hard tack again, is it?
+(supply=food, sealed) Hope there's something better than hard tack in those crates.

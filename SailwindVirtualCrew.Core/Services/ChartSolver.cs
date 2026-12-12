@@ -1,0 +1,700 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>A board entry between two islands: a distance (chart miles), a heading sector, or both.</summary>
+    public sealed class SolverLink
+    {
+        public string From;
+        public string To;
+        /// <summary>Distance in chart miles (140 to a degree); null when the board hides it.</summary>
+        public double? Miles;
+        /// <summary>The distance as the board showed it (its own miles), for what the navigator says; null: use <see cref="Miles"/>.</summary>
+        public double? DisplayMiles;
+        /// <summary>Extra tolerance in chart miles (half a displayed mile, or a logged run's ±12%).</summary>
+        public double Tolerance;
+        /// <summary>The furthest apart the islands can be, in chart miles (a lookout's bearing: land in sight); null: no limit.</summary>
+        public double? MaxMiles;
+        /// <summary>Heading sector from <see cref="From"/> to <see cref="To"/> (0 north), of <see cref="Sectors"/>.</summary>
+        public int? Sector;
+        public int Sectors = 16;
+    }
+
+    /// <summary>An island's absolute fix: a box ±<see cref="Half"/> chart miles about (X east, Y north) of the sheet.</summary>
+    public sealed class SolverFix
+    {
+        public double X, Y, Half;
+    }
+
+    /// <summary>A coordinate hint: the island lies in this box (chart miles of the sheet).</summary>
+    public sealed class SolverBox
+    {
+        public double X0, X1, Y0, Y1;
+    }
+
+    public sealed class ChartSolverInput
+    {
+        public List<SolverLink> Links = new List<SolverLink>();
+        public Dictionary<string, SolverFix> Fixes = new Dictionary<string, SolverFix>();
+        public Dictionary<string, SolverBox> Boxes = new Dictionary<string, SolverBox>();
+        /// <summary>The sheet, chart miles about its centre (absolute: the sheet's centre in lat/lon; relative: the reference).</summary>
+        public double X0 = -320, X1 = 320, Y0 = -256, Y1 = 256;
+        public double Cell = 4;
+        /// <summary>The island to centre a relative sketch on, if it has links (the port we lie at, say).</summary>
+        public string PreferredReference;
+        /// <summary>Islands whose own region may span a fraction of the sheet before they count as "could be anywhere".</summary>
+        public double AnywhereFraction = 0.4;
+    }
+
+    public enum RegionKind { Unknown, Off, Fixed, Estimate, Twin, Area, CantSolve }
+
+    public sealed class RegionSummary
+    {
+        public RegionKind Kind;
+        /// <summary>Estimate or fix: the position; area: the centre of mass.</summary>
+        public double X, Y;
+        /// <summary>Estimate: 2σ ellipse axes and angle (radians), and the furthest cell from the mean.</summary>
+        public double R1, R2, Theta, Extent;
+        public RegionSummary A, B;
+        /// <summary>Cells of the region (area, and every kind the solver kept a region for).</summary>
+        public List<int> Cells;
+        public int Parts;
+    }
+
+    public sealed class ChartSolution
+    {
+        public Dictionary<string, RegionSummary> Regions = new Dictionary<string, RegionSummary>();
+        public Dictionary<string, bool[]> Masks = new Dictionary<string, bool[]>();
+        public bool Absolute;
+        public int FixCount;
+        public string Reference;
+        public string RotatedBy, MirroredBy;
+        /// <summary>The sketch was turned by a lookout's bearing (north within a compass point), not by convention.</summary>
+        public bool NorthByBearing;
+        /// <summary>The lookout's bearings fit one mirror image of the sketch and not the other.</summary>
+        public bool HandednessByBearing;
+        public bool NorthKnown, HandednessKnown, HeadingsKnown;
+        /// <summary>The mirror line (point and direction), when north is known and handedness isn't.</summary>
+        public double AxisX, AxisY, AxisUx, AxisUy;
+        public bool HasAxis;
+        /// <summary>Islands whose constraints can't all be met, or that could be anywhere on the sheet.</summary>
+        public List<string> CantSolve = new List<string>();
+        public int NX, NY;
+        public double X0, Y0, Cell;
+
+        public double CellX(int i) => X0 + (i % NX + 0.5) * Cell;
+        public double CellY(int i) => Y0 + (i / NX + 0.5) * Cell;
+    }
+
+    /// <summary>
+    /// Where islands known only from trader boards could be (docs/ScrambledSeasCharting.md 6): constraint propagation
+    /// on a grid of cells. Each island starts as anywhere on the sheet; fixes, coordinate boxes, rings and heading
+    /// sweeps prune it, pairwise, until nothing changes. Gauge conventions pin what nothing absolute does: the
+    /// reference at the centre, a second board port due east, the first island that could lie either side of that
+    /// line on its north side. Pure code, no Unity.
+    /// </summary>
+    public static class ChartSolver
+    {
+        public const double CompactMiles = 30;
+        private const int MaxPasses = 8;
+        /// <summary>How far past its point (degrees) a turned sketch may leave a bearing and still fit it.</summary>
+        private const double BearingSlack = 12;
+
+        public static ChartSolution Solve(ChartSolverInput input) => Solve(input, false, null);
+
+        /// <summary>
+        /// A finer look at part of a solved sheet: the window (chart miles about the same centre) in cells of
+        /// <paramref name="cell"/>, each island starting from its zone in <paramref name="coarse"/> (one coarse cell
+        /// wider, for the resampling) rather than anywhere. The coarse solve already settled the gauge (turn and mirror)
+        /// and what islands reaching beyond the window say; here only islands wholly inside it trim the others, at the
+        /// finer cell. Everything but the zones (north, handedness, can't-solve) is the coarse solution's.
+        /// </summary>
+        public static ChartSolution Refine(ChartSolution coarse, ChartSolverInput input, double x0, double x1, double y0, double y1, double cell)
+        {
+            var window = new ChartSolverInput
+            {
+                Links = input.Links, Fixes = input.Fixes, Boxes = input.Boxes, X0 = x0, X1 = x1, Y0 = y0, Y1 = y1, Cell = cell,
+                PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
+            };
+            var sol = Solve(window, true, coarse);
+            sol.Absolute = coarse.Absolute;
+            sol.FixCount = coarse.FixCount;
+            sol.Reference = coarse.Reference;
+            sol.RotatedBy = coarse.RotatedBy;
+            sol.MirroredBy = coarse.MirroredBy;
+            sol.NorthByBearing = coarse.NorthByBearing;
+            sol.HandednessByBearing = coarse.HandednessByBearing;
+            sol.NorthKnown = coarse.NorthKnown;
+            sol.HandednessKnown = coarse.HandednessKnown;
+            sol.HeadingsKnown = coarse.HeadingsKnown;
+            sol.HasAxis = coarse.HasAxis;
+            sol.AxisX = coarse.AxisX; sol.AxisY = coarse.AxisY; sol.AxisUx = coarse.AxisUx; sol.AxisUy = coarse.AxisUy;
+            sol.CantSolve = coarse.CantSolve.ToList();
+            foreach (var id in sol.CantSolve)
+                sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve };
+            return sol;
+        }
+
+        private sealed class Sample { public double X, Y, Tol; }
+
+        private static ChartSolution Solve(ChartSolverInput input, bool plain, ChartSolution seed)
+        {
+            double C = input.Cell;
+            int nx = Math.Max(1, (int)Math.Round((input.X1 - input.X0) / C)), ny = Math.Max(1, (int)Math.Round((input.Y1 - input.Y0) / C));
+            int n = nx * ny;
+            var sol = new ChartSolution { NX = nx, NY = ny, X0 = input.X0, Y0 = input.Y0, Cell = C };
+            var cx = new double[n];
+            var cy = new double[n];
+            for (int i = 0; i < n; i++) { cx[i] = input.X0 + (i % nx + 0.5) * C; cy[i] = input.Y0 + (i / nx + 0.5) * C; }
+
+            var ids = new HashSet<string>();
+            foreach (var l in input.Links) { ids.Add(l.From); ids.Add(l.To); }
+            foreach (var f in input.Fixes.Keys) ids.Add(f);
+            foreach (var b in input.Boxes.Keys) ids.Add(b);
+            var R = new Dictionary<string, bool[]>();
+            // Refining a window: islands whose coarse zone reaches outside it don't trim others (their say is in the seed).
+            var passive = new HashSet<string>();
+            if (seed != null)
+                foreach (var id in ids)
+                    if (seed.Masks.TryGetValue(id, out var m) && m != null)
+                    {
+                        R[id] = Seeded(seed, m, input, nx, ny, cx, cy, out bool inside);
+                        if (!inside) passive.Add(id);
+                    }
+
+            bool[] Get(string id)
+            {
+                if (!R.TryGetValue(id, out var r))
+                {
+                    r = new bool[n];
+                    for (int i = 0; i < n; i++) r[i] = true;
+                    R[id] = r;
+                }
+                return r;
+            }
+            void Restrict(string id, Func<double, double, bool> keep)
+            {
+                var r = Get(id);
+                for (int i = 0; i < n; i++) if (r[i] && !keep(cx[i], cy[i])) r[i] = false;
+            }
+
+            int fixN = input.Fixes.Count;
+            bool coords = input.Boxes.Count > 0;
+            // Headings on every link (Scrambled Seas heading boards) fix north and handedness between them. A few headings
+            // among distance links (a lookout's bearings from port) only turn the shape roughly to north: the gauge
+            // conventions still hold the shape, with a bearing standing in for "due east".
+            var headLinks = input.Links.Where(l => l.Sector.HasValue).ToList();
+            bool head = headLinks.Count > 0 && headLinks.Count == input.Links.Count;
+            bool sparse = headLinks.Count > 0 && !head;
+            bool pinOnly = fixN == 1 && !coords;
+            foreach (var kv in input.Fixes)
+            {
+                var f = kv.Value;
+                if (pinOnly) { double r = C * 0.75; Restrict(kv.Key, (x, y) => Hyp(x - f.X, y - f.Y) <= r); }
+                else { double r = Math.Max(f.Half, C) + C * 0.5; Restrict(kv.Key, (x, y) => Math.Abs(x - f.X) <= r && Math.Abs(y - f.Y) <= r); }
+            }
+            foreach (var kv in input.Boxes)
+            {
+                var b = kv.Value;
+                Restrict(kv.Key, (x, y) => x >= b.X0 && x <= b.X1 && y >= b.Y0 && y <= b.Y1);
+            }
+            bool absolute = fixN > 0 || coords;
+            var origins = input.Links.Select(l => l.From).Distinct().ToList();
+            string reference = null;
+            if (seed != null) { }
+            else if (!absolute && origins.Count > 0)
+            {
+                reference = input.PreferredReference != null && ids.Contains(input.PreferredReference) && origins.Contains(input.PreferredReference)
+                    ? input.PreferredReference : origins[0];
+                Restrict(reference, (x, y) => Math.Abs(x) < C * 0.6 && Math.Abs(y) < C * 0.6);
+            }
+            else if (fixN > 0)
+                reference = input.PreferredReference != null && input.Fixes.ContainsKey(input.PreferredReference) ? input.PreferredReference : input.Fixes.Keys.First();
+
+            List<Sample> Samples(string id)
+            {
+                if (!R.TryGetValue(id, out var r)) return null;
+                var cells = new List<int>();
+                for (int i = 0; i < n; i++) if (r[i]) cells.Add(i);
+                if (cells.Count == 0) return null;
+                int K = cells.Count > 3000 ? 110 : 260;
+                double st = Math.Max(1.0, cells.Count / (double)K);
+                double sp = cells.Count > K ? C * Math.Sqrt(cells.Count / (double)K) : C * 0.5;
+                // A link's slack must cover the cell-centre error at both ends (C·√2) and the sample spacing.
+                double tol = 1 + C * 1.42 + sp * 0.6;
+                var outp = new List<Sample>();
+                for (double k = 0; k < cells.Count; k += st) { int i = cells[(int)k]; outp.Add(new Sample { X = cx[i], Y = cy[i], Tol = tol }); }
+                return outp;
+            }
+
+            // Sparse bearings wait until the sketch has been solved and turned to them (below).
+            bool useSectors = seed != null || !sparse || coords || fixN >= 2;
+
+            bool Ok(SolverLink l, double px, double py, double ptol, double qx, double qy)
+            {
+                double dx = qx - px, dy = qy - py, D = Hyp(dx, dy);
+                if (l.Miles.HasValue && Math.Abs(D - l.Miles.Value) > ptol + l.Tolerance) return false;
+                if (l.MaxMiles.HasValue && D > l.MaxMiles.Value + ptol + l.Tolerance) return false;
+                if (l.Sector.HasValue && useSectors)
+                {
+                    if (D < ptol) return true;
+                    double width = 360.0 / Math.Max(1, l.Sectors);
+                    double at = Math.Atan(ptol / D) * 180 / Math.PI;
+                    if (AngleDiff(Bearing(dx, dy), l.Sector.Value * width) > width / 2 + at) return false;
+                }
+                return true;
+            }
+
+            void Propagate()
+            {
+                for (int pass = 0; pass < MaxPasses; pass++)
+                {
+                    bool changed = false;
+                    foreach (var l in input.Links)
+                    {
+                        for (int dir = 0; dir < 2; dir++)
+                        {
+                            string tgt = dir == 1 ? l.From : l.To, src = dir == 1 ? l.To : l.From;
+                            if (passive.Contains(src)) continue;
+                            var sm = Samples(src);
+                            if (sm == null) continue;
+                            var r = Get(tgt);
+                            for (int i = 0; i < n; i++)
+                            {
+                                if (!r[i]) continue;
+                                bool good = false;
+                                foreach (var p in sm)
+                                {
+                                    if (dir == 1 ? Ok(l, cx[i], cy[i], p.Tol, p.X, p.Y) : Ok(l, p.X, p.Y, p.Tol, cx[i], cy[i])) { good = true; break; }
+                                }
+                                if (!good) { r[i] = false; changed = true; }
+                            }
+                        }
+                    }
+                    if (!changed) break;
+                }
+            }
+
+            Propagate();
+            bool rotFree = !head && !coords && fixN < 2;
+            bool mirFree = !head && !coords && fixN < 3;
+            if (reference != null && R.ContainsKey(reference))
+            {
+                var rp = Centroid(R[reference], cx, cy);
+                bool haveAxis = false;
+                double ax = rp.Key, ay = rp.Value, ux = 1, uy = 0;
+                if (rotFree && origins.Count > 1)
+                {
+                    // A port the reference's distance links reach (a bearing alone can't hold the shape's turn).
+                    string b = origins.FirstOrDefault(o => o != reference && input.Links.Any(l => l.Miles.HasValue
+                        && ((l.From == reference && l.To == o) || (l.From == o && l.To == reference))));
+                    if (b != null)
+                    {
+                        Restrict(b, (x, y) => Math.Abs(y - rp.Value) < C * 0.9 && x > rp.Key);
+                        sol.RotatedBy = b;
+                        Propagate();
+                        haveAxis = true;
+                    }
+                }
+                else if (fixN == 2 && mirFree)
+                {
+                    var f = input.Fixes.Values.ToList();
+                    double L = Hyp(f[1].X - f[0].X, f[1].Y - f[0].Y);
+                    if (L > 1e-6)
+                    {
+                        ax = f[0].X; ay = f[0].Y; ux = (f[1].X - f[0].X) / L; uy = (f[1].Y - f[0].Y) / L;
+                        haveAxis = true;
+                    }
+                }
+                double? turn = null;
+                if (mirFree && haveAxis)
+                {
+                    double px = ax, py = ay, qx = ux, qy = uy;
+                    bool North(double x, double y) => qx * (y - py) - qy * (x - px) > 0;
+                    // Two bearings that aren't in line tell the sketch from its mirror image: turned to the one bearing,
+                    // the mirror puts the other off its point. Cut an island's zone on each side of the line in turn,
+                    // and keep the side the bearings fit. Returns whether exactly one side fits (R then holds it); else
+                    // R holds the convention's north side.
+                    bool Sides(string o)
+                    {
+                        var before = R.ToDictionary(kv => kv.Key, kv => (bool[])kv.Value.Clone());
+                        double width = 360.0 / Math.Max(1, headLinks.Max(l => l.Sectors));
+                        double fit = width / 2 + BearingSlack;
+                        Restrict(o, North);
+                        Propagate();
+                        var turnA = BearingTurn(headLinks, R, cx, cy, out double worstA);
+                        var north = R;
+                        R = before;
+                        Restrict(o, (x, y) => !North(x, y));
+                        Propagate();
+                        var turnB = BearingTurn(headLinks, R, cx, cy, out double worstB);
+                        bool okA = turnA.HasValue && worstA <= fit, okB = turnB.HasValue && worstB <= fit;
+                        if (okA != okB)
+                        {
+                            if (okA) R = north;
+                            turn = okA ? turnA : turnB;
+                            return true;
+                        }
+                        R = north;
+                        turn = turnA;
+                        return false;
+                    }
+
+                    // The convention: the first board port that could lie either side of the line goes on its north side.
+                    string twin = origins.FirstOrDefault(o => o != reference && R.ContainsKey(o) && Clusters(R[o], nx, ny).Count == 2);
+                    if (twin != null)
+                    {
+                        sol.MirroredBy = twin;
+                        if (rotFree && sparse)
+                            sol.HandednessByBearing = Sides(twin);
+                        else if (sparse)
+                        {
+                            // Fixed to north already, the bearings hold as they stand: keep the side on which every
+                            // island still has somewhere to be (the mirror sends a bearing to the opposite point).
+                            var before = R.ToDictionary(kv => kv.Key, kv => (bool[])kv.Value.Clone());
+                            Restrict(twin, North);
+                            Propagate();
+                            bool northFits = R.Values.All(r => r.Any(v => v));
+                            if (!northFits)
+                            {
+                                var north = R;
+                                R = before;
+                                Restrict(twin, (x, y) => !North(x, y));
+                                Propagate();
+                                if (R.Values.All(r => r.Any(v => v)))
+                                    sol.HandednessByBearing = true;
+                                else
+                                    R = north;
+                            }
+                        }
+                        else
+                        {
+                            Restrict(twin, North);
+                            Propagate();
+                        }
+                    }
+                }
+                if (rotFree && sparse && haveAxis)
+                {
+                    // The sketch is solved; turn it, rigidly about the reference, so the bearings point true, then let
+                    // the bearings trim it (and place islands only a bearing knows of).
+                    if (!turn.HasValue)
+                        turn = BearingTurn(headLinks, R, cx, cy, out _);
+                    if (turn.HasValue)
+                    {
+                        double t = turn.Value * Math.PI / 180, cos = Math.Cos(t), sin = Math.Sin(t);
+                        foreach (var id in R.Keys.ToList())
+                            if (id != reference) R[id] = Turned(R[id], rp.Key, rp.Value, cos, sin, input.X0, input.Y0, C, nx, ny, cx, cy);
+                        double ux2 = ux * cos + uy * sin, uy2 = -ux * sin + uy * cos;
+                        ux = ux2; uy = uy2;
+                        sol.NorthByBearing = true;
+                    }
+                    useSectors = true;
+                    Propagate();
+                }
+                if (haveAxis) { sol.HasAxis = true; sol.AxisX = ax; sol.AxisY = ay; sol.AxisUx = ux; sol.AxisUy = uy; }
+            }
+            if (!useSectors)
+            {
+                // No sketch to turn (one board's rings, which any turn leaves alone): the bearings apply as they stand.
+                useSectors = true;
+                Propagate();
+                sol.NorthByBearing = true;
+            }
+
+            foreach (var id in ids)
+            {
+                R.TryGetValue(id, out var r);
+                sol.Regions[id] = Summarise(id, r, input, nx, ny, cx, cy);
+                if (r != null) sol.Masks[id] = r;
+            }
+
+            if (!plain)
+            {
+                var emptied = ids.Where(id => sol.Regions[id].Kind == RegionKind.Off
+                    || (sol.Regions[id].Kind == RegionKind.Fixed && (!R.ContainsKey(id) || !R[id].Any(v => v)))).ToList();
+                if (emptied.Count > 0 && fixN > 0)
+                {
+                    var free = Solve(new ChartSolverInput
+                    {
+                        Links = input.Links, Boxes = input.Boxes, X0 = input.X0, X1 = input.X1, Y0 = input.Y0, Y1 = input.Y1,
+                        Cell = input.Cell, PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
+                    }, true, null);
+                    foreach (var id in emptied)
+                    {
+                        bool fixedOne = input.Fixes.ContainsKey(id);
+                        if (fixedOne || (free.Regions.TryGetValue(id, out var fr) && fr.Kind != RegionKind.Off))
+                        {
+                            sol.CantSolve.Add(id);
+                            if (!fixedOne) sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve };
+                        }
+                    }
+                }
+                foreach (var id in ids)
+                {
+                    var s = sol.Regions[id];
+                    if (s.Kind == RegionKind.Area && s.Cells.Count > n * input.AnywhereFraction && !sol.CantSolve.Contains(id))
+                    {
+                        sol.CantSolve.Add(id);
+                        sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve, Cells = s.Cells };
+                    }
+                }
+            }
+
+            sol.Absolute = absolute;
+            sol.FixCount = fixN;
+            sol.Reference = reference;
+            sol.HeadingsKnown = head;
+            sol.NorthKnown = head || coords || fixN >= 2 || sol.NorthByBearing;
+            sol.HandednessKnown = head || coords || fixN >= 3 || sol.HandednessByBearing;
+            return sol;
+        }
+
+        /// <summary>
+        /// A coarse zone on a finer window: a fine cell is in when the coarse cell under its centre, or one next to it,
+        /// is. <paramref name="inside"/>: every coarse cell of the zone lies within the window.
+        /// </summary>
+        private static bool[] Seeded(ChartSolution coarse, bool[] m, ChartSolverInput window, int nx, int ny, double[] cx, double[] cy, out bool inside)
+        {
+            int cnx = coarse.NX, cny = coarse.NY;
+            double cc = coarse.Cell, eps = 1e-6;
+            inside = true;
+            for (int k = 0; k < m.Length && inside; k++)
+            {
+                if (!m[k]) continue;
+                double x0 = coarse.X0 + (k % cnx) * cc, y0 = coarse.Y0 + (k / cnx) * cc;
+                if (x0 < window.X0 - eps || x0 + cc > window.X1 + eps || y0 < window.Y0 - eps || y0 + cc > window.Y1 + eps) inside = false;
+            }
+            var r = new bool[nx * ny];
+            for (int i = 0; i < r.Length; i++)
+            {
+                int ci = (int)Math.Floor((cx[i] - coarse.X0) / cc), cj = (int)Math.Floor((cy[i] - coarse.Y0) / cc);
+                for (int dj = -1; dj <= 1 && !r[i]; dj++)
+                    for (int di = -1; di <= 1; di++)
+                    {
+                        int a = ci + di, b = cj + dj;
+                        if (a >= 0 && b >= 0 && a < cnx && b < cny && m[b * cnx + a]) { r[i] = true; break; }
+                    }
+            }
+            return r;
+        }
+
+        /// <summary>
+        /// How far (degrees, clockwise) to turn a sketch so its bearings point true: the weighted circular mean, over the
+        /// bearings whose two islands both have places, of the sector's centre less the sketch's direction between their
+        /// centres (weighted by that distance, since a far pair says more). Null when no bearing can be read. A bearing
+        /// is read only when both its islands are placed tighter than the distance between them (not one known only by
+        /// the bearing itself, whose zone spreads all round the other). <paramref name="worst"/> is how far, after the turn, the worst bearing is off its
+        /// sector's centre.
+        /// </summary>
+        private static double? BearingTurn(List<SolverLink> bearings, Dictionary<string, bool[]> R, double[] cx, double[] cy, out double worst)
+        {
+            worst = 0;
+            double sx = 0, sy = 0;
+            var read = new List<KeyValuePair<double, double>>();
+            foreach (var l in bearings)
+            {
+                if (!R.TryGetValue(l.From, out var a) || !R.TryGetValue(l.To, out var b) || !a.Any(v => v) || !b.Any(v => v)) continue;
+                var pa = Centroid(a, cx, cy);
+                var pb = Centroid(b, cx, cy);
+                double dx = pb.Key - pa.Key, dy = pb.Value - pa.Value, d = Hyp(dx, dy);
+                if (d < 1e-6 || Spread(a, pa, cx, cy) > d || Spread(b, pb, cx, cy) > d) continue;
+                double want = l.Sector.Value * 360.0 / Math.Max(1, l.Sectors);
+                double off = want - Bearing(dx, dy);
+                read.Add(new KeyValuePair<double, double>(off, d));
+                double turn = off * Math.PI / 180;
+                sx += d * Math.Sin(turn);
+                sy += d * Math.Cos(turn);
+            }
+            if (sx == 0 && sy == 0) return null;
+            double t = Math.Atan2(sx, sy) * 180 / Math.PI;
+            foreach (var r in read)
+                worst = Math.Max(worst, AngleDiff(r.Key, t));
+            return t;
+        }
+
+        /// <summary>Root-mean-square distance of a region's cells from its centre.</summary>
+        private static double Spread(bool[] r, KeyValuePair<double, double> c, double[] cx, double[] cy)
+        {
+            double s = 0;
+            int k = 0;
+            for (int i = 0; i < r.Length; i++)
+            {
+                if (!r[i]) continue;
+                double dx = cx[i] - c.Key, dy = cy[i] - c.Value;
+                s += dx * dx + dy * dy;
+                k++;
+            }
+            return k == 0 ? 0 : Math.Sqrt(s / k);
+        }
+
+        /// <summary>
+        /// A region turned clockwise about (px, py): each cell is in when the point it came from is, by bilinear share.
+        /// </summary>
+        private static bool[] Turned(bool[] r, double px, double py, double cos, double sin, double x0, double y0, double C, int nx, int ny, double[] cx, double[] cy)
+        {
+            var o = new bool[r.Length];
+            for (int i = 0; i < r.Length; i++)
+            {
+                double x = cx[i] - px, y = cy[i] - py;
+                // Back, counter-clockwise, to where this cell was before the turn.
+                double sx = px + x * cos - y * sin, sy = py + x * sin + y * cos;
+                double fx = (sx - x0) / C - 0.5, fy = (sy - y0) / C - 0.5;
+                int ix = (int)Math.Floor(fx), iy = (int)Math.Floor(fy);
+                double wx = fx - ix, wy = fy - iy, w = 0;
+                for (int dy = 0; dy <= 1; dy++)
+                    for (int dx = 0; dx <= 1; dx++)
+                    {
+                        int jx = ix + dx, jy = iy + dy;
+                        if (jx < 0 || jy < 0 || jx >= nx || jy >= ny || !r[jy * nx + jx]) continue;
+                        w += (dx == 1 ? wx : 1 - wx) * (dy == 1 ? wy : 1 - wy);
+                    }
+                // Bilinear share of the source: about the same area as before the turn, and no holes.
+                o[i] = w >= 0.5;
+            }
+            return o;
+        }
+
+        private static RegionSummary Summarise(string id, bool[] r, ChartSolverInput input, int nx, int ny, double[] cx, double[] cy)
+        {
+            if (r == null) return new RegionSummary { Kind = RegionKind.Unknown };
+            if (input.Fixes.TryGetValue(id, out var f))
+                return new RegionSummary { Kind = RegionKind.Fixed, X = f.X, Y = f.Y, Cells = CellsOf(r) };
+            var cl = Clusters(r, nx, ny);
+            if (cl.Count == 0)
+            {
+                bool linked = input.Links.Any(l => l.From == id || l.To == id) || input.Boxes.ContainsKey(id);
+                return new RegionSummary { Kind = linked ? RegionKind.Off : RegionKind.Unknown };
+            }
+            var st = cl.Select(c => Stats(c, cx, cy)).ToList();
+            if (cl.Count == 1 && st[0].Extent <= CompactMiles)
+            {
+                st[0].Kind = RegionKind.Estimate;
+                st[0].Cells = cl[0];
+                return st[0];
+            }
+            if (cl.Count == 2 && st[0].Extent <= CompactMiles && st[1].Extent <= CompactMiles)
+                return new RegionSummary { Kind = RegionKind.Twin, A = st[0], B = st[1], Cells = cl[0].Concat(cl[1]).ToList(), X = (st[0].X + st[1].X) / 2, Y = (st[0].Y + st[1].Y) / 2 };
+            var cells = CellsOf(r);
+            var c0 = Centroid(r, cx, cy);
+            return new RegionSummary { Kind = RegionKind.Area, Cells = cells, X = c0.Key, Y = c0.Value, Extent = st[0].Extent, Parts = cl.Count };
+        }
+
+        private static List<int> CellsOf(bool[] r)
+        {
+            var a = new List<int>();
+            for (int i = 0; i < r.Length; i++) if (r[i]) a.Add(i);
+            return a;
+        }
+
+        private static KeyValuePair<double, double> Centroid(bool[] r, double[] cx, double[] cy)
+        {
+            double sx = 0, sy = 0;
+            int k = 0;
+            for (int i = 0; i < r.Length; i++) if (r[i]) { sx += cx[i]; sy += cy[i]; k++; }
+            return k == 0 ? new KeyValuePair<double, double>(0, 0) : new KeyValuePair<double, double>(sx / k, sy / k);
+        }
+
+        /// <summary>8-connected blobs of more than one cell, largest first.</summary>
+        public static List<List<int>> Clusters(bool[] r, int nx, int ny)
+        {
+            var seen = new bool[r.Length];
+            var outp = new List<List<int>>();
+            var stack = new Stack<int>();
+            for (int i = 0; i < r.Length; i++)
+            {
+                if (!r[i] || seen[i]) continue;
+                var c = new List<int>();
+                seen[i] = true;
+                stack.Push(i);
+                while (stack.Count > 0)
+                {
+                    int k = stack.Pop();
+                    c.Add(k);
+                    int kx = k % nx, ky = k / nx;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int x = kx + dx, y = ky + dy;
+                            if (x < 0 || y < 0 || x >= nx || y >= ny) continue;
+                            int j = y * nx + x;
+                            if (r[j] && !seen[j]) { seen[j] = true; stack.Push(j); }
+                        }
+                }
+                if (c.Count > 1) outp.Add(c);
+            }
+            outp.Sort((a, b) => b.Count.CompareTo(a.Count));
+            return outp;
+        }
+
+        private static RegionSummary Stats(List<int> c, double[] cx, double[] cy)
+        {
+            double sx = 0, sy = 0;
+            foreach (int i in c) { sx += cx[i]; sy += cy[i]; }
+            double mx = sx / c.Count, my = sy / c.Count, a = 0, b = 0, d = 0, ext = 0;
+            foreach (int i in c)
+            {
+                double x = cx[i] - mx, y = cy[i] - my;
+                a += x * x; b += x * y; d += y * y;
+                ext = Math.Max(ext, Hyp(x, y));
+            }
+            a /= c.Count; b /= c.Count; d /= c.Count;
+            double tr = (a + d) / 2, q = Math.Sqrt(Math.Max(0, ((a - d) / 2) * ((a - d) / 2) + b * b));
+            double l1 = tr + q, l2 = Math.Max(0, tr - q);
+            double th = b == 0 && a >= d ? 0 : Math.Atan2(l1 - a, b == 0 ? 1e-9 : b);
+            return new RegionSummary { X = mx, Y = my, R1 = 2 * Math.Sqrt(l1) + 2, R2 = 2 * Math.Sqrt(l2) + 2, Theta = th, Extent = ext };
+        }
+
+        public static double Bearing(double dx, double dy)
+        {
+            double b = Math.Atan2(dx, dy) * 180 / Math.PI;
+            return b < 0 ? b + 360 : b;
+        }
+
+        private static double AngleDiff(double a, double b)
+        {
+            double d = Math.Abs(a - b) % 360;
+            return d > 180 ? 360 - d : d;
+        }
+
+        private static double Hyp(double x, double y) => Math.Sqrt(x * x + y * y);
+
+        // ------------------------------------------------------------------ guesses
+
+        /// <summary>What the solution says of island <paramref name="to"/> from the port <paramref name="here"/>.</summary>
+        public static IslandGuessInput GuessFrom(ChartSolution sol, ChartSolverInput input, string here, string to)
+        {
+            var g = new IslandGuessInput
+            {
+                Same = here == to, NorthKnown = sol.NorthKnown, HandednessKnown = sol.HandednessKnown, Fixes = sol.FixCount,
+            };
+            // The board here first, else the other port's; quoted as the board showed it.
+            var link = input.Links.FirstOrDefault(l => l.Miles.HasValue && l.From == here && l.To == to)
+                ?? input.Links.FirstOrDefault(l => l.Miles.HasValue && l.From == to && l.To == here);
+            if (link != null) g.BoardMiles = link.DisplayMiles ?? link.Miles;
+            if (g.Same) return g;
+            if (sol.CantSolve.Contains(to)) { g.CantSolve = true; return g; }
+            if (!sol.Regions.TryGetValue(to, out var x) || x.Kind == RegionKind.Unknown) return g;
+            if (x.Kind == RegionKind.Off) { g.OffSheet = true; return g; }
+            if (!sol.Regions.TryGetValue(here, out var h) || (h.Kind != RegionKind.Fixed && h.Kind != RegionKind.Estimate))
+            {
+                g.HereUnknown = true;
+                g.Offsets.Add(new KeyValuePair<double, double>(0, 0));
+                return g;
+            }
+            g.Compact = x.Kind == RegionKind.Fixed || x.Kind == RegionKind.Estimate || x.Kind == RegionKind.Twin;
+            if (x.Kind == RegionKind.Fixed || x.Kind == RegionKind.Estimate) g.Offsets.Add(new KeyValuePair<double, double>(x.X - h.X, x.Y - h.Y));
+            else if (x.Kind == RegionKind.Twin)
+            {
+                g.Offsets.Add(new KeyValuePair<double, double>(x.A.X - h.X, x.A.Y - h.Y));
+                g.Offsets.Add(new KeyValuePair<double, double>(x.B.X - h.X, x.B.Y - h.Y));
+            }
+            else if (x.Cells != null)
+                foreach (int i in x.Cells) g.Offsets.Add(new KeyValuePair<double, double>(sol.CellX(i) - h.X, sol.CellY(i) - h.Y));
+            if (sol.HasAxis) g.MirrorAxis = new KeyValuePair<double, double>(sol.AxisUx, sol.AxisUy);
+            return g;
+        }
+    }
+}

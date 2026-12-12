@@ -121,7 +121,7 @@ namespace SailwindVirtualCrew
         {
             var report = new ClaimReport
             {
-                Vessel = context.WorldBoat.name.Replace("(Clone)", "").Trim(),
+                Vessel = VesselIdentity.KeyFor(context.TopBoat),
                 Item = item.name,
                 Shape = lastShapeSummary
             };
@@ -289,14 +289,14 @@ namespace SailwindVirtualCrew
         private static void WriteClaim(ClaimReport r)
         {
             string gridOutcome = r.GridOutcome.HasValue ? r.GridOutcome.Value.ToString() : "not tried";
-            CrewDebugLog.Ok(Phase, "CLAIM item='" + r.Item + "' vessel='" + r.Vessel + "' origin=" + Format(r.Origin)
+            CrewDebugLog.Debug(Phase, "CLAIM item='" + r.Item + "' vessel='" + r.Vessel + "' origin=" + Format(r.Origin)
                 + " bottom=" + r.Bottom.ToString("0.00") + " shape=" + r.Shape);
-            CrewDebugLog.Ok(Phase, "  pose: nearest solver pose '" + r.NearestPose + "', " + r.PoseOffAngle.ToString("0.0") + " degrees off");
-            CrewDebugLog.Ok(Phase, "  painted: " + r.PaintedSummary);
-            CrewDebugLog.Ok(Phase, "  physics at this exact spot: " + r.ExactOutcome + " " + r.ExactDetail);
-            CrewDebugLog.Ok(Phase, "  nearest grid candidate (" + r.GridOffset.ToString("0.00") + "m away): coarse " + r.GridCoarse);
+            CrewDebugLog.Debug(Phase, "  pose: nearest solver pose '" + r.NearestPose + "', " + r.PoseOffAngle.ToString("0.0") + " degrees off");
+            CrewDebugLog.Debug(Phase, "  painted: " + r.PaintedSummary);
+            CrewDebugLog.Debug(Phase, "  physics at this exact spot: " + r.ExactOutcome + " " + r.ExactDetail);
+            CrewDebugLog.Debug(Phase, "  nearest grid candidate (" + r.GridOffset.ToString("0.00") + "m away): coarse " + r.GridCoarse);
             if (r.GridOutcome.HasValue)
-                CrewDebugLog.Ok(Phase, "  nearest grid candidate physics: " + gridOutcome + " " + r.GridDetail);
+                CrewDebugLog.Debug(Phase, "  nearest grid candidate physics: " + gridOutcome + " " + r.GridDetail);
 
             Notify("Claim logged: exact spot " + r.ExactOutcome + ", nearest candidate "
                 + (r.GridOutcome.HasValue ? gridOutcome : "not generated")

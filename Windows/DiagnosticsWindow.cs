@@ -1,122 +1,120 @@
 using System.IO;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
     // Controls for the diagnostic session log players can send with bug reports.
-    public class DiagnosticsWindow : MonoBehaviour, IWindowPosition
+    public sealed class DiagnosticsWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(880, 20, 320, 330);
-        private static readonly int windowId = "VirtualCrewDiagnosticsWindow".GetHashCode();
-        private const string MarkNoteControl = "DiagnosticsMarkNote";
-        private const string MarkHotkeySuppressContext = "DiagnosticsMarkNote";
+        public override string WindowKey => "DiagnosticsWindow";
+        protected override string Title => "Diagnostics";
+        protected override Rect DefaultRect => new Rect(880, 20, 320, 330);
 
-        private WindowResizer _resizer;
-        private string _markNote = "";
+        private const int MarkNoteMaxLength = 120;
+
         private string _lastMessage = "";
 
-        public string WindowKey => "DiagnosticsWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 880f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        private KitToggle _record, _skip;
+        private KitLabel _status, _error, _limits, _message;
+        private KitSlider _interval, _size, _files;
+        private KitField _markNote;
+        private KitButton _mark, _copyPath, _openFolder;
 
-        private void Update()
+        protected override void Build(KitPanel body)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
+            body.Space(4);
 
-            TextInputHotkeySuppressor.SetActive(MarkHotkeySuppressContext,
-                showWindow && WindowLayoutUtility.ModLayerVisible && TextInputHotkeySuppressor.IsFocusedControl(MarkNoteControl));
-        }
+            _record = body.Toggle("Record diagnostic log", Plugin.DiagnosticLogEnabled.Value,
+                v => Plugin.DiagnosticLogEnabled.Value = v);
+            _status = body.Label("");
+            _error = body.Label("");
 
-        private void OnDestroy()
-        {
-            TextInputHotkeySuppressor.SetActive(MarkHotkeySuppressContext, false);
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : 330f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Diagnostics");
-        }
-
-        private void DrawWindow(int id)
-        {
-            GUILayout.Space(4);
-
-            bool recording = Plugin.DiagnosticLogEnabled.Value;
-            bool wantRecording = GUILayout.Toggle(recording, " Record diagnostic log");
-            if (wantRecording != recording)
-                Plugin.DiagnosticLogEnabled.Value = wantRecording;
-
-            if (DiagnosticLog.IsRecording)
-                GUILayout.Label("Recording · " + (DiagnosticLog.CurrentFileBytes / 1024) + " KB · " + DiagnosticLog.LinesWritten + " lines");
-            else
-                GUILayout.Label(recording ? "Starting…" : "Not recording");
-            if (!string.IsNullOrEmpty(DiagnosticLog.LastError))
-                GUILayout.Label("Error: " + DiagnosticLog.LastError);
-
-            GUILayout.Space(6);
-            float interval = Plugin.DiagnosticSnapshotIntervalSeconds.Value;
-            GUILayout.Label("Snapshot every " + interval.ToString("0.##") + " s");
-            float newInterval = Mathf.Round(GUILayout.HorizontalSlider(interval, 0.25f, 10f) * 4f) / 4f;
-            if (!Mathf.Approximately(newInterval, interval))
-                Plugin.DiagnosticSnapshotIntervalSeconds.Value = Mathf.Max(0.25f, newInterval);
-
-            int sizeMb = Plugin.DiagnosticMaxFileSizeMb.Value;
-            int files = Plugin.DiagnosticMaxFiles.Value;
-            GUILayout.Label("Max " + sizeMb + " MB per file × " + files + " files");
-            int newSize = Mathf.RoundToInt(GUILayout.HorizontalSlider(sizeMb, 1f, 50f));
-            if (newSize != sizeMb)
-                Plugin.DiagnosticMaxFileSizeMb.Value = newSize;
-            int newFiles = Mathf.RoundToInt(GUILayout.HorizontalSlider(files, 1f, 9f));
-            if (newFiles != files)
-                Plugin.DiagnosticMaxFiles.Value = newFiles;
-
-            bool skip = Plugin.DiagnosticSkipUnchangedSnapshots.Value;
-            bool newSkip = GUILayout.Toggle(skip, " Skip snapshots when nothing changes");
-            if (newSkip != skip)
-                Plugin.DiagnosticSkipUnchangedSnapshots.Value = newSkip;
-
-            GUILayout.Space(8);
-            GUILayout.Label("Mark this moment (optional note):");
-            GUILayout.BeginHorizontal();
-            GUI.SetNextControlName(TextInputHotkeySuppressor.ControlName(MarkNoteControl));
-            _markNote = GUILayout.TextField(_markNote ?? "", 120);
-            GUI.enabled = DiagnosticLog.IsRecording;
-            if (GUILayout.Button("Mark", GUILayout.Width(60f)))
+            body.Space(6);
+            _interval = body.Slider("", 0.25f, 10f, Plugin.DiagnosticSnapshotIntervalSeconds.Value, v =>
             {
-                DiagnosticRecorder.Mark(_markNote);
+                float rounded = Mathf.Max(0.25f, Mathf.Round(v * 4f) / 4f);
+                if (!Mathf.Approximately(rounded, Plugin.DiagnosticSnapshotIntervalSeconds.Value))
+                    Plugin.DiagnosticSnapshotIntervalSeconds.Value = rounded;
+            }, v => "Snapshot every " + (Mathf.Round(v * 4f) / 4f).ToString("0.##") + " s");
+
+            _limits = body.Label("");
+            _size = body.Slider("", 1f, 50f, Plugin.DiagnosticMaxFileSizeMb.Value, v =>
+            {
+                int size = Mathf.RoundToInt(v);
+                if (size != Plugin.DiagnosticMaxFileSizeMb.Value)
+                    Plugin.DiagnosticMaxFileSizeMb.Value = size;
+            }, v => Mathf.RoundToInt(v) + " MB per file", wholeNumbers: true);
+            _files = body.Slider("", 1f, 9f, Plugin.DiagnosticMaxFiles.Value, v =>
+            {
+                int files = Mathf.RoundToInt(v);
+                if (files != Plugin.DiagnosticMaxFiles.Value)
+                    Plugin.DiagnosticMaxFiles.Value = files;
+            }, v => Mathf.RoundToInt(v) + " files", wholeNumbers: true);
+
+            _skip = body.Toggle("Skip snapshots when nothing changes", Plugin.DiagnosticSkipUnchangedSnapshots.Value,
+                v => Plugin.DiagnosticSkipUnchangedSnapshots.Value = v);
+
+            body.Space(8);
+            body.Label("Mark this moment (optional note):");
+            var markRow = body.Row();
+            markRow.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            _markNote = Field(markRow, "");
+            _markNote.Input.characterLimit = MarkNoteMaxLength;
+            _mark = markRow.Button("Mark", () =>
+            {
+                DiagnosticRecorder.Mark(_markNote.Input.text ?? "");
                 _lastMessage = "Marked at " + FormatGameTime();
-                _markNote = "";
-                GUI.FocusControl(null);
-            }
-            GUI.enabled = true;
-            GUILayout.EndHorizontal();
+                _markNote.Input.text = "";
+                _markNote.Input.DeactivateInputField();
+            }, 60f);
 
-            GUILayout.Space(8);
-            GUILayout.BeginHorizontal();
-            string path = DiagnosticLog.LogPath;
-            GUI.enabled = !string.IsNullOrEmpty(path);
-            if (GUILayout.Button("Copy log path"))
+            body.Space(8);
+            var pathRow = body.Row();
+            _copyPath = pathRow.Button("Copy log path", () =>
             {
+                string path = DiagnosticLog.LogPath;
                 GUIUtility.systemCopyBuffer = path;
                 _lastMessage = "Copied " + path;
-            }
-            if (GUILayout.Button("Open folder"))
-                Application.OpenURL("file:///" + Path.GetDirectoryName(path).Replace('\\', '/'));
-            GUI.enabled = true;
-            GUILayout.EndHorizontal();
+            });
+            _openFolder = pathRow.Button("Open folder", () =>
+                Application.OpenURL("file:///" + Path.GetDirectoryName(DiagnosticLog.LogPath).Replace('\\', '/')));
 
-            if (!string.IsNullOrEmpty(_lastMessage))
-                GUILayout.Label(_lastMessage);
+            _message = body.Label("");
+        }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+        protected override void Refresh()
+        {
+            bool recording = Plugin.DiagnosticLogEnabled.Value;
+            _record.Value = recording;
+
+            if (DiagnosticLog.IsWritingFile)
+                _status.Set("Recording · " + (DiagnosticLog.CurrentFileBytes / 1024) + " KB · " + DiagnosticLog.LinesWritten + " lines");
+            else
+                _status.Set(recording ? "Starting…" : "Not recording");
+
+            string error = DiagnosticLog.LastError;
+            _error.Visible = !string.IsNullOrEmpty(error);
+            if (_error.Visible)
+                _error.Set("Error: " + error);
+
+            _interval.Value = Plugin.DiagnosticSnapshotIntervalSeconds.Value;
+            int sizeMb = Plugin.DiagnosticMaxFileSizeMb.Value;
+            int files = Plugin.DiagnosticMaxFiles.Value;
+            _limits.Set("Max " + sizeMb + " MB per file × " + files + " files");
+            _size.Value = sizeMb;
+            _files.Value = files;
+            _skip.Value = Plugin.DiagnosticSkipUnchangedSnapshots.Value;
+
+            _mark.Interactable = DiagnosticLog.IsRecording;
+            bool hasPath = !string.IsNullOrEmpty(DiagnosticLog.LogPath);
+            _copyPath.Interactable = hasPath;
+            _openFolder.Interactable = hasPath;
+
+            _message.Visible = !string.IsNullOrEmpty(_lastMessage);
+            if (_message.Visible)
+                _message.Set(_lastMessage);
         }
 
         private static string FormatGameTime()

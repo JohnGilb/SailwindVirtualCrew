@@ -79,7 +79,7 @@ namespace SailwindVirtualCrew
 
         internal static void DumpLatest()
         {
-            CrewDebugLog.Info(Phase,
+            CrewDebugLog.Debug(Phase,
                 "evaluated=" + LastResult.Evaluated
                 + " reason='" + LastResult.Reason + "'"
                 + " speed=" + LastResult.Speed.ToString("0.00")
@@ -127,6 +127,15 @@ namespace SailwindVirtualCrew
             if (context == null || !context.WorldBoat)
             {
                 result.Reason = "No active vessel context.";
+                LastResult = result;
+                UpdateDebugVisuals();
+                return;
+            }
+
+            // Moored or anchored, the boat drifts and swings on its lines next to land: no alarm for that.
+            if (ShoreRoute.IsBoatHeld())
+            {
+                result.Reason = "Vessel moored or anchored.";
                 LastResult = result;
                 UpdateDebugVisuals();
                 return;
@@ -189,7 +198,7 @@ namespace SailwindVirtualCrew
             if (recordCooldown)
                 LastWarningRealTimeByIsland[cooldownKey] = now;
             LastResult = result;
-            CrewDebugLog.Warn(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Predicted grounding in " + (hit.distance / Mathf.Max(result.Speed, MinimumSpeed)).ToString("0")
                 + "s island='" + result.IslandName
                 + "' collider='" + result.HitColliderName
@@ -197,7 +206,10 @@ namespace SailwindVirtualCrew
                 + " distance=" + hit.distance.ToString("0.0"));
 
             if (ringBell)
+            {
                 CrewNavigationCoordinator.Instance.RingLookoutGroundingBell();
+                RoleWatch.OnGrounding(result);
+            }
 
             UpdateDebugVisuals();
         }
@@ -275,6 +287,10 @@ namespace SailwindVirtualCrew
             if (IsActiveVesselAnchor(context, collider))
                 return true;
 
+            // Loose items drifting in the sea (a crate washed off a dock, fruit dropped overboard) are no shoal.
+            if (IsLooseItem(collider))
+                return true;
+
             int waterLayer = LayerMask.NameToLayer("Water");
             if (waterLayer >= 0 && collider.gameObject.layer == waterLayer)
                 return true;
@@ -316,6 +332,19 @@ namespace SailwindVirtualCrew
             return joint != null
                 && joint.connectedBody != null
                 && IsActiveVesselRigidbody(context, joint.connectedBody);
+        }
+
+        private static bool IsLooseItem(Collider collider)
+        {
+            if (!collider)
+                return false;
+
+            int ignoreRaycastLayer = LayerMask.NameToLayer("Ignore Raycast");
+            if (ignoreRaycastLayer >= 0 && collider.gameObject.layer == ignoreRaycastLayer)
+                return true;
+
+            return collider.GetComponentInParent<ItemRigidbody>() != null
+                || collider.GetComponentInParent<ShipItem>() != null;
         }
 
         private static IslandHorizon FindIslandForHit(RaycastHit hit)
@@ -362,14 +391,8 @@ namespace SailwindVirtualCrew
             if (island == null)
                 return collider != null ? collider.name : "Unknown";
 
-            if (LookoutIslandKnowledge.TryGetPortName(island, out string portName))
-                return portName;
-
-            string gameObjectName = island.gameObject != null ? island.gameObject.name : null;
-            if (!string.IsNullOrEmpty(gameObjectName) && gameObjectName != "Island")
-                return gameObjectName;
-
-            return island.islandIndex >= 0 ? "Island #" + island.islandIndex : "Unknown Island";
+            // Null for land the Captain can't name yet: the warning then says "the coast".
+            return IslandNaming.NameOf(island);
         }
 
         private static void UpdateDebugVisuals()

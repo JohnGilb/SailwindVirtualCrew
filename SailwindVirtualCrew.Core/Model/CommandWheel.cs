@@ -1,0 +1,689 @@
+using System;
+using System.Collections.Generic;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>Which wheel a looked-at sail gets.</summary>
+    public enum WheelSailKind
+    {
+        /// <summary>One sheet (gaff, lateen, spanker): Hard to Let Fly.</summary>
+        SingleSheet,
+        /// <summary>Port and starboard sheets, no Ahead (jibs, staysails).</summary>
+        Jib,
+        /// <summary>Port and starboard sheets with Ahead at the bottom.</summary>
+        Square,
+        /// <summary>
+        /// A Breathing Lateens lateen: the single-sheet orders, Dip, then yard pitch and sheet ease, each set of
+        /// orders in a group of its own (<see cref="WheelOption.Group"/>; Dip stands alone).
+        /// </summary>
+        Lateen,
+    }
+
+    /// <summary>What colours a slice's rim.</summary>
+    public enum WheelRim
+    {
+        None,
+        Port,
+        Starboard,
+        /// <summary>A grey from black (Hard, shade 0) to white (Let Fly, shade 1).</summary>
+        Shade,
+    }
+
+    /// <summary>A crew role an option needs before it is offered.</summary>
+    public enum WheelRequirement
+    {
+        None,
+        /// <summary>Someone aboard who takes deckhand work (sails).</summary>
+        Deckhand,
+        /// <summary>A pilot at the helm or one who can be posted there.</summary>
+        Pilot,
+    }
+
+    public enum WheelAction
+    {
+        Halyard,
+        SimpleSheet,
+        DualSheet,
+        /// <summary>Breathing Lateens yard pitch: 0 peak lowered (horizontal), 1 peak raised (vertical).</summary>
+        LateenPitch,
+        /// <summary>Breathing Lateens sheet ease: 0 sheeted flat, 1 fully eased (scooped).</summary>
+        LateenEase,
+        /// <summary>Breathing Lateens: dip the yard across the mast to the other side.</summary>
+        LateenDip,
+        TakeMyHeading,
+        /// <summary>Tie that side's lines, or cast them off if tied (<see cref="WheelOption.Starboard"/> picks the side).</summary>
+        Moor,
+        /// <summary>Moored: the deckhands shorten the lines to bring the hull close alongside the dock.</summary>
+        HeaveIn,
+        /// <summary>Drop the anchor (<see cref="WheelOption.Target"/> 1) or raise it (0).</summary>
+        Anchor,
+        FurlAll,
+        SellCargo,
+        LoadCargo,
+        /// <summary>The quartermaster has the deckhands bring the food on a Terra Incognita island aboard.</summary>
+        ScavengeIsland,
+        /// <summary>The lookout on watch gives their full report (every landmass in sight, one to a line).</summary>
+        LookoutReport,
+        /// <summary>The pilot at the helm gives their full report (heading, wind, and the destination when holding for one).</summary>
+        PilotReport,
+        /// <summary>The navigator gives their full report (fix, log speed, course made good, and the destination).</summary>
+        NavigatorReport,
+        /// <summary>The Captain tells the crew they're going for a swim: no man-overboard rescue for a while.</summary>
+        GoForSwim,
+        /// <summary>The whole crew go ashore on leave (docs/ShoreLeave.md).</summary>
+        ShoreLeave,
+        /// <summary>Shore leave ends: everyone back aboard.</summary>
+        AllHandsReturn,
+    }
+
+    /// <summary>Where an option asks to sit on a wheel that is arranged (<see cref="CommandWheel.Arrange"/>).</summary>
+    public enum WheelPlace
+    {
+        /// <summary>Wherever there is room.</summary>
+        Anywhere,
+        Top,
+        Right,
+        Bottom,
+        Left,
+    }
+
+    /// <summary>What a mooring side can do now.</summary>
+    public enum WheelMooring
+    {
+        None,
+        Moor,
+        Unmoor,
+    }
+
+    /// <summary>What the anchor can do now.</summary>
+    public enum WheelAnchor
+    {
+        None,
+        Drop,
+        Raise,
+    }
+
+    /// <summary>What the shore leave slot offers now.</summary>
+    public enum WheelShoreLeave
+    {
+        None,
+        /// <summary>Moored, or anchored where the crew can land: give the crew leave.</summary>
+        Give,
+        /// <summary>The crew are on leave: call them back.</summary>
+        Recall,
+    }
+
+    /// <summary>The ship as the open-view wheel needs to know it; filled in by the plugin when the wheel opens.</summary>
+    public sealed class OpenViewState
+    {
+        public WheelMooring PortMooring;
+        public WheelMooring StarboardMooring;
+        public WheelAnchor Anchor;
+        /// <summary>Moored, with no heave already under way: the lines can be hove in.</summary>
+        public bool CanHeaveIn;
+        /// <summary>Any sail is set at all (partly or fully).</summary>
+        public bool AnySailSet;
+        /// <summary>Moored with a supercargo aboard, and cargo aboard the trader nearby would buy.</summary>
+        public bool CanSell;
+        /// <summary>Moored with a supercargo aboard, and the player's cargo on the dock to load.</summary>
+        public bool CanLoad;
+        /// <summary>
+        /// Moored or anchored with a quartermaster awake, looking at a Terra Incognita island with food on it to
+        /// bring aboard.
+        /// </summary>
+        public bool CanScavenge;
+        /// <summary>A lookout is on watch, to give a report.</summary>
+        public bool LookoutOnWatch;
+        /// <summary>A pilot is at the helm, to give a report.</summary>
+        public bool PilotOnDuty;
+        /// <summary>A navigator is aboard and awake, to give a report.</summary>
+        public bool NavigatorAwake;
+        /// <summary>The player is looking down at open water (nothing solid between them and the waves).</summary>
+        public bool LookingAtSea;
+        /// <summary>Shore leave: offered, under way (orders that need crew aboard are not offered then), or neither.</summary>
+        public WheelShoreLeave ShoreLeave;
+    }
+
+    /// <summary>One slice of the command wheel and the order it gives.</summary>
+    public sealed class WheelOption
+    {
+        public string Id;
+        /// <summary>First line of the label (big when it is a short fraction).</summary>
+        public string Top;
+        /// <summary>Second line of the label.</summary>
+        public string Sub;
+        /// <summary>Both lines at the same size (a phrase rather than a value and its side).</summary>
+        public bool EvenLines;
+        /// <summary>The order as the caption and the log say it ("Sheet 3/4 port").</summary>
+        public string Order;
+        /// <summary>The order in the crew window's words, for the task's name ("1/2 Port", "Let Fly", "Reef").</summary>
+        public string Short;
+        public WheelRim Rim;
+        public float Shade;
+        public WheelRequirement Requires;
+        public WheelAction Action;
+        /// <summary>Halyard: 0 reefed, 1 fully set. Simple sheet: 0 hard, 1 let fly. Dual sheet: the port sheet.</summary>
+        public float Target;
+        /// <summary>Dual sheet: the starboard sheet.</summary>
+        public float StarboardTarget;
+        /// <summary>Moor: the starboard side.</summary>
+        public bool Starboard;
+        /// <summary>Where it asks to sit on an arranged wheel.</summary>
+        public WheelPlace Place;
+        /// <summary>
+        /// Related orders: options with the same group sit next to each other on an arranged wheel, and a run of
+        /// neighbouring slices in one group is drawn inside one shared border.
+        /// </summary>
+        public string Group;
+    }
+
+    /// <summary>
+    /// The hold-right-click command wheel's contents and geometry, with no Unity in it: which orders a target offers,
+    /// how the slices reflow when some cannot be carried out, which slice the cursor picks, and which slice matches
+    /// a sail's current trim. Angles are degrees clockwise from straight up, as the player sees the screen.
+    /// </summary>
+    public static class CommandWheel
+    {
+        /// <summary>Seconds the button is held before the wheel opens.</summary>
+        public const float OpenDelaySeconds = 0.5f;
+
+        /// <summary>A halyard at least this far out counts as fully set (the top slice then offers Reef).</summary>
+        public const float FullySetThreshold = 0.98f;
+
+        /// <summary>How close the sheets must be to an option's targets for that option to be marked as current.</summary>
+        public const float CurrentTolerance = 0.06f;
+
+        /// <summary>No index: the cursor is on the centre (Cancel), or the wheel is empty.</summary>
+        public const int Cancel = -1;
+
+        private static readonly string[] Fractions = { "1/4", "1/2", "3/4" };
+
+        // ------------------------------------------------------------------ contents
+
+        /// <summary>
+        /// Every order for a sail of this kind, clockwise from the top, before availability is applied.
+        /// <paramref name="halyardSet"/> is how far the sail is set (0 reefed, 1 fully set).
+        /// </summary>
+        public static List<WheelOption> SailOptions(WheelSailKind kind, float halyardSet)
+        {
+            var list = new List<WheelOption> { ReefOrDeploy(halyardSet) };
+            if (kind == WheelSailKind.Lateen)
+            {
+                // The vanilla lateen's orders, Dip on its own, then pitch and ease: three groups round the wheel.
+                list = SailOptions(WheelSailKind.SingleSheet, halyardSet);
+                foreach (var option in list)
+                    option.Group = SailGroup;
+                list.Add(new WheelOption
+                {
+                    Id = "dip", Top = "DIP", Sub = "YARD", Order = "Dip the yard", Short = "Dip Yard",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.LateenDip,
+                });
+                list.Add(Lateen(WheelAction.LateenPitch, "pitch_h", "HORIZ.", "PITCH", "Pitch: horizontal", "Horizontal", 0f));
+                for (int i = 0; i < 3; i++)
+                    list.Add(Lateen(WheelAction.LateenPitch, "pitch_" + (i + 1), Fractions[i], "PITCH", "Pitch: " + Fractions[i], Fractions[i], (i + 1) * 0.25f));
+                list.Add(Lateen(WheelAction.LateenPitch, "pitch_v", "VERT.", "PITCH", "Pitch: vertical", "Vertical", 1f));
+                list.Add(Lateen(WheelAction.LateenEase, "ease_flat", "FLAT", "EASE", "Ease: flat", "Flat", 0f));
+                for (int i = 0; i < 3; i++)
+                    list.Add(Lateen(WheelAction.LateenEase, "ease_" + (i + 1), Fractions[i], "EASE", "Ease: " + Fractions[i], Fractions[i], (i + 1) * 0.25f));
+                list.Add(Lateen(WheelAction.LateenEase, "ease_scoop", "SCOOPED", "EASE", "Ease: scooped", "Scooped", 1f));
+                return list;
+            }
+            if (kind == WheelSailKind.SingleSheet)
+            {
+                list.Add(Simple("hard", "HARD", "SHEET", "Sheet hard", "Hard", 0f));
+                for (int i = 0; i < 3; i++)
+                    list.Add(Simple("ease" + (i + 1), Fractions[i], "EASED", "Ease sheet to " + Fractions[i], Fractions[i], (i + 1) * 0.25f));
+                list.Add(Simple("fly", "LET", "FLY", "Let fly", "Let Fly", 1f));
+                return list;
+            }
+
+            // Starboard runs clockwise from the top (Full, 3/4, 1/2, 1/4); port mirrors it counter-clockwise, so
+            // in clockwise order port comes 1/4, 1/2, 3/4, Full. A square sail puts Ahead between them at the bottom.
+            for (int step = 4; step >= 1; step--)
+                list.Add(Dual(kind, starboard: true, step));
+            if (kind == WheelSailKind.Square)
+                list.Add(new WheelOption
+                {
+                    Id = "ahead", Top = "AHEAD", Sub = "SQUARE", Order = "Square ahead", Short = "Ahead",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.DualSheet, Target = 0.5f, StarboardTarget = 0.5f,
+                });
+            for (int step = 1; step <= 4; step++)
+                list.Add(Dual(kind, starboard: false, step));
+            return list;
+        }
+
+        /// <summary>
+        /// Orders when the player is looking at nothing in particular, in priority order (the first placed first when
+        /// <see cref="Arrange"/> settles a clash): Take My Heading on top; mooring each side on its own side; the
+        /// anchor on the left when no line can be tied or cast off; Furl All Sail at the bottom when any sail is set;
+        /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
+        /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
+        /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room; Lookout Report, with a lookout on watch, Pilot Report, with a pilot at the helm, and Navigator Report, with a
+        /// navigator awake, each wherever there is room;
+        /// looking down at the sea, "I'm going for a swim" wherever there is room (it needs no crew role: it tells the
+        /// crew not to fish the Captain out); Shore Leave, when the crew can go ashore, wherever there is room, or All
+        /// Hands Return on top while they are ashore (then only mooring, the anchor and the swim are offered besides).
+        /// </summary>
+        public static List<WheelOption> OpenViewOptions(OpenViewState state)
+        {
+            state = state ?? new OpenViewState();
+            // Crew ashore: nobody aboard to take the helm, furl, heave in, trade or keep a lookout. Mooring and the
+            // anchor are still offered: those orders wait for the crew to come back first.
+            bool ashore = state.ShoreLeave == WheelShoreLeave.Recall;
+            var list = new List<WheelOption>();
+            if (!ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "heading", Top = "TAKE MY", Sub = "HEADING", EvenLines = true, Order = "Take my heading",
+                    Requires = WheelRequirement.Pilot, Action = WheelAction.TakeMyHeading, Place = WheelPlace.Top,
+                });
+            if (state.PortMooring != WheelMooring.None)
+                list.Add(Mooring(state.PortMooring, starboard: false));
+            if (state.StarboardMooring != WheelMooring.None)
+                list.Add(Mooring(state.StarboardMooring, starboard: true));
+            if (state.PortMooring == WheelMooring.None && state.StarboardMooring == WheelMooring.None && state.Anchor != WheelAnchor.None)
+            {
+                bool drop = state.Anchor == WheelAnchor.Drop;
+                list.Add(new WheelOption
+                {
+                    Id = drop ? "anchor_drop" : "anchor_raise", Top = drop ? "DROP" : "RAISE", Sub = "ANCHOR",
+                    Order = drop ? "Drop anchor" : "Raise anchor", Short = drop ? "Drop Anchor" : "Raise Anchor",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.Anchor, Target = drop ? 1f : 0f, Place = WheelPlace.Left,
+                });
+            }
+            if (state.AnySailSet && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "furl_all", Top = "FURL ALL", Sub = "SAIL", EvenLines = true, Order = "Furl all sail", Short = "Reef",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.FurlAll, Place = WheelPlace.Bottom,
+                });
+            if (state.CanHeaveIn && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "heave_in", Top = "HEAVE", Sub = "IN", EvenLines = true, Order = "Heave in",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.HeaveIn,
+                });
+            if (state.CanSell && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "sell_cargo", Top = "SELL", Sub = "CARGO", EvenLines = true, Order = "Sell cargo",
+                    Action = WheelAction.SellCargo, Group = "cargo",
+                });
+            if (state.CanLoad && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "load_cargo", Top = "LOAD", Sub = "CARGO", EvenLines = true, Order = "Load cargo",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.LoadCargo, Group = "cargo",
+                });
+            if (state.CanScavenge && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "scavenge_island", Top = "SCAVENGE", Sub = "ISLAND", EvenLines = true, Order = "Scavenge island",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.ScavengeIsland,
+                });
+            if (state.LookoutOnWatch && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "lookout_report", Top = "LOOKOUT", Sub = "REPORT", EvenLines = true, Order = "Lookout report",
+                    Action = WheelAction.LookoutReport,
+                });
+            if (state.PilotOnDuty && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "pilot_report", Top = "PILOT", Sub = "REPORT", EvenLines = true, Order = "Pilot report",
+                    Action = WheelAction.PilotReport,
+                });
+            if (state.NavigatorAwake && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "navigator_report", Top = "NAVIGATOR", Sub = "REPORT", EvenLines = true, Order = "Navigator report",
+                    Action = WheelAction.NavigatorReport,
+                });
+            if (state.LookingAtSea)
+                list.Add(new WheelOption
+                {
+                    Id = "swim", Top = "GOING FOR", Sub = "A SWIM", EvenLines = true, Order = "I'm going for a swim",
+                    Action = WheelAction.GoForSwim,
+                });
+            if (state.ShoreLeave == WheelShoreLeave.Give)
+                list.Add(new WheelOption
+                {
+                    Id = "shore_leave", Top = "SHORE", Sub = "LEAVE", EvenLines = true, Order = "Shore leave",
+                    Action = WheelAction.ShoreLeave,
+                });
+            else if (ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "all_hands_return", Top = "ALL HANDS", Sub = "RETURN", EvenLines = true, Order = "All hands return",
+                    Action = WheelAction.AllHandsReturn, Place = WheelPlace.Top,
+                });
+            return list;
+        }
+
+        private static WheelOption Mooring(WheelMooring what, bool starboard)
+        {
+            bool unmoor = what == WheelMooring.Unmoor;
+            string side = starboard ? "starboard" : "port";
+            return new WheelOption
+            {
+                Id = (unmoor ? "unmoor_" : "moor_") + (starboard ? "stbd" : "port"),
+                Top = unmoor ? "UNMOOR" : "MOOR", Sub = starboard ? "STBD" : "PORT",
+                Order = (unmoor ? "Unmoor " : "Moor ") + side,
+                Rim = starboard ? WheelRim.Starboard : WheelRim.Port,
+                Requires = WheelRequirement.Deckhand, Action = WheelAction.Moor, Starboard = starboard,
+                Place = starboard ? WheelPlace.Right : WheelPlace.Left,
+            };
+        }
+
+        // ------------------------------------------------------------------ arranging
+
+        /// <summary>
+        /// Seats the options round the wheel (one slice each, slice 0 on top) as close as it can to where each asks to
+        /// sit, keeping each group together: every seating is tried, and the one that moves options least from their
+        /// places wins, a group split apart costing more than any move. Earlier options win ties. Returns the options
+        /// in slice order, clockwise from the top.
+        /// </summary>
+        public static List<WheelOption> Arrange(IList<WheelOption> options)
+        {
+            int n = options.Count;
+            var result = new List<WheelOption>(options);
+            if (n <= 1)
+                return result;
+
+            var seats = new int[n];      // seats[option] = slice
+            var best = new int[n];
+            var taken = new bool[n];
+            double bestCost = double.MaxValue;
+            float step = SliceDegrees(n);
+
+            double Cost(int option, int slice)
+            {
+                float want;
+                switch (options[option].Place)
+                {
+                    case WheelPlace.Top: want = 0f; break;
+                    case WheelPlace.Right: want = 90f; break;
+                    case WheelPlace.Bottom: want = 180f; break;
+                    case WheelPlace.Left: want = 270f; break;
+                    default: return 0.0;
+                }
+                double d = Math.Abs(slice * step - want) % 360.0;
+                // Earlier options weigh a little more, so a tie goes their way.
+                return Math.Min(d, 360.0 - d) * (1.0 + 0.001 * (n - option));
+            }
+
+            const double SplitGroup = 100000.0;
+            double GroupCost()
+            {
+                double cost = 0.0;
+                for (int a = 0; a < n; a++)
+                {
+                    string g = options[a].Group;
+                    if (g == null)
+                        continue;
+                    // Each member needs a neighbour from its group (pairs; larger groups are kept close the same way).
+                    bool neighbour = false, alone = true;
+                    for (int b = 0; b < n; b++)
+                    {
+                        if (b == a || options[b].Group != g)
+                            continue;
+                        alone = false;
+                        int gap = Math.Abs(seats[a] - seats[b]);
+                        if (gap == 1 || gap == n - 1)
+                            neighbour = true;
+                    }
+                    if (!alone && !neighbour)
+                        cost += SplitGroup;
+                }
+                return cost;
+            }
+
+            void Seat(int option, double cost)
+            {
+                if (cost >= bestCost)
+                    return;
+                if (option == n)
+                {
+                    cost += GroupCost();
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost;
+                        Array.Copy(seats, best, n);
+                    }
+                    return;
+                }
+                for (int slice = 0; slice < n; slice++)
+                {
+                    if (taken[slice])
+                        continue;
+                    taken[slice] = true;
+                    seats[option] = slice;
+                    Seat(option + 1, cost + Cost(option, slice));
+                    taken[slice] = false;
+                }
+            }
+
+            Seat(0, 0.0);
+            for (int option = 0; option < n; option++)
+                result[best[option]] = options[option];
+            return result;
+        }
+
+        /// <summary>The options whose requirement is met, in order. The rest of the wheel spreads evenly over them.</summary>
+        public static List<WheelOption> Available(IEnumerable<WheelOption> options, Func<WheelRequirement, bool> met)
+        {
+            var result = new List<WheelOption>();
+            foreach (var option in options)
+                if (option.Requires == WheelRequirement.None || met(option.Requires))
+                    result.Add(option);
+            return result;
+        }
+
+        private static WheelOption ReefOrDeploy(float halyardSet)
+        {
+            bool fullySet = halyardSet >= FullySetThreshold;
+            return fullySet
+                ? new WheelOption { Id = "reef", Top = "REEF", Sub = "IN SAIL", Order = "Reef", Short = "Reef", Requires = WheelRequirement.Deckhand, Action = WheelAction.Halyard, Target = 0f }
+                : new WheelOption { Id = "deploy", Top = "DEPLOY", Sub = "SET SAIL", Order = "Deploy", Short = "Full", Requires = WheelRequirement.Deckhand, Action = WheelAction.Halyard, Target = 1f };
+        }
+
+        /// <summary>Group of a lateen's vanilla orders (halyard and sheet).</summary>
+        public const string SailGroup = "sail";
+        /// <summary>Group of a Breathing Lateens lateen's yard pitch orders.</summary>
+        public const string PitchGroup = "pitch";
+        /// <summary>Group of a Breathing Lateens lateen's sheet ease orders.</summary>
+        public const string EaseGroup = "ease";
+
+        private static WheelOption Lateen(WheelAction action, string id, string top, string sub, string order, string shortName, float target) => new WheelOption
+        {
+            Id = id, Top = top, Sub = sub, Order = order, Short = shortName, Rim = WheelRim.Shade, Shade = target,
+            Requires = WheelRequirement.Deckhand, Action = action, Target = target,
+            Group = action == WheelAction.LateenPitch ? PitchGroup : EaseGroup,
+        };
+
+        private static WheelOption Simple(string id, string top, string sub, string order, string shortName, float target) => new WheelOption
+        {
+            Id = id, Top = top, Sub = sub, Order = order, Short = shortName, Rim = WheelRim.Shade, Shade = target,
+            Requires = WheelRequirement.Deckhand, Action = WheelAction.SimpleSheet, Target = target,
+        };
+
+        /// <summary>A dual-sheet option <paramref name="step"/> quarters of the way to full on one side.</summary>
+        private static WheelOption Dual(WheelSailKind kind, bool starboard, int step)
+        {
+            DualTargets(kind, starboard, step / 4f, out float port, out float stbd);
+            string side = starboard ? "STBD" : "PORT";
+            string top = step == 4 ? "FULL" : Fractions[step - 1];
+            return new WheelOption
+            {
+                Id = (starboard ? "s" : "p") + step,
+                Top = top,
+                Sub = side,
+                Order = (step == 4 ? "Full " : top + " ") + (starboard ? "starboard" : "port"),
+                Short = (step == 4 ? "Full" : top) + (starboard ? " Stbd" : " Port"),
+                Rim = starboard ? WheelRim.Starboard : WheelRim.Port,
+                Requires = WheelRequirement.Deckhand,
+                Action = WheelAction.DualSheet,
+                Target = port,
+                StarboardTarget = stbd,
+            };
+        }
+
+        /// <summary>
+        /// Sheet lengths (0 hauled in, 1 let out) for a sail set <paramref name="amount"/> of the way to full on one
+        /// side. A jib hauls the near sheet in from let-fly and leaves the other out, as the crew window's jib buttons
+        /// do (3/4 port is port 0.25, starboard 1). A square sail swings from Ahead (0.5 each) to full (0 and 1), so
+        /// 1/2 port is 0.25 and 0.75, as the crew window's square buttons do.
+        /// </summary>
+        public static void DualTargets(WheelSailKind kind, bool starboard, float amount, out float port, out float stbd)
+        {
+            float near, far;
+            if (kind == WheelSailKind.Square)
+            {
+                near = 0.5f - 0.5f * amount;
+                far = 0.5f + 0.5f * amount;
+            }
+            else
+            {
+                near = 1f - amount;
+                far = 1f;
+            }
+            port = starboard ? far : near;
+            stbd = starboard ? near : far;
+        }
+
+        // ------------------------------------------------------------------ current trim
+
+        /// <summary>
+        /// The sheet option matching the sail's current sheets within <see cref="CurrentTolerance"/>, or null.
+        /// For a single-sheet sail pass its sheet as <paramref name="port"/>.
+        /// </summary>
+        public static string CurrentOptionId(IList<WheelOption> options, float port, float starboard)
+        {
+            string best = null;
+            float bestError = CurrentTolerance;
+            foreach (var option in options)
+            {
+                float error;
+                if (option.Action == WheelAction.SimpleSheet)
+                    error = Math.Abs(option.Target - port);
+                else if (option.Action == WheelAction.DualSheet)
+                    error = Math.Max(Math.Abs(option.Target - port), Math.Abs(option.StarboardTarget - starboard));
+                else
+                    continue;
+                if (error <= bestError)
+                {
+                    bestError = error;
+                    best = option.Id;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Every option matching the sail's current settings: the sheet option (as <see cref="CurrentOptionId"/>), and
+        /// on a Breathing Lateens lateen the pitch and ease options within <see cref="CurrentTolerance"/> of
+        /// <paramref name="pitch"/> and <paramref name="ease"/> (pass NaN when there are none).
+        /// </summary>
+        public static HashSet<string> CurrentOptionIds(IList<WheelOption> options, float port, float starboard, float pitch, float ease)
+        {
+            var ids = new HashSet<string>();
+            string sheet = CurrentOptionId(options, port, starboard);
+            if (sheet != null)
+                ids.Add(sheet);
+            AddNearest(ids, options, WheelAction.LateenPitch, pitch);
+            AddNearest(ids, options, WheelAction.LateenEase, ease);
+            return ids;
+        }
+
+        private static void AddNearest(HashSet<string> ids, IList<WheelOption> options, WheelAction action, float value)
+        {
+            if (float.IsNaN(value))
+                return;
+            string best = null;
+            float bestError = CurrentTolerance;
+            foreach (var option in options)
+            {
+                if (option.Action != action)
+                    continue;
+                float error = Math.Abs(option.Target - value);
+                if (error <= bestError)
+                {
+                    bestError = error;
+                    best = option.Id;
+                }
+            }
+            if (best != null)
+                ids.Add(best);
+        }
+
+        // ------------------------------------------------------------------ groups
+
+        /// <summary>A run of neighbouring slices in one group: <see cref="Count"/> slices from <see cref="Start"/>, clockwise.</summary>
+        public struct GroupRun
+        {
+            public string Group;
+            public int Start;
+            public int Count;
+        }
+
+        /// <summary>
+        /// The runs of neighbouring slices (in slice order, round the wheel) that share a group; each is drawn in one
+        /// border. A run may wrap past the top (its start near the end of the list). Slices with no group, and a wheel
+        /// that is all one group, make no runs: a single group has nothing to be set apart from.
+        /// </summary>
+        public static List<GroupRun> GroupRuns(IList<WheelOption> options)
+        {
+            var runs = new List<GroupRun>();
+            int n = options.Count;
+            if (n < 2)
+                return runs;
+            // Start where the group changes, so a run across the top is not split in two.
+            int origin = -1;
+            for (int i = 0; i < n; i++)
+            {
+                if (options[i].Group != options[(i + n - 1) % n].Group)
+                {
+                    origin = i;
+                    break;
+                }
+            }
+            if (origin < 0)
+                return runs; // one group (or none) all round
+            for (int k = 0; k < n;)
+            {
+                int start = (origin + k) % n;
+                string g = options[start].Group;
+                int count = 1;
+                while (k + count < n && options[(origin + k + count) % n].Group == g)
+                    count++;
+                if (g != null)
+                    runs.Add(new GroupRun { Group = g, Start = start, Count = count });
+                k += count;
+            }
+            return runs;
+        }
+
+        // ------------------------------------------------------------------ geometry
+
+        /// <summary>Degrees of wheel each of <paramref name="count"/> slices takes.</summary>
+        public static float SliceDegrees(int count) => count <= 0 ? 0f : 360f / count;
+
+        /// <summary>The middle of slice <paramref name="index"/>, clockwise from the top; slice 0 is centred on the top.</summary>
+        public static float SliceCenterDegrees(int index, int count) => index * SliceDegrees(count);
+
+        /// <summary>
+        /// The slice under the cursor, or <see cref="Cancel"/>. <paramref name="dx"/> is to the right of the wheel's
+        /// centre and <paramref name="dy"/> above it. Inside <paramref name="cancelRadius"/> is Cancel; outside it
+        /// only the angle counts, so the cursor can run to the screen's edge.
+        /// </summary>
+        public static int Pick(float dx, float dy, int count, float cancelRadius)
+        {
+            if (count <= 0 || dx * dx + dy * dy < cancelRadius * cancelRadius)
+                return Cancel;
+            double degrees = Math.Atan2(dx, dy) * 180.0 / Math.PI; // 0 up, clockwise positive
+            if (degrees < 0) degrees += 360.0;
+            int index = (int)Math.Round(degrees / SliceDegrees(count)) % count;
+            return index;
+        }
+    }
+}

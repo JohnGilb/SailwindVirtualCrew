@@ -13,8 +13,13 @@ namespace SailwindVirtualCrew
     /// Baked in the background once the boat is moored or anchored within reach of a trader: the island's colliders are collected,
     /// the scenery meshes the builder can't read are rebuilt from raycasts a few per frame
     /// (<see cref="ColliderStandInBuilder"/>), then the NavMesh is built asynchronously. It's held relative to the port,
-    /// and moved with it when the floating origin shifts the world. Anything asking for a walk before it's ready, or
+    /// and moved with it when the floating origin shifts the world; it's dropped once the boat sails well away. Anything asking for a walk before it's ready, or
     /// where it has no path, gets a straight line as before.
+    ///
+    /// Two more cases for shore leave (docs/ShoreLeave.md): while leave is wanted the baked area also covers
+    /// <see cref="LeaveRadius"/> around the boat, and anchored close to land with no trader in reach (an island with
+    /// no settlement) the area around the boat is baked anyway ("wild"), held relative to an anchor object in the
+    /// shifting world.
     /// </summary>
     internal static class ShoreNavMesh
     {
@@ -24,10 +29,15 @@ namespace SailwindVirtualCrew
         private const float MaxHorizontalSize = 320f;
         private const float BelowMargin = 15f;
         private const float AboveMargin = 60f;
+        private const float LeaveAboveMargin = 100f;
         // The boat may move this close to the edge of the baked area before it's baked again around it.
         private const float RebakeEdgeMargin = 20f;
+        // The NavMesh is dropped once the boat is this far outside the baked area.
+        private const float DiscardDistance = 300f;
         private const float StandInBudgetMilliseconds = 4f;
-        private const float StartSampleRadius = 3f;
+        // Both ends search as far: a trader behind a counter sits in a gap in the bake, and a walk back from them
+        // starts where the haul there ended (a 3 m start radius missed it and sent the crewman flying straight home).
+        private const float StartSampleRadius = 5f;
         private const float EndSampleRadius = 5f;
         // A path that stops this close to where it was meant to go counts; the last stretch is walked straight.
         private const float ReachedDistance = 2.5f;
@@ -42,6 +52,15 @@ namespace SailwindVirtualCrew
         // Looking for a landing: probes this far apart, each searching this far for the NavMesh.
         private const float LandingProbeSpacing = 3f;
         private const float LandingProbeRadius = 6f;
+        // Shore leave: the bake covers this far around the boat (the leave's walking limit plus the way ashore).
+        internal const float LeaveRadius = Core.ShoreLeaveRules.MaxWalkMetres + 25f;
+        // Wild bakes (no trader): only when anchored with ground this close to the boat.
+        private const float WildLandRadius = 60f;
+        // A wild bake that failed isn't tried again until the boat has moved this far.
+        private const float WildRetryDistance = 30f;
+        // Boat hulls as the player meets them ("OnlyPlayerCol+Paintable") and the boats' own capsules: never shore.
+        private static readonly int HullLayer = LayerMask.NameToLayer("OnlyPlayerCol+Paintable");
+        private static readonly int BoatCapsuleLayer = LayerMask.NameToLayer("BoatCapsule");
 
         private enum State
         {
@@ -67,9 +86,81 @@ namespace SailwindVirtualCrew
         private static float _nextCheckTime;
         private static bool _forceBake;
         private static PortDude _failedDude;
+        // Shore leave asks for a bigger area; set once a bake covered it.
+        private static bool _leaveWanted;
+        private static bool _bakedForLeave;
+        // Wild bakes: the anchor object the NavMesh is held relative to (ours), and where a wild bake last failed.
+        private static GameObject _wildAnchor;
+        private static Vector3 _wildFailedLocal;
+        private static bool _wildFailed;
+        private static string _label;
 
         internal static bool IsReady => _state == State.Ready && _instance.valid;
-        internal static string StatusLabel => _state == State.Ready && _dude ? "ready at " + _dude.GetPort().GetPortName() : _state.ToString();
+        internal static string StatusLabel => _state == State.Ready && _label != null ? "ready at " + _label : _state.ToString();
+        /// <summary>The bake is around a shore with no trader (an island with no settlement).</summary>
+        internal static bool IsWild => _state != State.None && _wildAnchor && _frame == _wildAnchor.transform;
+        /// <summary>The port the NavMesh is baked around, or null (none, or a wild bake).</summary>
+        internal static PortDude Dude => _dude;
+        /// <summary>Ready, and baked with the bigger area shore leave asked for.</summary>
+        internal static bool CoversLeave => IsReady && _bakedForLeave;
+
+        /// <summary>
+        /// Shore leave wants (or no longer wants) the area around the boat baked; the next check bakes again if the
+        /// current NavMesh doesn't cover it.
+        /// </summary>
+        internal static void SetLeaveWanted(bool wanted)
+        {
+            if (_leaveWanted == wanted)
+                return;
+            _leaveWanted = wanted;
+            if (wanted && _state == State.Ready && !_bakedForLeave)
+                _nextCheckTime = 0f;
+        }
+        // Scavenging (IslandScavengeService): the food the crew are sent for; the bake takes it in, up to a bigger area.
+        private const float ScavengeMaxHorizontalSize = 560f;
+        private static readonly List<ShipItem> _scavengeTargets = new List<ShipItem>();
+
+        /// <summary>
+        /// The food the crew are about to fetch from an island (or null when done): the bake should take it in. The
+        /// next check bakes again if the current NavMesh doesn't.
+        /// </summary>
+        internal static void SetScavengeTargets(IEnumerable<ShipItem> items)
+        {
+            _scavengeTargets.Clear();
+            _bakedForScavenge = false;
+            if (items != null)
+                _scavengeTargets.AddRange(items.Where(i => i));
+            if (_scavengeTargets.Count > 0)
+                _nextCheckTime = 0f;
+        }
+
+        // Set once a bake has taken in the scavenging targets: food beyond what one bake can cover isn't baked for again.
+        private static bool _bakedForScavenge;
+
+        private static bool ScavengeSettled() => _bakedForScavenge || CoversScavenge();
+
+        /// <summary>A bake is under way.</summary>
+        internal static bool IsSurveying => _state == State.StandIns || _state == State.Building;
+
+        // The scavenging targets still ashore.
+        private static IEnumerable<Vector3> ScavengePoints() =>
+            _scavengeTargets.Where(i => i && !i.currentActualBoat && !i.held).Select(i => i.transform.position);
+
+        // Whether the baked area takes in every scavenging target (or there are none).
+        private static bool CoversScavenge()
+        {
+            if (!_frame)
+                return false;
+            foreach (var p in ScavengePoints())
+            {
+                Vector3 local = p - _frame.position;
+                local.y = _localBounds.center.y;
+                if (!_localBounds.Contains(local))
+                    return false;
+            }
+            return true;
+        }
+
         /// <summary>Bumped whenever a bake finishes or is discarded.</summary>
         internal static int Version { get; private set; }
         internal static Transform Frame => _frame;
@@ -179,11 +270,23 @@ namespace SailwindVirtualCrew
         /// Where deckhands from a boat anchored at <paramref name="boatWorld"/> can land: the nearest walkable point,
         /// within <paramref name="maxDistance"/>, that has a complete path to <paramref name="targetWorld"/>.
         /// </summary>
-        internal static bool TryFindLanding(Vector3 boatWorld, Vector3 targetWorld, float maxDistance, out Vector3 landing)
+        internal static bool TryFindLanding(Vector3 boatWorld, Vector3 targetWorld, float maxDistance, out Vector3 landing) =>
+            TryFindLanding(boatWorld, (Vector3?)targetWorld, maxDistance, out landing);
+
+        /// <summary>
+        /// The nearest walkable ground within <paramref name="maxDistance"/> of <paramref name="boatWorld"/>, with no
+        /// destination in mind: a landing on an island with no trader, or where stranded crew are put ashore.
+        /// </summary>
+        internal static bool TryFindGroundNear(Vector3 boatWorld, float maxDistance, out Vector3 ground) =>
+            TryFindLanding(boatWorld, null, maxDistance, out ground);
+
+        private static bool TryFindLanding(Vector3 boatWorld, Vector3? target, float maxDistance, out Vector3 landing)
         {
             landing = Vector3.zero;
-            if (!IsReady || !NavMesh.SamplePosition(targetWorld, out var targetHit, EndSampleRadius, NavMesh.AllAreas))
+            NavMeshHit targetHit = default;
+            if (!IsReady || (target.HasValue && !NavMesh.SamplePosition(target.Value, out targetHit, EndSampleRadius, NavMesh.AllAreas)))
                 return false;
+            Vector3 targetWorld = target ?? boatWorld;
 
             // Probe just above the water: at the boat, then out towards the trader, then all around the boat.
             var probes = new List<Vector3> { boatWorld };
@@ -210,14 +313,88 @@ namespace SailwindVirtualCrew
                 if (distance > maxDistance || distance >= best)
                     continue;
 
-                if (!NavMesh.CalculatePath(hit.position, targetHit.position, NavMesh.AllAreas, path)
-                    || path.status != NavMeshPathStatus.PathComplete)
+                if (target.HasValue && (!NavMesh.CalculatePath(hit.position, targetHit.position, NavMesh.AllAreas, path)
+                    || path.status != NavMeshPathStatus.PathComplete))
                     continue;
 
                 best = distance;
                 landing = hit.position;
             }
             return best < float.MaxValue;
+        }
+
+        /// <summary>The nearest point on the NavMesh within <paramref name="radius"/> of <paramref name="point"/>.</summary>
+        internal static bool TrySnap(Vector3 point, float radius, out Vector3 snapped)
+        {
+            snapped = point;
+            if (!IsReady || !NavMesh.SamplePosition(point, out var hit, radius, NavMesh.AllAreas))
+                return false;
+            snapped = hit.position;
+            return true;
+        }
+
+        /// <summary>The walking distance along the NavMesh from <paramref name="from"/> to <paramref name="to"/>; false with no complete path.</summary>
+        internal static bool TryPathLength(Vector3 from, Vector3 to, out float length)
+        {
+            length = 0f;
+            if (!IsReady
+                || !NavMesh.SamplePosition(from, out var a, StartSampleRadius, NavMesh.AllAreas)
+                || !NavMesh.SamplePosition(to, out var b, EndSampleRadius, NavMesh.AllAreas))
+                return false;
+            var path = new NavMeshPath();
+            if (!NavMesh.CalculatePath(a.position, b.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)
+                return false;
+            var corners = path.corners;
+            for (int i = 1; i < corners.Length; i++)
+                length += Vector3.Distance(corners[i - 1], corners[i]);
+            return true;
+        }
+
+        /// <summary>
+        /// A walkable point as near <paramref name="target"/> as can be reached from <paramref name="origin"/> within
+        /// <paramref name="maxPath"/> m of walking: the NavMesh right there, else points around it further and
+        /// further out (a shop inside a building that isn't on the NavMesh: its door). Roofs and the tops of stand-in
+        /// boxes have no path, so they never count.
+        /// </summary>
+        internal static bool TryFindReachableNear(Vector3 target, Vector3 origin, float maxPath, float maxRadius, out Vector3 point, out float pathLength)
+        {
+            point = Vector3.zero;
+            pathLength = 0f;
+            if (!IsReady)
+                return false;
+            for (float radius = 1f; radius <= maxRadius; radius *= 2f)
+            {
+                int around = radius <= 1f ? 1 : 8;
+                for (int i = 0; i < around; i++)
+                {
+                    Vector3 probe = around == 1 ? target : target + Quaternion.Euler(0f, i * 360f / around, 0f) * Vector3.forward * radius;
+                    if (!NavMesh.SamplePosition(probe, out var hit, Mathf.Max(1.5f, radius * 0.5f), NavMesh.AllAreas))
+                        continue;
+                    if (!TryPathLength(origin, hit.position, out float length) || length > maxPath)
+                        continue;
+                    point = hit.position;
+                    pathLength = length;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>A walkable point at random within <paramref name="radius"/> of <paramref name="centre"/> (straight line), or false.</summary>
+        internal static bool TrySampleRandom(Vector3 centre, float radius, System.Random random, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (!IsReady)
+                return false;
+            double angle = random.NextDouble() * Mathf.PI * 2f;
+            float distance = radius * Mathf.Sqrt((float)random.NextDouble());
+            var probe = centre + new Vector3(Mathf.Cos((float)angle), 0f, Mathf.Sin((float)angle)) * distance;
+            // Search from high up so hilltops are found too; SamplePosition takes the nearest point to the probe.
+            probe.y = centre.y + (float)random.NextDouble() * 40f;
+            if (!NavMesh.SamplePosition(probe, out var hit, 20f, NavMesh.AllAreas))
+                return false;
+            point = hit.position;
+            return true;
         }
 
         private static void AddPoint(List<Vector3> points, Vector3 point)
@@ -233,17 +410,56 @@ namespace SailwindVirtualCrew
             if (_state == State.StandIns || _state == State.Building)
                 return;
 
-            if ((!ShoreRoute.IsBoatHeld() && !_forceBake) || !SupercargoTradeService.TryFindNearestPortDude(out var dude))
+            // Sailed away: drop it. Past about a kilometre the game starts sinking the island with distance, so
+            // keeping it would mean moving the NavMesh after the port every frame for a shore nobody can reach.
+            // Not while moored or anchored, or a boat held far out would bake and discard over and over.
+            if (_state == State.Ready && !ShoreRoute.IsBoatHeld() && BoatFarOutside())
+            {
+                CrewDebugLog.Debug(Phase, "Boat left the port; discarding the shore NavMesh.");
+                Discard();
+            }
+
+            if (!ShoreRoute.IsBoatHeld() && !_forceBake)
                 return; // Keep what's baked: moored or anchored again at the same port, it's still good.
+
+            if (!SupercargoTradeService.TryFindNearestPortDude(out var dude))
+            {
+                CheckWantedWild();
+                return;
+            }
 
             if (!_forceBake && dude == _failedDude)
                 return;
 
-            if (_state == State.Ready && dude == _dude && BoatWellInside())
+            if (_state == State.Ready && dude == _dude && BoatWellInside() && (!_leaveWanted || _bakedForLeave) && ScavengeSettled())
                 return;
 
             _forceBake = false;
             BeginBake(dude);
+        }
+
+        // Anchored off land with no trader in reach: bake around the boat so the crew can go ashore on leave.
+        private static void CheckWantedWild()
+        {
+            if (!_forceBake && !MooringLocator.IsCurrentBoatAnchoredFast())
+                return;
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (!boat)
+                return;
+
+            if (_state == State.Ready && IsWild && BoatWellInside() && (!_leaveWanted || _bakedForLeave) && ScavengeSettled())
+                return;
+
+            Transform shifting = Refs.shiftingWorld;
+            Vector3 boatLocal = shifting ? shifting.InverseTransformPoint(boat.position) : boat.position;
+            if (!_forceBake && _wildFailed && Flat(boatLocal - _wildFailedLocal).magnitude < WildRetryDistance)
+                return;
+
+            if (!_forceBake && !ShoreProximity.IsNearLand(boat.position, WildLandRadius, out _))
+                return;
+
+            _forceBake = false;
+            BeginBake(null);
         }
 
         private static bool BoatWellInside()
@@ -259,6 +475,19 @@ namespace SailwindVirtualCrew
             return inner.Contains(local);
         }
 
+        private static bool BoatFarOutside()
+        {
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (!boat || !_frame)
+                return false;
+
+            var outer = _localBounds;
+            outer.Expand(new Vector3(2f * DiscardDistance, 0f, 2f * DiscardDistance));
+            Vector3 local = boat.position - _frame.position;
+            local.y = outer.center.y;
+            return !outer.Contains(local);
+        }
+
         // The NavMesh doesn't move with the world, so follow the port when the floating origin shifts it.
         private static void FollowPort()
         {
@@ -267,7 +496,7 @@ namespace SailwindVirtualCrew
 
             if (!_frame)
             {
-                CrewDebugLog.Info(Phase, "Port unloaded; discarding the shore NavMesh.");
+                CrewDebugLog.Debug(Phase, "Port unloaded; discarding the shore NavMesh.");
                 Discard();
                 return;
             }
@@ -278,7 +507,7 @@ namespace SailwindVirtualCrew
             _anchoredAt = _frame.position;
             _instance.Remove();
             _instance = NavMesh.AddNavMeshData(_data, _anchoredAt, Quaternion.identity);
-            CrewDebugLog.Info(Phase, "World shifted; moved the shore NavMesh with the port, valid=" + _instance.valid);
+            CrewDebugLog.Debug(Phase, "World shifted; moved the shore NavMesh with the port, valid=" + _instance.valid);
         }
 
         // ---------------------------------------------------------------- baking
@@ -293,8 +522,25 @@ namespace SailwindVirtualCrew
                 return;
 
             _dude = dude;
-            // Only the port's position is used: shifts only translate the world, and terrain sources can't be rotated.
-            _frame = dude.GetPort() ? dude.GetPort().transform : dude.transform;
+            _bakedForLeave = _leaveWanted;
+            _bakedForScavenge = ScavengePoints().Any();
+            if (dude)
+            {
+                // Only the port's position is used: shifts only translate the world, and terrain sources can't be rotated.
+                _frame = dude.GetPort() ? dude.GetPort().transform : dude.transform;
+                _label = dude.GetPort() ? dude.GetPort().GetPortName() : dude.name;
+            }
+            else
+            {
+                // No port to hold it by: an object of our own in the shifting world, which the floating origin moves.
+                if (!_wildAnchor)
+                    _wildAnchor = new GameObject("VC_ShoreNavAnchor");
+                _wildAnchor.transform.SetParent(Refs.shiftingWorld, true);
+                _wildAnchor.transform.position = context.WorldBoat.position;
+                _wildAnchor.transform.rotation = Quaternion.identity;
+                _frame = _wildAnchor.transform;
+                _label = "the shore near the boat";
+            }
 
             var worldBounds = BuildWorldBounds(dude, context);
             _localBounds = new Bounds(worldBounds.center - _frame.position, worldBounds.size);
@@ -316,7 +562,7 @@ namespace SailwindVirtualCrew
             AddWaterlineModifier(worldBounds);
 
             AddReport("Baking " + worldBounds.size.x.ToString("0") + "x" + worldBounds.size.z.ToString("0") + "m around "
-                + dude.GetPort().GetPortName() + ": " + _sources.Count + " of " + collected.Count + " colliders used, "
+                + _label + (_bakedForLeave ? " (shore leave)" : "") + ": " + _sources.Count + " of " + collected.Count + " colliders used, "
                 + unreadable.Count + " to stand in for, collected in " + collectTimer.ElapsedMilliseconds + " ms.");
 
             _standIns = new ColliderStandInBuilder(unreadable, _frame, _localBounds);
@@ -366,16 +612,31 @@ namespace SailwindVirtualCrew
             _instance = NavMesh.AddNavMeshData(_data, _anchoredAt, Quaternion.identity);
             if (!_instance.valid)
             {
-                AddReport("The NavMesh couldn't be added; walking straight at " + _dude.GetPort().GetPortName() + ".");
-                _failedDude = _dude;
+                AddReport("The NavMesh couldn't be added; walking straight at " + _label + ".");
+                MarkFailed();
                 _state = State.Failed;
                 return;
             }
 
             _state = State.Ready;
             _failedDude = null;
+            _wildFailed = false;
             Version++;
             AddReport("NavMesh built in " + _buildTimer.ElapsedMilliseconds + " ms (in the background).");
+        }
+
+        // Don't try the same shore again until something changes: the same port, or a wild bake from about here.
+        private static void MarkFailed()
+        {
+            if (_dude)
+            {
+                _failedDude = _dude;
+                return;
+            }
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            Transform shifting = Refs.shiftingWorld;
+            _wildFailed = true;
+            _wildFailedLocal = boat ? (shifting ? shifting.InverseTransformPoint(boat.position) : boat.position) : Vector3.zero;
         }
 
         private static void Discard()
@@ -389,6 +650,8 @@ namespace SailwindVirtualCrew
             _standIns = null;
             _dude = null;
             _frame = null;
+            _label = null;
+            _bakedForLeave = false;
             if (_state != State.None)
                 Version++;
             _state = State.None;
@@ -413,12 +676,13 @@ namespace SailwindVirtualCrew
 
         private static Bounds BuildWorldBounds(PortDude dude, CrewBoatContext context)
         {
-            var bounds = new Bounds(dude.transform.position, Vector3.zero);
-            bounds.Encapsulate(context.WorldBoat.position);
-            if (MooringLocator.TryFindActiveRoute(context.WorldBoat.position, out var route))
+            Vector3 boat = context.WorldBoat.position;
+            var bounds = new Bounds(dude ? dude.transform.position : boat, Vector3.zero);
+            bounds.Encapsulate(boat);
+            if (MooringLocator.TryFindActiveRoute(boat, out var route))
                 bounds.Encapsulate(route.DockWorld);
 
-            var market = dude.GetPort()?.GetComponent<IslandMarket>();
+            var market = dude ? dude.GetPort()?.GetComponent<IslandMarket>() : null;
             var warehouse = market ? market.GetWarehouseArea() : null;
             if (warehouse)
             {
@@ -426,11 +690,45 @@ namespace SailwindVirtualCrew
                 bounds.Encapsulate(col ? col.bounds.center : warehouse.transform.position);
             }
 
+            // The player's loose cargo the deckhands could be sent to load (it's offered out to MaxLoadDistance).
+            // Bought goods usually sit by the trader or warehouse, but cargo set down elsewhere would otherwise be
+            // walked to in a straight line.
+            if (dude)
+            {
+                foreach (var item in Object.FindObjectsOfType<ShipItem>())
+                {
+                    if (!item.sold || item.held || item.nailed || item.currentActualBoat)
+                        continue;
+                    Vector3 p = item.transform.position;
+                    if (Vector3.Distance(boat, p) <= CargoLoadService.MaxLoadDistance)
+                        bounds.Encapsulate(p);
+                }
+            }
+
+            // Shore leave (and every wild bake, which is only for it): the crew's walking limit around the boat.
+            // The margin below is added on top, so leave it out of this part.
+            if (_bakedForLeave || !dude)
+            {
+                float r = LeaveRadius - HorizontalMargin;
+                bounds.Encapsulate(boat + new Vector3(r, 0f, r));
+                bounds.Encapsulate(boat - new Vector3(r, 0f, r));
+            }
+
+            // Scavenging: the food the crew are sent for, which may lie across the island.
+            bool scavenging = false;
+            foreach (var p in ScavengePoints())
+            {
+                bounds.Encapsulate(p);
+                scavenging = true;
+            }
+
             Vector3 size = bounds.size;
-            size.x = Mathf.Min(size.x + HorizontalMargin * 2f, MaxHorizontalSize);
-            size.z = Mathf.Min(size.z + HorizontalMargin * 2f, MaxHorizontalSize);
+            float maxSize = scavenging ? ScavengeMaxHorizontalSize : MaxHorizontalSize;
+            size.x = Mathf.Min(size.x + HorizontalMargin * 2f, maxSize);
+            size.z = Mathf.Min(size.z + HorizontalMargin * 2f, maxSize);
             float bottom = bounds.min.y - BelowMargin;
-            float top = bounds.max.y + AboveMargin;
+            // Leave: crew may climb to a view, so take in higher ground.
+            float top = bounds.max.y + (_bakedForLeave || !dude ? LeaveAboveMargin : AboveMargin);
             size.y = top - bottom;
             return new Bounds(new Vector3(bounds.center.x, (top + bottom) * 0.5f, bounds.center.z), size);
         }
@@ -461,7 +759,7 @@ namespace SailwindVirtualCrew
                 kept.Add(source);
             }
 
-            CrewDebugLog.Info(Phase, "Skipped colliders: " + (skipped.Count == 0
+            CrewDebugLog.Debug(Phase, "Skipped colliders: " + (skipped.Count == 0
                 ? "none"
                 : string.Join(", ", skipped.OrderByDescending(p => p.Value).Select(p => p.Key + "=" + p.Value).ToArray())));
             return kept;
@@ -477,6 +775,8 @@ namespace SailwindVirtualCrew
                 return "trigger";
             if (collider is CharacterController)
                 return "character";
+            if (collider.GetComponent<RecruitPointer>())
+                return "recruit";
             var t = collider.transform;
             if (t.IsChildOf(context.TopBoat) || t.IsChildOf(context.WorldBoat))
                 return "own boat";
@@ -488,13 +788,18 @@ namespace SailwindVirtualCrew
                 return "other boat";
             if (collider.CompareTag("OceanBottom"))
                 return "ocean bottom";
+            // A boat's hull, as the player and the boat capsules collide with it: kept apart from the boat (its own
+            // root, "hull player collider"), so the checks above miss it. Walked on, the crew would "go ashore" on deck.
+            int layer = collider.gameObject.layer;
+            if (layer == HullLayer || layer == BoatCapsuleLayer)
+                return "boat hull";
             return null;
         }
 
         private static void AddReport(string message)
         {
             Report.Add(message);
-            CrewDebugLog.Info(Phase, message);
+            CrewDebugLog.Debug(Phase, message);
         }
 
         private static Vector3 Flat(Vector3 v)

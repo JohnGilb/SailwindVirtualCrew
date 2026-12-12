@@ -8,22 +8,22 @@ namespace SailwindVirtualCrew
 {
     internal static class CrewApiProbe
     {
-        private const string Phase = "Phase00";
+        private const string Phase = "ApiProbe";
 
         internal static ProbeResult LastResult { get; private set; }
 
         internal static ProbeResult Run()
         {
             var result = new ProbeResult();
-            CrewDebugLog.Info(Phase, "Running environment and navigation API probe.");
+            CrewDebugLog.Debug(Phase, "Running environment and navigation API probe.");
 
-            CrewDebugLog.Ok(Phase, "Unity version: " + Application.unityVersion);
+            CrewDebugLog.Debug(Phase, "Unity version: " + Application.unityVersion);
 
             var aiAssembly = FindAssembly("UnityEngine.AIModule");
             if (aiAssembly != null)
-                CrewDebugLog.Ok(Phase, "Found UnityEngine.AIModule: " + aiAssembly.FullName);
+                CrewDebugLog.Debug(Phase, "Found UnityEngine.AIModule: " + aiAssembly.FullName);
             else
-                CrewDebugLog.Warn(Phase, "UnityEngine.AIModule is not currently loaded; type lookups will attempt assembly-qualified resolution.");
+                CrewDebugLog.Debug(Phase, "UnityEngine.AIModule is not currently loaded; type lookups will attempt assembly-qualified resolution.");
 
             result.NavMesh = CheckType("UnityEngine.AI.NavMesh");
             result.NavMeshAgent = CheckType("UnityEngine.AI.NavMeshAgent");
@@ -38,14 +38,14 @@ namespace SailwindVirtualCrew
 
             result.NavMeshSurfaceTypeName = FindNavMeshSurfaceTypeName();
             if (result.NavMeshSurfaceTypeName != null)
-                CrewDebugLog.Ok(Phase, "Found NavMeshSurface: " + result.NavMeshSurfaceTypeName);
+                CrewDebugLog.Debug(Phase, "Found NavMeshSurface: " + result.NavMeshSurfaceTypeName);
             else
-                CrewDebugLog.Warn(Phase, "NavMeshSurface not found; will use low-level NavMeshBuilder backend if runtime baking is available.");
+                CrewDebugLog.Debug(Phase, "NavMeshSurface not found; will use low-level NavMeshBuilder backend if runtime baking is available.");
 
             if (result.HasCoreNavMeshApis)
-                CrewDebugLog.Ok(Phase, "Core NavMesh APIs are available for proxy navigation experiments.");
+                CrewDebugLog.Debug(Phase, "Core NavMesh APIs are available for proxy navigation experiments.");
             else
-                CrewDebugLog.Fail(Phase, "Core NavMesh APIs are incomplete; sampled grid navigation may be required.");
+                CrewDebugLog.Error(Phase, "Core NavMesh APIs are incomplete; sampled grid navigation may be required.");
 
             LastResult = result;
             return result;
@@ -56,11 +56,11 @@ namespace SailwindVirtualCrew
             var type = FindType(fullName);
             if (type != null)
             {
-                CrewDebugLog.Ok(Phase, "Found " + fullName + ".");
+                CrewDebugLog.Debug(Phase, "Found " + fullName + ".");
                 return true;
             }
 
-            CrewDebugLog.Fail(Phase, "Missing " + fullName + ".");
+            CrewDebugLog.Error(Phase, "Missing " + fullName + ".");
             return false;
         }
 
@@ -68,16 +68,16 @@ namespace SailwindVirtualCrew
         {
             if (type == null)
             {
-                CrewDebugLog.Fail(Phase, "Cannot check NavMeshBuilder." + methodName + " because NavMeshBuilder is missing.");
+                CrewDebugLog.Error(Phase, "Cannot check NavMeshBuilder." + methodName + " because NavMeshBuilder is missing.");
                 return false;
             }
 
             bool found = type.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Any(m => m.Name == methodName);
             if (found)
-                CrewDebugLog.Ok(Phase, "Found " + type.FullName + "." + methodName + ".");
+                CrewDebugLog.Debug(Phase, "Found " + type.FullName + "." + methodName + ".");
             else
-                CrewDebugLog.Fail(Phase, "Missing " + type.FullName + "." + methodName + ".");
+                CrewDebugLog.Error(Phase, "Missing " + type.FullName + "." + methodName + ".");
             return found;
         }
 

@@ -15,8 +15,10 @@ namespace SailwindVirtualCrew
     {
         private const float HeaderCheckIntervalSeconds = 5f;
         private const float MaxSkippedSnapshotSeconds = 30f;
+        private const float FlagsPollIntervalSeconds = 0.25f;
 
         private static float _snapshotTimer;
+        private static float _flagsTimer;
         private static float _headerTimer;
         private static float _lastSnapshotRealtime = -1f;
         private static string _lastHeaderBody;
@@ -41,24 +43,26 @@ namespace SailwindVirtualCrew
         private sealed class TrackedRequest
         {
             public int Id;
-            public WorkRequestStatus Status;
+            public SailwindVirtualCrew.Core.CrewTaskStatus Status;
             public Crewman Crew;
             public Crewman Crew2;
-            public bool Seen;
             public bool Finished;
         }
 
         private static readonly Dictionary<object, TrackedRequest> _tracked = new Dictionary<object, TrackedRequest>();
-        private static readonly List<object> _removeBuffer = new List<object>();
 
         private static readonly IDisposable NoScope = new ScopeHandle(false);
 
         internal static bool IsRecording => DiagnosticLog.IsRecording;
 
-        // Called every frame from Plugin.Update.
+        private static bool _fileWanted;
+
+        // Called every frame from Plugin.Update. The recorder runs whenever the report buffer keeps vessel records
+        // or the diagnostic log file is switched on; the file opens and closes without restarting the session.
         internal static void Tick()
         {
-            bool wanted = Plugin.DiagnosticLogEnabled != null && Plugin.DiagnosticLogEnabled.Value;
+            bool fileWanted = Plugin.DiagnosticLogEnabled != null && Plugin.DiagnosticLogEnabled.Value;
+            bool wanted = fileWanted || ReportBuffers.VesselEnabled;
             if (wanted && !DiagnosticLog.IsRecording)
                 BeginSession();
             else if (!wanted && DiagnosticLog.IsRecording)
@@ -67,7 +71,17 @@ namespace SailwindVirtualCrew
             if (!DiagnosticLog.IsRecording)
                 return;
 
-            if (Plugin.DiagnosticMarkKey.Value.IsDown())
+            // Started once per switch-on (a failed start is not retried every frame).
+            if (fileWanted != _fileWanted)
+            {
+                _fileWanted = fileWanted;
+                if (fileWanted)
+                    DiagnosticLog.Start(Plugin.DiagnosticMaxFileSizeMb.Value, Plugin.DiagnosticMaxFiles.Value);
+                else
+                    DiagnosticLog.Stop();
+            }
+
+            if (Plugin.DiagnosticMarkKey.Value.IsDown() && !TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
                 Mark("(hotkey)");
 
             _headerTimer += Time.unscaledDeltaTime;
@@ -80,8 +94,13 @@ namespace SailwindVirtualCrew
             if (_lastHeaderBody == null)
                 return;
 
-            PollFlags();
-            PollRequests();
+            // A few times a second, not every frame: the recorder now runs all the time for the report buffer.
+            _flagsTimer += Time.unscaledDeltaTime;
+            if (_flagsTimer >= FlagsPollIntervalSeconds)
+            {
+                _flagsTimer = 0f;
+                PollFlags();
+            }
 
             _snapshotTimer += Time.unscaledDeltaTime;
             float interval = Mathf.Max(0.1f, Plugin.DiagnosticSnapshotIntervalSeconds.Value);
@@ -107,13 +126,18 @@ namespace SailwindVirtualCrew
             _snapshotTimer = 0f;
             _headerTimer = 0f;
             DiagnosticLog.SetHeader(null);
-            DiagnosticLog.Start(Plugin.DiagnosticMaxFileSizeMb.Value, Plugin.DiagnosticMaxFiles.Value);
+            DiagnosticLog.BeginRecording();
+            _fileWanted = false;
+            Subscribe();
         }
 
         private static void EndSession()
         {
-            if (DiagnosticLog.IsRecording)
+            Unsubscribe();
+            if (DiagnosticLog.IsWritingFile)
                 DiagnosticLog.Stop();
+            DiagnosticLog.EndRecording();
+            _fileWanted = false;
             _tracked.Clear();
             _scopeOrders.Clear();
         }
@@ -138,7 +162,7 @@ namespace SailwindVirtualCrew
 
             int orderId = CurrentOrderId();
             int requestId = ++_nextRequestId;
-            _tracked[request] = new TrackedRequest { Id = requestId, Status = WorkRequestStatus.Open };
+            _tracked[request] = new TrackedRequest { Id = requestId, Status = SailwindVirtualCrew.Core.CrewTaskStatus.Open };
 
             var json = DiagJson.Record("r", GameHours()).Int("id", requestId).Int("o", orderId);
             if (sail != null && _sailIndex.TryGetValue(sail, out int sailIndex))
@@ -225,41 +249,64 @@ namespace SailwindVirtualCrew
 
         // ---------- request tracking ----------
 
-        private static void PollRequests()
+        // Task transitions arrive as the board's events (step 9) instead of a per-frame poll of every list.
+        private static Core.EventBus _subscribed;
+
+        private static void Subscribe()
         {
-            var manager = VirtualCrewManager.Instance;
-            foreach (var t in _tracked.Values)
-                t.Seen = false;
-
-            foreach (var r in manager.WorkRequests)
-                Observe(r, r.Sail, r.CommandName, r.Targets, r.Status, r.AssignedCrewman, r.AssignedCrewman2);
-            foreach (var r in manager.TrimRequests)
-                Observe(r, r.Sail, r.CommandName, null, r.Status, r.AssignedCrewman, null);
-            foreach (var r in manager.JibTrimRequests)
-                Observe(r, r.Sail, r.CommandName, null, r.Status, r.AssignedCrewman, null);
-            foreach (var r in manager.SquareTrimRequests)
-                Observe(r, r.Sail, r.CommandName, null, r.Status, r.AssignedCrewman, r.AssignedCrewman2);
-            foreach (var r in manager.BailRequests)
-                Observe(r, null, "Bail", null, r.Status, r.AssignedCrewman, null);
-
-            _removeBuffer.Clear();
-            foreach (var pair in _tracked)
-            {
-                if (pair.Value.Seen)
-                    continue;
-                var t = pair.Value;
-                if (!t.Finished)
-                    WriteAction(t.Id, t.Crew, t.Status == WorkRequestStatus.Complete ? "done" : "cancel",
-                        t.Status == WorkRequestStatus.Complete ? null : "removed before completion");
-                _removeBuffer.Add(pair.Key);
-            }
-            foreach (var key in _removeBuffer)
-                _tracked.Remove(key);
+            Unsubscribe();
+            _subscribed = CrewRuntime.Current?.Core.Events;
+            if (_subscribed != null)
+                _subscribed.Published += OnCrewEvent;
         }
 
-        private static void Observe(object request, ICommonSailActions sail, string command, WinchTarget[] targets,
-                                    WorkRequestStatus status, Crewman crew, Crewman crew2)
+        private static void Unsubscribe()
         {
+            if (_subscribed != null)
+                _subscribed.Published -= OnCrewEvent;
+            _subscribed = null;
+        }
+
+        private static void OnCrewEvent(Core.ICrewEvent e)
+        {
+            if (!DiagnosticLog.IsRecording || _lastHeaderBody == null)
+                return;
+            long id;
+            switch (e)
+            {
+                case Core.TaskCreated c: id = c.TaskId; break;
+                case Core.TaskAssigned a: id = a.TaskId; break;
+                case Core.TaskStatusChanged st: id = st.TaskId; break;
+                case Core.TaskFinished f: id = f.TaskId; break;
+                default: return;
+            }
+            var board = VirtualCrewManager.Instance?.Tasks;
+            var task = board?.Tasks.FirstOrDefault(t => t.Id == id);
+            if (task == null)
+                return;
+
+            // Sail work and trims also carry their sail and targets.
+            ICommonSailActions sail = null;
+            WinchTarget[] targets = null;
+            string command = task.Label;
+            switch (task)
+            {
+                case SailWorkTask w: sail = w.Sail; targets = w.Targets; command = w.CommandName; break;
+                case TrimTask tr: sail = tr.Sail; command = tr.CommandName; break;
+                case JibTrimTask j: sail = j.Sail; command = j.CommandName; break;
+                case SquareTrimTask sq: sail = sq.Sail; command = sq.CommandName; break;
+                case LateenWorkTask lt: sail = lt.Sail; command = lt.CommandName; break;
+            }
+            Observe(task, sail, command, targets);
+            if (_tracked.TryGetValue(task, out var tracked) && tracked.Finished)
+                _tracked.Remove(task);
+        }
+
+        private static void Observe(SailwindVirtualCrew.Core.CrewTask request, ICommonSailActions sail, string command, WinchTarget[] targets)
+        {
+            var status = request.Status;
+            Crewman crew = request.Assigned.Count > 0 ? request.Assigned[0] as Crewman : null;
+            Crewman crew2 = request.Assigned.Count > 1 ? request.Assigned[1] as Crewman : null;
             if (!_tracked.TryGetValue(request, out var t))
             {
                 // Added before recording started, or through a path without a hook.
@@ -267,7 +314,6 @@ namespace SailwindVirtualCrew
                 t = _tracked[request];
             }
 
-            t.Seen = true;
             if (t.Finished)
                 return;
 
@@ -284,17 +330,21 @@ namespace SailwindVirtualCrew
 
             switch (status)
             {
-                case WorkRequestStatus.Positioning:
+                case SailwindVirtualCrew.Core.CrewTaskStatus.Positioning:
                     WriteAction(t.Id, t.Crew, "position", null);
                     if (t.Crew2 != null) WriteAction(t.Id, t.Crew2, "position", null);
                     break;
-                case WorkRequestStatus.InProgress:
+                case SailwindVirtualCrew.Core.CrewTaskStatus.Working:
                     WriteAction(t.Id, t.Crew, "work", null);
                     if (t.Crew2 != null) WriteAction(t.Id, t.Crew2, "work", null);
                     break;
-                case WorkRequestStatus.Complete:
-                    WriteAction(t.Id, t.Crew, "done", null);
-                    if (t.Crew2 != null) WriteAction(t.Id, t.Crew2, "done", null);
+                case SailwindVirtualCrew.Core.CrewTaskStatus.Finished:
+                    // Completed is "done"; cancelled, abandoned (preempted, fired) and failed are "cancel" with the reason.
+                    var result = request.Result ?? SailwindVirtualCrew.Core.CrewTaskResult.Completed;
+                    bool done = result.Outcome == SailwindVirtualCrew.Core.CrewTaskOutcome.Completed;
+                    string why = done ? null : result.ToString();
+                    WriteAction(t.Id, t.Crew, done ? "done" : "cancel", why);
+                    if (t.Crew2 != null) WriteAction(t.Id, t.Crew2, done ? "done" : "cancel", why);
                     t.Finished = true;
                     break;
             }
@@ -318,7 +368,7 @@ namespace SailwindVirtualCrew
         private static void PollFlags()
         {
             var manager = VirtualCrewManager.Instance;
-            var piloting = Plugin.Instance ? Plugin.Instance.GetComponent<PilotingWindow>() : null;
+            var piloting = Autopilot.Instance;
             float? pilotHeading = piloting != null ? piloting.DiagnosticOrderedHeading : null;
             bool holdsWind = piloting != null && piloting.DiagnosticHoldsWindAngle;
 
@@ -389,7 +439,7 @@ namespace SailwindVirtualCrew
                 .Int("maxMB", Plugin.DiagnosticMaxFileSizeMb.Value)
                 .Int("files", Plugin.DiagnosticMaxFiles.Value).ToString();
 
-            string boatName = manager.CurrentVesselFriendlyName ?? manager.CurrentVesselKey ?? boat.name;
+            string boatName = manager.Vessels.DisplayName(manager.CurrentVesselKey) ?? boat.name;
             string body = boatName + sailsJson + crewJson + soJson + cfgJson;
             if (body == _lastHeaderBody)
                 return;
@@ -472,6 +522,8 @@ namespace SailwindVirtualCrew
                     if (t.HasPortSheet) json.Num("p", t.PortSheet * 100f, 0);
                     if (t.HasStarboardSheet) json.Num("b", t.StarboardSheet * 100f, 0);
                     if (t.HasTrim) json.Bool("trim", true);
+                    if (t.HasPitch) json.Num("pitch", t.Pitch * 100f, 0);
+                    if (t.HasEase) json.Num("ease", t.Ease * 100f, 0);
                     if (entries.Length > 0) entries.Append(',');
                     DiagJson.AppendString(entries, i.ToString());
                     entries.Append(':').Append(json.ToString());

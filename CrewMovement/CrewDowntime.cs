@@ -35,11 +35,43 @@ namespace SailwindVirtualCrew
                 if (actor.IsValid && actor.ForceDowntime(level, count * staggerSeconds))
                     count++;
             }
-            CrewDebugLog.Ok(Phase, "Forced downtime level=" + level + " crew=" + count);
+            CrewDebugLog.Debug(Phase, "Forced downtime level=" + level + " crew=" + count);
             return count;
         }
 
-        private RuntimeActor FindSocialPartner(RuntimeActor seeker)
+        /// <summary>
+        /// Pairs of idle crew spending time together (see the class notes), once the one who walked over has arrived:
+        /// the one who walked over first. Crew chatter starts their conversations from this.
+        /// </summary>
+        internal List<KeyValuePair<Crewman, Crewman>> SocialPairs()
+        {
+            var pairs = new List<KeyValuePair<Crewman, Crewman>>();
+            foreach (var actor in _actorsByCrew.Values)
+            {
+                var partner = actor.SocialPartnerTogether;
+                if (partner != null)
+                    pairs.Add(new KeyValuePair<Crewman, Crewman>(actor.Crew, partner));
+            }
+            return pairs;
+        }
+
+        /// <summary>
+        /// Harness and developer: <paramref name="a"/> walks over to <paramref name="b"/> to spend time with them now,
+        /// as if both had been idle long enough. False when either can't take part (a task, no rest location, no room).
+        /// </summary>
+        internal bool ForceSocial(Crewman a, Crewman b)
+        {
+            if (a == null || b == null || a == b || !_actorsByCrew.TryGetValue(a, out var seeker) || !_actorsByCrew.TryGetValue(b, out var partner))
+                return false;
+            if (!seeker.IsValid || !partner.IsValid || !seeker.PrepareForcedSocial() || !partner.PrepareForcedSocial())
+                return false;
+            bool ok = seeker.TryStartSocialWith(partner);
+            CrewDebugLog.Debug(Phase, "Forced social crew='" + a.Name + "' with='" + b.Name + "' ok=" + ok);
+            return ok;
+        }
+
+        // Every crewman free to be joined, in random order: the first one the seeker can reach is joined.
+        private List<RuntimeActor> SocialCandidates(RuntimeActor seeker)
         {
             var candidates = new List<RuntimeActor>();
             foreach (var actor in _actorsByCrew.Values)
@@ -47,7 +79,14 @@ namespace SailwindVirtualCrew
                 if (actor != seeker && actor.IsAvailableForSocial)
                     candidates.Add(actor);
             }
-            return candidates.Count == 0 ? null : candidates[DowntimeRandom.Next(candidates.Count)];
+            for (int i = candidates.Count - 1; i > 0; i--)
+            {
+                int j = DowntimeRandom.Next(i + 1);
+                var swap = candidates[i];
+                candidates[i] = candidates[j];
+                candidates[j] = swap;
+            }
+            return candidates;
         }
 
         private static float DowntimeRange(float min, float max)
@@ -104,8 +143,9 @@ namespace SailwindVirtualCrew
             private static readonly CrewSeatPose[] SeatPoses =
                 { CrewSeatPose.LegsOut, CrewSeatPose.CrossLegged, CrewSeatPose.KneeUp, CrewSeatPose.KneesHugged };
 
-            // Real time (unscaled), so time acceleration while sleeping does not rush them.
-            private static float Now => Time.unscaledTime;
+            // Real time, so time acceleration while sleeping does not rush them, that stands still while the game is
+            // paused, so they don't sit down or wander off behind the menu.
+            private static float Now => PlayClock.Now;
 
             // When the crewman last went idle. Backdated by the developer buttons, so it can be before the game
             // started (negative); _idleClockRunning says whether it means anything.
@@ -152,6 +192,28 @@ namespace SailwindVirtualCrew
                 IsValid && IsDowntimeEligible && DowntimeLevel == CrewDowntimeLevel.MajorWander
                 && !_downtimeWalking && _socialPartner == null;
 
+            /// <summary>The partner of a crewman who walked over to them and has arrived; otherwise null.</summary>
+            internal Crewman SocialPartnerTogether =>
+                _socialLeader && !_downtimeWalking && !_walkPending && IsSocialLinkValid() && Now < _socialUntil ? _socialPartner.Crew : null;
+
+            // Idle long enough for a major action, standing still, with nothing else planned for a minute.
+            internal bool PrepareForcedSocial()
+            {
+                if (!IsDowntimeEligible)
+                    return false;
+                EndSocial();
+                if (_downtimeWalking)
+                    _logicAgent.Stop();
+                _downtimeWalking = false;
+                _walkPending = false;
+                _idleSince = Now - MajorWanderAfterSeconds - 1f;
+                _idleClockRunning = true;
+                _nextDowntimeAction = Now + SocialSeconds;
+                return true;
+            }
+
+            internal bool TryStartSocialWith(RuntimeActor partner) => TryStartSocial(partner);
+
             internal bool ForceDowntime(CrewDowntimeLevel level, float delaySeconds)
             {
                 if (!IsDowntimeEligible)
@@ -165,7 +227,7 @@ namespace SailwindVirtualCrew
                 _idleSince = Now + delaySeconds - threshold - 0.01f;
                 _idleClockRunning = true;
                 _nextDowntimeAction = Now + delaySeconds;
-                CrewDebugLog.Ok(Phase, "Downtime forced crew='" + Crew.Name + "' level=" + level
+                CrewDebugLog.Debug(Phase, "Downtime forced crew='" + Crew.Name + "' level=" + level
                     + " actIn=" + delaySeconds.ToString("0.0") + "s restStand=" + _restStandLocalPosition
                     + " here=" + _logicAgent.CurrentLocalPosition);
                 return true;
@@ -216,7 +278,7 @@ namespace SailwindVirtualCrew
             private void ResetDowntime()
             {
                 if (_idleClockRunning)
-                    CrewDebugLog.Ok(Phase, "Downtime reset crew='" + Crew.Name + "' owner=" + (ActiveOwner?.GetType().Name ?? "none")
+                    CrewDebugLog.Debug(Phase, "Downtime reset crew='" + Crew.Name + "' owner=" + (ActiveOwner?.GetType().Name ?? "none")
                         + " task=" + (Crew.CurrentTask?.GetType().Name ?? "none") + " hasRest=" + _hasRestLocation);
 
                 // A task with its own destination has already replaced the wander walk; only stop an orphaned one.
@@ -236,7 +298,7 @@ namespace SailwindVirtualCrew
                 if (TryPickSpotNearRest(LightWanderRadius, out var spot))
                 {
                     bool walking = WalkTo(spot, null, DowntimePose.Standing, CrewSeatPose.LegsOut);
-                    CrewDebugLog.Ok(Phase, "Downtime light wander crew='" + Crew.Name + "' spot=" + spot + " walking=" + walking);
+                    CrewDebugLog.Debug(Phase, "Downtime light wander crew='" + Crew.Name + "' spot=" + spot + " walking=" + walking);
                 }
             }
 
@@ -244,7 +306,7 @@ namespace SailwindVirtualCrew
             {
                 _nextDowntimeAction = Now + DowntimeRange(MajorMinDelay, MajorMaxDelay);
                 int roll = DowntimeRandom.Next(100);
-                CrewDebugLog.Ok(Phase, "Downtime major action crew='" + Crew.Name + "' roll=" + roll);
+                CrewDebugLog.Debug(Phase, "Downtime major action crew='" + Crew.Name + "' roll=" + roll);
 
                 // Anything that cannot be done here and now (no animated body, no room, no one to join) falls back
                 // to the next simplest thing, ending at a walk.
@@ -262,7 +324,7 @@ namespace SailwindVirtualCrew
                 if (TryPickSpotNearRest(MajorWanderRadius, out var spot))
                 {
                     bool walking = WalkTo(spot, null, DowntimePose.Standing, CrewSeatPose.LegsOut);
-                    CrewDebugLog.Ok(Phase, "Downtime major walk crew='" + Crew.Name + "' spot=" + spot + " walking=" + walking);
+                    CrewDebugLog.Debug(Phase, "Downtime major walk crew='" + Crew.Name + "' spot=" + spot + " walking=" + walking);
                 }
             }
 
@@ -272,7 +334,7 @@ namespace SailwindVirtualCrew
                     return false;
 
                 ChangeDowntimePose(DowntimePose.Sitting, SeatPoses[DowntimeRandom.Next(SeatPoses.Length)]);
-                CrewDebugLog.Ok(Phase, "Downtime sit crew='" + Crew.Name + "' pose=" + _downtimeSeatPose);
+                CrewDebugLog.Debug(Phase, "Downtime sit crew='" + Crew.Name + "' pose=" + _downtimeSeatPose);
                 _poseSync.SetPoseOverride(_logicAgent.CurrentLocalPosition, GetVisualLocalRotation());
                 return true;
             }
@@ -293,19 +355,26 @@ namespace SailwindVirtualCrew
 
                     ChangeDowntimePose(DowntimePose.Lying, _downtimeSeatPose);
                     _poseSync.SetPoseOverride(here, rotation);
-                    CrewDebugLog.Ok(Phase, "Downtime lie down crew='" + Crew.Name + "' turn=" + turn);
+                    CrewDebugLog.Debug(Phase, "Downtime lie down crew='" + Crew.Name + "' turn=" + turn);
                     return true;
                 }
                 return false;
             }
 
             // Walk over to another idle crewman and take up a pose with them (see the class notes).
-            private bool TryStartSocial()
+            // With no partner given, the first idle crewman (in random order) this one can reach and has room beside.
+            private bool TryStartSocial(RuntimeActor partner = null)
             {
-                var partner = CrewNavigationCoordinator.Instance.FindSocialPartner(this);
-                if (partner == null)
-                    return false;
+                if (partner != null)
+                    return TryJoin(partner);
+                foreach (var candidate in CrewNavigationCoordinator.Instance.SocialCandidates(this))
+                    if (TryJoin(candidate))
+                        return true;
+                return false;
+            }
 
+            private bool TryJoin(RuntimeActor partner)
+            {
                 Vector3 partnerPosition = partner.GetVisualLocalPosition();
                 Quaternion partnerRotation = partner.GetVisualLocalRotation();
                 Vector3 partnerForward = partnerRotation * Vector3.forward;
@@ -354,6 +423,13 @@ namespace SailwindVirtualCrew
                         break;
                 }
 
+                // Only someone they can walk all the way to: a partner on another deck with no way between gives a
+                // partial path, and they would stall short of it until the walk timed out.
+                if (!CanWalkTo(spot))
+                {
+                    CrewDebugLog.Debug(Phase, "Crew='" + Crew.Name + "' can't reach crew='" + partner.Crew.Name + "'");
+                    return false;
+                }
                 if (!WalkTo(spot, rotation, pose, seatPose))
                     return false;
 
@@ -364,9 +440,13 @@ namespace SailwindVirtualCrew
                 partner._socialPartner = this;
                 partner._socialLeader = false;
                 partner._socialUntil = _socialUntil;
-                CrewDebugLog.Ok(Phase, "Crew='" + Crew.Name + "' joining crew='" + partner.Crew.Name + "' pose=" + pose);
+                CrewDebugLog.Debug(Phase, "Crew='" + Crew.Name + "' joining crew='" + partner.Crew.Name + "' pose=" + pose);
                 return true;
             }
+
+            private bool CanWalkTo(Vector3 localTarget) =>
+                _navMeshProvider.TryGetWorldOnNavMeshQuiet(localTarget, NavMeshSnap, out var targetWorld)
+                && _navMeshProvider.HasCompletePathQuiet(_logicAgent.CurrentLocalPosition, targetWorld, NavMeshSnap);
 
             private bool WalkTo(Vector3 localTarget, Quaternion? arrivalFacing, DowntimePose arrivalPose, CrewSeatPose arrivalSeatPose)
             {
@@ -471,7 +551,7 @@ namespace SailwindVirtualCrew
                     }
                 }
 
-                CrewDebugLog.Warn(Phase, "Downtime found no deck within " + radius + " m of rest crew='" + Crew.Name
+                CrewDebugLog.Debug(Phase, "Downtime found no deck within " + radius + " m of rest crew='" + Crew.Name
                     + "' restStand=" + _restStandLocalPosition);
                 spot = _restStandLocalPosition;
                 return false;

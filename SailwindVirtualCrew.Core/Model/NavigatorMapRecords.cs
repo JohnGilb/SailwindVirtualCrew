@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+
+namespace SailwindVirtualCrew
+{
+    // Navigator maps (docs/NavigatorMaps.md): the saved records of the map items the navigator drew, and the voyage
+    // track and last port they read. JSON only (the save has been JSON since step 8), so no binary forwarding.
+
+    /// <summary>Which charted islands get a name on a map.</summary>
+    public enum NavigatorMapNames
+    {
+        /// <summary>The regional capitals (hub ports), or the configured list.</summary>
+        MajorPorts,
+        /// <summary>Every island with a port trader.</summary>
+        AllPorts,
+        /// <summary>Every charted island, with its name where one is known.</summary>
+        AllLand,
+    }
+
+    /// <summary>How much of the voyage track a map shows.</summary>
+    public enum NavigatorMapHistory
+    {
+        SinceLastPort,
+        TenDays,
+        ThirtyDays,
+        AllTime,
+    }
+
+    public enum NavigatorMapGrid
+    {
+        None,
+        OneDegree,
+        QuarterDegree,
+    }
+
+    /// <summary>How much paper a map is drawn on (docs/NavigatorMaps.md 2.2): the game's map item, or one scaled up.</summary>
+    public enum NavigatorMapPaper
+    {
+        /// <summary>The game's own map sheet.</summary>
+        Typical,
+        /// <summary>Half as wide and tall again.</summary>
+        Larger,
+        /// <summary>Twice as wide and tall.</summary>
+        Huge,
+    }
+
+    /// <summary>What kind of chart (docs/NavigatorMaps.md 12): a navigation chart, or the depths round one island.</summary>
+    public enum NavigatorMapKind
+    {
+        /// <summary>The navigation chart: islands, track, reckoning, framed by the Captain. Every map from before kinds.</summary>
+        Navigation,
+        /// <summary>A Single Island Depth Chart, drawn from the island's survey for one vessel, tide and wind.</summary>
+        IslandDepth,
+    }
+
+    /// <summary>The tide a depth chart is drawn at (Simple Tides; without it the chart is at mean sea level).</summary>
+    public enum DepthChartTide
+    {
+        Low,
+        Mid,
+        High,
+    }
+
+    /// <summary>The wind a depth chart allows for: how deep the wave troughs reach below the tide.</summary>
+    public enum DepthChartWind
+    {
+        Light,
+        Moderate,
+        Strong,
+        Storm,
+    }
+
+    /// <summary>What the player asked for when commissioning the map.</summary>
+    [Serializable]
+    public class NavigatorMapSettings
+    {
+        /// <summary>The sheet's size; Typical for maps from before it.</summary>
+        public NavigatorMapPaper paper = NavigatorMapPaper.Typical;
+        /// <summary>Navigation for maps from before depth charts.</summary>
+        public NavigatorMapKind kind = NavigatorMapKind.Navigation;
+        /// <summary>Depth charts: the tide drawn at (Low when Simple Tides is installed; ignored without it).</summary>
+        public DepthChartTide tide = DepthChartTide.Low;
+        /// <summary>Depth charts: the wind allowed for in the grounding hazard.</summary>
+        public DepthChartWind wind = DepthChartWind.Moderate;
+        public bool islands = true;
+        public bool coastlines = true;
+        public NavigatorMapNames names = NavigatorMapNames.AllPorts;
+        public bool track = true;
+        public NavigatorMapHistory history = NavigatorMapHistory.TenDays;
+        public bool keepCurrent = true;
+        public NavigatorMapGrid grid = NavigatorMapGrid.OneDegree;
+        /// <summary>Pencil in the islands known only from trader boards (Scrambled Seas; docs/ScrambledSeasCharting.md 7).</summary>
+        public bool speculative = true;
+        /// <summary>
+        /// How much dead reckoning to draw (docs/DeadReckoning.md 4). None for maps from before it; the commission
+        /// dialog offers three days first.
+        /// </summary>
+        public NavigatorMapReckoning reckoning = NavigatorMapReckoning.None;
+
+        public NavigatorMapSettings Clone() => (NavigatorMapSettings)MemberwiseClone();
+    }
+
+    /// <summary>An island as it was drawn on a map: where, and under what label (null: unlabelled).</summary>
+    [Serializable]
+    public class NavigatorMapDrawnIsland
+    {
+        public string key;
+        public string label;
+        public float latitude;
+        public float longitude;
+        /// <summary>The game's island index, for its coastline; -1 when unknown.</summary>
+        public int islandIndex = -1;
+        /// <summary>Drawn with its coastline (else a mark).</summary>
+        public bool outline;
+    }
+
+    /// <summary>A day's fix as it was drawn on a map.</summary>
+    [Serializable]
+    public class NavigatorMapDrawnFix
+    {
+        public int localDay;
+        /// <summary>Game hours of the day's last reading (NavigationRules.FixHours); 0 on fixes drawn before it was kept.</summary>
+        [System.Runtime.Serialization.OptionalField] public double hours;
+        public float latitude;
+        public float longitude;
+    }
+
+    /// <summary>
+    /// One navigator map: the item (by its <c>SaveablePrefab.instanceId</c>), what it was commissioned to show and
+    /// where it is framed, and what has been drawn on it, so its face is rebuilt as drawn rather than as now known.
+    /// </summary>
+    [Serializable]
+    public class NavigatorMapSaveData
+    {
+        public int instanceId;
+        public NavigatorMapSettings settings = new NavigatorMapSettings();
+        public float centerLatitude;
+        public float centerLongitude;
+        /// <summary>Degrees of latitude from the bottom edge to the top (across: <c>NavigatorMapRules.LongitudeSpan</c>).</summary>
+        public float spanDegrees = 4f;
+        public List<NavigatorMapDrawnIsland> islands = new List<NavigatorMapDrawnIsland>();
+        public List<NavigatorMapDrawnFix> fixes = new List<NavigatorMapDrawnFix>();
+        /// <summary>Dead-reckoning chains as drawn (docs/DeadReckoning.md 4.2); null in maps from before it.</summary>
+        public List<NavigatorMapDrawnReckoning> reckoning = new List<NavigatorMapDrawnReckoning>();
+        /// <summary>Voyage-track days up to this one have been considered (drawn, or outside the frame).</summary>
+        public int trackHandledThroughDay = int.MinValue;
+        /// <summary>Game hours of the last full drawing (commission or redraw).</summary>
+        public double drawnHours;
+        /// <summary>Who drew it last, for the cartouche.</summary>
+        public string drawnBy;
+        /// <summary>Set when the map holds track days from before its history window (only a redraw clears them).</summary>
+        public bool crowdedMentioned;
+        /// <summary>
+        /// The island a pencilled sketch (boards only, no fix) is centred on: chosen at the first full drawing and kept
+        /// by redraws, so the sketch doesn't move with the boat. Null on older maps until their next full drawing.
+        /// </summary>
+        public string sketchReference;
+        /// <summary>A depth chart's island and the vessel it was drawn for; null on navigation charts.</summary>
+        public NavigatorDepthChartSaveData depth;
+    }
+
+    /// <summary>
+    /// A Single Island Depth Chart's subject (docs/NavigatorMaps.md 12): the island (its survey is kept by island key
+    /// in <c>VirtualCrewSaveData.islandSurveys</c>) and the vessel it was drawn for, as it was at commissioning.
+    /// </summary>
+    [Serializable]
+    public class NavigatorDepthChartSaveData
+    {
+        /// <summary>The island's key, as the navigator's log keys islands ("scene:12").</summary>
+        public string islandKey;
+        /// <summary>The name the island went by when drawn, for the cartouche.</summary>
+        public string islandName;
+        /// <summary>The vessel the chart was drawn for.</summary>
+        public string vesselName;
+        /// <summary>The vessel's draft (sea level to keel), metres.</summary>
+        public float draft;
+        /// <summary>The hull's convex outline in boat-local metres, x (starboard) then z (bow) per point.</summary>
+        public float[] hullOutline;
+        /// <summary>
+        /// The frame the Captain chose, in island-relative metres: its centre (x east, z north) and the metres it shows
+        /// top to bottom. A height of 0 (charts from before framing) shows the whole survey.
+        /// </summary>
+        public float frameX, frameZ, frameHeight;
+    }
+
+    /// <summary>Where the crew were last in port, for "since last port".</summary>
+    [Serializable]
+    public class NavigatorLastPortSaveData
+    {
+        public string portName;
+        public double gameHours;
+    }
+}

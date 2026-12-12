@@ -1,119 +1,165 @@
 using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class StewardWindow : MonoBehaviour, IWindowPosition
+    public sealed class StewardWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(880, 520, 320, 190);
-        private static readonly int windowId = "VirtualCrewStewardWindow".GetHashCode();
-        private WindowResizer _resizer;
+        public override string WindowKey => "StewardWindow";
+        protected override string Title => "Steward";
+        protected override Rect DefaultRect => new Rect(880, 520, 320, 310);
+        // The galley survey looks over the whole vessel: not every frame.
+        private const float GalleySurveySeconds = 2f;
+
         private bool _hasFoodScan;
         private int _looseFoodCount;
         private int _unsealedCrateFoodCount;
         private List<string> _looseFoodLines = new List<string>();
         private List<string> _unsealedCrateFoodLines = new List<string>();
-        private Vector2 _foodScanScroll;
 
-        public string WindowKey => "StewardWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 880f, 520f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        private KitLabel _steward;
+        private KitSlider _thirst, _hunger;
+        private KitToggle _tuckIn;
+        private KitButton _philosophize;
+        private KitLabel _galley;
+        private KitButton[] _brews;
+        private KitButton _soup;
+        private KitToggle _soupMaking;
+        private float _nextGalleySurvey;
 
-        private void Update()
+
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
+
+        protected override void Build(KitPanel body)
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-        }
+            var manager = Manager;
+            body.Space(4);
+            _steward = body.Label("");
 
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
+            _thirst = body.Slider("Thirst Limit", 0f, 100f, manager.StewardThirstLimitPercent,
+                v => Manager.SetStewardThirstLimit(v), FormatPercent);
+            _hunger = body.Slider("Hunger Limit", 0f, 100f, manager.StewardHungerLimitPercent,
+                v => Manager.SetStewardHungerLimit(v), FormatPercent);
 
-            float foodScanHeight = _hasFoodScan
-                ? Mathf.Min(180f, Mathf.Max(60f, (_looseFoodLines.Count + _unsealedCrateFoodLines.Count + 4) * 22f))
-                : 0f;
-            float contentHeight = 176f + foodScanHeight;
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : contentHeight + 40f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Steward");
-        }
+            _tuckIn = body.Toggle("Tuck In (carry me to bed below 5% energy)", manager.StewardTuckInEnabled,
+                v => Manager.SetStewardTuckInEnabled(v));
 
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
+            _philosophize = body.Button("Philosophize with Steward",
+                () => CrewCommands.StewardPhilosophy(SailwindVirtualCrew.Core.CommandSource.Player("Steward")));
 
-            var manager = VirtualCrewManager.Instance;
-            var steward = manager.FreshestCrewman(ShipRole.Steward);
-            if (steward == null)
-                GUILayout.Label("No available Steward");
-            else if (DeveloperMode.IsEnabled)
-                GUILayout.Label($"Steward: {steward.Name}  [{steward.FatigueTag}]   D{steward.Dexterity}  W{steward.Wisdom}");
-            else
-                GUILayout.Label($"Steward: {steward.Name}  [{steward.FatigueTag}]   D{steward.AdvDexterity}  W{steward.AdvWisdom}");
-
-            DrawLimitSlider("Thirst Limit", manager.StewardThirstLimitPercent, manager.SetStewardThirstLimit);
-            DrawLimitSlider("Hunger Limit", manager.StewardHungerLimitPercent, manager.SetStewardHungerLimit);
-
-            bool tuckIn = GUILayout.Toggle(manager.StewardTuckInEnabled, "Tuck In (carry me to bed below 5% energy)");
-            if (tuckIn != manager.StewardTuckInEnabled)
-                manager.SetStewardTuckInEnabled(tuckIn);
-
-            GUI.enabled = manager.CanStartStewardPhilosophy();
-            if (GUILayout.Button("Philosophize with Steward"))
-                manager.StartStewardPhilosophy();
-            GUI.enabled = true;
-
-            if (GUILayout.Button("Scan for Food"))
+            // The galley: brew coffee or tea and bring the Captain a mugful (docs/Galley.md).
+            _galley = body.Label("");
+            var brewRow = body.Row();
+            _brews = new KitButton[GalleyRules.Brews.Length];
+            for (int i = 0; i < GalleyRules.Brews.Length; i++)
             {
-                manager.ScanStewardFoodSources(
+                int liquid = GalleyRules.Brews[i];
+                string name = GalleyRules.DrinkName(liquid);
+                _brews[i] = brewRow.Button(char.ToUpper(name[0]) + name.Substring(1), () =>
+                {
+                    CrewCommands.StewardBrew(SailwindVirtualCrew.Core.CommandSource.Player("Steward"), liquid);
+                    _nextGalleySurvey = 0f;
+                });
+            }
+            _soup = brewRow.Button("Soup", () =>
+            {
+                CrewCommands.StewardBrew(SailwindVirtualCrew.Core.CommandSource.Player("Steward"), StewardOrderDialog.SoupOrder);
+                _nextGalleySurvey = 0f;
+            });
+            _nextGalleySurvey = 0f;
+
+            // Meals policy (also set in person: the Steward's Policies conversation).
+            _soupMaking = body.Toggle("Meals: soup first (else single items first)", manager.Settings.Steward.PreferSoup,
+                v => Manager.Settings.Steward.PreferSoup = v);
+
+            body.Button("Scan for Food", () =>
+            {
+                Manager.ScanStewardFoodSources(
                     out _looseFoodCount,
                     out _unsealedCrateFoodCount,
                     out _looseFoodLines,
                     out _unsealedCrateFoodLines);
                 _hasFoodScan = true;
-            }
+                RequestRebuild();
+            });
+
             if (_hasFoodScan)
-                DrawFoodScanResults();
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+                BuildFoodScanResults(body);
         }
 
-        private static void DrawLimitSlider(string label, float value, System.Action<float> setter)
+        protected override void Refresh()
         {
-            GUILayout.Label(label + ": " + Mathf.RoundToInt(value) + "%");
-            float next = GUILayout.HorizontalSlider(value, 0f, 100f);
-            if (!Mathf.Approximately(next, value))
-                setter(next);
+            var manager = Manager;
+            var steward = manager.FreshestCrewman(ShipRole.Steward);
+            if (steward == null)
+                _steward.Set("No available Steward");
+            else if (DeveloperMode.IsEnabled)
+                _steward.Set($"Steward: {steward.Name}  [{steward.FatigueTag}]   D{steward.Dexterity}  W{steward.Wisdom}");
+            else
+                _steward.Set($"Steward: {steward.Name}  [{steward.FatigueTag}]   D{steward.AdvertisedStatText("D")}  W{steward.AdvertisedStatText("W")}");
+
+            _thirst.Value = manager.StewardThirstLimitPercent;
+            _hunger.Value = manager.StewardHungerLimitPercent;
+            _tuckIn.Value = manager.StewardTuckInEnabled;
+            _soupMaking.Value = manager.Settings.Steward.PreferSoup;
+            _philosophize.Interactable = manager.CanStartStewardPhilosophy();
+            RefreshGalley();
         }
 
-        private void DrawFoodScanResults()
+        private void RefreshGalley()
         {
-            GUILayout.Label("Food: " + _looseFoodCount + " loose, " + _unsealedCrateFoodCount + " in unsealed crates");
+            if (_brews == null || Time.unscaledTime < _nextGalleySurvey)
+                return;
+            _nextGalleySurvey = Time.unscaledTime + GalleySurveySeconds;
 
-            float scrollHeight = Mathf.Min(160f, Mathf.Max(48f, (_looseFoodLines.Count + _unsealedCrateFoodLines.Count + 4) * 22f));
-            _foodScanScroll = GUILayout.BeginScrollView(_foodScanScroll, GUILayout.Height(scrollHeight));
-            GUILayout.Label("Loose");
-            DrawFoodLines(_looseFoodLines);
-            GUILayout.Label("Unsealed Crates");
-            DrawFoodLines(_unsealedCrateFoodLines);
-            GUILayout.EndScrollView();
+            var ready = new List<string>();
+            string why = null;
+            for (int i = 0; i < _brews.Length; i++)
+            {
+                string missing = Galley.Survey(GalleyRules.Brews[i]);
+                _brews[i].Interactable = missing == null;
+                if (missing == null)
+                    ready.Add(GalleyRules.DrinkName(GalleyRules.Brews[i]));
+                else if (missing != "brew" && missing != "busy" && why == null)
+                    why = StewardOrderDialog.MissingText(missing);
+            }
+            string soupMissing = Galley.SurveySoup();
+            _soup.Interactable = soupMissing == null;
+
+            var jobs = Galley.Jobs.Select(j => j.Name).ToList();
+            if (jobs.Count > 0)
+                _galley.Set("Galley: " + string.Join(", ", jobs.ToArray()));
+            else
+                _galley.Set(ready.Count > 0 || soupMissing == null ? "Galley: brew, cook and serve"
+                    : "Galley: " + (why ?? "no coffee or tea aboard"));
         }
 
-        private static void DrawFoodLines(List<string> lines)
+        private static string FormatPercent(float value) => Mathf.RoundToInt(value) + "%";
+
+        // The scan's results (the old window showed them in a short scroll box; here they sit in the window's own
+        // scroll area).
+        private void BuildFoodScanResults(KitPanel body)
+        {
+            body.Label("Food: " + _looseFoodCount + " loose, " + _unsealedCrateFoodCount + " in unsealed crates");
+            body.Label("Loose");
+            BuildFoodLines(body, _looseFoodLines);
+            body.Label("Unsealed Crates");
+            BuildFoodLines(body, _unsealedCrateFoodLines);
+        }
+
+        private static void BuildFoodLines(KitPanel body, List<string> lines)
         {
             if (lines == null || lines.Count == 0)
             {
-                GUILayout.Label("0");
+                body.Label("0");
                 return;
             }
 
             foreach (var line in lines)
-                GUILayout.Label(line);
+                body.Label(line);
         }
     }
 }

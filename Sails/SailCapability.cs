@@ -11,7 +11,9 @@ namespace SailwindVirtualCrew
         JibSheet    = 1 << 2,
         SquareSheet = 1 << 3,
         Trim        = 1 << 4,
-        All         = Halyard | SimpleSheet | JibSheet | SquareSheet | Trim,
+        /// <summary>A lateen Breathing Lateens drives: yard dip, yard pitch and sheet ease.</summary>
+        Lateen      = 1 << 5,
+        All         = Halyard | SimpleSheet | JibSheet | SquareSheet | Trim | Lateen,
     }
 
     public static class SailCapabilityExtensions
@@ -19,7 +21,12 @@ namespace SailwindVirtualCrew
         public static SailCapability GetCapabilities(this ICommonSailActions sail)
         {
             if (sail is SimpleSail)
-                return SailCapability.Halyard | SailCapability.SimpleSheet | SailCapability.Trim;
+            {
+                var caps = SailCapability.Halyard | SailCapability.SimpleSheet | SailCapability.Trim;
+                if (BreathingLateens.Handles(sail))
+                    caps |= SailCapability.Lateen;
+                return caps;
+            }
             if (sail is DualSheetSail ds)
             {
                 if (ds.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib)

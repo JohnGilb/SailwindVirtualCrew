@@ -33,8 +33,20 @@ namespace SailwindVirtualCrew
         internal string Label { get; private set; }
         internal bool IsAnchored => !_dock;
 
-        /// <summary>The way ashore for the active boat: its mooring when moored, otherwise a landing when anchored.</summary>
-        internal static bool TryFind(Vector3 fromWorld, out ShoreRoute route)
+        /// <summary>
+        /// The way ashore for the active boat: its mooring when moored, otherwise a landing when anchored. When anchored
+        /// with no way ashore, <paramref name="speaker"/> (the crewman who wanted to go) says why (fail.shore); with
+        /// nobody to say it, or nobody heard, the banner shows.
+        /// </summary>
+        internal static bool TryFind(Vector3 fromWorld, out ShoreRoute route, Crewman speaker = null) =>
+            TryFind(fromWorld, out route, speaker, forLeave: false, quiet: false);
+
+        /// <summary>
+        /// As <see cref="TryFind(Vector3, out ShoreRoute, Crewman)"/>; <paramref name="forLeave"/>: any ground the crew
+        /// can land on will do, trader or not (shore leave); <paramref name="quiet"/>: nobody says why not (the
+        /// command wheel asking whether to offer leave).
+        /// </summary>
+        internal static bool TryFind(Vector3 fromWorld, out ShoreRoute route, Crewman speaker, bool forLeave, bool quiet)
         {
             route = null;
             if (MooringLocator.TryFindActiveRoute(fromWorld, out var mooring))
@@ -52,14 +64,19 @@ namespace SailwindVirtualCrew
             if (!MooringLocator.IsCurrentBoatAnchoredFast())
                 return false;
 
-            string problem = TryFindAnchored(out route);
+            string problem = TryFindAnchored(out route, out string why, forLeave);
             if (problem == null)
                 return true;
+            if (quiet)
+                return false;
 
             if (Time.unscaledTime >= _nextNoticeTime)
             {
                 _nextNoticeTime = Time.unscaledTime + NoticeCooldown;
-                NotificationUi.instance?.ShowNotification(problem);
+                if (speaker != null)
+                    CrewAnnounce.Say(speaker, "fail.shore", new Core.LineContext().Set("reason", why), problem);
+                else
+                    CrewAnnounce.Banner(problem);
             }
             return false;
         }
@@ -70,22 +87,43 @@ namespace SailwindVirtualCrew
             return MooringLocator.IsCurrentBoatMooredFast() || MooringLocator.IsCurrentBoatAnchoredFast();
         }
 
-        private static string TryFindAnchored(out ShoreRoute route)
+        // The problem as the banner says it, or null; <paramref name="why"/> for the crew's line: no_trader, surveying,
+        // too_far, no_exit.
+        private static string TryFindAnchored(out ShoreRoute route, out string why, bool forLeave)
         {
             route = null;
+            why = null;
             var context = CrewBoatContextResolver.Resolve();
-            if (context == null || !SupercargoTradeService.TryFindNearestPortDude(out var dude))
+            PortDude dude = null;
+            if (context == null || (!SupercargoTradeService.TryFindNearestPortDude(out dude) && !forLeave))
+            {
+                why = "no_trader";
                 return "No trader within reach of the boat";
+            }
 
             if (!ShoreNavMesh.IsReady)
+            {
+                why = "surveying";
                 return "The crew are still looking over the shore";
+            }
 
+            // On leave, any ground will do: the trader's landing if there is one, else the nearest ground.
             Transform boat = context.WorldBoat;
-            if (!ShoreNavMesh.TryFindLanding(boat.position, dude.transform.position, MaxLandingDistance, out var landing))
+            Vector3 landing = Vector3.zero;
+            bool landed = dude && ShoreNavMesh.TryFindLanding(boat.position, dude.transform.position, MaxLandingDistance, out landing);
+            if (!landed && forLeave)
+                landed = ShoreNavMesh.TryFindGroundNear(boat.position, MaxLandingDistance, out landing);
+            if (!landed)
+            {
+                why = "too_far";
                 return "Anchored too far from shore for the crew to land";
+            }
 
             if (!TryFindDeckEdge(boat, landing, out var edgeLocal))
+            {
+                why = "no_exit";
                 return "The crew can't find a way off the deck";
+            }
 
             route = new ShoreRoute
             {
@@ -93,9 +131,9 @@ namespace SailwindVirtualCrew
                 _landingFrame = ShoreNavMesh.Frame,
                 _landingOffset = landing - ShoreNavMesh.Frame.position,
                 BoatAnchorLocal = edgeLocal,
-                Label = "landing near " + dude.GetPort().GetPortName()
+                Label = dude && dude.GetPort() ? "landing near " + dude.GetPort().GetPortName() : "landing ashore"
             };
-            CrewDebugLog.Info("ShoreNav", "Anchored landing " + Vector3.Distance(boat.TransformPoint(edgeLocal), landing).ToString("0.0")
+            CrewDebugLog.Debug("ShoreNav", "Anchored landing " + Vector3.Distance(boat.TransformPoint(edgeLocal), landing).ToString("0.0")
                 + "m from the deck edge at " + edgeLocal);
             return null;
         }

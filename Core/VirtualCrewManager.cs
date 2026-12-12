@@ -2,78 +2,70 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
     public sealed class VirtualCrewManager
     {
-        public bool isCrewActive { get; set; }
         private List<ICommonSailActions> allSails;
         private List<SimpleSail> simpleSails;
         private List<DualSheetSail> dualSheetSails;
         private List<DualSheetSail> squareSails;
-        public Dictionary<GPButtonRopeWinch, float> winchInstructions;
 
-        public List<Crewman> Crew { get; private set; }
-        public List<WorkRequest> WorkRequests { get; private set; }
-        public List<SailStorageRequest> SailStorageRequests { get; private set; }
-        public List<TrimRequest> TrimRequests { get; private set; }
-        public List<JibTrimRequest> JibTrimRequests { get; private set; }
-        public List<SquareTrimRequest> SquareTrimRequests { get; private set; }
-        public List<NavigateRequest> NavigateRequests { get; private set; }
-        public List<BailRequest>     BailRequests     { get; private set; }
-        public List<SwabDecksRequest> SwabDecksRequests { get; private set; }
-        public List<MooringRequest>  MooringRequests  { get; private set; }
-        public List<HaulSellRequest> HaulSellRequests { get; private set; }
-        public List<HaulLoadRequest> HaulLoadRequests { get; private set; }
-        public List<SleepRequest>    SleepRequests    { get; private set; }
-        public List<LanternRequest> LanternRequests { get; private set; }
-        public List<LanternRefillRequest> LanternRefillRequests { get; private set; }
-        public List<StewardWaterRequest> StewardWaterRequests { get; private set; }
-        public List<StewardFoodRequest> StewardFoodRequests { get; private set; }
-        public StewardPhilosophyRequest ActiveStewardPhilosophyRequest { get; private set; }
-        public StewardTuckInRequest ActiveStewardTuckInRequest { get; private set; }
-        public int ActiveSwabDecksRequestCount => SwabDecksRequests.Count(r => r.Status != WorkRequestStatus.Complete);
-        public int SwabDecksRequestCapacity => Crew.Count(IsDeckhandCapable);
+        /// <summary>The ship's crew and the rules about them (step 6: a core service).</summary>
+        public CrewRoster Roster { get; }
+        public List<Crewman> Crew => Roster.Members;
+        public IEnumerable<SailWorkTask> SailWorkTasks => Tasks?.OfType<SailWorkTask>() ?? Enumerable.Empty<SailWorkTask>();
+        public IEnumerable<SailStorageTask> SailStorageTasks => Tasks?.OfType<SailStorageTask>() ?? Enumerable.Empty<SailStorageTask>();
+        public IEnumerable<TrimTask> TrimTasks => Tasks?.OfType<TrimTask>() ?? Enumerable.Empty<TrimTask>();
+        public IEnumerable<JibTrimTask> JibTrimTasks => Tasks?.OfType<JibTrimTask>() ?? Enumerable.Empty<JibTrimTask>();
+        public IEnumerable<SquareTrimTask> SquareTrimTasks => Tasks?.OfType<SquareTrimTask>() ?? Enumerable.Empty<SquareTrimTask>();
+        public IEnumerable<LateenTrimTask> LateenTrimTasks => Tasks?.OfType<LateenTrimTask>() ?? Enumerable.Empty<LateenTrimTask>();
+        public IEnumerable<LateenDipTask> LateenDipTasks => Tasks?.OfType<LateenDipTask>() ?? Enumerable.Empty<LateenDipTask>();
+        /// <summary>Every Breathing Lateens job: trims, dips and single pitch or ease orders.</summary>
+        public IEnumerable<LateenWorkTask> LateenWorkTasks => Tasks?.OfType<LateenWorkTask>() ?? Enumerable.Empty<LateenWorkTask>();
+        public IEnumerable<NavigateTask> NavigateTasks => Tasks?.OfType<NavigateTask>() ?? Enumerable.Empty<NavigateTask>();
+        /// <summary>
+        /// The task board (architecture step 4): bail and swab live here; the other families move one at a time.
+        /// Null without a runtime (unit tests).
+        /// </summary>
+        public TaskBoard Tasks => CrewRuntime.Current?.Core.Tasks;
+        /// <summary>Mooring and unmooring tasks still on the board.</summary>
+        public IEnumerable<MooringTask> MooringTasks => Tasks?.OfType<MooringTask>() ?? Enumerable.Empty<MooringTask>();
+        public IEnumerable<HaulSellTask> HaulSellTasks => Tasks?.OfType<HaulSellTask>() ?? Enumerable.Empty<HaulSellTask>();
+        public IEnumerable<HaulLoadTask> HaulLoadTasks => Tasks?.OfType<HaulLoadTask>() ?? Enumerable.Empty<HaulLoadTask>();
+        public IEnumerable<SleepTask> SleepTasks => Tasks?.OfType<SleepTask>() ?? Enumerable.Empty<SleepTask>();
+        /// <summary>In-game minutes covered by the last one-second tick (sleep restores stamina by it).</summary>
+        internal float LastTickGameMinutes { get; private set; }
+        public IEnumerable<StewardWaterTask> StewardWaterTasks => Tasks?.OfType<StewardWaterTask>() ?? Enumerable.Empty<StewardWaterTask>();
+        public IEnumerable<StewardFoodTask> StewardFoodTasks => Tasks?.OfType<StewardFoodTask>() ?? Enumerable.Empty<StewardFoodTask>();
+        public StewardPhilosophyTask ActiveStewardPhilosophyTask => Tasks?.OfType<StewardPhilosophyTask>().FirstOrDefault();
+        public StewardTuckInTask ActiveStewardTuckInTask => Tasks?.OfType<StewardTuckInTask>().FirstOrDefault();
+        public int ActiveSwabDecksRequestCount => Tasks?.OfType<SwabDecksTask>().Count() ?? 0;
+        public int SwabDecksRequestCapacity => Crew.Count(IsDeckhand);
         public Dictionary<GPButtonRopeWinch, WinchTarget> crewWinchInstructions;
 
         private readonly System.Random rng = new System.Random();
-        private const float NavigatorWakeStaminaRatio = 0.33f;
-        private const float OffShiftSleepStaminaRatio = 0.8f;
-        private const float FirstOfficerTrimIntervalHours = 2f;
-        private const float FirstOfficerStandingOrderReturnDelayHours = 1f;
         // Special standing-order triggers must hold for this many consecutive ticks (seconds) so a
         // single wave roll doesn't fire them, and re-arm only once the reading drops past a margin.
-        private const int StandingOrderSpecialTriggerSustainTicks = 3;
-        private const float StandingOrderHeelRearmMarginDegrees = 5f;
-        private const float StandingOrderWaterRearmMarginPercent = 5f;
-        private const float DayShiftStartHour = 6f;
-        private const float NightShiftStartHour = 18f;
-        private const float ShiftSleepDelayHours = 5f / 60f;
-        private const float NavigatorMapNoonWindowHours = 1f;
         private const float NavigatorMapIslandRangeMeters = 500f;
-        private const float StewardSourceScanCooldownSeconds = 10f;
-        private const float StewardTuckInEnergyPercent = 5f;
-        private const float StewardTuckInSuppressGameMinutes = 10f;
-        private const float LanternAutoScanIntervalSeconds = 30f;
-        private const float LanternRefillScanIntervalGameHours = 1f;
-        private const float DefaultLanternLightHour = 18f;
-        private const float DefaultLanternExtinguishHour = 6f;
-        private const int MaxNavigationResults = 3;
-        private const int MaxFirstOfficers = 2;
-        private float _lastFirstOfficerLocalTime = -1f;
-        private float _lastFirstOfficerTrimGameHours = -1f;
-        private StandingOrderWindState _lastStandingOrdersIssuedState = StandingOrderWindState.None;
-        private StandingOrderWindState _previousStandingOrdersIssuedState = StandingOrderWindState.None;
-        private StandingOrderWindState _pendingStandingOrdersReturnState = StandingOrderWindState.None;
-        private StandingOrderWindState _lastStandingOrdersObservedState = StandingOrderWindState.None;
-        private float _standingOrdersReturnStartedGameHours = -1f;
-        private readonly Dictionary<StandingOrderWindState, int> _specialStandingOrderSustainTicks =
-            new Dictionary<StandingOrderWindState, int>();
-        private readonly HashSet<StandingOrderWindState> _firedSpecialStandingOrders =
-            new HashSet<StandingOrderWindState>();
-        private float _lastShiftLocalTime = -1f;
+        // The first officer's timed orders and the standing orders' triggers (step 6: core services).
+        private readonly FirstOfficerSchedule _firstOfficerSchedule = new FirstOfficerSchedule();
+        private readonly StandingOrderDirector _standingOrderDirector = CreateStandingOrderDirector();
+
+        private static StandingOrderDirector CreateStandingOrderDirector()
+        {
+            var director = new StandingOrderDirector();
+            director.Log += line => CrewDebugLog.Debug("StandingOrders", line);
+            return director;
+        }
+
+        /// <summary>The current vessel's standing orders (step 6: a core service).</summary>
+        public StandingOrderBook StandingOrders { get; }
+        // The watch schedule (step 6: a core service).
+        private readonly WatchClock _watchClock = new WatchClock();
         private PilotTask _pilotShiftHandoffTask;
         private float _nextStewardWaterSourceScanRealtime;
         private float _nextStewardFoodSourceScanRealtime;
@@ -81,33 +73,41 @@ namespace SailwindVirtualCrew
         private float _stewardTuckInSuppressedUntilGameHours = -1f;
         private float _nextLanternAutoScanRealtime;
         private float _lastLanternRefillScanGameHours = -1f;
+        private float _nextCaulkScanRealtime;
         private bool? _lastLanternWantedLit;
-        private readonly Dictionary<NavigationMethod, float> navigationToolCooldownEnd = new Dictionary<NavigationMethod, float>();
-        private readonly Dictionary<NavigationMethod, float> navigationToolCooldownTotal = new Dictionary<NavigationMethod, float>();
-        private readonly List<string> recentNavigationResults = new List<string>();
 
-        public Dictionary<string, VesselSaveData> AllVesselsData { get; set; }
-        public string CurrentVesselKey { get; private set; }
-        public Dictionary<string, float> LookoutCertainties { get; private set; }
-        public Dictionary<string, string> LookoutIdentifiedNames { get; private set; }
-        public Dictionary<string, float> LookoutIgnoredUntil { get; private set; }
-        public Dictionary<string, bool> VisitedPorts { get; private set; }
-        public Dictionary<string, NavigatorIslandMapEntrySaveData> NavigatorIslandMap { get; private set; }
+        /// <summary>What the crew keep per vessel (step 6: out of the manager into VesselRecords).</summary>
+        public VesselRecords Vessels { get; } = new VesselRecords();
+        public Dictionary<string, VesselSaveData> AllVesselsData
+        {
+            get => Vessels.All;
+            set => Vessels.All = value ?? new Dictionary<string, VesselSaveData>();
+        }
+        public string CurrentVesselKey => Vessels.CurrentKey;
+        /// <summary>What the lookout remembers about islands (step 6: a core service).</summary>
+        public LookoutMemory LookoutMemory { get; } = new LookoutMemory(GetCurrentGameHours);
+        /// <summary>Reading results, tool cooldowns, visited ports and the island chart (step 6: a core service).</summary>
+        public NavigatorLog NavigatorLog { get; } = new NavigatorLog(GetCurrentGameHours);
         public float LookoutSpyglassZoom { get; private set; } = 1f;
         public bool LookoutSpyglassScanned { get; private set; }
-        public bool FirstOfficerAutoTrimEnabled { get; private set; } = true;
-        public bool FirstOfficerStandingOrdersEnabled { get; private set; }
-        public float StewardThirstLimitPercent { get; private set; } = 50f;
-        public float StewardHungerLimitPercent { get; private set; } = 50f;
-        public bool StewardTuckInEnabled { get; private set; }
-        public float MaintenanceBailOneDeckhandThresholdPercent { get; private set; } = 15f;
-        public float MaintenanceBailTwoDeckhandsThresholdPercent { get; private set; } = 35f;
-        public float MaintenanceBailAllDeckhandsThresholdPercent { get; private set; } = 66f;
-        public bool MaintenanceLanternAutoEnabled { get; private set; } = true;
+        /// <summary>First officer, steward and maintenance settings (step 6: a core service).</summary>
+        public CrewSettings Settings { get; } = new CrewSettings();
+        public bool FirstOfficerAutoTrimEnabled => Settings.FirstOfficer.AutoTrimEnabled;
+        public bool FirstOfficerStandingOrdersEnabled => Settings.FirstOfficer.StandingOrdersEnabled;
+        public float StewardThirstLimitPercent => Settings.Steward.ThirstLimitPercent;
+        public float StewardHungerLimitPercent => Settings.Steward.HungerLimitPercent;
+        public bool StewardTuckInEnabled => Settings.Steward.TuckInEnabled;
+        public float MaintenanceBailOneDeckhandThresholdPercent => Settings.Maintenance.BailOneDeckhandPercent;
+        public float MaintenanceBailTwoDeckhandsThresholdPercent => Settings.Maintenance.BailTwoDeckhandsPercent;
+        public float MaintenanceBailAllDeckhandsThresholdPercent => Settings.Maintenance.BailAllDeckhandsPercent;
+        public bool MaintenanceLanternAutoEnabled => Settings.Maintenance.LanternAutoEnabled;
         // Local hours (0-24) at which automatic lantern service lights and extinguishes lanterns.
-        public float MaintenanceLanternLightHour { get; private set; } = DefaultLanternLightHour;
-        public float MaintenanceLanternExtinguishHour { get; private set; } = DefaultLanternExtinguishHour;
-        public bool MaintenanceLanternRefillEnabled { get; private set; } = true;
+        public float MaintenanceLanternLightHour => Settings.Maintenance.LanternLightHour;
+        public float MaintenanceLanternExtinguishHour => Settings.Maintenance.LanternExtinguishHour;
+        public bool MaintenanceLanternRefillEnabled => Settings.Maintenance.LanternRefillEnabled;
+        public bool MaintenanceCaulkEnabled => Settings.Maintenance.CaulkEnabled;
+        /// <summary>Uncaulked hull damage (percent) at which the quartermaster caulks.</summary>
+        public float MaintenanceCaulkStartDamagePercent => Settings.Maintenance.CaulkStartDamagePercent;
 
         public List<SailGroup> SailGroups { get; private set; }
         public SailGroup AllSailsGroup { get; private set; }
@@ -116,60 +116,30 @@ namespace SailwindVirtualCrew
         public Port CurrentPort { get; private set; }
         public PortDude CurrentPortDude { get; private set; }
         public List<Crewman> AvailableAtPort { get; private set; } = new List<Crewman>();
-        public Dictionary<string, List<Crewman>> PortCrewPools { get; private set; } = new Dictionary<string, List<Crewman>>();
-        private Dictionary<string, bool> portIsHub = new Dictionary<string, bool>();
-        public int LastPortCrewRefreshDay { get; private set; } = -1;
+        /// <summary>Crew for hire at each port (step 6: a core service).</summary>
+        public Core.PortCrewPools PortPools { get; }
+        public Dictionary<string, List<Crewman>> PortCrewPools => PortPools.Pools;
+        public int LastPortCrewRefreshDay => PortPools.LastRefreshDay;
         private float _lastGlobalTime = -1f;
-        private float _lastLookoutPassiveDecayGameHours = -1f;
 
-        private const int SalaryCurrency = 0;
-        private const int SalaryPerCrewPerDay = 10;
-        private const int PortCrewRefreshIntervalDays = 7;
-        private const int QuartermasterWaterRefillCooldownDays = 7;
         private const float PortDudeHireTriggerPadding = 5f;
         private const float PortDudeHireFallbackRange = 100f;
         private const float WaterLiquidIndex = 1f;
         private const float BarrelCapacityThreshold = 30f;
-        private const float BailMugUnits = 3f;
-        private const float BailBucketUnits = 10f;
 
-        public int TotalSalaryPay { get; private set; }
-        public int[] TotalSharePayByCurrency { get; private set; }
-        public Dictionary<int, CargoPaySaveData> CargoPayRecords { get; private set; }
-        public int DailySalaryPay => Crew.Count * SalaryPerCrewPerDay;
-        public int CrewProfitSharePercent => Crew.Sum(c => GetProfitSharePercent(c.Role));
-        private Dictionary<string, int> quartermasterWaterRefillNextAllowedDay;
+        /// <summary>Salaries and profit shares (step 6: a core service; the manager only feeds it).</summary>
+        public CrewPayroll Payroll { get; } = new CrewPayroll(new GameMoney(), new GameMoney());
+        public int[] TotalSalaryPayByCurrency => Payroll.TotalSalaryPaidByCurrency;
+        public int[] TotalSharePayByCurrency => Payroll.TotalSharePaidByCurrency;
+        /// <summary>The coin the next day's salary will be drawn from (it follows the player's purse).</summary>
+        public int SalaryCurrency => Payroll.SalaryCurrency;
+        // Pay is the whole roster's, whichever vessel each crewman serves on (Ship Management).
+        public int DailySalaryPay => Roster.All.Count * CrewPayroll.SalaryPerCrewPerDay(Payroll.SalaryCurrency);
+        public int CrewProfitSharePercent => Roster.All.Sum(c => c.RoleInfo.ProfitSharePercent);
+        /// <summary>When the quartermaster may next refill water at each port (step 6: a core service).</summary>
+        public DayCooldowns QuartermasterWaterRefills { get; } = new DayCooldowns(() => GameState.day);
 
-        private static readonly string[] CrewNamePool =
-        {
-            "Tobias", "Margot", "Fletcher", "Isolde", "Crispin", "Rowena",
-            "Aldric", "Sybil", "Oswin", "Heloise", "Gareth", "Mira",
-            "Leofric", "Petra", "Hadwin", "Cecily", "Wulfric", "Aveline",
-            "Godwin", "Elspeth", "Thurstan", "Mathilda", "Eadric", "Beatrix"
-        };
-
-        // The female names among the crew pool and the starting crew. A crewman with one gets a female body by
-        // default (the player can change it in the appearance editor).
-        private static readonly HashSet<string> FemaleCrewNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "Margot", "Isolde", "Rowena", "Sybil", "Heloise", "Mira",
-            "Petra", "Cecily", "Aveline", "Elspeth", "Mathilda", "Beatrix",
-            "Margit"
-        };
-
-        // Matches any word of the name, so a renamed "FO Mathilda" still counts.
-        internal static bool IsFemaleCrewName(string name)
-        {
-            if (string.IsNullOrEmpty(name))
-                return false;
-
-            foreach (var word in name.Split(' ', '-', '\''))
-            {
-                if (FemaleCrewNames.Contains(word.Trim()))
-                    return true;
-            }
-            return false;
-        }
+        internal static bool IsFemaleCrewName(string name) => CrewRoster.IsFemaleName(name);
 
         public string CurrentVesselFriendlyName
         {
@@ -186,127 +156,42 @@ namespace SailwindVirtualCrew
 
         private VirtualCrewManager()
         {
-            AllVesselsData = new Dictionary<string, VesselSaveData>();
-            LookoutCertainties = new Dictionary<string, float>();
-            LookoutIdentifiedNames = new Dictionary<string, string>();
-            LookoutIgnoredUntil = new Dictionary<string, float>();
-            VisitedPorts = new Dictionary<string, bool>();
-            NavigatorIslandMap = new Dictionary<string, NavigatorIslandMapEntrySaveData>();
             SailGroups = new List<SailGroup>();
-            Crew = new List<Crewman>();
-            TotalSharePayByCurrency = new int[4];
-            CargoPayRecords = new Dictionary<int, CargoPaySaveData>();
-            quartermasterWaterRefillNextAllowedDay = new Dictionary<string, int>();
+            Roster = new CrewRoster(rng);
+            StandingOrders = new StandingOrderBook(() => GetCurrentVesselData()?.standingOrders);
+            PortPools = new Core.PortCrewPools(() => GameState.day, GenerateRandomCrewman, IsLegendaryCrewOnShip);
             Reset();
             Sun.OnNewDay += OnNewDay;
         }
 
         private void OnNewDay()
         {
-            PayDailySalaries();
-            if (ShouldRefreshPortCrewPools())
+            Payroll.PayDailySalaries(Roster.All.Count);
+            if (PortPools.IsRefreshDue())
                 RefreshPortCrewPools();
         }
 
-        private bool ShouldRefreshPortCrewPools()
-        {
-            if (LastPortCrewRefreshDay < 0)
-            {
-                LastPortCrewRefreshDay = GameState.day;
-                return false;
-            }
-
-            return GameState.day - LastPortCrewRefreshDay >= PortCrewRefreshIntervalDays;
-        }
-
-        private void PayDailySalaries()
-        {
-            if (Crew.Count == 0 || PlayerGold.currency == null || PlayerGold.currency.Length <= SalaryCurrency)
-                return;
-
-            int totalPaid = 0;
-            for (int i = 0; i < Crew.Count; i++)
-            {
-                if (PlayerGold.currency[SalaryCurrency] <= 0)
-                    break;
-
-                int paid = Math.Min(SalaryPerCrewPerDay, PlayerGold.currency[SalaryCurrency]);
-                PlayerGold.currency[SalaryCurrency] -= paid;
-                totalPaid += paid;
-            }
-
-            if (totalPaid <= 0)
-                return;
-
-            TotalSalaryPay += totalPaid;
-            LogCrewPayment(-totalPaid, SalaryCurrency);
-        }
-
+        // Port pools are a core service (step 6); the manager tells it which ports the game knows.
         public void RefreshPortCrewPools()
         {
-            var ports = GetKnownPortHubFlags();
-            if (ports.Count == 0)
-                return;
+            var gamePorts = new Dictionary<string, bool>();
+            if (Port.ports != null)
+                foreach (var port in Port.ports)
+                {
+                    if (!GamePorts.IsReal(port)) continue;
+                    string name = port.GetPortName();
+                    if (!string.IsNullOrEmpty(name))
+                        gamePorts[name] = port.hubPort;
+                }
+            if (CurrentPort != null)
+                gamePorts[CurrentPort.GetPortName()] = CurrentPort.hubPort;
 
-            foreach (var kv in ports)
-            {
-                string key = kv.Key;
-                bool hub = kv.Value;
-                int count = hub ? 5 : 1;
-                var pool = new List<Crewman>();
-                for (int i = 0; i < count; i++)
-                    pool.Add(GenerateRandomCrewman(hub));
-                PortCrewPools[key] = pool;
-                portIsHub[key] = hub;
-                EnsureLegendaryCrewAtPort(key);
-            }
-
-            LastPortCrewRefreshDay = GameState.day;
+            PortPools.RefreshAll(gamePorts);
             if (CurrentPort != null && PortCrewPools.TryGetValue(CurrentPort.GetPortName(), out var current))
                 AvailableAtPort = current;
         }
 
-        public int GetPortCrewRefreshDaysRemaining()
-        {
-            if (LastPortCrewRefreshDay < 0)
-                return PortCrewRefreshIntervalDays;
-
-            float refreshAtHours = (LastPortCrewRefreshDay + PortCrewRefreshIntervalDays) * 24f;
-            float hoursRemaining = refreshAtHours - GetCurrentGameHours();
-            if (hoursRemaining <= 0f)
-                return 0;
-
-            return (int)Math.Ceiling(hoursRemaining / 24f);
-        }
-
-        private Dictionary<string, bool> GetKnownPortHubFlags()
-        {
-            var ports = new Dictionary<string, bool>();
-
-            if (Port.ports != null)
-            {
-                foreach (var port in Port.ports)
-                {
-                    if (port == null) continue;
-                    string name = port.GetPortName();
-                    if (!string.IsNullOrEmpty(name))
-                        ports[name] = port.hubPort;
-                }
-            }
-
-            if (CurrentPort != null)
-                ports[CurrentPort.GetPortName()] = CurrentPort.hubPort;
-
-            foreach (var kv in portIsHub)
-                if (!ports.ContainsKey(kv.Key))
-                    ports[kv.Key] = kv.Value;
-
-            foreach (var key in PortCrewPools.Keys.ToList())
-                if (!ports.ContainsKey(key))
-                    ports[key] = false;
-
-            return ports;
-        }
+        public int GetPortCrewRefreshDaysRemaining() => PortPools.DaysUntilRefresh(GetCurrentGameHours());
 
         public void SetCurrentVessel(string key)
         {
@@ -318,25 +203,21 @@ namespace SailwindVirtualCrew
             if (CurrentVesselKey != null)
                 StoreCurrentSailGroups();
 
-            CurrentVesselKey = key;
-            if (!AllVesselsData.ContainsKey(key))
-                AllVesselsData[key] = new VesselSaveData();
+            string previousKey = CurrentVesselKey;
+            Vessels.SetCurrent(key);
+            if (previousKey != key)
+            {
+                // Another vessel: its crew come aboard and the rest stay off, frozen (Ship Management). Applied by
+                // the scan, or the next tick when the key was set in passing (callers may be walking the crew list).
+                // Those without a rest spot on it are given one once the scan has mapped its deck.
+                _crewActivationPending = true;
+                _fillRestSpotsAfterScan = previousKey != null;
+            }
 
             // Restore user-created groups for this vessel (AllSails is always rebuilt by Reset).
             SailGroups.RemoveAll(g => !g.IsAllSails);
             SelectedGroup = null;
-            var vesselData = AllVesselsData[key];
-            if (vesselData.sailGroups != null)
-            {
-                foreach (var gd in vesselData.sailGroups)
-                {
-                    var group = new SailGroup(gd.name, id: gd.id);
-                    if (gd.memberIdentifiers != null)
-                        foreach (var id in gd.memberIdentifiers)
-                            group.AddIdentifier(id);
-                    SailGroups.Add(group);
-                }
-            }
+            SailGroups.AddRange(Vessels.LoadGroups());
         }
 
         public SailGroup CreateSailGroup(string name)
@@ -376,29 +257,19 @@ namespace SailwindVirtualCrew
             }
         }
 
-        public void SetVesselFriendlyName(string name)
-        {
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-            AllVesselsData[CurrentVesselKey].friendlyName = string.IsNullOrEmpty(name) ? null : name;
-        }
+        // What the crew keep per vessel lives in VesselRecords (step 6); these convert Unity positions for it.
+        public void SetVesselFriendlyName(string name) => Vessels.SetFriendlyName(name);
+
+        private static float[] ToArray(Vector3 v) => new[] { v.x, v.y, v.z };
+        private static Vector3 ToVector(float[] a) => new Vector3(a[0], a[1], a[2]);
+        private static Quaternion ToRotation(float[] euler) =>
+            euler != null ? Quaternion.Euler(euler[0], euler[1], euler[2]) : Quaternion.identity;
 
         public void SetCrewRestLocation(Crewman crewman, Vector3 localPosition, Quaternion localRotation)
         {
             if (crewman == null) return;
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-
-            var dict = AllVesselsData[CurrentVesselKey].crewRestLocations
-                ?? (AllVesselsData[CurrentVesselKey].crewRestLocations = new Dictionary<string, CrewRestLocationSaveData>());
-            dict[crewman.Id] = new CrewRestLocationSaveData
-            {
-                localPosition = new[] { localPosition.x, localPosition.y, localPosition.z },
-                localEulerAngles = new[] { localRotation.eulerAngles.x, localRotation.eulerAngles.y, localRotation.eulerAngles.z }
-            };
+            Vessels.SetRestLocation(crewman.Id, ToArray(localPosition), ToArray(CrewSpaceMapper.DeckFacing(localRotation).eulerAngles));
         }
 
         public bool TryGetCrewRestLocation(Crewman crewman, out Vector3 localPosition, out Quaternion localRotation)
@@ -406,44 +277,24 @@ namespace SailwindVirtualCrew
             localPosition = Vector3.zero;
             localRotation = Quaternion.identity;
             EnsureCurrentVesselKey();
-            if (crewman == null || CurrentVesselKey == null)
+            if (crewman == null || !Vessels.TryGetRestLocation(crewman.Id, out var position, out var euler))
                 return false;
-
-            if (!AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData)
-                || vesselData.crewRestLocations == null
-                || !vesselData.crewRestLocations.TryGetValue(crewman.Id, out var saved)
-                || saved.localPosition == null
-                || saved.localPosition.Length < 3)
-                return false;
-
-            localPosition = new Vector3(saved.localPosition[0], saved.localPosition[1], saved.localPosition[2]);
-            if (saved.localEulerAngles != null && saved.localEulerAngles.Length >= 3)
-                localRotation = Quaternion.Euler(saved.localEulerAngles[0], saved.localEulerAngles[1], saved.localEulerAngles[2]);
+            localPosition = ToVector(position);
+            // Flattened on the way out too: spots saved before the facing was kept level hold the hull's heel.
+            localRotation = CrewSpaceMapper.DeckFacing(ToRotation(euler));
             return true;
         }
 
         public void ClearCrewRestLocation(Crewman crewman)
         {
-            if (crewman == null || CurrentVesselKey == null) return;
-            if (AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData) && vesselData.crewRestLocations != null)
-                vesselData.crewRestLocations.Remove(crewman.Id);
+            if (crewman != null)
+                Vessels.ClearRestLocation(crewman.Id);
         }
 
         public void SetCustomWorkstationLocation(string workstationKey, Vector3 localPosition, Quaternion localRotation)
         {
-            if (string.IsNullOrEmpty(workstationKey)) return;
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-
-            var dict = AllVesselsData[CurrentVesselKey].customWorkstationLocations
-                ?? (AllVesselsData[CurrentVesselKey].customWorkstationLocations = new Dictionary<string, WorkstationLocationSaveData>());
-            dict[workstationKey] = new WorkstationLocationSaveData
-            {
-                localPosition = new[] { localPosition.x, localPosition.y, localPosition.z },
-                localEulerAngles = new[] { localRotation.eulerAngles.x, localRotation.eulerAngles.y, localRotation.eulerAngles.z }
-            };
+            Vessels.SetWorkstation(workstationKey, ToArray(localPosition), ToArray(localRotation.eulerAngles));
         }
 
         public bool TryGetCustomWorkstationLocation(string workstationKey, out Vector3 localPosition, out Quaternion localRotation)
@@ -451,19 +302,10 @@ namespace SailwindVirtualCrew
             localPosition = Vector3.zero;
             localRotation = Quaternion.identity;
             EnsureCurrentVesselKey();
-            if (string.IsNullOrEmpty(workstationKey) || CurrentVesselKey == null)
+            if (!Vessels.TryGetWorkstation(workstationKey, out var position, out var euler))
                 return false;
-
-            if (!AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData)
-                || vesselData.customWorkstationLocations == null
-                || !vesselData.customWorkstationLocations.TryGetValue(workstationKey, out var saved)
-                || saved.localPosition == null
-                || saved.localPosition.Length < 3)
-                return false;
-
-            localPosition = new Vector3(saved.localPosition[0], saved.localPosition[1], saved.localPosition[2]);
-            if (saved.localEulerAngles != null && saved.localEulerAngles.Length >= 3)
-                localRotation = Quaternion.Euler(saved.localEulerAngles[0], saved.localEulerAngles[1], saved.localEulerAngles[2]);
+            localPosition = ToVector(position);
+            localRotation = ToRotation(euler);
             return true;
         }
 
@@ -474,56 +316,26 @@ namespace SailwindVirtualCrew
 
         public void ClearCustomWorkstationLocation(string workstationKey)
         {
-            if (string.IsNullOrEmpty(workstationKey)) return;
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null) return;
-
-            if (AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData) && vesselData.customWorkstationLocations != null)
-                vesselData.customWorkstationLocations.Remove(workstationKey);
+            Vessels.ClearWorkstation(workstationKey);
         }
 
         public void SetLookoutStation(Vector3 localPosition, Quaternion localRotation, bool isCrowsNest, Vector3 approachLocalPosition)
         {
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-
-            AllVesselsData[CurrentVesselKey].lookoutStation = new LookoutStationSaveData
-            {
-                localPosition = new[] { localPosition.x, localPosition.y, localPosition.z },
-                localEulerAngles = new[] { localRotation.eulerAngles.x, localRotation.eulerAngles.y, localRotation.eulerAngles.z },
-                isCrowsNest = isCrowsNest,
-                approachLocalPosition = new[] { approachLocalPosition.x, approachLocalPosition.y, approachLocalPosition.z }
-            };
+            Vessels.SetLookoutStation(ToArray(localPosition), ToArray(localRotation.eulerAngles), isCrowsNest, ToArray(approachLocalPosition));
         }
 
         public bool TryGetLookoutStation(out LookoutStationSaveData station)
         {
-            station = null;
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null)
-                return false;
-
-            return AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData)
-                && vesselData.lookoutStation != null
-                && vesselData.lookoutStation.localPosition != null
-                && vesselData.lookoutStation.localPosition.Length >= 3
-                && vesselData.lookoutStation.localEulerAngles != null
-                && vesselData.lookoutStation.localEulerAngles.Length >= 3
-                && (!vesselData.lookoutStation.isCrowsNest
-                    || (vesselData.lookoutStation.approachLocalPosition != null
-                        && vesselData.lookoutStation.approachLocalPosition.Length >= 3))
-                && ((station = vesselData.lookoutStation) != null);
+            return Vessels.TryGetLookoutStation(out station);
         }
 
         public void ClearLookoutStation()
         {
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null) return;
-
-            if (AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData))
-                vesselData.lookoutStation = null;
+            Vessels.ClearLookoutStation();
         }
 
         public IReadOnlyList<FavoriteAction> FavoriteActions
@@ -543,7 +355,7 @@ namespace SailwindVirtualCrew
             var list = vesselData.favoriteActions ?? (vesselData.favoriteActions = new List<FavoriteAction>());
             RefreshFavoriteActionGroupNames(action);
             list.Add(action);
-            CrewDebugLog.Ok("Favorites", "Created favorite action '" + action.DisplayName + "'");
+            CrewDebugLog.Debug("Favorites", "Created favorite action '" + action.DisplayName + "'");
         }
 
         public FavoriteAction CreateFavoriteAction(string name)
@@ -571,42 +383,40 @@ namespace SailwindVirtualCrew
         {
             if (!TryGetCargoInstanceId(item, out int instanceId))
                 return false;
-
-            var vesselData = GetCurrentVesselData();
-            return vesselData != null
-                && vesselData.keptCargoInstanceIds != null
-                && vesselData.keptCargoInstanceIds.Contains(instanceId);
+            EnsureCurrentVesselKey();
+            return Vessels.IsCargoKept(instanceId);
         }
 
         public void SetCargoKeepMark(ShipItem item, bool keepMarked)
         {
             if (!TryGetCargoInstanceId(item, out int instanceId))
                 return;
+            EnsureCurrentVesselKey();
+            Vessels.SetCargoKept(instanceId, keepMarked);
+        }
 
-            var vesselData = GetCurrentVesselData();
-            if (vesselData == null)
-                return;
+        public bool IsBedReserved(Component bed)
+        {
+            if (!bed) return false;
+            EnsureCurrentVesselKey();
+            return Vessels.IsBedReserved(BedReservations.GetBedKey(bed));
+        }
 
-            var keptCargo = vesselData.keptCargoInstanceIds ?? (vesselData.keptCargoInstanceIds = new List<int>());
-            if (keepMarked)
-            {
-                if (!keptCargo.Contains(instanceId))
-                    keptCargo.Add(instanceId);
-            }
-            else
-            {
-                keptCargo.Remove(instanceId);
-            }
+        public void SetBedReserved(Component bed, bool reserved)
+        {
+            if (!bed) return;
+            EnsureCurrentVesselKey();
+            Vessels.SetBedReserved(BedReservations.GetBedKey(bed), reserved);
         }
 
         public void BeginVesselMapScan(string key)
         {
             SetCurrentVessel(key);
+            ApplyPendingCrewActivation();
             simpleSails = new List<SimpleSail>();
             dualSheetSails = new List<DualSheetSail>();
             squareSails = new List<DualSheetSail>();
             allSails = new List<ICommonSailActions>();
-            winchInstructions = new Dictionary<GPButtonRopeWinch, float>();
             AnchorWinches = new List<GPButtonRopeWinch>();
             RebuildAllSailsGroup();
         }
@@ -615,19 +425,19 @@ namespace SailwindVirtualCrew
         {
             AddStowedSailsForCurrentVessel();
             RebuildAllSailsGroup();
+            if (_fillRestSpotsAfterScan)
+            {
+                _fillRestSpotsAfterScan = false;
+                foreach (var c in Crew)
+                    EnsureRestSpotAboard(c);
+            }
         }
 
         private void AddStowedSailsForCurrentVessel()
         {
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.stowedSails == null)
-                return;
-
-            foreach (var data in vesselData.stowedSails.ToList())
+            EnsureCurrentVesselKey();
+            foreach (var data in Vessels.StowedSails)
             {
-                if (data == null || string.IsNullOrEmpty(data.sailIdentifier))
-                    continue;
-
                 if (allSails.Any(s => s.getDefaultIdentifier() == data.sailIdentifier))
                     continue;
 
@@ -637,66 +447,22 @@ namespace SailwindVirtualCrew
             }
         }
 
-        public bool HasAnyRestLocationOnCurrentVessel()
-        {
-            if (CurrentVesselKey == null)
-                return false;
+        public bool HasAnyRestLocationOnCurrentVessel() => Vessels.HasAnyRestLocation;
 
-            return AllVesselsData.TryGetValue(CurrentVesselKey, out var vesselData)
-                && vesselData.crewRestLocations != null
-                && vesselData.crewRestLocations.Count > 0;
-        }
-
-        private void StoreCurrentSailGroups()
-        {
-            if (CurrentVesselKey == null)
-                return;
-
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-
-            AllVesselsData[CurrentVesselKey].sailGroups = SailGroups
-                .Where(g => !g.IsAllSails)
-                .Select(g => new SailGroupSaveData
-                {
-                    id = g.Id,
-                    name = g.Name,
-                    memberIdentifiers = g.MemberIdentifiers.ToList()
-                })
-                .ToList();
-        }
+        internal void StoreCurrentSailGroups() => Vessels.StoreGroups(SailGroups);
 
         public void RemoveFavoriteActionsForGroup(string groupId)
         {
-            if (string.IsNullOrEmpty(groupId)) return;
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.favoriteActions == null) return;
-            foreach (var action in vesselData.favoriteActions.ToList())
-            {
-                if (action.commands != null)
-                    action.commands.RemoveAll(c => c.groupId == groupId);
-            }
-
-            vesselData.favoriteActions.RemoveAll(a =>
-                a.groupId == groupId
-                || (a.IsCustom && (a.commands == null || a.commands.Count == 0)));
+            EnsureCurrentVesselKey();
+            Vessels.RemoveFavoritesForGroup(groupId);
         }
 
         public void SetFavoriteActionKey(FavoriteAction action, KeyCode key)
         {
             if (action == null) return;
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.favoriteActions == null) return;
-
-            if (key != KeyCode.None)
-            {
-                foreach (var other in vesselData.favoriteActions)
-                    if (other != action && other.keyCode == (int)key)
-                        other.keyCode = (int)KeyCode.None;
-            }
-
-            action.keyCode = (int)key;
-            CrewDebugLog.Ok("Favorites", "Set favorite action key '" + action.DisplayName + "' key=" + key);
+            EnsureCurrentVesselKey();
+            Vessels.SetFavoriteKey(action, (int)key);
+            CrewDebugLog.Debug("Favorites", "Set favorite action key '" + action.DisplayName + "' key=" + key);
         }
 
         public void InvokeFavoriteAction(FavoriteAction action)
@@ -712,7 +478,7 @@ namespace SailwindVirtualCrew
             if (action.IsCustom)
             {
                 InvokeCustomFavoriteAction(action);
-                CrewDebugLog.Ok("Favorites", "Invoked favorite action '" + action.DisplayName + "'");
+                CrewDebugLog.Debug("Favorites", "Invoked favorite action '" + action.DisplayName + "'");
                 return;
             }
 
@@ -724,7 +490,7 @@ namespace SailwindVirtualCrew
             }
 
             InvokeFavoriteAction(group, action);
-            CrewDebugLog.Ok("Favorites", "Invoked favorite action '" + action.DisplayName + "'");
+            CrewDebugLog.Debug("Favorites", "Invoked favorite action '" + action.DisplayName + "'");
         }
 
         public void SetFavoriteActionHalyard(FavoriteAction action, SailGroup group, float target)
@@ -752,6 +518,23 @@ namespace SailwindVirtualCrew
             command.portSheet = Mathf.Clamp01(portTarget);
             command.hasStarboardSheet = true;
             command.starboardSheet = Mathf.Clamp01(starboardTarget);
+        }
+
+        /// <summary>A Breathing Lateens yard pitch or sheet ease (0-1) for the group's lateens in this favorite.</summary>
+        public void SetFavoriteActionLateen(FavoriteAction action, SailGroup group, LateenSetTask.Control what, float target)
+        {
+            var command = GetOrCreateFavoriteActionCommand(action, group);
+            if (command == null) return;
+            if (what == LateenSetTask.Control.Pitch)
+            {
+                command.hasPitch = true;
+                command.pitch = Mathf.Clamp01(target);
+            }
+            else
+            {
+                command.hasEase = true;
+                command.ease = Mathf.Clamp01(target);
+            }
         }
 
         public void SetFavoriteActionTrim(FavoriteAction action, SailGroup group)
@@ -864,19 +647,36 @@ namespace SailwindVirtualCrew
             if (AnchorWinches == null || AnchorWinches.Count == 0)
                 return;
 
-            AddWorkRequest(new WorkRequest(null, commandName,
+            AddWorkRequest(new SailWorkTask(null, commandName,
                 AnchorWinches.Select(w => new WinchTarget(w, target)).ToArray()));
         }
 
         private void InvokeFavoriteActionCommand(SailGroup group, FavoriteActionGroupCommand command)
         {
+            // Breathing Lateens: a lateen with a pitch or ease order gets its halyard and sheet in the same task.
+            var lateens = new HashSet<ICommonSailActions>();
+            if (command.hasPitch || command.hasEase)
+            {
+                foreach (var lateen in group.GetMembers(AllSails).OfType<SimpleSail>().Where(BreathingLateens.Handles))
+                {
+                    lateens.Add(lateen);
+                    if (!CanQueueLiveSailWork(lateen))
+                        continue;
+                    AddLateenOrder(lateen, "Lateen Order",
+                        command.hasHalyard ? command.halyard : (float?)null,
+                        command.hasSimpleSheet ? command.simpleSheet : (float?)null,
+                        command.hasPitch ? command.pitch : (float?)null,
+                        command.hasEase ? command.ease : (float?)null);
+                }
+            }
+
             if (command.hasHalyard)
             {
                 foreach (var sail in group.GetMembers(AllSails))
                 {
-                    if (!CanQueueLiveSailWork(sail) || sail.getHalyardWinch() == null)
+                    if (lateens.Contains(sail) || !CanQueueLiveSailWork(sail) || sail.getHalyardWinch() == null)
                         continue;
-                    AddWorkRequest(new WorkRequest(sail, "Halyard " + FormatFavoriteTarget(command.halyard),
+                    AddWorkRequest(new SailWorkTask(sail, "Halyard " + FormatFavoriteTarget(command.halyard),
                         new WinchTarget(sail.getHalyardWinch(), command.halyard)));
                 }
             }
@@ -885,9 +685,9 @@ namespace SailwindVirtualCrew
             {
                 foreach (var sail in group.GetMembers(AllSails).OfType<SimpleSail>())
                 {
-                    if (!CanQueueLiveSailWork(sail) || sail.getSheetWinch() == null)
+                    if (lateens.Contains(sail) || !CanQueueLiveSailWork(sail) || sail.getSheetWinch() == null)
                         continue;
-                    AddWorkRequest(new WorkRequest(sail, "Sheet " + FormatFavoriteTarget(command.simpleSheet),
+                    AddWorkRequest(new SailWorkTask(sail, "Sheet " + FormatFavoriteTarget(command.simpleSheet),
                         new WinchTarget(sail.getSheetWinch(), command.simpleSheet)));
                 }
             }
@@ -902,7 +702,7 @@ namespace SailwindVirtualCrew
                         && command.hasPortSheet && command.hasStarboardSheet
                         && sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
                     {
-                        AddWorkRequest(new WorkRequest(sail, "Square Sheet " + FormatFavoriteTarget(command.portSheet)
+                        AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + FormatFavoriteTarget(command.portSheet)
                             + "/" + FormatFavoriteTarget(command.starboardSheet),
                             new WinchTarget(sail.getPortSheetWinch(), command.portSheet),
                             new WinchTarget(sail.getStarboardSheetWinch(), command.starboardSheet))
@@ -912,10 +712,10 @@ namespace SailwindVirtualCrew
                         continue;
                     }
                     if (command.hasPortSheet && sail.getPortSheetWinch() != null)
-                        AddWorkRequest(new WorkRequest(sail, "Port Sheet " + FormatFavoriteTarget(command.portSheet),
+                        AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + FormatFavoriteTarget(command.portSheet),
                             new WinchTarget(sail.getPortSheetWinch(), command.portSheet)));
                     if (command.hasStarboardSheet && sail.getStarboardSheetWinch() != null)
-                        AddWorkRequest(new WorkRequest(sail, "Starboard Sheet " + FormatFavoriteTarget(command.starboardSheet),
+                        AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + FormatFavoriteTarget(command.starboardSheet),
                             new WinchTarget(sail.getStarboardSheetWinch(), command.starboardSheet)));
                 }
             }
@@ -929,13 +729,13 @@ namespace SailwindVirtualCrew
             foreach (var sail in group.GetMembers(AllSails))
             {
                 if (sail is SimpleSail simple)
-                    AddTrimRequest(new TrimRequest(simple));
+                    AddTrimRequest(new TrimTask(simple));
                 else if (sail is DualSheetSail dual)
                 {
                     if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib)
-                        AddJibTrimRequest(new JibTrimRequest(dual));
+                        AddJibTrimRequest(new JibTrimTask(dual));
                     else if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
-                        AddSquareTrimRequest(new SquareTrimRequest(dual));
+                        AddSquareTrimRequest(new SquareTrimTask(dual));
                 }
             }
         }
@@ -952,7 +752,11 @@ namespace SailwindVirtualCrew
                 PortSheet = Mathf.Clamp01(command.portSheet),
                 HasStarboardSheet = command.hasStarboardSheet,
                 StarboardSheet = Mathf.Clamp01(command.starboardSheet),
-                HasTrim = command.trim
+                HasTrim = command.trim,
+                HasPitch = command.hasPitch,
+                Pitch = Mathf.Clamp01(command.pitch),
+                HasEase = command.hasEase,
+                Ease = Mathf.Clamp01(command.ease)
             };
         }
 
@@ -975,7 +779,7 @@ namespace SailwindVirtualCrew
                     {
                         if (!CanQueueLiveSailWork(sail) || sail.getHalyardWinch() == null)
                             continue;
-                        AddWorkRequest(new WorkRequest(sail, "Halyard " + action.label,
+                        AddWorkRequest(new SailWorkTask(sail, "Halyard " + action.label,
                             new WinchTarget(sail.getHalyardWinch(), action.target)));
                     }
                     break;
@@ -985,7 +789,7 @@ namespace SailwindVirtualCrew
                     {
                         if (!CanQueueLiveSailWork(sail) || sail.getSheetWinch() == null)
                             continue;
-                        AddWorkRequest(new WorkRequest(sail, "Sheet " + action.label,
+                        AddWorkRequest(new SailWorkTask(sail, "Sheet " + action.label,
                             new WinchTarget(sail.getSheetWinch(), action.target)));
                     }
                     break;
@@ -996,9 +800,8 @@ namespace SailwindVirtualCrew
                         if (!CanQueueLiveSailWork(sail) || sail.getSheetWinch() == null || sail.getSheetWinch().rope == null)
                             continue;
                         var winch = sail.getSheetWinch();
-                        float target = Mathf.Clamp01(winch.rope.currentLength + action.delta);
-                        AddWorkRequest(new WorkRequest(sail, "Sheet " + action.label,
-                            new WinchTarget(winch, target)));
+                        AddWorkRequest(new SailWorkTask(sail, "Sheet " + action.label,
+                            WinchTarget.Relative(winch, action.delta)));
                     }
                     break;
 
@@ -1011,7 +814,7 @@ namespace SailwindVirtualCrew
                         if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square
                             && sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
                         {
-                            AddWorkRequest(new WorkRequest(sail, "Square Sheet " + action.label,
+                            AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + action.label,
                                 new WinchTarget(sail.getPortSheetWinch(), action.portTarget),
                                 new WinchTarget(sail.getStarboardSheetWinch(), action.starboardTarget))
                             {
@@ -1020,10 +823,10 @@ namespace SailwindVirtualCrew
                             continue;
                         }
                         if (sail.getPortSheetWinch() != null)
-                            AddWorkRequest(new WorkRequest(sail, "Port Sheet " + action.label,
+                            AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + action.label,
                             new WinchTarget(sail.getPortSheetWinch(), action.portTarget)));
                         if (sail.getStarboardSheetWinch() != null)
-                            AddWorkRequest(new WorkRequest(sail, "Starboard Sheet " + action.label,
+                            AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + action.label,
                             new WinchTarget(sail.getStarboardSheetWinch(), action.starboardTarget)));
                     }
                     break;
@@ -1032,13 +835,13 @@ namespace SailwindVirtualCrew
                     foreach (var sail in group.GetMembers(AllSails))
                     {
                         if (sail is SimpleSail simple)
-                            AddTrimRequest(new TrimRequest(simple));
+                            AddTrimRequest(new TrimTask(simple));
                         else if (sail is DualSheetSail dual)
                         {
                             if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib)
-                                AddJibTrimRequest(new JibTrimRequest(dual));
+                                AddJibTrimRequest(new JibTrimTask(dual));
                             else if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
-                                AddSquareTrimRequest(new SquareTrimRequest(dual));
+                                AddSquareTrimRequest(new SquareTrimTask(dual));
                         }
                     }
                     break;
@@ -1081,31 +884,19 @@ namespace SailwindVirtualCrew
         private VesselSaveData GetCurrentVesselData()
         {
             EnsureCurrentVesselKey();
-            if (CurrentVesselKey == null)
-                return null;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-
-            var vesselData = AllVesselsData[CurrentVesselKey];
-            if (vesselData.favoriteActions == null)
-                vesselData.favoriteActions = new List<FavoriteAction>();
-            if (vesselData.keptCargoInstanceIds == null)
-                vesselData.keptCargoInstanceIds = new List<int>();
-            if (vesselData.navigatorShipLog == null)
-                vesselData.navigatorShipLog = new List<NavigatorShipLogEntrySaveData>();
-            if (vesselData.standingOrders == null)
-                vesselData.standingOrders = new List<StandingOrderConditionSaveData>();
-            return vesselData;
+            return Vessels.Current;
         }
 
+        // The standing orders are a core service (step 6: StandingOrderBook over the vessel's save record); these
+        // map the windows' groups and sails onto it.
         public void SetStandingOrderHalyard(StandingOrderWindState state, SailGroup group, float target)
         {
             foreach (var sail in GetEditableStandingOrderMembers(group))
             {
-                var targets = GetOrCreateStandingOrderTargets(state, sail);
+                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
                 targets.HasHalyard = true;
                 targets.Halyard = Mathf.Clamp01(target);
-                SaveStandingOrderTargets(state, sail, targets);
+                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
             }
         }
 
@@ -1113,10 +904,10 @@ namespace SailwindVirtualCrew
         {
             foreach (var sail in GetEditableStandingOrderMembers(group).OfType<SimpleSail>())
             {
-                var targets = GetOrCreateStandingOrderTargets(state, sail);
+                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
                 targets.HasSimpleSheet = true;
                 targets.SimpleSheet = Mathf.Clamp01(target);
-                SaveStandingOrderTargets(state, sail, targets);
+                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
             }
         }
 
@@ -1127,57 +918,50 @@ namespace SailwindVirtualCrew
             foreach (var sail in GetEditableStandingOrderMembers(group).OfType<DualSheetSail>()
                          .Where(s => s.getSubtype() == subtype))
             {
-                var targets = GetOrCreateStandingOrderTargets(state, sail);
+                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
                 targets.HasPortSheet = true;
                 targets.PortSheet = Mathf.Clamp01(portTarget);
                 targets.HasStarboardSheet = true;
                 targets.StarboardSheet = Mathf.Clamp01(starboardTarget);
-                SaveStandingOrderTargets(state, sail, targets);
+                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
+            }
+        }
+
+        /// <summary>A Breathing Lateens yard pitch or sheet ease (0-1) for the group's lateens in this standing order.</summary>
+        public void SetStandingOrderLateen(StandingOrderWindState state, SailGroup group, LateenSetTask.Control what, float target)
+        {
+            foreach (var sail in GetEditableStandingOrderMembers(group).OfType<SimpleSail>().Where(BreathingLateens.Handles))
+            {
+                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
+                if (what == LateenSetTask.Control.Pitch)
+                {
+                    targets.HasPitch = true;
+                    targets.Pitch = Mathf.Clamp01(target);
+                }
+                else
+                {
+                    targets.HasEase = true;
+                    targets.Ease = Mathf.Clamp01(target);
+                }
+                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
             }
         }
 
         public void ClearStandingOrdersForGroup(StandingOrderWindState state, SailGroup group)
         {
             foreach (var sail in GetEditableStandingOrderMembers(group))
-                ClearStandingOrderForSail(state, sail);
+                StandingOrders.Clear(state, sail.getDefaultIdentifier());
         }
 
         public bool TryGetStandingOrderTargets(StandingOrderWindState state, ICommonSailActions sail,
                                                out StandingOrderTargets targets)
         {
             targets = null;
-            if (state == StandingOrderWindState.None || sail == null)
-                return false;
-
-            var vesselData = GetCurrentVesselData();
-            var condition = GetStandingOrderCondition(vesselData, state, create: false);
-            if (condition == null || condition.sails == null)
-                return false;
-
-            var saved = condition.sails.FirstOrDefault(s => s.sailIdentifier == sail.getDefaultIdentifier());
-            if (saved == null)
-                return false;
-
-            targets = StandingOrderTargets.FromSaveData(saved);
-            return targets.HasAny;
+            return sail != null && StandingOrders.TryGet(state, sail.getDefaultIdentifier(), out targets);
         }
 
-        public void MirrorPortStandingOrdersToStarboard()
-        {
-            foreach (StandingOrderWindState portState in new[]
-            {
-                StandingOrderWindState.PortClose,
-                StandingOrderWindState.PortBeam,
-                StandingOrderWindState.PortBroad,
-                StandingOrderWindState.PortRun
-            })
-            {
-                if (!WindAngleUtils.TryGetMirroredStarboardState(portState, out StandingOrderWindState starboardState))
-                    continue;
-
-                CopyMirroredStandingOrders(portState, starboardState);
-            }
-        }
+        public void MirrorPortStandingOrdersToStarboard() =>
+            StandingOrders.MirrorPortToStarboard(id => AllSails.FirstOrDefault(s => s.getDefaultIdentifier() == id) is DualSheetSail);
 
         private IEnumerable<ICommonSailActions> GetEditableStandingOrderMembers(SailGroup group)
         {
@@ -1187,207 +971,22 @@ namespace SailwindVirtualCrew
             return group.GetMembers(AllSails);
         }
 
-        private StandingOrderTargets GetOrCreateStandingOrderTargets(StandingOrderWindState state, ICommonSailActions sail)
-        {
-            if (TryGetStandingOrderTargets(state, sail, out StandingOrderTargets existing))
-                return existing;
-
-            return new StandingOrderTargets();
-        }
-
-        private void SaveStandingOrderTargets(StandingOrderWindState state, ICommonSailActions sail,
-                                              StandingOrderTargets targets)
-        {
-            if (state == StandingOrderWindState.None || sail == null)
-                return;
-
-            var vesselData = GetCurrentVesselData();
-            var condition = GetStandingOrderCondition(vesselData, state, create: true);
-            var saved = GetStandingOrderSail(condition, sail.getDefaultIdentifier(), create: true);
-            targets.ApplyTo(saved);
-        }
-
-        private void ClearStandingOrderForSail(StandingOrderWindState state, ICommonSailActions sail)
-        {
-            if (state == StandingOrderWindState.None || sail == null)
-                return;
-
-            var vesselData = GetCurrentVesselData();
-            var condition = GetStandingOrderCondition(vesselData, state, create: false);
-            if (condition?.sails == null)
-                return;
-
-            condition.sails.RemoveAll(s => s.sailIdentifier == sail.getDefaultIdentifier());
-            PruneStandingOrderCondition(vesselData, condition);
-        }
-
         private void ClearStandingOrdersForSail(ICommonSailActions sail)
         {
-            if (sail == null)
-                return;
-
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.standingOrders == null)
-                return;
-
-            string id = sail.getDefaultIdentifier();
-            foreach (var condition in vesselData.standingOrders.ToList())
-            {
-                if (condition?.sails == null)
-                    continue;
-
-                condition.sails.RemoveAll(s => s.sailIdentifier == id);
-                PruneStandingOrderCondition(vesselData, condition);
-            }
+            if (sail != null)
+                StandingOrders.ClearSail(sail.getDefaultIdentifier());
         }
 
-        private void InheritStandingOrdersForAddedGroupSail(SailGroup group, ICommonSailActions addedSail)
+        private void InheritStandingOrdersForAddedGroupSail(SailGroup group, ICommonSailActions addedSail) =>
+            StandingOrders.Inherit(ToStandingOrderSail(addedSail), group.GetMembers(AllSails).Select(ToStandingOrderSail));
+
+        // Sails with the same sheets take the same orders: one sheet, or two sheets of one rig.
+        private static StandingOrderSail ToStandingOrderSail(ICommonSailActions sail)
         {
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.standingOrders == null)
-                return;
-
-            foreach (var condition in vesselData.standingOrders.ToList())
-            {
-                if (condition == null || condition.windState == StandingOrderWindState.None)
-                    continue;
-
-                if (TryGetStandingOrderInheritanceSource(group, addedSail, condition.windState,
-                    out StandingOrderTargets inherited))
-                    SaveStandingOrderTargets(condition.windState, addedSail, inherited);
-            }
-        }
-
-        private bool TryGetStandingOrderInheritanceSource(SailGroup group, ICommonSailActions addedSail,
-                                                          StandingOrderWindState state,
-                                                          out StandingOrderTargets inherited)
-        {
-            inherited = null;
-            StandingOrderTargets halyardOnly = null;
-
-            foreach (var member in group.GetMembers(AllSails))
-            {
-                if (member == addedSail)
-                    continue;
-
-                if (!TryGetStandingOrderTargets(state, member, out StandingOrderTargets targets))
-                    continue;
-
-                if (AreStandingOrderSheetCapabilitiesCompatible(member, addedSail))
-                {
-                    inherited = targets.Clone();
-                    return true;
-                }
-
-                if (halyardOnly == null && targets.HasHalyard)
-                {
-                    halyardOnly = new StandingOrderTargets
-                    {
-                        HasHalyard = true,
-                        Halyard = targets.Halyard
-                    };
-                }
-            }
-
-            inherited = halyardOnly;
-            return inherited != null && inherited.HasAny;
-        }
-
-        private static bool AreStandingOrderSheetCapabilitiesCompatible(ICommonSailActions source,
-                                                                        ICommonSailActions target)
-        {
-            if (source is SimpleSail && target is SimpleSail)
-                return true;
-
-            var sourceDual = source as DualSheetSail;
-            var targetDual = target as DualSheetSail;
-            return sourceDual != null
-                && targetDual != null
-                && sourceDual.getSubtype() == targetDual.getSubtype();
-        }
-
-        private void CopyMirroredStandingOrders(StandingOrderWindState sourceState, StandingOrderWindState targetState)
-        {
-            var vesselData = GetCurrentVesselData();
-            if (vesselData == null)
-                return;
-
-            var source = GetStandingOrderCondition(vesselData, sourceState, create: false);
-            var target = GetStandingOrderCondition(vesselData, targetState, create: true);
-            target.sails.Clear();
-
-            if (source?.sails == null)
-            {
-                PruneStandingOrderCondition(vesselData, target);
-                return;
-            }
-
-            foreach (var sourceSail in source.sails)
-            {
-                if (sourceSail == null || string.IsNullOrEmpty(sourceSail.sailIdentifier))
-                    continue;
-
-                var sail = AllSails.FirstOrDefault(s => s.getDefaultIdentifier() == sourceSail.sailIdentifier);
-                var mirrored = StandingOrderTargets.FromSaveData(sourceSail).MirroredFor(sail);
-                var saved = new StandingOrderSailSaveData { sailIdentifier = sourceSail.sailIdentifier };
-                mirrored.ApplyTo(saved);
-                target.sails.Add(saved);
-            }
-
-            PruneStandingOrderCondition(vesselData, target);
-        }
-
-        private StandingOrderConditionSaveData GetStandingOrderCondition(VesselSaveData vesselData,
-                                                                         StandingOrderWindState state,
-                                                                         bool create)
-        {
-            if (vesselData == null || state == StandingOrderWindState.None)
-                return null;
-
-            if (vesselData.standingOrders == null)
-                vesselData.standingOrders = new List<StandingOrderConditionSaveData>();
-
-            var condition = vesselData.standingOrders.FirstOrDefault(c => c.windState == state);
-            if (condition == null && create)
-            {
-                condition = new StandingOrderConditionSaveData { windState = state };
-                vesselData.standingOrders.Add(condition);
-            }
-
-            if (condition != null && condition.sails == null)
-                condition.sails = new List<StandingOrderSailSaveData>();
-
-            return condition;
-        }
-
-        private static StandingOrderSailSaveData GetStandingOrderSail(StandingOrderConditionSaveData condition,
-                                                                      string sailIdentifier,
-                                                                      bool create)
-        {
-            if (condition == null || string.IsNullOrEmpty(sailIdentifier))
-                return null;
-
-            if (condition.sails == null)
-                condition.sails = new List<StandingOrderSailSaveData>();
-
-            var sail = condition.sails.FirstOrDefault(s => s.sailIdentifier == sailIdentifier);
-            if (sail == null && create)
-            {
-                sail = new StandingOrderSailSaveData { sailIdentifier = sailIdentifier };
-                condition.sails.Add(sail);
-            }
-
-            return sail;
-        }
-
-        private static void PruneStandingOrderCondition(VesselSaveData vesselData,
-                                                        StandingOrderConditionSaveData condition)
-        {
-            if (vesselData?.standingOrders == null || condition == null)
-                return;
-
-            if (condition.sails == null || condition.sails.Count == 0)
-                vesselData.standingOrders.Remove(condition);
+            string kind = sail is SimpleSail ? "simple"
+                : sail is DualSheetSail dual ? "dual:" + dual.getSubtype()
+                : null;
+            return new StandingOrderSail(sail.getDefaultIdentifier(), kind, sail is DualSheetSail);
         }
 
         private static bool TryGetCargoInstanceId(ShipItem item, out int instanceId)
@@ -1417,49 +1016,21 @@ namespace SailwindVirtualCrew
 
             foreach (var c in Crew)
                 c.CurrentTask = null;
-            ActivePilotTask   = null;
-            ActiveLookoutTask = null;
-            ActiveSkullingRequest = null;
-            _assignedNavigator = null;
-            isCrewActive = false;
+            _lastNavigator = null;
             simpleSails = new List<SimpleSail>();
             dualSheetSails = new List<DualSheetSail>();
             squareSails = new List<DualSheetSail>();
             allSails = new List<ICommonSailActions>();
-            winchInstructions = new Dictionary<GPButtonRopeWinch, float>();
-            SailStorageRequests = new List<SailStorageRequest>();
-            WorkRequests = new List<WorkRequest>();
-            TrimRequests = new List<TrimRequest>();
-            JibTrimRequests = new List<JibTrimRequest>();
-            SquareTrimRequests = new List<SquareTrimRequest>();
-            NavigateRequests = new List<NavigateRequest>();
-            BailRequests     = new List<BailRequest>();
-            SwabDecksRequests = new List<SwabDecksRequest>();
-            MooringRequests  = new List<MooringRequest>();
-            HaulSellRequests = new List<HaulSellRequest>();
-            // Loading requests may be holding an item; put it back where it came from before forgetting them.
-            if (HaulLoadRequests != null)
-                foreach (var load in HaulLoadRequests)
-                    load.Abort("crew tasks were reset");
-            HaulLoadRequests = new List<HaulLoadRequest>();
-            SleepRequests    = new List<SleepRequest>();
-            LanternRequests = new List<LanternRequest>();
-            LanternRefillRequests = new List<LanternRefillRequest>();
-            StewardWaterRequests = new List<StewardWaterRequest>();
-            StewardFoodRequests = new List<StewardFoodRequest>();
-            ActiveStewardPhilosophyRequest = null;
-            ActiveStewardTuckInRequest?.Cancel();
-            ActiveStewardTuckInRequest = null;
             _stewardTuckInSuppressedUntilGameHours = -1f;
             _nextStewardTuckInBedScanRealtime = 0f;
             crewWinchInstructions = new Dictionary<GPButtonRopeWinch, WinchTarget>();
             AnchorWinches = new List<GPButtonRopeWinch>();
             _lastGlobalTime = -1f;
-            _lastLookoutPassiveDecayGameHours = -1f;
-            _lastFirstOfficerLocalTime = -1f;
-            _lastFirstOfficerTrimGameHours = -1f;
+            LookoutMemory.ResetFade();
+            _firstOfficerSchedule.Reset();
+            _lastScrutinyDay = -1;
             ResetStandingOrdersRuntimeState();
-            _lastShiftLocalTime = -1f;
+            _watchClock.Reset();
             _pilotShiftHandoffTask = null;
             _nextStewardWaterSourceScanRealtime = 0f;
             _nextStewardFoodSourceScanRealtime = 0f;
@@ -1483,13 +1054,16 @@ namespace SailwindVirtualCrew
                 SailGroups.Insert(0, AllSailsGroup);
         }
 
-        public PilotTask   ActivePilotTask   { get; private set; }
-        public LookoutTask ActiveLookoutTask { get; private set; }
-        public SkullingRequest ActiveSkullingRequest { get; private set; }
-        private Crewman _assignedNavigator;
+        public PilotTask   ActivePilotTask   => Tasks?.OfType<PilotTask>().FirstOrDefault();
+        public LookoutTask ActiveLookoutTask => Tasks?.OfType<LookoutTask>().FirstOrDefault();
+        public SkullingTask ActiveSkullingTask => Tasks?.OfType<SkullingTask>().FirstOrDefault();
+        // The last navigator chosen, kept on a tie so the post doesn't flip between equals.
+        private Crewman _lastNavigator;
 
         public Crewman Pilot     => ActivePilotTask?.AssignedCrewman;
-        public Crewman Navigator => _assignedNavigator ?? Crew.FirstOrDefault(c => c.Role == ShipRole.Navigator);
+
+        /// <summary>Who navigates now: chosen by the roster's rules each time (CrewRoster.ChooseNavigator).</summary>
+        public Crewman Navigator => _lastNavigator = Roster.ChooseNavigator(GetCurrentLocalHour(), _lastNavigator);
         public Crewman Lookout   => ActiveLookoutTask?.AssignedCrewman;
         public Crewman Steward   => Crew.FirstOrDefault(c => c.Role == ShipRole.Steward);
         public Crewman FirstOfficer => Crew.FirstOrDefault(c => c.Role == ShipRole.ChiefOfficer);
@@ -1500,9 +1074,9 @@ namespace SailwindVirtualCrew
             Crew.Any(c => c.Role == ShipRole.ChiefOfficer)
             && Crew.Any(c => c.Role == ShipRole.Navigator)
             && Crew.Any(c => c.Role == ShipRole.Pilot);
-        public int FirstOfficerCount => Crew.Count(c => c.Role == ShipRole.ChiefOfficer);
-        public bool HasFirstOfficer => Crew.Any(c => c.Role == ShipRole.ChiefOfficer);
-        public IReadOnlyList<string> RecentNavigationResults => recentNavigationResults.AsReadOnly();
+        public int FirstOfficerCount => Roster.FirstOfficerCount;
+        public bool HasFirstOfficer => Roster.HasFirstOfficer;
+        public IReadOnlyList<string> RecentNavigationResults => NavigatorLog.RecentResults;
         public IReadOnlyList<NavigatorShipLogEntrySaveData> NavigatorShipLog
         {
             get
@@ -1513,50 +1087,45 @@ namespace SailwindVirtualCrew
         }
 
         // Returns the crew member of the given role with the highest stamina ratio.
-        public Crewman FreshestCrewman(ShipRole role) =>
-            Crew.Where(c => c.Role == role && IsCrewAssignable(c))
-                .OrderByDescending(c => (float)c.CurrentStamina / c.MaxStamina)
-                .FirstOrDefault();
+        // The roster's rules are a core service (step 6: CrewRoster).
+        public Crewman FreshestCrewman(ShipRole role) => Roster.Freshest(role);
 
-        private Crewman FreshestContinuousDutyCrewman(ShipRole role) =>
-            Crew.Where(c => c.Role == role && IsCrewAssignable(c) && IsCrewEligibleForContinuousDuty(c))
-                .OrderByDescending(c => (float)c.CurrentStamina / c.MaxStamina)
-                .FirstOrDefault();
+        private Crewman FreshestContinuousDutyCrewman(ShipRole role) => Roster.Freshest(role, IsCrewEligibleForContinuousDuty);
 
-        public bool IsCrewAvailable(Crewman crewman) =>
-            crewman != null
-            && Crew.Contains(crewman)
-            && !crewman.IsExhausted
-            && !(crewman.CurrentTask is SleepRequest);
+        public bool IsCrewAvailable(Crewman crewman) => Roster.IsAvailable(crewman);
 
-        public bool IsCrewAssignable(Crewman crewman) =>
-            IsCrewAvailable(crewman) && !crewman.IsOccupied;
+        public bool IsCrewAssignable(Crewman crewman) => Roster.IsAssignable(crewman);
 
         // ── Panic / All Hands on Deck ───────────────────────────────────────
-        private const float PanicDurationSeconds = 300f;
-        private float _panicEndRealtime = -1f;
+        /// <summary>The panic timer (step 6: a core service); what a panic does to the crew stays here.</summary>
+        public PanicClock Panic { get; } = new PanicClock(() => Time.realtimeSinceStartup);
 
-        public bool IsPanicActive => _panicEndRealtime >= 0f;
+        public bool IsPanicActive => Panic.IsActive;
 
-        public float PanicRemainingSeconds =>
-            IsPanicActive ? Mathf.Max(0f, _panicEndRealtime - Time.realtimeSinceStartup) : 0f;
+        public float PanicRemainingSeconds => Panic.RemainingSeconds;
 
         // Panic's stat, energy and speed boosts don't reach crew in an adrenaline crash.
         public bool IsPanicBoosted(Crewman crewman) =>
             IsPanicActive && crewman != null && !crewman.AdrenalineCrash;
 
-        // Deckhand work orders normally go to deckhands only; during a panic every crewman is a candidate.
+        // Deckhand work orders normally go to deckhands only; during a panic every crewman is a candidate for the
+        // emergency work: sails and trim, the anchor, bailing and pumping, lanterns, stowing and restoring sails,
+        // mooring and heaving in, sculling, and the man-overboard rescue line.
         internal bool IsDeckhandCapable(Crewman crewman) =>
             crewman != null && (crewman.Role == ShipRole.Deckhand || IsPanicActive);
+
+        // Deckhand work a panic doesn't hand to the rest of the crew (loading and selling cargo, swabbing).
+        internal static bool IsDeckhand(Crewman crewman) =>
+            crewman != null && crewman.Role == ShipRole.Deckhand;
 
         public void ActivatePanic()
         {
             if (IsPanicActive)
                 return;
 
-            _panicEndRealtime = Time.realtimeSinceStartup + PanicDurationSeconds;
-            foreach (var sleep in SleepRequests.ToList())
-                CancelSleepRequest(sleep);
+            Panic.Activate();
+            foreach (var sleep in SleepTasks.ToList())
+                CancelSleepRequest(sleep, "all hands on deck");
             foreach (var crewman in Crew)
             {
                 crewman.SetShiftSleepPending(false);
@@ -1564,12 +1133,13 @@ namespace SailwindVirtualCrew
                     crewman.SetStaminaToMax();
             }
 
-            NotificationUi.instance?.ShowNotification("All hands on deck!");
+            // The first officer (or whoever can) calls it (react.panic); the banner only if nobody is heard to.
+            CrewAnnounce.UnlessSpoken("react.panic", "All hands on deck!");
             CrewNavigationCoordinator.Instance.ForceRingLookoutBell();
         }
 
         // A night at an inn leaves the whole crew fully rested, clearing any adrenaline crash. Crew still
-        // asleep finish their SleepRequest on the next tick.
+        // asleep finish their SleepTask on the next tick.
         public void RestAllCrewAtInn()
         {
             foreach (var crewman in Crew)
@@ -1578,62 +1148,58 @@ namespace SailwindVirtualCrew
 
         private void TickPanic()
         {
-            if (!IsPanicActive || Time.realtimeSinceStartup < _panicEndRealtime)
+            if (!Panic.Expire())
                 return;
 
-            _panicEndRealtime = -1f;
             foreach (var crewman in Crew)
             {
                 crewman.SetStaminaToZero();
                 crewman.AdrenalineCrash = true;
             }
 
-            NotificationUi.instance?.ShowNotification("The crew's adrenaline wears off.");
+            // Each crewman says so as they crash (status.crash); the banner only if nobody is heard to.
+            CrewAnnounce.UnlessSpoken("status.crash", "The crew's adrenaline wears off.", 4f);
         }
 
-        public void RestorePanic(float remainingSeconds)
-        {
-            _panicEndRealtime = remainingSeconds > 0f ? Time.realtimeSinceStartup + remainingSeconds : -1f;
-        }
+        public void RestorePanic(float remainingSeconds) => Panic.Restore(remainingSeconds);
 
         private Crewman BestAvailableQuartermaster() =>
             Crew.Where(c => c.Role == ShipRole.Quartermaster && IsCrewAvailable(c))
                 .OrderByDescending(c => c.Charisma)
                 .FirstOrDefault();
 
-        public int GetFirstOfficerStatModifier(Crewman target)
-        {
-            if (target == null || target.Role == ShipRole.ChiefOfficer || !Crew.Contains(target))
-                return 0;
+        public int GetFirstOfficerStatModifier(Crewman target) => Roster.FirstOfficerStatModifier(target);
 
-            var firstOfficers = Crew
-                .Where(c => c.Role == ShipRole.ChiefOfficer && IsCrewAvailable(c))
-                .ToList();
-            if (firstOfficers.Count == 0)
-                return 0;
-
-            return firstOfficers.Min(c => c.BaseCharisma - 3);
-        }
-
+        /// <summary>
+        /// Posts <paramref name="crewman"/> at the helm. If another pilot is already on duty this is a handover, as at
+        /// a watch change: the new pilot keeps the standing order and the autopilot stays engaged or disengaged.
+        /// </summary>
         public void StartPilot(Crewman crewman)
         {
-            StartPilot(crewman, false);
+            StartPilot(crewman, shiftHandoff: true);
         }
 
         private void StartPilot(Crewman crewman, bool shiftHandoff)
         {
-            if (crewman == null || crewman.Role != ShipRole.Pilot || !IsCrewAssignable(crewman)) return;
+            if (crewman == null || crewman.Role != ShipRole.Pilot || !IsCrewAssignable(crewman) || Tasks == null) return;
             var previousTask = ActivePilotTask;
             StopPilot();
-            ActivePilotTask = new PilotTask(crewman);
+            var task = Tasks.Submit(new PilotTask(crewman));
+            if (!Tasks.AssignNow(task, crewman))
+            {
+                Tasks.Cancel(task, crewman.Name + " is busy");
+                return;
+            }
             if (shiftHandoff && previousTask != null)
-                _pilotShiftHandoffTask = ActivePilotTask;
+                _pilotShiftHandoffTask = task;
         }
 
         public void StopPilot()
         {
-            ActivePilotTask?.Cancel();
-            ActivePilotTask = null;
+            var task = ActivePilotTask;
+            if (task == null)
+                return;
+            Tasks.Cancel(task, "stood down"); // PostChanged comes from the task
         }
 
         public bool StartSkulling(SkullingCommand command)
@@ -1648,39 +1214,52 @@ namespace SailwindVirtualCrew
             if (command == SkullingCommand.Stop)
             {
                 StopOrDismissSkulling();
-                reason = ActiveSkullingRequest == null ? "Skulling dismissed." : "Skulling waiting.";
+                reason = ActiveSkullingTask == null ? "Skulling dismissed." : "Skulling waiting.";
                 return true;
             }
 
-            if (ActiveSkullingRequest != null)
+            var active = ActiveSkullingTask;
+            if (active != null)
             {
-                ActiveSkullingRequest.ChangeCommand(command);
-                reason = "Skulling " + SkullingRequest.GetCommandLabel(command) + ".";
+                active.ChangeCommand(command);
+                reason = "Skulling " + SkullingTask.GetCommandLabel(command) + ".";
                 return true;
             }
 
-            if (!SkullingRequest.TryCreate(command, Crew, out var request, out reason))
+            if (Tasks == null)
+            {
+                reason = "No task board.";
+                return false;
+            }
+
+            if (!SkullingTask.TryCreate(command, Crew, out var task, out reason))
                 return false;
 
-            ActiveSkullingRequest = request;
+            Tasks.Submit(task);
+            if (!Tasks.AssignNow(task, task.Crew.Cast<ICrewMember>()))
+            {
+                Tasks.Cancel(task, "the rowers are busy");
+                reason = "No awake idle deckhands available.";
+                return false;
+            }
             return true;
         }
 
         public void StopOrDismissSkulling()
         {
-            if (ActiveSkullingRequest == null)
+            var active = ActiveSkullingTask;
+            if (active == null)
                 return;
 
-            if (ActiveSkullingRequest.IsWaiting)
+            if (active.IsWaiting)
                 CancelSkullingRequest();
             else
-                ActiveSkullingRequest.Wait();
+                active.Wait();
         }
 
         public void CancelSkullingRequest()
         {
-            ActiveSkullingRequest?.Cancel();
-            ActiveSkullingRequest = null;
+            CancelBoardTasks<SkullingTask>("dismissed");
         }
 
         public void StartLookout(Crewman crewman)
@@ -1690,16 +1269,20 @@ namespace SailwindVirtualCrew
 
         private void StartLookout(Crewman crewman, bool suppressFirstLandBell)
         {
-            if (crewman == null || crewman.Role != ShipRole.Lookout || !IsCrewAssignable(crewman)) return;
+            if (crewman == null || crewman.Role != ShipRole.Lookout || !IsCrewAssignable(crewman) || Tasks == null) return;
             StopLookout();
             ScanLookoutSpyglass();
-            ActiveLookoutTask = new LookoutTask(crewman, suppressFirstLandBell);
+            var task = Tasks.Submit(new LookoutTask(crewman, suppressFirstLandBell));
+            if (!Tasks.AssignNow(task, crewman))
+                Tasks.Cancel(task, crewman.Name + " is busy");
         }
 
         public void StopLookout()
         {
-            ActiveLookoutTask?.Cancel();
-            ActiveLookoutTask = null;
+            var task = ActiveLookoutTask;
+            if (task == null)
+                return;
+            Tasks.Cancel(task, "stood down"); // PostChanged comes from the task
         }
 
         public void ScanLookoutSpyglass()
@@ -1724,22 +1307,16 @@ namespace SailwindVirtualCrew
             return LookoutSpyglassScanned ? Mathf.Max(1f, LookoutSpyglassZoom) : 1f;
         }
 
-        public void AssignNavigator(Crewman crewman)
-        {
-            if (crewman == null || crewman.Role != ShipRole.Navigator) return;
-            _assignedNavigator = crewman;
-        }
-
         /// <summary>
         ///  Deprecated for now, since we have developer commands to add randomized crew
         /// </summary>
         private void InitializeDefaultCrew()
         {
-            Crew.Add(new Crewman("Silas",    ShipRole.Pilot,     rng));
-            Crew.Add(new Crewman("Edmund",   ShipRole.Navigator, rng));
-            Crew.Add(new Crewman("Barnabas", ShipRole.Deckhand,  rng));
-            Crew.Add(new Crewman("Gideon",   ShipRole.Deckhand,  rng));
-            Crew.Add(new Crewman("Margit",   ShipRole.Deckhand,  rng));
+            Roster.Add(new Crewman("Silas",    ShipRole.Pilot,     rng));
+            Roster.Add(new Crewman("Edmund",   ShipRole.Navigator, rng));
+            Roster.Add(new Crewman("Barnabas", ShipRole.Deckhand,  rng));
+            Roster.Add(new Crewman("Gideon",   ShipRole.Deckhand,  rng));
+            Roster.Add(new Crewman("Margit",   ShipRole.Deckhand,  rng));
         }
 
         private static VirtualCrewManager instance = null;
@@ -1755,23 +1332,12 @@ namespace SailwindVirtualCrew
 
         public void SetCurrentPort(Port port, PortDude portDude = null)
         {
-            if (port == null)
+            if (port == null || GamePorts.IsTestPort(port))
                 return;
 
             CurrentPort = port;
             CurrentPortDude = portDude != null ? portDude : port.GetDude();
-            string key = port.GetPortName();
-            portIsHub[key] = port.hubPort;
-            if (!PortCrewPools.ContainsKey(key))
-            {
-                int count = port.hubPort ? 5 : 1;
-                var pool = new List<Crewman>();
-                for (int i = 0; i < count; i++)
-                    pool.Add(GenerateRandomCrewman(port.hubPort));
-                PortCrewPools[key] = pool;
-            }
-            EnsureLegendaryCrewAtPort(key);
-            AvailableAtPort = PortCrewPools[key];
+            AvailableAtPort = PortPools.PoolAt(port.GetPortName(), port.hubPort);
         }
 
         public void TryQuartermasterRefillWaterAtPort(Port port)
@@ -1787,7 +1353,7 @@ namespace SailwindVirtualCrew
             if (quartermaster == null)
                 return;
 
-            int refillLimit = Math.Max(0, quartermaster.Charisma);
+            int refillLimit = MaintenanceRules.WaterBarrelsPerRefill(quartermaster.Charisma);
             if (refillLimit <= 0)
                 return;
 
@@ -1795,23 +1361,98 @@ namespace SailwindVirtualCrew
             if (refilled <= 0)
                 return;
 
-            quartermasterWaterRefillNextAllowedDay[portName] =
-                GameState.day + QuartermasterWaterRefillCooldownDays;
+            QuartermasterWaterRefills.Start(portName, MaintenanceRules.WaterRefillCooldownDays);
 
-            NotificationUi.instance?.ShowNotification(
+            CrewAnnounce.Say(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
                 $"{quartermaster.Name} refilled {refilled} water barrel{(refilled == 1 ? "" : "s")}.");
         }
 
-        private bool CanQuartermasterRefillWaterAtPort(string portName)
+        private bool CanQuartermasterRefillWaterAtPort(string portName) => QuartermasterWaterRefills.IsReady(portName);
+
+        // How far past an oasis island's terrain an anchor may bite and still count as anchored at it.
+        private const float OasisAnchorMarginMeters = 250f;
+
+        /// <summary>
+        /// The active vessel's anchor just set: off a Terra Incognita oasis, an available quartermaster fills every
+        /// water barrel aboard from the spring. No cooldown and no limit, unlike a port's water seller.
+        /// </summary>
+        public void TryQuartermasterRefillWaterAtOasis(Anchor anchor)
         {
-            if (string.IsNullOrEmpty(portName))
+            if (anchor == null || GameState.currentlyLoading || GameState.justStarted || !GameState.playing)
+                return;
+
+            var context = CrewBoatContextResolver.Resolve();
+            if (context == null)
+                return;
+            var ropes = context.TopBoat.GetComponent<BoatMooringRopes>()
+                ?? context.WorldBoat.GetComponentInParent<BoatMooringRopes>();
+            if (ropes == null || ropes.anchor != anchor)
+                return;
+
+            var oasis = OasisNear(anchor.transform.position);
+            if (oasis == null)
+                return;
+
+            var quartermaster = BestAvailableQuartermaster();
+            if (quartermaster == null)
+                return;
+
+            int refilled = RefillWaterBarrels(int.MaxValue);
+            CrewDebugLog.Info("Water", "Anchored off " + oasis.gameObject.name + ": " + quartermaster.Name
+                + " refilled " + refilled + " water barrel(s).");
+            if (refilled <= 0)
+                return;
+
+            CrewAnnounce.Say(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
+                $"{quartermaster.Name} refilled {refilled} water barrel{(refilled == 1 ? "" : "s")} at the oasis.");
+        }
+
+        /// <summary>The Terra Incognita oasis island whose terrain (plus a margin) lies under a point, or null.</summary>
+        private static IslandHorizon OasisNear(Vector3 world)
+        {
+            var tracker = IslandDistanceTracker.instance;
+            var islands = tracker != null && tracker.islands != null
+                ? tracker.islands.Where(i => i != null)
+                : GameObject.FindObjectsOfType<IslandHorizon>();
+            foreach (var island in islands)
+            {
+                if (!IsOasis(island.gameObject.name))
+                    continue;
+                Bounds bounds;
+                if (!TryIslandFootprint(island, out bounds))
+                    continue;
+                if (world.x >= bounds.min.x - OasisAnchorMarginMeters && world.x <= bounds.max.x + OasisAnchorMarginMeters
+                    && world.z >= bounds.min.z - OasisAnchorMarginMeters && world.z <= bounds.max.z + OasisAnchorMarginMeters)
+                    return island;
+            }
+            return null;
+        }
+
+        // "terra incognita OasisCrater (route) #27": Terra Incognita's oasis islands (fresh water at the crater).
+        internal static bool IsOasis(string gameObjectName)
+        {
+            string type = IslandNames.TerraIncognitaType(gameObjectName);
+            return type != null && type.StartsWith("Oasis", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Horizontal extent from the island's terrain collider, else all its colliders. Far islands are sunk, so only
+        // x and z are used.
+        private static bool TryIslandFootprint(IslandHorizon island, out Bounds bounds)
+        {
+            bounds = default(Bounds);
+            var cols = island.GetComponentsInChildren<Collider>(true);
+            var terrain = cols.FirstOrDefault(c => c.CompareTag("Terrain"));
+            if (terrain != null)
+            {
+                bounds = terrain.bounds;
+                return true;
+            }
+            if (cols.Length == 0)
                 return false;
-
-            if (quartermasterWaterRefillNextAllowedDay == null)
-                quartermasterWaterRefillNextAllowedDay = new Dictionary<string, int>();
-
-            return !quartermasterWaterRefillNextAllowedDay.TryGetValue(portName, out int nextAllowedDay)
-                || GameState.day >= nextAllowedDay;
+            bounds = cols[0].bounds;
+            foreach (var c in cols)
+                bounds.Encapsulate(c.bounds);
+            return true;
         }
 
         private int RefillWaterBarrels(int limit)
@@ -1858,7 +1499,7 @@ namespace SailwindVirtualCrew
             return IsItemOnActiveVessel(bottle);
         }
 
-        private static bool IsItemOnActiveVessel(ShipItem item)
+        internal static bool IsItemOnActiveVessel(ShipItem item)
         {
             ActiveVesselItemContext context;
             return TryGetActiveVesselItemContext(out context)
@@ -1979,36 +1620,13 @@ namespace SailwindVirtualCrew
 
 
 
-        // Weights × 2 so 2.5 % entries become integers; total = 200.
-        private static readonly int[] SimpleWeights = { 145, 10, 10, 5, 5, 5, 5, 10, 5 };
-        private static readonly int[] HubWeights    = { 100, 20, 20, 10, 10, 10, 10, 10, 10 };
-        private static readonly ShipRole[] WeightedRoles =
-        {
-            ShipRole.Deckhand, ShipRole.Navigator, ShipRole.Pilot,
-            ShipRole.ChiefOfficer, ShipRole.Chef, ShipRole.Quartermaster, ShipRole.Supercargo,
-            ShipRole.Lookout, ShipRole.Steward
-        };
+        // A recruit's role is drawn from the role registry by its hire weights (step 7).
+        // A recruit's role is drawn from the role registry by its hire weights (step 7). Only built-in roles have
+        // their own logic and hiring today; a mod role will bring its own crewman.
+        private Crewman GenerateRandomCrewman(bool hub) =>
+            Roster.NewRecruit(next => BuiltInRoles.ToShipRole(BuiltInRoles.Current.PickForHire(hub, next).Id));
 
-        private Crewman GenerateRandomCrewman(bool hub)
-        {
-            string name = CrewNamePool[rng.Next(CrewNamePool.Length)];
-            int[] weights = hub ? HubWeights : SimpleWeights;
-            int roll = rng.Next(200);
-            int cumulative = 0;
-            ShipRole role = WeightedRoles[0];
-            for (int i = 0; i < WeightedRoles.Length; i++)
-            {
-                cumulative += weights[i];
-                if (roll < cumulative) { role = WeightedRoles[i]; break; }
-            }
-            return new Crewman(name, role, rng);
-        }
-
-        public Crewman CreateRandomCrewman(ShipRole role)
-        {
-            string name = CrewNamePool[rng.Next(CrewNamePool.Length)];
-            return new Crewman(name, role, rng);
-        }
+        public Crewman CreateRandomCrewman(ShipRole role) => Roster.NewRecruit(role);
 
         public IReadOnlyList<LegendaryCrewDefinition> LegendaryCrewDefinitions => LegendaryCrewCatalog.All;
 
@@ -2019,7 +1637,7 @@ namespace SailwindVirtualCrew
 
         public bool IsLegendaryCrewOnShip(string id)
         {
-            return Crew.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+            return Roster.All.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
         }
 
         public bool CanAddLegendaryCrewToRoster(LegendaryCrewDefinition definition, out string reason)
@@ -2037,11 +1655,8 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (definition.Role == ShipRole.ChiefOfficer && FirstOfficerCount >= MaxFirstOfficers)
-            {
-                reason = "No more than two First Officers may be aboard.";
+            if (!Roster.CanJoin(definition.Role, out reason))
                 return false;
-            }
 
             return true;
         }
@@ -2058,80 +1673,11 @@ namespace SailwindVirtualCrew
             if (!CanAddLegendaryCrewToRoster(definition, out reason))
                 return false;
 
-            RemoveLegendaryCrewFromPortPools(definition.Id);
-            Crew.Add(LegendaryCrewCatalog.Create(definition));
+            PortPools.Remove(definition.Id);
+            Roster.Add(LegendaryCrewCatalog.Create(definition));
             if (CurrentPort != null && PortCrewPools.TryGetValue(CurrentPort.GetPortName(), out var current))
                 AvailableAtPort = current;
             return true;
-        }
-
-        private void EnsureLegendaryCrewAtPort(string portName)
-        {
-            if (string.IsNullOrEmpty(portName))
-                return;
-
-            if (!PortCrewPools.ContainsKey(portName))
-                PortCrewPools[portName] = new List<Crewman>();
-
-            foreach (var definition in LegendaryCrewCatalog.ForPort(portName))
-            {
-                RemoveLegendaryCrewFromNonHomePortPools(definition);
-                if (IsLegendaryCrewOnShip(definition.Id) || IsLegendaryCrewWaitingAtHome(definition))
-                    continue;
-
-                PortCrewPools[portName].Add(LegendaryCrewCatalog.Create(definition));
-            }
-        }
-
-        private bool IsLegendaryCrewWaitingAtHome(LegendaryCrewDefinition definition)
-        {
-            if (definition == null)
-                return false;
-
-            foreach (var kv in PortCrewPools)
-            {
-                if (!LegendaryCrewCatalog.IsPortMatch(definition.HomePort, kv.Key))
-                    continue;
-
-                return kv.Value.Any(c => string.Equals(c.Id, definition.Id, StringComparison.OrdinalIgnoreCase));
-            }
-
-            return false;
-        }
-
-        private void RemoveLegendaryCrewFromNonHomePortPools(LegendaryCrewDefinition definition)
-        {
-            if (definition == null)
-                return;
-
-            foreach (var kv in PortCrewPools)
-            {
-                if (LegendaryCrewCatalog.IsPortMatch(definition.HomePort, kv.Key))
-                    continue;
-
-                kv.Value.RemoveAll(c => string.Equals(c.Id, definition.Id, StringComparison.OrdinalIgnoreCase));
-            }
-        }
-
-        private void RemoveLegendaryCrewFromPortPools(string id)
-        {
-            foreach (var pool in PortCrewPools.Values)
-                pool.RemoveAll(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private void AddCrewToPortPool(string portName, Crewman crewman)
-        {
-            if (string.IsNullOrEmpty(portName) || crewman == null)
-                return;
-
-            if (!PortCrewPools.ContainsKey(portName))
-                PortCrewPools[portName] = new List<Crewman>();
-
-            if (!PortCrewPools[portName].Any(c => c.Id == crewman.Id))
-                PortCrewPools[portName].Add(crewman);
-
-            if (CurrentPort != null && LegendaryCrewCatalog.IsPortMatch(CurrentPort.GetPortName(), portName))
-                AvailableAtPort = PortCrewPools[portName];
         }
 
         public bool CanHireCrew(Crewman c, out string reason)
@@ -2146,11 +1692,8 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (c.Role == ShipRole.ChiefOfficer && FirstOfficerCount >= MaxFirstOfficers)
-            {
-                reason = "No more than two First Officers may be aboard.";
+            if (!Roster.CanJoin(c.Role, out reason))
                 return false;
-            }
 
             return true;
         }
@@ -2159,195 +1702,387 @@ namespace SailwindVirtualCrew
         {
             if (!CanHireCrew(c, out _)) return;
             AvailableAtPort.Remove(c);
-            Crew.Add(c);
+            Roster.Add(c);
+            BringAboard(c);
+            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
         }
 
         public void FireCrew(Crewman c)
         {
+            // Every task they are on (work, sleep, a post) is abandoned, each with its own cleanup.
+            Tasks?.ReleaseMember(c, "crewman fired");
             bool wasFirstOfficer = c != null && c.Role == ShipRole.ChiefOfficer;
-            var navReq = NavigateRequests.FirstOrDefault(r => r.Navigator == c);
-            if (navReq != null) CancelNavigateRequest(navReq);
-            if (ActivePilotTask?.AssignedCrewman == c)   StopPilot();
-            if (ActiveLookoutTask?.AssignedCrewman == c) StopLookout();
-            if (ActiveSkullingRequest != null && ActiveSkullingRequest.HasCrew(c)) CancelSkullingRequest();
-            if (ActiveStewardPhilosophyRequest?.AssignedCrewman == c) CancelStewardPhilosophy();
-            if (ActiveStewardTuckInRequest?.AssignedCrewman == c) CancelStewardTuckIn(suppress: false);
-            if (_assignedNavigator == c) _assignedNavigator = null;
-            var sleepReq = SleepRequests.FirstOrDefault(r => r.AssignedCrewman == c);
-            if (sleepReq != null) CancelSleepRequest(sleepReq);
-            foreach (var request in LanternRequests.Where(r => r.AssignedCrewman == c).ToList())
-                CancelLanternRequest(request);
-            foreach (var request in LanternRefillRequests.Where(r => r.AssignedCrewman == c).ToList())
-                CancelLanternRefillRequest(request);
-            var swabReq = SwabDecksRequests.FirstOrDefault(r => r.AssignedCrewman == c);
-            if (swabReq != null) CancelSwabDecksRequest(swabReq);
-            foreach (var request in StewardFoodRequests.Where(r => r.AssignedCrewman == c).ToList())
-                CancelStewardFoodRequest(request);
-            foreach (var request in StewardWaterRequests.Where(r => r.AssignedCrewman == c).ToList())
-                CancelStewardWaterRequest(request);
+            if (_lastNavigator == c) _lastNavigator = null;
             c.CurrentTask = null;
-            Crew.Remove(c);
-            if (IsLegendaryCrew(c) && LegendaryCrewCatalog.TryGet(c.Id, out var legendary))
+            // Fired at a port (beside its trader, or moored or ashore near one), they wait there for hire again
+            // and walk from where they stood aboard to a spot by the trader (PortRecruits).
+            Vector3 firedPosition = Vector3.zero;
+            Quaternion firedRotation = Quaternion.identity;
+            bool hadPose = CrewNavigationCoordinator.Instance != null
+                && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(c, out firedPosition, out firedRotation);
+            RemoveFromRoster(c);
+            string firedAt = CurrentPort != null ? CurrentPort.GetPortName() : PortRecruits.NearbyPortName();
+            string waitsAt = PortPools.Return(c, firedAt);
+            if (waitsAt != null && CurrentPort != null && LegendaryCrewCatalog.IsPortMatch(CurrentPort.GetPortName(), waitsAt))
+                AvailableAtPort = PortCrewPools[waitsAt];
+            if (waitsAt != null)
             {
-                AddCrewToPortPool(legendary.HomePort, c);
-            }
-            else if (CurrentPort != null)
-            {
-                string key = CurrentPort.GetPortName();
-                AddCrewToPortPool(key, c);
+                PortRecruits.OnFired(c, waitsAt, hadPose, firedPosition, firedRotation);
+                CrewReactions.Farewell(c);
             }
 
             if (wasFirstOfficer && !HasFirstOfficer)
                 ResetAllCrewShiftsToAdHoc();
+            CrewRuntime.Publish(new Core.CrewFired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
+        }
+
+        /// <summary>
+        /// In-world hiring: a crewman waiting by the trader of <paramref name="portName"/> can be hired in person
+        /// when they are still waiting there and the roster has room for their role.
+        /// </summary>
+        public bool CanHireRecruitInPerson(Crewman c, string portName, out string reason)
+        {
+            reason = null;
+            if (c == null)
+            {
+                reason = "No crew selected.";
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(portName) || !PortCrewPools.TryGetValue(portName, out var pool) || !pool.Contains(c))
+            {
+                reason = c.Name + " is not waiting for hire here.";
+                return false;
+            }
+
+            return Roster.CanJoin(c.Role, out reason);
+        }
+
+        public void HireRecruitInPerson(Crewman c, string portName)
+        {
+            if (!CanHireRecruitInPerson(c, portName, out _)) return;
+            // When this is the current port, AvailableAtPort is this same list.
+            PortCrewPools[portName].Remove(c);
+            Roster.Add(c);
+            BringAboard(c);
+            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
+        }
+
+        // Rest spots a new hire picks keep at least this far from everyone else's.
+        private const float NewHireRestSpacing = 1.2f;
+
+        /// <summary>
+        /// A new hire picks somewhere on deck to rest (the player can move it later), then walks from where they
+        /// stood by the trader to the boat and comes aboard (<see cref="BoardTask"/>). With no body ashore, or no way
+        /// between the boat and the shore, they simply appear at their rest spot.
+        /// </summary>
+        private void BringAboard(Crewman c)
+        {
+            // Hired while the active vessel leaves them off (Ship Management): they join the roster but not this deck.
+            if (!Roster.IsAboard(c))
+                return;
+            EnsureRestSpotAboard(c);
+
+            if (Tasks == null || !PortRecruits.TakeHiredBody(c, out var startWorld, out var startRotation))
+                return;
+            var task = Tasks.Submit(new BoardTask(c, startWorld, startRotation), Core.CommandSource.System("hiring"));
+            if (!Tasks.AssignNow(task, c))
+                Tasks.Cancel(task, c.Name + " is busy");
+        }
+
+        /// <summary>
+        /// Gives a crewman aboard a rest spot on the active vessel when they have none there (a new hire, or crew on a
+        /// vessel they have not served on), so they have a body and somewhere to stand. Needs the deck mapped.
+        /// </summary>
+        private void EnsureRestSpotAboard(Crewman c)
+        {
+            var navigation = CrewNavigationCoordinator.Instance;
+            if (c == null || navigation == null || TryGetCrewRestLocation(c, out _, out _))
+                return;
+            if (navigation.TryPickRandomRestSpot(c, rng, NewHireRestSpacing, out var restLocal, out var restRotation))
+            {
+                SetCrewRestLocation(c, restLocal, restRotation);
+                CrewDebugLog.Debug("Recruits", c.Name + " will rest at " + restLocal + " aboard");
+            }
+            else
+                CrewDebugLog.Warn("Recruits", "No rest spot aboard for " + c.Name);
+        }
+
+        // ── Ship Management: who serves on which vessel ─────────────────────
+
+        // Set when the active vessel changes, so crew new to it get rest spots once the scan has mapped its deck.
+        private bool _fillRestSpotsAfterScan;
+        // Set when the active vessel changes; ApplyPendingCrewActivation acts on it.
+        private bool _crewActivationPending;
+
+        private void ApplyPendingCrewActivation()
+        {
+            if (!_crewActivationPending)
+                return;
+            _crewActivationPending = false;
+            ApplyCrewActivation("vessel changed");
+        }
+
+        /// <summary>Joins the roster directly (developer tools and the harness; hiring goes through HireCrew).</summary>
+        public void AddToRoster(Crewman c) => Roster.Add(c);
+
+        /// <summary>Leaves the roster: tasks released, and no vessel keeps a note of them.</summary>
+        public void RemoveFromRoster(Crewman c)
+        {
+            if (c == null)
+                return;
+            StandDown(c, "left the crew");
+            Roster.Remove(c);
+            Vessels.ForgetCrew(c.Id);
+        }
+
+        /// <summary>Whether the crewman serves on the vessel when it is active (Ship Management; on unless left off).</summary>
+        public bool IsCrewActiveOnVessel(Crewman c, string vesselKey) => c != null && Vessels.IsCrewActive(vesselKey, c.Id);
+
+        /// <summary>
+        /// Puts a crewman on, or leaves them off, a vessel. On the active vessel it takes effect at once: one left off
+        /// drops what they were doing and vanishes; one put on appears at their rest spot.
+        /// </summary>
+        public void SetCrewActiveOnVessel(Crewman c, string vesselKey, bool active)
+        {
+            if (c == null || string.IsNullOrEmpty(vesselKey) || !Vessels.SetCrewActive(vesselKey, c.Id, active))
+                return;
+            CrewDebugLog.Debug("ShipManagement", c.Name + (active ? " serves on " : " is left off ") + Vessels.DisplayName(vesselKey));
+            if (vesselKey != CurrentVesselKey)
+                return;
+            ApplyCrewActivation(active ? null : "left off the vessel");
+            if (active && Roster.IsAboard(c))
+            {
+                EnsureRestSpotAboard(c);
+                CrewNavigationCoordinator.Instance?.OnRestLocationChanged(c);
+            }
+        }
+
+        /// <summary>
+        /// Rebuilds who is aboard from the active vessel's record. Crew leaving drop every task and post; nothing else
+        /// about them changes while they are off (they are frozen until a vessel they serve on is active).
+        /// </summary>
+        private void ApplyCrewActivation(string reason)
+        {
+            string key = CurrentVesselKey;
+            var left = Roster.SetAboardFilter(c => Vessels.IsCrewActive(key, c.Id));
+            foreach (var c in left)
+                StandDown(c, reason ?? "left off the vessel");
+        }
+
+        // A crewman leaves the active vessel (or the crew): every task they are on (work, sleep, a post) is
+        // abandoned with its own cleanup, as when fired.
+        private void StandDown(Crewman c, string reason)
+        {
+            Tasks?.ReleaseMember(c, reason);
+            if (_lastNavigator == c) _lastNavigator = null;
+            c.CurrentTask = null;
         }
 
         public void RestoreShipCrew(List<CrewmanSaveData> saved)
         {
             _lastGlobalTime = -1f;
-            _lastShiftLocalTime = -1f;
-            Crew.Clear();
+            _watchClock.Reset();
+            Roster.Clear();
             if (saved == null || saved.Count == 0) { return; }
             foreach (var d in saved)
-                Crew.Add(FromSaveData(d));
+                Roster.Add(FromSaveData(d));
+            Vessels.PruneInactiveCrew(new HashSet<string>(Roster.All.Select(c => c.Id)));
+            ApplyCrewActivation("save loaded");
             EnsureFirstOfficerShiftAuthority();
         }
 
-        public void RestorePortPools(Dictionary<string, List<CrewmanSaveData>> saved)
-        {
-            PortCrewPools.Clear();
-            if (saved == null) return;
-            foreach (var kv in saved)
-            {
-                PortCrewPools[kv.Key] = kv.Value.Select(FromSaveData).ToList();
-                EnsureLegendaryCrewAtPort(kv.Key);
-            }
-        }
+        public void RestorePortPools(Dictionary<string, List<CrewmanSaveData>> saved) =>
+            // A pool saved at the game's test port (before it was skipped) is dropped: nobody waits there.
+            PortPools.Restore(saved?.Where(kv => !GamePorts.IsTestPortName(kv.Key))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value?.Select(FromSaveData).ToList()),
+                PortPools.LastRefreshDay);
 
-        public void RestorePortCrewRefreshDay(int day)
-        {
-            LastPortCrewRefreshDay = day;
-        }
+        public void RestorePortCrewRefreshDay(int day) => PortPools.RestoreLastRefreshDay(day);
 
-        public void SetCrewShift(Crewman crewman, CrewShift shift)
-        {
-            if (crewman == null)
-                return;
+        public void SetCrewShift(Crewman crewman, CrewShift shift) => Roster.SetShift(crewman, shift);
 
-            if (shift != CrewShift.AdHoc && !HasFirstOfficer)
-                return;
+        public bool CanSetCrewShift(CrewShift shift) => Roster.CanSetShift(shift);
 
-            crewman.SetShift(shift);
-            if (shift == CrewShift.AdHoc)
-                crewman.SetShiftSleepPending(false);
-        }
+        // Auto-trim is a tune-up (Plugin.AutoTrimWatchSeconds of real, normal-speed play from being switched on), not a
+        // sail-handling autopilot. Seconds left; -1 starts the window on the next tick (switched on, or loaded on).
+        private float _autoTrimSecondsLeft = -1f;
+        private float _autoTrimLastRealTime;
 
-        public bool CanSetCrewShift(CrewShift shift)
-        {
-            return shift == CrewShift.AdHoc || HasFirstOfficer;
-        }
+        /// <summary>Real seconds left of the First Officer's trim tune-up; null when auto-trim is off or has no limit.</summary>
+        public float? FirstOfficerAutoTrimSecondsLeft =>
+            FirstOfficerAutoTrimEnabled && AutoTrimWatchSeconds > 0f
+                ? (_autoTrimSecondsLeft < 0f ? AutoTrimWatchSeconds : Mathf.Max(0f, _autoTrimSecondsLeft))
+                : (float?)null;
+
+        private static float AutoTrimWatchSeconds =>
+            AutoTrimLimitsOff ? 0f : Plugin.AutoTrimWatchSeconds != null ? Plugin.AutoTrimWatchSeconds.Value : 150f;
+
+        /// <summary>
+        /// Validation only (SailPlanDiagnostics): auto-trim runs with no time window and no per-invocation reach, so a
+        /// long scenario can test the heel limit's own planning.
+        /// </summary>
+        internal static bool AutoTrimLimitsOff;
 
         public void SetFirstOfficerAutoTrimEnabled(bool enabled)
         {
-            FirstOfficerAutoTrimEnabled = enabled;
+            if (enabled && !Settings.FirstOfficer.AutoTrimEnabled)
+            {
+                BeginAutoTrim();
+                RoleWatch.OnAutoTrimStart();
+            }
+            Settings.FirstOfficer.AutoTrimEnabled = enabled;
             if (!enabled)
-                _lastFirstOfficerTrimGameHours = GetCurrentGameHours();
+                _firstOfficerSchedule.RestartTrimInterval(GetCurrentGameHours());
         }
 
         public void SetFirstOfficerStandingOrdersEnabled(bool enabled)
         {
-            FirstOfficerStandingOrdersEnabled = enabled;
+            Settings.FirstOfficer.StandingOrdersEnabled = enabled;
             if (!enabled)
                 ResetStandingOrdersRuntimeState();
         }
 
         public void RestoreFirstOfficerSettings(int settingsVersion, bool autoTrimEnabled,
-                                                bool standingOrdersEnabled)
+                                                bool standingOrdersEnabled, int destinationWindPoints, bool destinationWear)
         {
-            FirstOfficerAutoTrimEnabled = settingsVersion <= 0 || autoTrimEnabled;
-            FirstOfficerStandingOrdersEnabled = settingsVersion > 0 && standingOrdersEnabled;
+            Settings.FirstOfficer.Restore(settingsVersion, autoTrimEnabled, standingOrdersEnabled);
+            _autoTrimSecondsLeft = -1f;
+            if (autoTrimEnabled)
+                BeginAutoTrim();
+            Settings.FirstOfficer.RestorePolicies(destinationWindPoints, destinationWear);
             ResetStandingOrdersRuntimeState();
         }
 
-        public void SetStewardThirstLimit(float percent)
+        /// <summary>Destination Navigation policy: how close to the wind, in points, the pilot steers for a destination.</summary>
+        public int FirstOfficerDestinationWindPoints => Settings.FirstOfficer.DestinationWindPoints;
+
+        public void SetFirstOfficerDestinationWindPoints(int points)
         {
-            StewardThirstLimitPercent = Mathf.Clamp(percent, 0f, 100f);
+            if (points == Settings.FirstOfficer.DestinationWindPoints)
+                return;
+            Settings.FirstOfficer.SetDestinationWindPoints(points);
+            // A pilot steering for a destination takes the new limit at once.
+            ReaimDestination();
         }
 
-        public void SetStewardHungerLimit(float percent)
+        /// <summary>Heeling policy: Max heel in degrees, 0 when off (docs/HeelLimitedTrim.md).</summary>
+        public float FirstOfficerMaxHeelDegrees => Settings.FirstOfficer.MaxHeelDegrees;
+
+        /// <summary>The heel-limited trim's runtime: plans, learned stiffness, the sails it struck.</summary>
+        internal HeelTrimDirector HeelTrim => _heelTrim ?? (_heelTrim = new HeelTrimDirector(this));
+        private HeelTrimDirector _heelTrim;
+
+        public void SetFirstOfficerMaxHeelDegrees(float degrees)
         {
-            StewardHungerLimitPercent = Mathf.Clamp(percent, 0f, 100f);
+            float was = Settings.FirstOfficer.MaxHeelDegrees;
+            Settings.FirstOfficer.SetMaxHeelDegrees(degrees);
+            if (Settings.FirstOfficer.MaxHeelDegrees != was)
+                HeelTrim.OnPolicyChanged(was, Settings.FirstOfficer.MaxHeelDegrees);
         }
+
+        public void RestoreFirstOfficerMaxHeel(float degrees)
+        {
+            Settings.FirstOfficer.SetMaxHeelDegrees(degrees);
+            HeelTrim.Reset();
+        }
+
+        /// <summary>The current vessel's save record (heel data), or null with no vessel.</summary>
+        internal VesselSaveData CurrentVesselRecord => GetCurrentVesselData();
+
+        internal bool SailsQuiet => AreSailsQuiet();
+
+        /// <summary>Sail work on the board right now (no quiet period after it, unlike <see cref="SailsQuiet"/>).</summary>
+        internal bool SailWorkOnBoard => Tasks != null && Tasks.Tasks.Any(IsSailWork);
+
+        internal static bool IsSailWorkTask(CrewTask task) => IsSailWork(task);
+
+        /// <summary>An auto-trim order onto the board under <paramref name="issuer"/> (heel-limited trim).</summary>
+        internal bool SubmitAutoTrimOrder(SailWorkTask order, Core.CommandSource issuer)
+        {
+            if (order == null || Tasks == null || !CanQueueLiveSailWork(order.Sail))
+                return false;
+            if (IsNoOpSailWorkRequest(order) && !HasPendingOrderFor(order.Dimensions))
+                return false;
+            return SubmitOrder(order, order.Sail, order.CommandName, order.Targets, issuer);
+        }
+
+        /// <summary>Changing Tack policy: true to wear (the long way round), false to tack through the wind.</summary>
+        public bool FirstOfficerDestinationWear => Settings.FirstOfficer.DestinationWear;
+
+        public void SetFirstOfficerDestinationWear(bool wear)
+        {
+            if (wear == Settings.FirstOfficer.DestinationWear)
+                return;
+            Settings.FirstOfficer.DestinationWear = wear;
+            ReaimDestination();
+        }
+
+        /// <summary>The Pilot's Wind Response policy: points off the wind to keep a heading order; 0 ignores the wind.</summary>
+        public int PilotWindResponsePoints => Settings.Pilot.WindResponsePoints;
+
+        public void SetPilotWindResponsePoints(int points)
+        {
+            if (points == Settings.Pilot.WindResponsePoints)
+                return;
+            Settings.Pilot.SetWindResponsePoints(points);
+            // A pilot holding a heading takes the new policy at once.
+            Autopilot.Instance?.OnWindResponsePolicyChanged();
+        }
+
+        // A pilot steering for a destination takes a changed policy at once.
+        private void ReaimDestination()
+        {
+            var ap = Autopilot.Instance;
+            if (ap != null && ap.HasDestination && ActivePilotTask != null)
+                ap.UpdateDestinationTarget(updateOnly: true);
+        }
+
+        public void SetStewardThirstLimit(float percent) => Settings.Steward.SetThirstLimit(percent);
+        public void SetStewardHungerLimit(float percent) => Settings.Steward.SetHungerLimit(percent);
 
         public void SetStewardTuckInEnabled(bool enabled)
         {
-            StewardTuckInEnabled = enabled;
+            Settings.Steward.TuckInEnabled = enabled;
             if (!enabled)
                 CancelStewardTuckIn(suppress: false);
         }
 
         public void RestoreStewardSettings(int settingsVersion, float thirstLimitPercent, float hungerLimitPercent,
-                                           bool tuckInEnabled)
-        {
-            StewardThirstLimitPercent = settingsVersion <= 0 ? 50f : Mathf.Clamp(thirstLimitPercent, 0f, 100f);
-            StewardHungerLimitPercent = settingsVersion <= 0 ? 50f : Mathf.Clamp(hungerLimitPercent, 0f, 100f);
-            StewardTuckInEnabled = settingsVersion >= 2 && tuckInEnabled;
-        }
+                                           bool tuckInEnabled) =>
+            Settings.Steward.Restore(settingsVersion, thirstLimitPercent, hungerLimitPercent, tuckInEnabled);
 
-        public void SetMaintenanceBailOneDeckhandThreshold(float percent)
-        {
-            MaintenanceBailOneDeckhandThresholdPercent = Mathf.Clamp(percent, 0f, 100f);
-            if (MaintenanceBailTwoDeckhandsThresholdPercent < MaintenanceBailOneDeckhandThresholdPercent)
-                MaintenanceBailTwoDeckhandsThresholdPercent = MaintenanceBailOneDeckhandThresholdPercent;
-            if (MaintenanceBailAllDeckhandsThresholdPercent < MaintenanceBailTwoDeckhandsThresholdPercent)
-                MaintenanceBailAllDeckhandsThresholdPercent = MaintenanceBailTwoDeckhandsThresholdPercent;
-        }
-
-        public void SetMaintenanceBailTwoDeckhandsThreshold(float percent)
-        {
-            MaintenanceBailTwoDeckhandsThresholdPercent = Mathf.Clamp(percent, 0f, 100f);
-            if (MaintenanceBailOneDeckhandThresholdPercent > MaintenanceBailTwoDeckhandsThresholdPercent)
-                MaintenanceBailOneDeckhandThresholdPercent = MaintenanceBailTwoDeckhandsThresholdPercent;
-            if (MaintenanceBailAllDeckhandsThresholdPercent < MaintenanceBailTwoDeckhandsThresholdPercent)
-                MaintenanceBailAllDeckhandsThresholdPercent = MaintenanceBailTwoDeckhandsThresholdPercent;
-        }
-
-        public void SetMaintenanceBailAllDeckhandsThreshold(float percent)
-        {
-            MaintenanceBailAllDeckhandsThresholdPercent = Mathf.Clamp(percent, 0f, 100f);
-            if (MaintenanceBailTwoDeckhandsThresholdPercent > MaintenanceBailAllDeckhandsThresholdPercent)
-                MaintenanceBailTwoDeckhandsThresholdPercent = MaintenanceBailAllDeckhandsThresholdPercent;
-            if (MaintenanceBailOneDeckhandThresholdPercent > MaintenanceBailTwoDeckhandsThresholdPercent)
-                MaintenanceBailOneDeckhandThresholdPercent = MaintenanceBailTwoDeckhandsThresholdPercent;
-        }
+        public void SetMaintenanceBailOneDeckhandThreshold(float percent) => Settings.Maintenance.SetBailOneDeckhand(percent);
+        public void SetMaintenanceBailTwoDeckhandsThreshold(float percent) => Settings.Maintenance.SetBailTwoDeckhands(percent);
+        public void SetMaintenanceBailAllDeckhandsThreshold(float percent) => Settings.Maintenance.SetBailAllDeckhands(percent);
 
         public void SetMaintenanceLanternAutoEnabled(bool enabled)
         {
-            MaintenanceLanternAutoEnabled = enabled;
-            _lastLanternWantedLit = null;
-            _nextLanternAutoScanRealtime = 0f;
+            Settings.Maintenance.LanternAutoEnabled = enabled;
+            ResetLanternAutomation();
         }
 
         public void SetMaintenanceLanternLightHour(float hour)
         {
-            MaintenanceLanternLightHour = ClampLanternHour(hour);
-            _lastLanternWantedLit = null;
-            _nextLanternAutoScanRealtime = 0f;
+            Settings.Maintenance.SetLanternLightHour(hour);
+            ResetLanternAutomation();
         }
 
         public void SetMaintenanceLanternExtinguishHour(float hour)
         {
-            MaintenanceLanternExtinguishHour = ClampLanternHour(hour);
+            Settings.Maintenance.SetLanternExtinguishHour(hour);
+            ResetLanternAutomation();
+        }
+
+        private void ResetLanternAutomation()
+        {
             _lastLanternWantedLit = null;
             _nextLanternAutoScanRealtime = 0f;
         }
 
-        // Snap to 15-minute steps; 24:00 is the same as 00:00.
-        private static float ClampLanternHour(float hour) =>
-            NormalizeHour(Mathf.Round(Mathf.Clamp(hour, 0f, 24f) * 4f) / 4f);
-
         public void SetMaintenanceLanternRefillEnabled(bool enabled)
         {
-            MaintenanceLanternRefillEnabled = enabled;
+            Settings.Maintenance.LanternRefillEnabled = enabled;
             _lastLanternRefillScanGameHours = -1f;
         }
 
@@ -2358,251 +2093,104 @@ namespace SailwindVirtualCrew
             float allDeckhandsThresholdPercent,
             bool lanternAutoEnabled = true,
             bool lanternRefillEnabled = true,
-            float lanternLightHour = DefaultLanternLightHour,
-            float lanternExtinguishHour = DefaultLanternExtinguishHour)
+            float lanternLightHour = MaintenanceSettings.DefaultLanternLightHour,
+            float lanternExtinguishHour = MaintenanceSettings.DefaultLanternExtinguishHour,
+            bool caulkEnabled = true,
+            float caulkStartDamagePercent = MaintenanceSettings.DefaultCaulkStartDamagePercent)
         {
-            // Saves before version 3 predate adjustable lantern times.
-            SetMaintenanceLanternLightHour(settingsVersion < 3 ? DefaultLanternLightHour : lanternLightHour);
-            SetMaintenanceLanternExtinguishHour(settingsVersion < 3 ? DefaultLanternExtinguishHour : lanternExtinguishHour);
+            Settings.Maintenance.Restore(settingsVersion, oneDeckhandThresholdPercent, twoDeckhandsThresholdPercent,
+                allDeckhandsThresholdPercent, lanternAutoEnabled, lanternRefillEnabled, lanternLightHour, lanternExtinguishHour);
+            Settings.Maintenance.RestoreCaulk(settingsVersion, caulkEnabled, caulkStartDamagePercent);
+            ResetLanternAutomation();
+            _nextCaulkScanRealtime = 0f;
+        }
 
-            if (settingsVersion <= 0)
+        public void SetMaintenanceCaulkEnabled(bool enabled)
+        {
+            Settings.Maintenance.CaulkEnabled = enabled;
+            _nextCaulkScanRealtime = 0f;
+        }
+
+        public void SetMaintenanceCaulkStartDamage(float percent)
+        {
+            Settings.Maintenance.SetCaulkStartDamage(percent);
+            _nextCaulkScanRealtime = 0f;
+        }
+
+        public void RestorePayData(int legacyTotalSalaryPay, int[] totalSalaryPayByCurrency, int[] totalSharePayByCurrency,
+            Dictionary<int, CargoPaySaveData> cargoPayRecords)
+        {
+            Payroll.Restore(legacyTotalSalaryPay, totalSalaryPayByCurrency, totalSharePayByCurrency,
+                cargoPayRecords?.Values.Where(r => r != null).Select(r => new CargoPayRecord
+                {
+                    InstanceId = r.instanceId, PrefabIndex = r.prefabIndex,
+                    PurchasePrice = r.purchasePrice, PurchaseCurrency = r.purchaseCurrency, PurchaseDay = r.purchaseDay, PurchasePort = r.purchasePort,
+                    SalePrice = r.salePrice, SaleCurrency = r.saleCurrency, SaleDay = r.saleDay,
+                    Profit = r.profit, SharePaid = r.sharePaid, Sold = r.sold,
+                }));
+        }
+
+        /// <summary>The payroll's cargo records in the save's shape.</summary>
+        public Dictionary<int, CargoPaySaveData> GetCargoPayRecordsSnapshot() =>
+            Payroll.Records.Values.ToDictionary(r => r.InstanceId, r => new CargoPaySaveData
             {
-                MaintenanceBailOneDeckhandThresholdPercent = 15f;
-                MaintenanceBailTwoDeckhandsThresholdPercent = 35f;
-                MaintenanceBailAllDeckhandsThresholdPercent = 66f;
-                MaintenanceLanternAutoEnabled = true;
-                MaintenanceLanternRefillEnabled = true;
-                return;
-            }
+                instanceId = r.InstanceId, prefabIndex = r.PrefabIndex,
+                purchasePrice = r.PurchasePrice, purchaseCurrency = r.PurchaseCurrency, purchaseDay = r.PurchaseDay, purchasePort = r.PurchasePort,
+                salePrice = r.SalePrice, saleCurrency = r.SaleCurrency, saleDay = r.SaleDay,
+                profit = r.Profit, sharePaid = r.SharePaid, sold = r.Sold,
+            });
 
-            MaintenanceBailOneDeckhandThresholdPercent = Mathf.Clamp(oneDeckhandThresholdPercent, 0f, 100f);
-            MaintenanceBailTwoDeckhandsThresholdPercent = Mathf.Clamp(twoDeckhandsThresholdPercent, 0f, 100f);
-            MaintenanceBailAllDeckhandsThresholdPercent = Mathf.Clamp(allDeckhandsThresholdPercent, 0f, 100f);
-            MaintenanceLanternAutoEnabled = settingsVersion < 2 || lanternAutoEnabled;
-            MaintenanceLanternRefillEnabled = settingsVersion < 2 || lanternRefillEnabled;
-            SetMaintenanceBailTwoDeckhandsThreshold(MaintenanceBailTwoDeckhandsThresholdPercent);
-            SetMaintenanceBailAllDeckhandsThreshold(MaintenanceBailAllDeckhandsThresholdPercent);
-        }
-
-        public void RestorePayData(int totalSalaryPay, int[] totalSharePayByCurrency, Dictionary<int, CargoPaySaveData> cargoPayRecords)
-        {
-            TotalSalaryPay = Math.Max(0, totalSalaryPay);
-            TotalSharePayByCurrency = new int[4];
-            if (totalSharePayByCurrency != null)
-            {
-                for (int i = 0; i < TotalSharePayByCurrency.Length && i < totalSharePayByCurrency.Length; i++)
-                    TotalSharePayByCurrency[i] = Math.Max(0, totalSharePayByCurrency[i]);
-            }
-
-            CargoPayRecords = cargoPayRecords != null
-                ? new Dictionary<int, CargoPaySaveData>(cargoPayRecords)
-                : new Dictionary<int, CargoPaySaveData>();
-        }
-
-        public void StoreLookoutCertainties(Dictionary<string, float> certainties)
-        {
-            LookoutCertainties = new Dictionary<string, float>();
-            if (certainties == null)
-                return;
-
-            foreach (var kv in certainties)
-            {
-                float certainty = Mathf.Clamp(kv.Value, 0f, 2f);
-                if (certainty > 0f)
-                    LookoutCertainties[kv.Key] = certainty;
-            }
-
-            PruneLookoutIdentifiedNames();
-        }
-
-        public Dictionary<string, float> GetLookoutCertaintySnapshot()
-        {
-            return new Dictionary<string, float>(LookoutCertainties ?? new Dictionary<string, float>());
-        }
-
-        public float GetLookoutCertainty(IslandHorizon island)
-        {
-            if (island == null || LookoutCertainties == null)
-                return 0f;
-
-            return LookoutCertainties.TryGetValue(LookoutVisibility.GetIslandKey(island), out float certainty)
-                ? certainty
-                : 0f;
-        }
-
+        // The lookout's island memory is a core service (step 6); these keep the manager's island-based API.
+        public void StoreLookoutCertainties(Dictionary<string, float> certainties) => LookoutMemory.RestoreCertainties(certainties);
+        public Dictionary<string, float> GetLookoutCertaintySnapshot() => LookoutMemory.CertaintySnapshot();
+        public float GetLookoutCertainty(IslandHorizon island) =>
+            island == null ? 0f : LookoutMemory.Certainty(LookoutVisibility.GetIslandKey(island));
         public void SetLookoutCertainty(IslandHorizon island, float certainty)
         {
-            if (island == null)
-                return;
-
-            if (LookoutCertainties == null)
-                LookoutCertainties = new Dictionary<string, float>();
-
-            string key = LookoutVisibility.GetIslandKey(island);
-            certainty = Mathf.Clamp(certainty, 0f, 2f);
-            if (certainty <= 0f)
-                LookoutCertainties.Remove(key);
-            else
-                LookoutCertainties[key] = certainty;
-
-            if (certainty < 1f)
-                ForgetLookoutIslandName(key);
+            if (island != null)
+                LookoutMemory.SetCertainty(LookoutVisibility.GetIslandKey(island), certainty);
         }
 
-        public void StoreLookoutIdentifiedNames(Dictionary<string, string> identifiedNames)
-        {
-            LookoutIdentifiedNames = new Dictionary<string, string>();
-            if (identifiedNames == null)
-                return;
-
-            foreach (var kv in identifiedNames)
-            {
-                if (!string.IsNullOrEmpty(kv.Key)
-                    && !string.IsNullOrEmpty(kv.Value)
-                    && LookoutCertainties != null
-                    && LookoutCertainties.TryGetValue(kv.Key, out float certainty)
-                    && certainty >= 1f)
-                    LookoutIdentifiedNames[kv.Key] = kv.Value;
-            }
-        }
-
-        public Dictionary<string, string> GetLookoutIdentifiedNamesSnapshot()
-        {
-            PruneLookoutIdentifiedNames();
-            return new Dictionary<string, string>(LookoutIdentifiedNames ?? new Dictionary<string, string>());
-        }
+        public void StoreLookoutIdentifiedNames(Dictionary<string, string> identifiedNames) => LookoutMemory.RestoreNames(identifiedNames);
+        public Dictionary<string, string> GetLookoutIdentifiedNamesSnapshot() => LookoutMemory.NamesSnapshot();
 
         public void RememberLookoutIslandName(IslandHorizon island, string islandName)
         {
-            if (island == null
-                || string.IsNullOrEmpty(islandName)
-                || GetLookoutCertainty(island) < 1f
-                || !LookoutIslandKnowledge.HasPlayerVisitedIsland(island))
-                return;
-
-            if (LookoutIdentifiedNames == null)
-                LookoutIdentifiedNames = new Dictionary<string, string>();
-
-            LookoutIdentifiedNames[LookoutVisibility.GetIslandKey(island)] = islandName;
+            if (island != null && LookoutIslandKnowledge.HasPlayerVisitedIsland(island))
+                LookoutMemory.RememberName(LookoutVisibility.GetIslandKey(island), islandName);
         }
 
         public bool TryGetRememberedLookoutIslandName(IslandHorizon island, out string islandName)
         {
             islandName = null;
-            if (island == null || LookoutIdentifiedNames == null)
+            if (island == null)
                 return false;
-
             string key = LookoutVisibility.GetIslandKey(island);
-            if (GetLookoutCertainty(island) < 1f)
-            {
-                ForgetLookoutIslandName(key);
-                return false;
-            }
-
+            // A name only stands for islands the player has been to.
             if (!LookoutIslandKnowledge.HasPlayerVisitedIsland(island))
             {
-                ForgetLookoutIslandName(key);
+                LookoutMemory.ForgetName(key);
                 return false;
             }
-
-            return LookoutIdentifiedNames.TryGetValue(key, out islandName)
-                && !string.IsNullOrEmpty(islandName);
+            return LookoutMemory.TryGetName(key, out islandName);
         }
 
-        private void ForgetLookoutIslandName(string key)
-        {
-            if (!string.IsNullOrEmpty(key) && LookoutIdentifiedNames != null)
-                LookoutIdentifiedNames.Remove(key);
-        }
-
-        private void PruneLookoutIdentifiedNames()
-        {
-            if (LookoutIdentifiedNames == null || LookoutIdentifiedNames.Count == 0)
-                return;
-
-            foreach (string key in LookoutIdentifiedNames.Keys.ToList())
-            {
-                if (LookoutCertainties == null
-                    || !LookoutCertainties.TryGetValue(key, out float certainty)
-                    || certainty < 1f)
-                    LookoutIdentifiedNames.Remove(key);
-            }
-        }
-
-        public void StoreLookoutIgnoredUntil(Dictionary<string, float> ignoredUntil)
-        {
-            LookoutIgnoredUntil = new Dictionary<string, float>();
-            if (ignoredUntil == null)
-                return;
-
-            float now = GetCurrentGameHours();
-            foreach (var kv in ignoredUntil)
-                if (!string.IsNullOrEmpty(kv.Key) && kv.Value > now)
-                    LookoutIgnoredUntil[kv.Key] = kv.Value;
-        }
-
-        public Dictionary<string, float> GetLookoutIgnoredUntilSnapshot()
-        {
-            PruneExpiredLookoutIgnores();
-            return new Dictionary<string, float>(LookoutIgnoredUntil ?? new Dictionary<string, float>());
-        }
-
+        public void StoreLookoutIgnoredUntil(Dictionary<string, float> ignoredUntil) => LookoutMemory.RestoreIgnores(ignoredUntil);
+        public Dictionary<string, float> GetLookoutIgnoredUntilSnapshot() => LookoutMemory.IgnoredSnapshot();
         public void IgnoreLookoutIsland(IslandHorizon island, float gameHours)
         {
-            if (island == null || gameHours <= 0f)
-                return;
-
-            if (LookoutIgnoredUntil == null)
-                LookoutIgnoredUntil = new Dictionary<string, float>();
-
-            LookoutIgnoredUntil[LookoutVisibility.GetIslandKey(island)] = GetCurrentGameHours() + gameHours;
+            if (island != null)
+                LookoutMemory.Ignore(LookoutVisibility.GetIslandKey(island), gameHours);
         }
-
         public void ClearLookoutIgnore(IslandHorizon island)
         {
-            if (island == null || LookoutIgnoredUntil == null)
-                return;
-
-            LookoutIgnoredUntil.Remove(LookoutVisibility.GetIslandKey(island));
+            if (island != null)
+                LookoutMemory.ClearIgnore(LookoutVisibility.GetIslandKey(island));
         }
-
-        public bool IsLookoutIgnored(IslandHorizon island)
-        {
-            return GetLookoutIgnoreRemainingHours(island) > 0f;
-        }
-
-        public float GetLookoutIgnoreRemainingHours(IslandHorizon island)
-        {
-            if (island == null || LookoutIgnoredUntil == null)
-                return 0f;
-
-            string key = LookoutVisibility.GetIslandKey(island);
-            if (!LookoutIgnoredUntil.TryGetValue(key, out float until))
-                return 0f;
-
-            float remaining = until - GetCurrentGameHours();
-            if (remaining > 0f)
-                return remaining;
-
-            LookoutIgnoredUntil.Remove(key);
-            return 0f;
-        }
-
-        public bool HasIgnoredLookoutIslands()
-        {
-            PruneExpiredLookoutIgnores();
-            return LookoutIgnoredUntil != null && LookoutIgnoredUntil.Count > 0;
-        }
-
-        private void PruneExpiredLookoutIgnores()
-        {
-            if (LookoutIgnoredUntil == null || LookoutIgnoredUntil.Count == 0)
-                return;
-
-            float now = GetCurrentGameHours();
-            foreach (string key in LookoutIgnoredUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList())
-                LookoutIgnoredUntil.Remove(key);
-        }
+        public bool IsLookoutIgnored(IslandHorizon island) => GetLookoutIgnoreRemainingHours(island) > 0f;
+        public float GetLookoutIgnoreRemainingHours(IslandHorizon island) =>
+            island == null ? 0f : LookoutMemory.IgnoreRemainingHours(LookoutVisibility.GetIslandKey(island));
+        public bool HasIgnoredLookoutIslands() => LookoutMemory.HasIgnored();
 
         private static float GetCurrentGameHours()
         {
@@ -2610,275 +2198,151 @@ namespace SailwindVirtualCrew
             return GameState.day * 24f + time;
         }
 
-        private void TickLookoutPassiveCertaintyDecay()
-        {
-            float now = GetCurrentGameHours();
-            if (_lastLookoutPassiveDecayGameHours < 0f)
-            {
-                _lastLookoutPassiveDecayGameHours = now;
-                return;
-            }
+        private void TickLookoutPassiveCertaintyDecay() => LookoutMemory.Fade(lookoutOnWatch: ActiveLookoutTask != null);
 
-            float deltaHours = now - _lastLookoutPassiveDecayGameHours;
-            if (deltaHours <= 0f)
-                return;
-
-            _lastLookoutPassiveDecayGameHours = now;
-
-            if (ActiveLookoutTask != null || LookoutCertainties == null || LookoutCertainties.Count == 0)
-                return;
-
-            foreach (string key in LookoutCertainties.Keys.ToList())
-            {
-                float certainty = Mathf.Clamp(LookoutCertainties[key] - deltaHours, 0f, 2f);
-                if (certainty <= 0f)
-                    LookoutCertainties.Remove(key);
-                else
-                    LookoutCertainties[key] = certainty;
-
-                if (certainty < 1f)
-                    ForgetLookoutIslandName(key);
-            }
-        }
-
-        public void StoreVisitedPorts(Dictionary<string, bool> visitedPorts)
-        {
-            VisitedPorts = new Dictionary<string, bool>();
-            if (visitedPorts == null)
-                return;
-
-            foreach (var kv in visitedPorts)
-                if (!string.IsNullOrEmpty(kv.Key) && kv.Value)
-                    VisitedPorts[kv.Key] = true;
-        }
-
-        public Dictionary<string, bool> GetVisitedPortsSnapshot()
-        {
-            return new Dictionary<string, bool>(VisitedPorts ?? new Dictionary<string, bool>());
-        }
+        // The navigator's records are a core service (step 6); these keep the manager's save and port API.
+        public void StoreVisitedPorts(Dictionary<string, bool> visitedPorts) => NavigatorLog.RestoreVisitedPorts(visitedPorts);
+        public Dictionary<string, bool> GetVisitedPortsSnapshot() => NavigatorLog.VisitedPortsSnapshot();
 
         public void StoreNavigatorIslandMap(Dictionary<string, NavigatorIslandMapEntrySaveData> saved)
         {
-            NavigatorIslandMap = new Dictionary<string, NavigatorIslandMapEntrySaveData>();
+            NavigatorLog.ClearIslands();
             if (saved == null)
                 return;
-
             foreach (var kv in saved)
             {
-                var entry = kv.Value;
-                if (entry == null || string.IsNullOrEmpty(kv.Key))
+                var e = kv.Value;
+                if (e == null)
                     continue;
-
-                entry.key = string.IsNullOrEmpty(entry.key) ? kv.Key : entry.key;
-                if (entry.latitudeCount > 0 || entry.longitudeCount > 0)
-                    NavigatorIslandMap[kv.Key] = entry;
+                if (e.sights != null && e.sights.Count > 0)
+                    NavigatorLog.RestoreIsland(kv.Key, CleanChartName(e.name), e.sights.Where(s => s != null).Select(s => new IslandSight
+                    {
+                        Day = s.day, Hours = s.hours, HasLatitude = s.hasLatitude, Latitude = s.latitude,
+                        HasLongitude = s.hasLongitude, Longitude = s.longitude, Navigator = s.navigator,
+                        ClaimedIntelligence = s.claimedIntelligence > 0 ? s.claimedIntelligence : 5, Method = s.method,
+                        ErrorDegrees = s.errorDegrees > 0 ? s.errorDegrees : (float?)null,
+                    }));
+                else
+                    NavigatorLog.RestoreIsland(kv.Key, CleanChartName(e.name), e.latitudeSum, e.latitudeCount,
+                        e.longitudeSum, e.longitudeCount);
             }
         }
 
-        public Dictionary<string, NavigatorIslandMapEntrySaveData> GetNavigatorIslandMapSnapshot()
+        // Older saves charted islands without a port under the game's working name ("island 5 A (clear mind)").
+        private static string CleanChartName(string name)
         {
-            return new Dictionary<string, NavigatorIslandMapEntrySaveData>(
-                NavigatorIslandMap ?? new Dictionary<string, NavigatorIslandMapEntrySaveData>());
+            if (string.IsNullOrEmpty(name) || !name.StartsWith("island ", StringComparison.OrdinalIgnoreCase))
+                return name;
+            string parsed = Core.IslandNames.Parse(name, out _, out int index);
+            return parsed ?? (index >= 0 ? "Island #" + index : name);
         }
+
+        public Dictionary<string, NavigatorIslandMapEntrySaveData> GetNavigatorIslandMapSnapshot() =>
+            NavigatorLog.Islands.Where(kv => kv.Value.Sights.Count > 0).ToDictionary(kv => kv.Key, kv => new NavigatorIslandMapEntrySaveData
+            {
+                key = kv.Value.Key,
+                name = kv.Value.Name,
+                // Older builds read only these: the weighted mean, as one reading.
+                latitudeSum = kv.Value.HasLatitude ? kv.Value.Latitude : 0f,
+                latitudeCount = kv.Value.HasLatitude ? 1 : 0,
+                longitudeSum = kv.Value.HasLongitude ? kv.Value.Longitude : 0f,
+                longitudeCount = kv.Value.HasLongitude ? 1 : 0,
+                sights = kv.Value.Sights.Select(s => new NavigatorIslandSightSaveData
+                {
+                    day = s.Day, hours = s.Hours, hasLatitude = s.HasLatitude, latitude = s.Latitude,
+                    hasLongitude = s.HasLongitude, longitude = s.Longitude, navigator = s.Navigator,
+                    claimedIntelligence = s.ClaimedIntelligence, method = s.Method,
+                    errorDegrees = s.ErrorDegrees ?? 0f,
+                }).ToList(),
+            });
 
         public void RegisterVisitedPort(Port port)
         {
-            if (port == null)
-                return;
-
-            RegisterVisitedPort(port.GetPortName());
+            if (port != null)
+                RegisterVisitedPort(port.GetPortName());
         }
 
         public void RegisterVisitedPort(string portName)
         {
-            if (string.IsNullOrEmpty(portName))
-                return;
-
-            if (VisitedPorts == null)
-                VisitedPorts = new Dictionary<string, bool>();
-
-            VisitedPorts[portName] = true;
+            NavigatorLog.VisitPort(portName);
+            NavigatorMapService.Instance?.MarkInPort(portName);
         }
+        public bool HasVisitedPort(string portName) => NavigatorLog.HasVisitedPort(portName);
 
-        public bool HasVisitedPort(string portName)
+        public void StoreIslandLandings(Dictionary<string, bool> landed, Dictionary<string, string> givenNames) =>
+            NavigatorLog.RestoreLandings(landed, givenNames);
+
+        /// <summary>
+        /// The Captain set foot on the island: from now on it goes by its name (its chart entry takes it). True the
+        /// first time.
+        /// </summary>
+        public bool RecordIslandLanding(IslandHorizon island)
         {
-            if (string.IsNullOrEmpty(portName))
+            string key = island != null ? LookoutVisibility.GetIslandKey(island) : null;
+            if (!NavigatorLog.Land(key))
                 return false;
-
-            if (VisitedPorts != null
-                && VisitedPorts.TryGetValue(portName, out bool visited)
-                && visited)
-                return true;
-
-            return false;
+            NavigatorLog.RenameIsland(key, IslandNaming.NameOf(island));
+            return true;
         }
 
-        public void StoreQuartermasterWaterRefills(Dictionary<string, int> nextAllowedDays)
+        /// <summary>The Captain names an uncharted island: the chart, the lookout and the crew use it from now on.</summary>
+        public bool GiveIslandName(IslandHorizon island, string name)
         {
-            quartermasterWaterRefillNextAllowedDay = new Dictionary<string, int>();
-            if (nextAllowedDays == null)
-                return;
-
-            foreach (var kv in nextAllowedDays)
-                if (!string.IsNullOrEmpty(kv.Key) && kv.Value > GameState.day)
-                    quartermasterWaterRefillNextAllowedDay[kv.Key] = kv.Value;
+            string key = island != null ? LookoutVisibility.GetIslandKey(island) : null;
+            if (!NavigatorLog.GiveName(key, name) || !NavigatorLog.TryGetGivenName(key, out string given))
+                return false;
+            LookoutMemory.Rename(key, given);
+            return true;
         }
 
-        public Dictionary<string, int> GetQuartermasterWaterRefillSnapshot()
-        {
-            PruneQuartermasterWaterRefillCooldowns();
-            return new Dictionary<string, int>(
-                quartermasterWaterRefillNextAllowedDay ?? new Dictionary<string, int>());
-        }
-
-        private void PruneQuartermasterWaterRefillCooldowns()
-        {
-            if (quartermasterWaterRefillNextAllowedDay == null || quartermasterWaterRefillNextAllowedDay.Count == 0)
-                return;
-
-            foreach (string key in quartermasterWaterRefillNextAllowedDay
-                .Where(kv => kv.Value <= GameState.day)
-                .Select(kv => kv.Key)
-                .ToList())
-                quartermasterWaterRefillNextAllowedDay.Remove(key);
-        }
+        public void StoreQuartermasterWaterRefills(Dictionary<string, int> nextAllowedDays) =>
+            QuartermasterWaterRefills.Restore(nextAllowedDays);
+        public Dictionary<string, int> GetQuartermasterWaterRefillSnapshot() => QuartermasterWaterRefills.Snapshot();
 
         public void RecordCargoPurchase(ShipItem item, int price, int currency)
         {
             var saveable = item != null ? item.GetComponent<SaveablePrefab>() : null;
-            if (saveable == null || saveable.instanceId <= 0 || price <= 0 || !IsSupportedCurrency(currency))
-                return;
-
-            CargoPayRecords[saveable.instanceId] = new CargoPaySaveData
-            {
-                instanceId = saveable.instanceId,
-                prefabIndex = saveable.prefabIndex,
-                purchasePrice = price,
-                purchaseCurrency = currency,
-                purchaseDay = GameState.day,
-                sold = false
-            };
+            if (saveable != null)
+                Payroll.RecordPurchase(saveable.instanceId, saveable.prefabIndex, price, currency, GameState.day, CurrentTradePort());
         }
+
+        // The port the player is trading at: the one they last visited (set as they come into its range).
+        private static string CurrentTradePort() => GameState.lastVisitedPort ? GameState.lastVisitedPort.GetPortName() : null;
 
         public void RecordCargoSale(ShipItem item, int salePrice, int saleCurrency)
         {
             var saveable = item != null ? item.GetComponent<SaveablePrefab>() : null;
-            if (saveable == null || saveable.instanceId <= 0 || salePrice <= 0 || !IsSupportedCurrency(saleCurrency))
+            if (saveable == null)
                 return;
-
-            if (!CargoPayRecords.TryGetValue(saveable.instanceId, out var record) || record.sold)
-                return;
-
-            int purchaseInSaleCurrency = ConvertCurrency(record.purchasePrice, record.purchaseCurrency, saleCurrency);
-            int profit = salePrice - purchaseInSaleCurrency;
-            int sharePaid = 0;
-            if (profit > 0 && Crew.Count > 0)
-            {
-                int shareOwed = Crew.Sum(c => Mathf.CeilToInt(profit * GetProfitSharePercent(c.Role) * 0.01f));
-                sharePaid = DeductCurrency(saleCurrency, shareOwed);
-                if (sharePaid > 0)
+            int share = Payroll.RecordSale(saveable.instanceId, salePrice, saleCurrency, GameState.day, Roster.All.Select(c => c.RoleInfo.ProfitSharePercent));
+            // A tracked good (bought while the crew was aboard) sold now: the crew's chatter keeps the sale session.
+            if (Payroll.Records.TryGetValue(saveable.instanceId, out var record) && record.Sold && record.SaleDay == GameState.day && record.SalePrice == salePrice)
+                CrewRuntime.Publish(new Core.CargoSold
                 {
-                    TotalSharePayByCurrency[saleCurrency] += sharePaid;
-                    LogCrewPayment(-sharePaid, saleCurrency);
-                }
-            }
-
-            record.salePrice = salePrice;
-            record.saleCurrency = saleCurrency;
-            record.saleDay = GameState.day;
-            record.profit = profit;
-            record.sharePaid = sharePaid;
-            record.sold = true;
+                    InstanceId = saveable.instanceId,
+                    Profit = record.Profit,
+                    Currency = saleCurrency,
+                    SharePaid = share,
+                    BoughtAt = record.PurchasePort,
+                    SoldAt = CurrentTradePort(),
+                });
         }
 
         public void ForgetDestroyedCargo(ShipItem item)
         {
             var saveable = item != null ? item.GetComponent<SaveablePrefab>() : null;
-            if (saveable == null || saveable.instanceId <= 0)
-                return;
-
-            if (CargoPayRecords.TryGetValue(saveable.instanceId, out var record) && !record.sold)
-                CargoPayRecords.Remove(saveable.instanceId);
+            if (saveable != null)
+                Payroll.Forget(saveable.instanceId);
         }
 
-        private static int GetProfitSharePercent(ShipRole role)
-        {
-            switch (role)
-            {
-                case ShipRole.Quartermaster:
-                case ShipRole.Supercargo:
-                    return 2;
-                case ShipRole.Lookout:
-                case ShipRole.Pilot:
-                    return 3;
-                case ShipRole.Navigator:
-                    return 4;
-                case ShipRole.ChiefOfficer:
-                    return 7;
-                default:
-                    return 1;
-            }
-        }
 
-        public string GetSharePaySummary()
-        {
-            if (TotalSharePayByCurrency == null || TotalSharePayByCurrency.All(v => v <= 0))
-                return "0";
-
-            string[] parts = new string[TotalSharePayByCurrency.Length];
-            int count = 0;
-            for (int i = 0; i < TotalSharePayByCurrency.Length; i++)
-            {
-                if (TotalSharePayByCurrency[i] <= 0)
-                    continue;
-                parts[count++] = TotalSharePayByCurrency[i] + " " + PlayerGold.GetCurrencySymbol(i);
-            }
-            return string.Join(" / ", parts.Take(count).ToArray());
-        }
-
-        private static bool IsSupportedCurrency(int currency)
-        {
-            return currency >= 0 && currency < 4;
-        }
-
-        private static int DeductCurrency(int currency, int requestedAmount)
-        {
-            if (requestedAmount <= 0 || PlayerGold.currency == null || PlayerGold.currency.Length <= currency)
-                return 0;
-            if (PlayerGold.currency[currency] <= 0)
-                return 0;
-
-            int paid = Math.Min(requestedAmount, PlayerGold.currency[currency]);
-            PlayerGold.currency[currency] -= paid;
-            return paid;
-        }
-
-        private static int ConvertCurrency(int amount, int fromCurrency, int toCurrency)
-        {
-            if (amount <= 0 || fromCurrency == toCurrency || CurrencyMarket.instance == null)
-                return amount;
-            if (!IsSupportedCurrency(fromCurrency) || !IsSupportedCurrency(toCurrency))
-                return amount;
-
-            var prices = CurrencyMarket.instance.currentPrices;
-            if (prices == null || prices.Length <= Math.Max(fromCurrency, toCurrency) || prices[fromCurrency] <= 0f)
-                return amount;
-
-            float rawValue = amount / prices[fromCurrency];
-            return Mathf.RoundToInt(rawValue * prices[toCurrency]);
-        }
-
-        private static void LogCrewPayment(int amount, int currency)
-        {
-            if (DayLogs.instance != null && DayLogs.instance.dayLogs != null && DayLogs.instance.dayLogs.Length > currency)
-                DayLogs.instance.dayLogs[currency].LogTransaction(amount, TransactionCategory.other);
-            if (MoneyNotification.instance != null)
-                MoneyNotification.instance.PlayNotif(amount, currency);
-        }
+        public string GetSharePaySummary() => Payroll.SharePaySummary(PlayerGold.GetCurrencySymbol);
 
         private static Crewman FromSaveData(CrewmanSaveData d)
         {
-            var crewman = new Crewman(d.name, d.role,
+            // The registry id wins over the enum when a save has one; an id nothing registers stays, as ShipRole.Other.
+            ShipRole role = d.roleId != null ? BuiltInRoles.ToShipRole(d.roleId) : d.role;
+            var crewman = new Crewman(d.name, role,
                 d.strength, d.dexterity, d.constitution, d.intelligence, d.wisdom, d.charisma,
                 d.advStrength, d.advDexterity, d.advConstitution, d.advIntelligence, d.advWisdom, d.advCharisma,
                 d.currentStamina,
@@ -2887,12 +2351,20 @@ namespace SailwindVirtualCrew
                 d.shift,
                 d.adrenalineCrash);
             crewman.SetAppearance(d.appearance);
+            crewman.SetVoice(d.voice.ToProfile());
+            if (d.saidFirsts != null)
+                crewman.SaidFirsts.UnionWith(d.saidFirsts);
+            crewman.SetRefreshment(d.refreshBonus, d.refreshUntilDay);
+            crewman.RestoreScrutiny(d.blusterRemoved, d.scrutinyProgress);
+            var dayShift = Enum.IsDefined(typeof(CrewShift), d.watchDayShift) ? (CrewShift)d.watchDayShift : d.shift;
+            crewman.WatchDay.Restore(dayShift, d.watchDaySpoiled, d.watchDayOfficers);
+            crewman.SetRoleId(d.roleId);
             return crewman;
         }
 
         public void addSail(SimpleSail sail)
         {
-            Console.WriteLine(string.Format("Finalizing Sail:{0}, with Halyard:{1}, Sheet:{2}",
+            CrewDebugLog.Debug("VesselScan", string.Format("Finalizing Sail:{0}, with Halyard:{1}, Sheet:{2}",
                 sail.getRealSail().name, sail.getHalyardWinch()?.name ?? "NULL", sail.getSheetWinch()?.name ?? "NULL"));
             RestoreFriendlyName(sail);
             simpleSails.Add(sail);
@@ -2901,7 +2373,7 @@ namespace SailwindVirtualCrew
 
         public void addDualSheetSail(DualSheetSail sail)
         {
-            Console.WriteLine(string.Format("Finalizing Sail:{0}, with Halyard:{1}, PortSheet:{2}, StarboardSheet:{3}",
+            CrewDebugLog.Debug("VesselScan", string.Format("Finalizing Sail:{0}, with Halyard:{1}, PortSheet:{2}, StarboardSheet:{3}",
                 sail.getRealSail().name, sail.getHalyardWinch()?.name ?? "NULL", sail.getPortSheetWinch()?.name ?? "NULL", sail.getStarboardSheetWinch()?.name ?? "NULL"));
             RestoreFriendlyName(sail);
             dualSheetSails.Add(sail);
@@ -2910,7 +2382,7 @@ namespace SailwindVirtualCrew
 
         public void addSquareSail(DualSheetSail sail)
         {
-            Console.WriteLine(string.Format("Finalizing Square Sail:{0}, with Halyard:{1}, PortSheet:{2}, StarboardSheet:{3}",
+            CrewDebugLog.Debug("VesselScan", string.Format("Finalizing Square Sail:{0}, with Halyard:{1}, PortSheet:{2}, StarboardSheet:{3}",
                 sail.getRealSail().name, sail.getHalyardWinch()?.name ?? "NULL", sail.getPortSheetWinch()?.name ?? "NULL", sail.getStarboardSheetWinch()?.name ?? "NULL"));
             RestoreFriendlyName(sail);
             squareSails.Add(sail);
@@ -2919,24 +2391,14 @@ namespace SailwindVirtualCrew
 
         private void RestoreFriendlyName(ICommonSailActions sail)
         {
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.TryGetValue(CurrentVesselKey, out var d)) return;
-            if (d.sailFriendlyNames != null && d.sailFriendlyNames.TryGetValue(sail.getDefaultIdentifier(), out string name))
+            if (Vessels.TryGetSailName(sail.getDefaultIdentifier(), out string name))
                 sail.FriendlyName = name;
         }
 
         public void SetSailFriendlyName(ICommonSailActions sail, string name)
         {
             sail.FriendlyName = name;
-            if (CurrentVesselKey == null) return;
-            if (!AllVesselsData.ContainsKey(CurrentVesselKey))
-                AllVesselsData[CurrentVesselKey] = new VesselSaveData();
-            var dict = AllVesselsData[CurrentVesselKey].sailFriendlyNames
-                    ?? (AllVesselsData[CurrentVesselKey].sailFriendlyNames = new Dictionary<string, string>());
-            if (string.IsNullOrEmpty(name))
-                dict.Remove(sail.getDefaultIdentifier());
-            else
-                dict[sail.getDefaultIdentifier()] = name;
+            Vessels.SetSailName(sail.getDefaultIdentifier(), name);
         }
 
         public bool HasPendingRequestForWinch(GPButtonRopeWinch winch)
@@ -2944,18 +2406,9 @@ namespace SailwindVirtualCrew
             if (!winch || winch.rope == null)
                 return false;
 
-            return WorkRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                                     && r.Targets.Any(t => t.Winch != null
-                                                        && t.Winch.rope != null
-                                                        && t.Winch.rope == winch.rope))
-                || TrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                                     && r.Sail.getSheetWinch().rope == winch.rope)
-                || JibTrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                                     && (r.Sail.getPortSheetWinch().rope == winch.rope
-                                      || r.Sail.getStarboardSheetWinch().rope == winch.rope))
-                || SquareTrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                                     && (r.Sail.getPortSheetWinch().rope == winch.rope
-                                      || r.Sail.getStarboardSheetWinch().rope == winch.rope));
+            // Any unfinished board task claiming a winch on the same rope.
+            return Tasks != null && Tasks.Tasks.Any(t => t.Status != Core.CrewTaskStatus.Finished
+                && t.Claims.Any(c => c is GPButtonRopeWinch w && w && w.rope == winch.rope));
         }
 
         public bool HasPendingRequestForSail(ICommonSailActions sail)
@@ -2968,16 +2421,12 @@ namespace SailwindVirtualCrew
             if (string.IsNullOrEmpty(sailIdentifier))
                 return false;
 
-            return SailStorageRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                && r.SailIdentifier == sailIdentifier)
-                || WorkRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                    && r.Sail != null && r.Sail.getDefaultIdentifier() == sailIdentifier)
-                || TrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                    && r.Sail.getDefaultIdentifier() == sailIdentifier)
-                || JibTrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                    && r.Sail.getDefaultIdentifier() == sailIdentifier)
-                || SquareTrimRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                    && r.Sail.getDefaultIdentifier() == sailIdentifier);
+            return SailStorageTasks.Any(r => r.SailIdentifier == sailIdentifier)
+                || SailWorkTasks.Any(r => r.Sail != null && r.Sail.getDefaultIdentifier() == sailIdentifier)
+                || TrimTasks.Any(r => r.Sail.getDefaultIdentifier() == sailIdentifier)
+                || JibTrimTasks.Any(r => r.Sail.getDefaultIdentifier() == sailIdentifier)
+                || SquareTrimTasks.Any(r => r.Sail.getDefaultIdentifier() == sailIdentifier)
+                || LateenWorkTasks.Any(r => r.Sail.getDefaultIdentifier() == sailIdentifier);
         }
 
         public bool HasPendingRequestForAnyWinch(IEnumerable<GPButtonRopeWinch> winches)
@@ -2992,12 +2441,13 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        public void AddWorkRequest(WorkRequest request)
+        public void AddWorkRequest(SailWorkTask request)
         {
             if (request == null || request.Targets == null)
                 return;
 
-            if (IsNoOpSailWorkRequest(request))
+            // Already there, and no other order on these ropes to replace: nothing to do.
+            if (IsNoOpSailWorkRequest(request) && !HasPendingOrderFor(request.Dimensions))
             {
                 LogStandingOrderSuppressed(request, "already at target");
                 return;
@@ -3009,20 +2459,96 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            // Reject if any of this request's target winches are already claimed.
-            string blockedTargetReason = GetBlockedTargetReason(request.Targets);
-            if (blockedTargetReason != null)
+            string missingTargetReason = GetMissingTargetReason(request.Targets);
+            if (missingTargetReason != null)
             {
-                LogStandingOrderSuppressed(request, blockedTargetReason);
+                LogStandingOrderSuppressed(request, missingTargetReason);
                 return;
             }
 
-            WorkRequests.Add(request);
-            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, request.Targets);
+            if (Tasks == null)
+                return;
+            FoldRelativeTargets(request);
+            if (!SubmitOrder(request, request.Sail, request.CommandName, request.Targets))
+                return;
             LogStandingOrderQueued(request);
         }
 
-        private static bool IsNoOpSailWorkRequest(WorkRequest request)
+        /// <summary>
+        /// Puts an order on the board, one order per dimension: it replaces older orders on its dimensions unless one of
+        /// them was given by a higher-ranked issuer (docs/SailOrderDimensions.md). False when refused; the refusal and
+        /// any replacement are logged and noted in the vessel record.
+        /// </summary>
+        private bool SubmitOrder(Core.CrewTask order, ICommonSailActions sail, string commandName,
+                                 IEnumerable<WinchTarget> targets, Core.CommandSource? issuer = null)
+        {
+            var admission = Tasks.SubmitOrder(order, issuer);
+            if (!admission.Accepted)
+            {
+                CrewDebugLog.Debug("Sails", "Refused " + order.Label + ": " + admission.Reason);
+                DiagnosticRecorder.Note("Order refused: " + order.Label + " (" + admission.Reason + ")");
+                return false;
+            }
+            foreach (var old in admission.Replaced)
+                CrewDebugLog.Debug("Sails", "Replaced " + old.Label + " [" + old.Status + ", " + old.Issuer + "] with " + order.Label);
+            if (admission.WaitsBehind.Count > 0)
+            {
+                CrewDebugLog.Debug("Sails", order.Label + " waits behind " + string.Join(", ", admission.WaitsBehind.Select(t => t.Label).ToArray()));
+                if (order.Issuer.Kind == Core.CommandSourceKind.Player)
+                    RoleWatch.OnGearBusy(sail, admission.WaitsBehind[0]);
+            }
+            DiagnosticRecorder.OnRequestAdded(order, sail, commandName, targets?.ToArray());
+            return true;
+        }
+
+        /// <summary>Any unfinished order holding one of these dimensions.</summary>
+        public bool HasPendingOrderFor(IEnumerable<object> dimensions)
+        {
+            if (Tasks == null || dimensions == null)
+                return false;
+            var wanted = new HashSet<object>(dimensions);
+            return wanted.Count > 0 && Tasks.Tasks.Any(t => t.Status != Core.CrewTaskStatus.Finished && !t.Cancelling
+                                                            && t.Dimensions.Any(wanted.Contains));
+        }
+
+        /// <summary>
+        /// A relative order (harden up, ease out) that will replace an earlier order on its rope builds on that order's
+        /// target rather than on where the rope is now, so pressing twice asks for twice as much.
+        /// </summary>
+        private void FoldRelativeTargets(SailWorkTask request)
+        {
+            foreach (var target in request.Targets)
+            {
+                if (target?.RelativeDelta == null || target.Winch == null || target.Winch.rope == null)
+                    continue;
+                var rope = target.Winch.rope;
+                var earlier = Tasks.Tasks.OfType<SailWorkTask>()
+                    .Where(t => t != request && t.Status != Core.CrewTaskStatus.Finished && !t.Cancelling && t.Replaceable)
+                    .SelectMany(t => t.Targets)
+                    .LastOrDefault(t => t?.Winch != null && t.Winch.rope == rope);
+                if (earlier != null)
+                    target.FoldOnto(earlier);
+            }
+        }
+
+        /// <summary>
+        /// For the work list: an order waiting because another task is working one of its winches, and which.
+        /// Null when nothing holds them (it is waiting for a free deckhand).
+        /// </summary>
+        public string DescribeWinchWait(Core.CrewTask task, IEnumerable<GPButtonRopeWinch> winches)
+        {
+            if (Tasks == null || winches == null)
+                return null;
+            var ropes = new HashSet<object>(winches.Where(w => w && w.rope).Select(w => (object)w.rope));
+            if (ropes.Count == 0)
+                return null;
+            var holder = Tasks.Tasks.FirstOrDefault(t => t != task
+                && (t.Status == Core.CrewTaskStatus.Positioning || t.Status == Core.CrewTaskStatus.Working)
+                && t.Claims.Any(c => c is GPButtonRopeWinch w && w && w.rope && ropes.Contains(w.rope)));
+            return holder != null ? "waiting for " + holder.Label : null;
+        }
+
+        private static bool IsNoOpSailWorkRequest(SailWorkTask request)
         {
             if (request == null || request.Sail == null || request.Targets == null || request.Targets.Length == 0)
                 return false;
@@ -3038,70 +2564,188 @@ namespace SailwindVirtualCrew
                 && target.IsAtTarget();
         }
 
-        public void CancelWorkRequest(WorkRequest request)
+        public void CancelWorkRequest(SailWorkTask request) => Tasks?.Cancel(request);
+
+        // ------------------------------------------------------------------ trim cooldown
+        // A trim is a nudge (each sheet moves at most SailTrimSolver.MaxSheetMove), and a sail can be trimmed again only
+        // after TrimCooldownSeconds, counted from when the last trim of that sail finished.
+
+        public const float TrimCooldownSeconds = 30f;
+        private readonly Dictionary<Sail, float> _trimReadyAt = new Dictionary<Sail, float>();
+
+        /// <summary>Seconds until this sail may be trimmed again; 0 when it may be now.</summary>
+        public float TrimCooldownRemaining(ICommonSailActions sail)
         {
-            request.CancelPositioning();
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            if (request.AssignedCrewman2 != null)
-                request.AssignedCrewman2.CurrentTask = null;
-            foreach (var t in request.Targets)
-                crewWinchInstructions.Remove(t.Winch);
-            WorkRequests.Remove(request);
+            var real = sail?.getRealSail();
+            if (real == null || !_trimReadyAt.TryGetValue(real, out float readyAt))
+                return 0f;
+            return Mathf.Max(0f, readyAt - Time.time);
         }
 
-        public void AddTrimRequest(TrimRequest request)
+        internal void StartTrimCooldown(ICommonSailActions sail)
         {
+            var real = sail?.getRealSail();
+            if (real != null)
+                _trimReadyAt[real] = Time.time + TrimCooldownSeconds;
+        }
+
+        public void AddTrimRequest(TrimTask request)
+        {
+            // With Breathing Lateens, a lateen trims pitch, ease and dip side too: route it to the lateen trim.
+            if (request?.Sail != null && BreathingLateens.Handles(request.Sail))
+            {
+                AddLateenTrimRequest(new LateenTrimTask(request.Sail));
+                return;
+            }
             if (!CanQueueLiveSailWork(request?.Sail))
                 return;
-            if (HasPendingRequestForWinch(request.Sail.getSheetWinch()))
+            if (TrimCooldownRemaining(request.Sail) > 0f)
                 return;
-            TrimRequests.Add(request);
+            if (HasPendingRequestForWinch(request.Sail.getSheetWinch()) || Tasks == null)
+                return;
+            Tasks.Submit(request);
             DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
-        public void CancelTrimRequest(TrimRequest request)
-        {
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            crewWinchInstructions.Remove(request.Sail.getSheetWinch());
-            CrewNavigationCoordinator.Instance.Cancel(request);
-            TrimRequests.Remove(request);
-        }
+        public void CancelTrimRequest(TrimTask request) => Tasks?.Cancel(request);
 
-        public void AddJibTrimRequest(JibTrimRequest request)
+        public void AddLateenTrimRequest(LateenTrimTask request)
         {
             if (!CanQueueLiveSailWork(request?.Sail))
                 return;
-            var port = request.Sail.getPortSheetWinch();
-            var star = request.Sail.getStarboardSheetWinch();
-            if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star))
+            if (TrimCooldownRemaining(request.Sail) > 0f)
                 return;
-            JibTrimRequests.Add(request);
+            if (HasPendingRequestForWinch(request.Sail.getSheetWinch()) || HasPendingRequestForWinch(request.Sail.getHalyardWinch()) || Tasks == null)
+                return;
+            Tasks.Submit(request);
             DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
-        public void CancelJibTrimRequest(JibTrimRequest request)
+        public void CancelLateenTrimRequest(LateenTrimTask request) => Tasks?.Cancel(request);
+
+        /// <summary>Order a Breathing Lateens lateen's yard dipped across the mast (reef, align, dip, restore).</summary>
+        public void AddLateenDipRequest(LateenDipTask request)
         {
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            crewWinchInstructions.Remove(request.Sail.getPortSheetWinch());
-            crewWinchInstructions.Remove(request.Sail.getStarboardSheetWinch());
-            var nav = CrewNavigationCoordinator.Instance;
-            nav.Cancel(request);
-            nav.Cancel((request, 1));
-            JibTrimRequests.Remove(request);
+            if (request?.Sail == null || !BreathingLateens.Handles(request.Sail) || !CanQueueLiveSailWork(request.Sail)
+                || request.Sail.getHalyardWinch() == null || Tasks == null)
+                return;
+            SubmitOrder(request, request.Sail, request.CommandName, null);
         }
 
-        public void AddSquareTrimRequest(SquareTrimRequest request)
+        public void CancelLateenDipRequest(LateenDipTask request) => Tasks?.Cancel(request);
+
+        /// <summary>
+        /// Order a Breathing Lateens lateen's yard pitch (at the reef winch) or sheet ease (at the sheet winch) set to a
+        /// value. One order per dimension: it replaces an older pitch (or ease) order, and waits its turn on the winch.
+        /// </summary>
+        public bool AddLateenSetRequest(LateenSetTask request, Core.CommandSource? issuer = null)
+        {
+            if (request?.Sail == null || !BreathingLateens.Handles(request.Sail) || !CanQueueLiveSailWork(request.Sail))
+                return false;
+            if (request.Winch == null || Tasks == null)
+                return false;
+            // Already there, and no other order on the setting to replace: nothing to do.
+            var trim = BreathingLateens.Get(request.Sail.getRealSail());
+            if (trim != null && !HasPendingOrderFor(request.Dimensions))
+            {
+                float now = request.What == LateenSetTask.Control.Pitch ? trim.YardPitch : trim.SheetEase;
+                if (Mathf.Abs(now - request.Target) <= 0.01f)
+                {
+                    CrewDebugLog.Debug("Sails", "Skipped " + request.Label + ": already at target");
+                    return false;
+                }
+            }
+            return SubmitOrder(request, request.Sail, request.CommandName, null, issuer);
+        }
+
+        /// <summary>
+        /// A standing order or favorite on a Breathing Lateens lateen: one order per setting given (sheet length, sheet
+        /// ease, reef, yard pitch, in that order so each winch works them so), each replacing an older order on its
+        /// setting (docs/SailOrderDimensions.md).
+        /// </summary>
+        public void AddLateenOrder(SimpleSail sail, string commandName, float? reef, float? sheet, float? pitch, float? ease)
+        {
+            if (sail == null || !BreathingLateens.Handles(sail) || !CanQueueLiveSailWork(sail) || Tasks == null)
+                return;
+            var sheetWinch = sail.getSheetWinch();
+            var reefWinch = sail.getHalyardWinch();
+            if (sheet.HasValue && sheetWinch != null && sheetWinch.rope != null)
+                AddWorkRequest(new SailWorkTask(sail, commandName + " Sheet", new WinchTarget(sheetWinch, sheet.Value)));
+            if (ease.HasValue && sheetWinch != null)
+                AddLateenSetRequest(new LateenSetTask(sail, LateenSetTask.Control.Ease, ease.Value,
+                    global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, ease.Value)) { CommandPrefix = commandName + " " });
+            if (reef.HasValue && reefWinch != null && reefWinch.rope != null)
+                AddWorkRequest(new SailWorkTask(sail, commandName + " Halyard", new WinchTarget(reefWinch, reef.Value)));
+            if (pitch.HasValue && reefWinch != null)
+                AddLateenSetRequest(new LateenSetTask(sail, LateenSetTask.Control.Pitch, pitch.Value,
+                    global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, pitch.Value)) { CommandPrefix = commandName + " " });
+        }
+
+        /// <summary>
+        /// Lateen auto-trim's plan, handed off once its task completes: one order per setting it moves, at auto-trim
+        /// priority (the Captain's orders, and standing orders, replace them), under the trim's own issuer.
+        /// Always auto-trim priority, even for the Captain's trim: replacing goes by issuer rank, not priority, and a
+        /// higher priority would let one sail's hand-offs preempt another sail's auto-trim from the same order.
+        /// </summary>
+        internal void HandOffLateenTrim(SimpleSail sail, LateenTrimPlan plan, Core.CommandSource issuer)
+        {
+            if (sail == null || plan == null || !plan.Valid || Tasks == null || !CanQueueLiveSailWork(sail))
+                return;
+            const int priority = TrimTask.PriorityAutoTrim;
+            var sheetWinch = sail.getSheetWinch();
+            var reefWinch = sail.getHalyardWinch();
+            int handed = 0;
+            if (plan.Moves(LateenTrimPlan.Sheet) && sheetWinch != null && sheetWinch.rope != null)
+            {
+                // The plan speaks in rope length, like the winch.
+                var order = new SailWorkTask(sail, "Auto-Trim Sheet",
+                    new WinchTarget(sheetWinch, plan.Target[LateenTrimPlan.Sheet])) { PriorityLevel = priority };
+                if (SubmitOrder(order, sail, order.CommandName, order.Targets, issuer)) handed++;
+            }
+            if (plan.Moves(LateenTrimPlan.Ease) && sheetWinch != null)
+            {
+                float ease = plan.Target[LateenTrimPlan.Ease];
+                var order = new LateenSetTask(sail, LateenSetTask.Control.Ease, ease,
+                    global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, ease)) { PriorityLevel = priority, CommandPrefix = "Auto-Trim " };
+                if (AddLateenSetRequest(order, issuer)) handed++;
+            }
+            if (plan.Moves(LateenTrimPlan.Pitch) && reefWinch != null)
+            {
+                float pitch = plan.Target[LateenTrimPlan.Pitch];
+                var order = new LateenSetTask(sail, LateenSetTask.Control.Pitch, pitch,
+                    global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, pitch)) { PriorityLevel = priority, CommandPrefix = "Auto-Trim " };
+                if (AddLateenSetRequest(order, issuer)) handed++;
+            }
+            CrewDebugLog.Debug("Trim", "Lateen " + sail.getSailName() + ": handed off " + handed + " order(s)  [" + plan + "]");
+        }
+
+        public void AddJibTrimRequest(JibTrimTask request)
         {
             if (!CanQueueLiveSailWork(request?.Sail))
                 return;
+            if (TrimCooldownRemaining(request.Sail) > 0f)
+                return;
             var port = request.Sail.getPortSheetWinch();
             var star = request.Sail.getStarboardSheetWinch();
-            if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star))
+            if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star) || Tasks == null)
                 return;
-            SquareTrimRequests.Add(request);
+            Tasks.Submit(request);
+            DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
+        }
+
+        public void CancelJibTrimRequest(JibTrimTask request) => Tasks?.Cancel(request);
+
+        public void AddSquareTrimRequest(SquareTrimTask request)
+        {
+            if (!CanQueueLiveSailWork(request?.Sail))
+                return;
+            if (TrimCooldownRemaining(request.Sail) > 0f)
+                return;
+            var port = request.Sail.getPortSheetWinch();
+            var star = request.Sail.getStarboardSheetWinch();
+            if (HasPendingRequestForWinch(port) || HasPendingRequestForWinch(star) || Tasks == null)
+                return;
+            Tasks.Submit(request);
             DiagnosticRecorder.OnRequestAdded(request, request.Sail, request.CommandName, null);
         }
 
@@ -3137,11 +2781,10 @@ namespace SailwindVirtualCrew
             if (string.IsNullOrEmpty(identifier))
                 return false;
 
-            return SailStorageRequests.Any(r => r.Status != WorkRequestStatus.Complete
-                && r.SailIdentifier == identifier);
+            return SailStorageTasks.Any(r => r.SailIdentifier == identifier);
         }
 
-        private string GetBlockedTargetReason(IEnumerable<WinchTarget> targets)
+        private static string GetMissingTargetReason(IEnumerable<WinchTarget> targets)
         {
             foreach (var target in targets)
             {
@@ -3150,36 +2793,33 @@ namespace SailwindVirtualCrew
 
                 if (target.Winch.rope == null)
                     return "target rope missing";
-
-                if (HasPendingRequestForWinch(target.Winch))
-                    return "winch already has pending request: " + target.Winch.name;
             }
 
             return null;
         }
 
-        private static bool IsStandingOrderRequest(WorkRequest request)
+        private static bool IsStandingOrderRequest(SailWorkTask request)
         {
             return request != null
                 && !string.IsNullOrEmpty(request.CommandName)
                 && request.CommandName.StartsWith("Standing Order", StringComparison.Ordinal);
         }
 
-        private static void LogStandingOrderQueued(WorkRequest request)
+        private static void LogStandingOrderQueued(SailWorkTask request)
         {
             if (!IsStandingOrderRequest(request))
                 return;
 
-            CrewDebugLog.Info("StandingOrders",
+            CrewDebugLog.Debug("StandingOrders",
                 "Queued " + request.DisplayLabel + " targets=" + FormatWinchTargets(request.Targets));
         }
 
-        private static void LogStandingOrderSuppressed(WorkRequest request, string reason)
+        private static void LogStandingOrderSuppressed(SailWorkTask request, string reason)
         {
             if (!IsStandingOrderRequest(request))
                 return;
 
-            CrewDebugLog.Info("StandingOrders",
+            CrewDebugLog.Debug("StandingOrders",
                 "Suppressed " + request.DisplayLabel + ": " + reason
                 + " targets=" + FormatWinchTargets(request.Targets));
             DiagnosticRecorder.Note("Standing order skipped: " + request.DisplayLabel + " (" + reason + ")");
@@ -3189,7 +2829,7 @@ namespace SailwindVirtualCrew
                                                        string reason, WinchTarget target)
         {
             DiagnosticRecorder.Note("Standing order skipped: " + commandName + " — " + FormatSailName(sail) + " (" + reason + ")");
-            CrewDebugLog.Info("StandingOrders",
+            CrewDebugLog.Debug("StandingOrders",
                 "Suppressed " + commandName + " - " + FormatSailName(sail) + ": " + reason
                 + " targets=" + FormatWinchTargets(target == null
                     ? Enumerable.Empty<WinchTarget>()
@@ -3217,6 +2857,10 @@ namespace SailwindVirtualCrew
                 parts.Add("starboard=" + FormatPercent(targets.StarboardSheet));
             if (targets.HasTrim)
                 parts.Add("trim");
+            if (targets.HasPitch)
+                parts.Add("pitch=" + FormatPercent(targets.Pitch));
+            if (targets.HasEase)
+                parts.Add("ease=" + FormatPercent(targets.Ease));
 
             return parts.Count == 0 ? "none" : string.Join(", ", parts.ToArray());
         }
@@ -3260,9 +2904,9 @@ namespace SailwindVirtualCrew
             return "hold";
         }
 
-        public void AddSailStorageRequest(SailStorageRequest request)
+        public void AddSailStorageRequest(SailStorageTask request)
         {
-            if (request == null || string.IsNullOrEmpty(request.SailIdentifier))
+            if (request == null || Tasks == null || string.IsNullOrEmpty(request.SailIdentifier))
                 return;
 
             if (HasPendingRequestForSailIdentifier(request.SailIdentifier))
@@ -3274,19 +2918,11 @@ namespace SailwindVirtualCrew
             if (request.Kind == SailStorageRequestKind.Restore && request.StowedData == null)
                 return;
 
-            SailStorageRequests.Add(request);
+            Tasks.Submit(request);
         }
 
-        public void CancelSailStorageRequest(SailStorageRequest request)
-        {
-            request.CancelPositioning();
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            CrewNavigationCoordinator.Instance.Cancel(request);
-            SailStorageRequests.Remove(request);
-        }
-
-        private void CompleteSailStorageRequest(SailStorageRequest request)
+        /// <summary>The work at the halyard is done: store or restore the sail. True when the sail changed.</summary>
+        internal bool ApplySailStorage(SailStorageTask request)
         {
             bool changed = false;
             if (request.Kind == SailStorageRequestKind.Store)
@@ -3306,65 +2942,42 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            request.Status = WorkRequestStatus.Complete;
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-
             if (changed)
                 Plugin.Instance?.RequestVesselScan();
+            return changed;
         }
 
         private void AddStowedSailData(StowedSailSaveData data)
         {
-            if (data == null || string.IsNullOrEmpty(data.sailIdentifier))
-                return;
-
-            var vesselData = GetCurrentVesselData();
-            if (vesselData == null)
-                return;
-
-            if (vesselData.stowedSails == null)
-                vesselData.stowedSails = new List<StowedSailSaveData>();
-
-            vesselData.stowedSails.RemoveAll(s => s == null || s.sailIdentifier == data.sailIdentifier);
-            vesselData.stowedSails.Add(data);
-
-            if (!string.IsNullOrEmpty(data.friendlyName))
-            {
-                if (vesselData.sailFriendlyNames == null)
-                    vesselData.sailFriendlyNames = new Dictionary<string, string>();
-                vesselData.sailFriendlyNames[data.sailIdentifier] = data.friendlyName;
-            }
+            EnsureCurrentVesselKey();
+            Vessels.AddStowed(data);
         }
 
         private void RemoveStowedSailData(string sailIdentifier)
         {
-            if (string.IsNullOrEmpty(sailIdentifier))
-                return;
-
-            var vesselData = GetCurrentVesselData();
-            if (vesselData?.stowedSails == null)
-                return;
-
-            vesselData.stowedSails.RemoveAll(s => s == null || s.sailIdentifier == sailIdentifier);
-        }
-
-        public void AddNavigateRequest(NavigateRequest request)
-        {
-            NavigateRequests.Add(request);
+            EnsureCurrentVesselKey();
+            Vessels.RemoveStowed(sailIdentifier);
         }
 
         public bool TryAddNavigateRequest(NavigationMethod method, out string reason, bool requireTool = true, bool allowQueue = false, bool requireTimeWindow = true)
         {
             reason = null;
-            if (!allowQueue && NavigateRequests.Any(r => r.Status != WorkRequestStatus.Complete))
+            if (Tasks == null)
+            {
+                reason = "No task board.";
+                return false;
+            }
+
+            if (!allowQueue && NavigateTasks.Any())
             {
                 reason = "Navigator is already plotting.";
                 return false;
             }
 
             var navigator = Navigator;
-            if (!IsCrewAssignable(navigator))
+            // Chart work (NavigatorMapTask) gives way to a reading: the board preempts it.
+            bool onlyCharting = IsCrewAvailable(navigator) && navigator.CurrentTask is NavigatorMapTask;
+            if (!IsCrewAssignable(navigator) && !onlyCharting)
             {
                 reason = "Navigator is not available.";
                 return false;
@@ -3388,65 +3001,23 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            AddNavigateRequest(new NavigateRequest(method, RecordNavigationResult, requireTimeWindow));
+            Tasks.Submit(new NavigateTask(method, RecordNavigationResult, requireTimeWindow));
             return true;
         }
 
-        public bool IsNavigationMethodInTimeWindow(NavigationMethod method)
-        {
-            if (Sun.sun == null)
-                return false;
-
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:
-                    return IsHourInWindow(Sun.sun.localTime, 18f, 6f);
-                case NavigationMethod.SunCompass:
-                    return IsHourInWindow(Sun.sun.localTime, 11f, 13f);
-                case NavigationMethod.Chronometer:
-                    return IsHourInWindow(Sun.sun.localTime, 11f, 13f);
-                case NavigationMethod.Chronocompass:
-                    return IsHourInWindow(Sun.sun.localTime, 8f, 16f);
-                default:
-                    return false;
-            }
-        }
-
-        private static bool IsHourInWindow(float hour, float start, float end)
-        {
-            hour = NormalizeHour(hour);
-            start = NormalizeHour(start);
-            end = NormalizeHour(end);
-
-            if (Mathf.Approximately(start, end))
-                return true;
-
-            if (start < end)
-                return hour >= start && hour < end;
-
-            return hour >= start || hour < end;
-        }
+        // The navigator's rules are the core's (step 6: NavigationRules); this reads the game for them.
+        public bool IsNavigationMethodInTimeWindow(NavigationMethod method) =>
+            Sun.sun != null && NavigationRules.IsInTimeWindow(method, Sun.sun.localTime);
 
         public bool HasNavigationTool(NavigationMethod method)
         {
             return LocatorUtils.findItem(new[] { GetNavigationToolItemName(method) })[0];
         }
 
-        public bool IsNavigationToolOnCooldown(NavigationMethod method) =>
-            navigationToolCooldownEnd.TryGetValue(method, out float end) && GetCurrentGameHours() < end;
+        public bool IsNavigationToolOnCooldown(NavigationMethod method) => NavigatorLog.IsToolOnCooldown(method.ToString());
 
-        public float GetNavigationToolCooldownProgress(NavigationMethod method)
-        {
-            if (!navigationToolCooldownEnd.TryGetValue(method, out float end))
-                return 1f;
-
-            float remaining = end - GetCurrentGameHours();
-            if (remaining <= 0f)
-                return 1f;
-
-            float total = navigationToolCooldownTotal.TryGetValue(method, out float value) ? value : remaining;
-            return total <= 0f ? 1f : Mathf.Clamp01((total - remaining) / total);
-        }
+        public float GetNavigationToolCooldownProgress(NavigationMethod method) =>
+            NavigatorLog.ToolCooldownProgress(method.ToString());
 
         public void RecordNavigationResult(NavigationResult result)
         {
@@ -3455,6 +3026,19 @@ namespace SailwindVirtualCrew
             if (result.IsFailure)
             {
                 AddNavigationResult(result.FailureMessage);
+                string msg = result.FailureMessage.ToLowerInvariant();
+                PublishNavigationReading(result, true, msg.Contains("storm") ? "storm" : msg.Contains("rain") ? "rain" : "weather", null);
+                return;
+            }
+
+            if (result.HasSpeed)
+            {
+                string label = " " + NavigationRules.ToolLabel(result.Method) + "\n";
+                NavigatorLog.AddResultReplacing(result.Header + "\n" + result.SpeedText, r => r.Contains(label));
+                RecordChipLogReading(result);
+                // Dead reckoning (docs/DeadReckoning.md): the leg since the last reading, on the ship's head.
+                NavigatorMapService.Instance?.Reckoning.OnChipReading(result);
+                PublishNavigationReading(result, false, null, null);
                 return;
             }
 
@@ -3463,35 +3047,54 @@ namespace SailwindVirtualCrew
             if (result.HasLatitude && result.HasLongitude) coords += "  ";
             if (result.HasLongitude) coords += result.LongitudeText;
             AddNavigationResult(result.Header + "\n" + coords);
-            RecordNavigatorMapMeasurement(result);
+            string plotted = RecordNavigatorMapMeasurement(result);
             RecordLastNavigatorFix(result);
+            NavigatorMapService.Instance?.Reckoning.OnFix(result);
+            PublishNavigationReading(result, false, null, plotted);
+        }
+
+        // For the navigator's calls (Speech/RoleWatch): the reading, a failure, or the island it plotted.
+        internal void PublishNavigationReading(NavigationResult result, bool failed, string reason, string island) =>
+            CrewRuntime.Publish(new NavigationReading
+            {
+                CrewId = Navigator?.Id,
+                Method = result.Method.ToString(),
+                Failed = failed,
+                Reason = reason,
+                HasLatitude = !failed && result.HasLatitude,
+                Latitude = result.Latitude,
+                HasLongitude = !failed && result.HasLongitude,
+                Longitude = result.Longitude,
+                Island = island,
+                HasSpeed = !failed && result.HasSpeed,
+                Knots = result.Knots,
+            });
+
+        private void RecordChipLogReading(NavigationResult result)
+        {
+            var vesselData = GetCurrentVesselData();
+            if (vesselData == null)
+                return;
+            vesselData.chipLogKnots = result.Knots;
+            vesselData.chipLogHours = Math.Max(1e-3, CrewReactions.GameHoursNow);
+        }
+
+        /// <summary>The navigator's latest chip log reading on this vessel: knots as read, and game hours when.</summary>
+        public bool TryGetLastChipLogReading(out float knots, out double gameHours)
+        {
+            var vesselData = GetCurrentVesselData();
+            knots = vesselData?.chipLogKnots ?? 0f;
+            gameHours = vesselData?.chipLogHours ?? 0;
+            return gameHours > 0;
         }
 
         // Keeps the latest reading of each coordinate separately, since some tools
         // (quadrant, chronometer) only measure one of them.
         private void RecordLastNavigatorFix(NavigationResult result)
         {
-            if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
-                return;
-
             var vesselData = GetCurrentVesselData();
-            if (vesselData == null)
-                return;
-
-            if (vesselData.lastNavigatorFix == null)
-                vesselData.lastNavigatorFix = new NavigatorFixSaveData();
-
-            if (result.HasLatitude)
-            {
-                vesselData.lastNavigatorFix.hasLatitude = true;
-                vesselData.lastNavigatorFix.latitude = result.Latitude;
-            }
-
-            if (result.HasLongitude)
-            {
-                vesselData.lastNavigatorFix.hasLongitude = true;
-                vesselData.lastNavigatorFix.longitude = result.Longitude;
-            }
+            if (vesselData != null)
+                vesselData.lastNavigatorFix = NavigationRules.RecordFix(vesselData.lastNavigatorFix, result, CrewReactions.GameHoursNow);
         }
 
         public bool TryGetLastNavigatorFix(out float latitude, out float longitude)
@@ -3501,6 +3104,31 @@ namespace SailwindVirtualCrew
             longitude = fix != null ? fix.longitude : 0f;
             return fix != null && fix.hasLatitude && fix.hasLongitude;
         }
+
+        /// <summary>
+        /// Where the navigator puts the ship now: their dead reckoning (docs/DeadReckoning.md) when it runs later than the
+        /// last full fix, else that fix. <paramref name="reckoned"/> says which. What the pilot steers a destination by,
+        /// so a half-day-old fix doesn't hold her on a course the reckoning already knows is wrong.
+        /// </summary>
+        public bool TryGetNavigatorPosition(out float latitude, out float longitude, out bool reckoned)
+        {
+            reckoned = false;
+            bool hasFix = TryGetLastNavigatorFix(out latitude, out longitude);
+            var fix = GetCurrentVesselData()?.lastNavigatorFix;
+            double fixHours = hasFix && fix != null ? Math.Max(fix.latitudeHours, fix.longitudeHours) : double.NegativeInfinity;
+            var reckoning = NavigatorMapService.Instance?.Reckoning;
+            if (reckoning != null && reckoning.TryCurrentPosition(out float lat, out float lon, out double hours) && hours > fixHours)
+            {
+                latitude = lat;
+                longitude = lon;
+                reckoned = true;
+                return true;
+            }
+            return hasFix;
+        }
+
+        public bool TryGetNavigatorPosition(out float latitude, out float longitude) =>
+            TryGetNavigatorPosition(out latitude, out longitude, out _);
 
         // Gives the island's live world position only when the on-watch Lookout has it in sight
         // (full certainty) and has identified it, by the same rules the Lookout window reports with.
@@ -3544,113 +3172,52 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        private void RecordNavigatorMapMeasurement(NavigationResult result)
+        // Returns the island's name when the reading plotted one (moored or anchored by it), else null.
+        private string RecordNavigatorMapMeasurement(NavigationResult result)
         {
             if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
-                return;
+                return null;
 
-            bool nearLocalNoon = IsWithinLocalNoonWindow(result.LocalTime);
-            bool mooredOrAnchored = IsCurrentBoatMooredOrAnchored();
-
-            if (!mooredOrAnchored)
+            bool moored = IsCurrentBoatMooredOrAnchored();
+            IslandHorizon island = null;
+            var place = NavigationRules.Place(result.LocalTime, moored, moored && TryFindNearbyIsland(out island));
+            double hours = CrewReactions.GameHoursNow;
+            if (place.ShipLog)
             {
-                if (nearLocalNoon)
-                    AddShipMapMeasurement(result.Day, result);
-                return;
+                var vesselData = GetCurrentVesselData();
+                if (vesselData != null)
+                    NavigationRules.RecordInShipLog(vesselData.navigatorShipLog, result.Day, result, hours);
+                // The voyage track follows the Captain across vessels (navigator maps, fix reports).
+                NavigatorMapService.Instance?.RecordTrackReading(result, hours);
             }
-
-            IslandHorizon island;
-            if (!TryFindNearbyIsland(out island))
-                return;
-
-            if (nearLocalNoon)
-                AddShipMapMeasurement(result.Day, result);
-
-            AddIslandMapMeasurement(island, result);
-        }
-
-        private static bool IsWithinLocalNoonWindow(float localHour)
-        {
-            float delta = Mathf.Abs(NormalizeHour(localHour) - 12f);
-            delta = Mathf.Min(delta, 24f - delta);
-            return delta <= NavigatorMapNoonWindowHours;
-        }
-
-        private void AddShipMapMeasurement(int localDay, NavigationResult result)
-        {
-            var vesselData = GetCurrentVesselData();
-            if (vesselData == null)
-                return;
-
-            if (vesselData.navigatorShipLog == null)
-                vesselData.navigatorShipLog = new List<NavigatorShipLogEntrySaveData>();
-
-            var entry = vesselData.navigatorShipLog.FirstOrDefault(e => e.localDay == localDay);
-            if (entry == null)
+            if (place.Island && island != null)
             {
-                entry = new NavigatorShipLogEntrySaveData { localDay = localDay };
-                vesselData.navigatorShipLog.Add(entry);
+                AddIslandMapMeasurement(island, result);
+                NavigatorMapService.Instance?.OnIslandCharted(island, result.Method);
+                return GetNavigatorMapIslandName(island);
             }
-
-            AddMapMeasurement(entry, result);
+            return null;
         }
 
         private void AddIslandMapMeasurement(IslandHorizon island, NavigationResult result)
         {
-            if (island == null)
+            if (island == null || result == null)
                 return;
-
-            if (NavigatorIslandMap == null)
-                NavigatorIslandMap = new Dictionary<string, NavigatorIslandMapEntrySaveData>();
-
-            string key = LookoutVisibility.GetIslandKey(island);
-            if (string.IsNullOrEmpty(key))
-                return;
-
-            NavigatorIslandMapEntrySaveData entry;
-            if (!NavigatorIslandMap.TryGetValue(key, out entry) || entry == null)
+            double hours = CrewReactions.GameHoursNow;
+            NavigatorLog.AddIslandSight(LookoutVisibility.GetIslandKey(island), GetNavigatorMapIslandName(island), new IslandSight
             {
-                entry = new NavigatorIslandMapEntrySaveData { key = key };
-                NavigatorIslandMap[key] = entry;
-            }
-
-            entry.name = GetNavigatorMapIslandName(island);
-            AddMapMeasurement(entry, result);
+                Day = result.Day, Hours = hours,
+                HasLatitude = result.HasLatitude, Latitude = result.Latitude,
+                HasLongitude = result.HasLongitude, Longitude = result.Longitude,
+                Navigator = result.TakenBy, ClaimedIntelligence = result.TakerClaimedIntelligence,
+                Method = NavigationRules.ToolLabel(result.Method),
+            });
         }
 
-        private static void AddMapMeasurement(NavigatorMapCoordinateAverageSaveData entry, NavigationResult result)
-        {
-            if (entry == null || result == null)
-                return;
+        // The port's name, else the name in the game's working name ("island 5 A (clear mind)" is Clear Mind).
+        private static string GetNavigatorMapIslandName(IslandHorizon island) => IslandNaming.DisplayName(island);
 
-            if (result.HasLatitude)
-            {
-                entry.latitudeSum += result.Latitude;
-                entry.latitudeCount++;
-            }
-
-            if (result.HasLongitude)
-            {
-                entry.longitudeSum += result.Longitude;
-                entry.longitudeCount++;
-            }
-        }
-
-        private static string GetNavigatorMapIslandName(IslandHorizon island)
-        {
-            if (LookoutIslandKnowledge.TryGetPortName(island, out string portName))
-                return portName;
-
-            string goName = island != null && island.gameObject != null ? island.gameObject.name : null;
-            if (!string.IsNullOrEmpty(goName) && goName != "Island")
-                return goName;
-
-            return island != null && island.islandIndex >= 0
-                ? "Island #" + island.islandIndex
-                : "Unknown Island";
-        }
-
-        private static bool TryFindNearbyIsland(out IslandHorizon nearest)
+        internal static bool TryFindNearbyIsland(out IslandHorizon nearest)
         {
             nearest = null;
             var tracker = IslandDistanceTracker.instance;
@@ -3678,7 +3245,7 @@ namespace SailwindVirtualCrew
             return nearest != null;
         }
 
-        private static bool IsCurrentBoatMooredOrAnchored()
+        internal static bool IsCurrentBoatMooredOrAnchored()
         {
             var context = CrewBoatContextResolver.Resolve();
             if (context == null)
@@ -3699,88 +3266,97 @@ namespace SailwindVirtualCrew
             AddNavigationResult(text);
         }
 
-        public static string GetNavigationToolLabel(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:      return "Quadrant";
-                case NavigationMethod.SunCompass:    return "Sun Compass";
-                case NavigationMethod.Chronometer:   return "Chronometer";
-                case NavigationMethod.Chronocompass: return "Chronocompass";
-                default: return method.ToString();
-            }
-        }
+        public static string GetNavigationToolLabel(NavigationMethod method) => NavigationRules.ToolLabel(method);
 
-        private void StartNavigationToolCooldown(NavigationMethod method)
-        {
-            float hours = method == NavigationMethod.Quadrant ? 8f : 2f;
-            navigationToolCooldownEnd[method] = GetCurrentGameHours() + hours;
-            navigationToolCooldownTotal[method] = hours;
-        }
+        private void StartNavigationToolCooldown(NavigationMethod method) =>
+            NavigatorLog.StartToolCooldown(method.ToString(), NavigationRules.CooldownHours(method));
 
-        private void AddNavigationResult(string text)
-        {
-            recentNavigationResults.Insert(0, text);
-            if (recentNavigationResults.Count > MaxNavigationResults)
-                recentNavigationResults.RemoveAt(recentNavigationResults.Count - 1);
-        }
+        private void AddNavigationResult(string text) => NavigatorLog.AddResult(text);
 
-        internal static string GetNavigationToolItemName(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:      return "quadrant";
-                case NavigationMethod.SunCompass:    return "sun compass";
-                case NavigationMethod.Chronometer:   return "chronometer";
-                case NavigationMethod.Chronocompass: return "chronocompass";
-                default: return method.ToString().ToLowerInvariant();
-            }
-        }
+        internal static string GetNavigationToolItemName(NavigationMethod method) => NavigationRules.ToolItemName(method);
 
-        public void CancelNavigateRequest(NavigateRequest request)
+        /// <summary>A reading is done: work out what the navigator found, with an error that shrinks with intelligence.</summary>
+        internal void ReportNavigationReading(NavigateTask nav)
         {
-            if (request.Navigator != null)
-                request.Navigator.CurrentTask = null;
-            NavigateRequests.Remove(request);
-        }
-
-        public void AddBailRequest(BailRequest request)
-        {
-            BailRequests.Add(request);
-            DiagnosticRecorder.OnRequestAdded(request, null, "Bail", null);
-        }
-
-        public void AddSwabDecksRequest(SwabDecksRequest request)
-        {
-            if (request == null
-                || request.IsDone()
-                || ActiveSwabDecksRequestCount >= SwabDecksRequestCapacity)
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (boat == null)
                 return;
 
-            SwabDecksRequests.Add(request);
+            var coords  = FloatingOriginManager.instance.GetGlobeCoords(boat);
+            float trueLat = coords.z;
+            float trueLon = coords.x;
+
+            if (NavigationRules.MeasuresSpeed(nav.Method))
+            {
+                // The chip log reads the water, so weather doesn't stop it; the game has no currents, so speed
+                // through the water is speed over the ground.
+                Rigidbody body = WindAngleUtils.GetSailInfoBoatRigidbody(WindAngleUtils.GetSailInfoBoatTransform());
+                Vector3 v = body != null ? body.velocity : Vector3.zero;
+                v.y = 0f;
+                double knots = ChipLogRules.Reading(v.magnitude, nav.Navigator?.Intelligence ?? 3, rng.NextDouble() * 2.0 - 1.0);
+                nav.OnComplete?.Invoke(NavigationResult.Speed(GetCurrentLocalDay(), GetCurrentLocalHour(), (float)knots,
+                    HasNavigationTimekeepingDevice()));
+                return;
+            }
+
+            var weatherState = WeatherUtils.GetWeatherState();
+
+            if (weatherState >= WeatherState.Rain)
+            {
+                nav.OnComplete?.Invoke(NavigationResult.Failure(nav.Method,
+                    weatherState == WeatherState.Rain ? "the rain" : weatherState == WeatherState.Storm ? "the storm" : "the weather"));
+                return;
+            }
+
+            int intel    = nav.Navigator?.Intelligence ?? 3;
+            float maxErr = NavigationRules.MaxErrorDegrees(intel);
+            float latErr = (float)(rng.NextDouble() * 2.0 - 1.0) * maxErr;
+            float lonErr = (float)(rng.NextDouble() * 2.0 - 1.0) * maxErr;
+
+            var result = new NavigationResult(
+                nav.Method,
+                GetCurrentLocalDay(), GetCurrentLocalHour(),
+                nav.CanEstimateLatitude,  trueLat + (nav.CanEstimateLatitude  ? latErr : 0f),
+                nav.CanEstimateLongitude, trueLon + (nav.CanEstimateLongitude ? lonErr : 0f),
+                HasNavigationTimekeepingDevice())
+            {
+                TakenBy = nav.Navigator?.Name,
+                TakerClaimedIntelligence = nav.Navigator?.EstimatedStat("I") ?? 5,
+            };
+            nav.OnComplete?.Invoke(result);
         }
 
-        public void AddLanternRequests(bool lightState)
+        /// <summary>Lanterns on this vessel that a light (or extinguish) order would change, with no task on them yet.</summary>
+        internal List<LanternTask> NewLanternTasks(bool lightState)
         {
+            var tasks = new List<LanternTask>();
             foreach (var lantern in CrewLanternService.FindCurrentVesselLanterns())
-                AddLanternRequest(new LanternRequest(lantern, lightState));
+            {
+                var task = new LanternTask(lantern, lightState);
+                if (!task.IsDone() && !HasPendingLanternRequest(lantern))
+                    tasks.Add(task);
+            }
+            return tasks;
         }
 
-        public void AddLanternRequest(LanternRequest request)
+        /// <summary>Puts one task per lantern on the board; see <see cref="CrewCommands.Lanterns"/>.</summary>
+        internal int AddLanternTasks(List<LanternTask> tasks)
         {
-            if (request == null || request.IsDone() || HasPendingLanternRequest(request.Lantern))
-                return;
-
-            LanternRequests.Add(request);
+            if (Tasks == null)
+                return 0;
+            foreach (var task in tasks)
+                Tasks.Submit(task);
+            return tasks.Count;
         }
 
-        public void AddLanternRefillRequest(LanternRefillRequest request)
+        private void AddLanternRefillTask(LanternRefillTask task, bool byQuartermaster)
         {
-            if (request == null || request.IsDone() || HasPendingLanternRefillRequest(request.Lantern))
+            if (Tasks == null || task.IsDone() || HasPendingLanternRefillRequest(task.Lantern))
                 return;
 
-            LanternRefillRequests.Add(request);
-            CrewLanternService.TraceRefill("Queued request lantern='" + request.LanternName + "' fuel='" + request.FuelName + "'.");
+            // The hourly scan is the quartermaster's; a forced scan runs inside its own command.
+            Tasks.Submit(task, byQuartermaster ? Core.CommandSource.Crew("quartermaster") : (Core.CommandSource?)null);
+            CrewLanternService.TraceRefill("Queued request lantern='" + task.LanternName + "' fuel='" + task.FuelName + "'.");
         }
 
         public int ForceLanternRefillScan()
@@ -3791,25 +3367,26 @@ namespace SailwindVirtualCrew
 
         private bool HasPendingLanternRequest(ShipItemLight lantern)
         {
-            return lantern && LanternRequests.Any(r => r.Lantern == lantern && r.Status != WorkRequestStatus.Complete);
+            return lantern && Tasks != null && Tasks.OfType<LanternTask>().Any(r => r.Lantern == lantern);
         }
 
         private bool HasPendingLanternRefillRequest(ShipItemLight lantern)
         {
-            return lantern && LanternRefillRequests.Any(r => r.Lantern == lantern && r.Status != WorkRequestStatus.Complete);
+            return lantern && Tasks != null && Tasks.OfType<LanternRefillTask>().Any(r => r.Lantern == lantern);
         }
 
-        public void AddHaulSellRequest(HaulSellRequest request)
+        public void AddHaulSellTask(HaulSellTask task)
         {
-            if (request == null || HasPendingHaulSellRequest(request.Item))
+            if (task == null || Tasks == null || HasPendingHaulSellRequest(task.Item))
                 return;
 
-            HaulSellRequests.Add(request);
+            Tasks.Submit(task);
         }
 
         public bool CanStartStewardPhilosophy()
         {
-            return ActiveStewardPhilosophyRequest == null
+            return Tasks != null
+                && ActiveStewardPhilosophyTask == null
                 && FreshestCrewman(ShipRole.Steward) != null
                 && !PlayerWaitingState.IsActive;
         }
@@ -3820,24 +3397,26 @@ namespace SailwindVirtualCrew
                 return;
 
             var steward = FreshestCrewman(ShipRole.Steward);
-            ActiveStewardPhilosophyRequest = new StewardPhilosophyRequest();
-            ActiveStewardPhilosophyRequest.Begin(steward);
-            if (ActiveStewardPhilosophyRequest.Status == WorkRequestStatus.Complete)
-                ActiveStewardPhilosophyRequest = null;
+            var task = Tasks.Submit(new StewardPhilosophyTask());
+            if (!Tasks.AssignNow(task, steward))
+                Tasks.Cancel(task, "the steward is busy");
         }
 
-        public void AddHaulLoadRequest(HaulLoadRequest request)
+        public void AddHaulLoadTask(HaulLoadTask task)
         {
-            if (request == null || HasPendingHaulLoadRequest(request.Item))
+            if (task == null || Tasks == null || HasPendingHaulLoadRequest(task.Item))
+            {
+                task?.Abort("already queued");
                 return;
+            }
 
-            HaulLoadRequests.Add(request);
+            Tasks.Submit(task);
         }
 
         public bool HasPendingHaulLoadRequest(ShipItem item)
         {
             return item
-                && HaulLoadRequests.Any(r => r.Item == item && r.Status != WorkRequestStatus.Complete);
+                && HaulLoadTasks.Any(r => r.Item == item);
         }
 
         public bool TryCancelHaulLoadRequestForItem(ShipItem item)
@@ -3845,29 +3424,18 @@ namespace SailwindVirtualCrew
             if (!item)
                 return false;
 
-            var request = HaulLoadRequests.FirstOrDefault(r =>
-                r.Item == item && r.Status != WorkRequestStatus.Complete);
-            if (request == null)
+            var task = HaulLoadTasks.FirstOrDefault(r => r.Item == item && !r.Cancelling);
+            if (task == null)
                 return false;
 
-            CancelHaulLoadRequest(request);
+            Tasks.Cancel(task);
             return true;
-        }
-
-        public void CancelHaulLoadRequest(HaulLoadRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            if (request.Status == WorkRequestStatus.Complete)
-                HaulLoadRequests.Remove(request);
         }
 
         public bool HasPendingHaulSellRequest(ShipItem item)
         {
             return item
-                && HaulSellRequests.Any(r => r.Item == item && r.Status != WorkRequestStatus.Complete);
+                && HaulSellTasks.Any(r => r.Item == item);
         }
 
         public bool TryCancelHaulSellRequestForItem(ShipItem item)
@@ -3875,18 +3443,17 @@ namespace SailwindVirtualCrew
             if (!item)
                 return false;
 
-            var request = HaulSellRequests.FirstOrDefault(r =>
-                r.Item == item && r.Status != WorkRequestStatus.Complete);
-            if (request == null)
+            var task = HaulSellTasks.FirstOrDefault(r => r.Item == item && !r.Cancelling);
+            if (task == null)
                 return false;
 
-            CancelHaulSellRequest(request);
+            Tasks.Cancel(task);
             return true;
         }
 
         public bool HasPendingMooringRequest(MooringSide side)
         {
-            return MooringRequests.Any(r => r.Side == side && r.Status != WorkRequestStatus.Complete);
+            return MooringTasks.Any(r => r.Side == side);
         }
 
         public bool CanAddMooringRequest(MooringSide side)
@@ -3904,16 +3471,22 @@ namespace SailwindVirtualCrew
             if (HasPendingMooringRequest(side))
                 return;
 
-            var excluded = MooringRequests
-                .Where(r => r.Status != WorkRequestStatus.Complete && r.TargetRope != null)
+            var excluded = MooringTasks
+                .Where(r => r.TargetRope != null)
                 .Select(r => r.TargetRope)
                 .ToList();
 
-            if (!MooringLocator.TryFindAvailableRopes(side, excluded, out var ropes))
+            var reserved = MooringTasks
+                .Where(r => r.PlannedDock != null)
+                .Select(r => r.PlannedDock)
+                .ToList();
+
+            // Pair every line with its cleat now, while the vessel lies as she does, so they can't end up crossed.
+            if (Tasks == null || !MooringLocator.TryFindUncrossedPairs(side, excluded, reserved, out var pairs))
                 return;
 
-            foreach (var rope in ropes)
-                MooringRequests.Add(new MooringRequest(side, rope.Rope, MooringRequestKind.Moor));
+            foreach (var pair in pairs)
+                Tasks.Submit(new MooringTask(side, pair.Rope.Rope, MooringRequestKind.Moor, pair.Dock.Mooring));
         }
 
         public void AddUnmooringRequests(MooringSide side)
@@ -3921,16 +3494,16 @@ namespace SailwindVirtualCrew
             if (HasPendingMooringRequest(side))
                 return;
 
-            var excluded = MooringRequests
-                .Where(r => r.Status != WorkRequestStatus.Complete && r.TargetRope != null)
+            var excluded = MooringTasks
+                .Where(r => r.TargetRope != null)
                 .Select(r => r.TargetRope)
                 .ToList();
 
-            if (!MooringLocator.TryFindMooredRopes(side, excluded, out var ropes))
+            if (Tasks == null || !MooringLocator.TryFindMooredRopes(side, excluded, out var ropes))
                 return;
 
             foreach (var rope in ropes)
-                MooringRequests.Add(new MooringRequest(side, rope.Rope, MooringRequestKind.Unmoor));
+                Tasks.Submit(new MooringTask(side, rope.Rope, MooringRequestKind.Unmoor));
         }
 
         public void AddMooringOrUnmooringRequests(MooringSide side)
@@ -3941,94 +3514,29 @@ namespace SailwindVirtualCrew
                 AddMooringRequests(side);
         }
 
-        public void CancelMooringRequest(MooringRequest request)
+        /// <summary>Cancels every board task of one kind (a family switched off, the player went ashore, a save).</summary>
+        public void CancelBoardTasks<T>(string reason) where T : CrewTask
         {
-            request.CancelPositioning();
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            MooringRequests.Remove(request);
-        }
-
-        public void CancelBailRequest(BailRequest request)
-        {
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            BailRequests.Remove(request);
-        }
-
-        public void CancelSwabDecksRequest(SwabDecksRequest request)
-        {
-            if (request == null)
+            if (Tasks == null)
                 return;
-
-            request.Cancel();
-            SwabDecksRequests.Remove(request);
-        }
-
-        public void CancelLanternRequest(LanternRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            LanternRequests.Remove(request);
-        }
-
-        public void CancelLanternRefillRequest(LanternRefillRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            LanternRefillRequests.Remove(request);
-        }
-
-        public void CancelHaulSellRequest(HaulSellRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            if (request.Status == WorkRequestStatus.Complete)
-                HaulSellRequests.Remove(request);
-        }
-
-        public void CancelStewardWaterRequest(StewardWaterRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            if (request.Status == WorkRequestStatus.Complete)
-                StewardWaterRequests.Remove(request);
-        }
-
-        public void CancelStewardFoodRequest(StewardFoodRequest request)
-        {
-            if (request == null)
-                return;
-
-            request.Cancel();
-            if (request.Status == WorkRequestStatus.Complete)
-                StewardFoodRequests.Remove(request);
+            foreach (var task in Tasks.OfType<T>().ToList())
+                Tasks.Cancel(task, reason);
         }
 
         public void CancelStewardPhilosophy()
         {
-            ActiveStewardPhilosophyRequest?.Cancel();
-            ActiveStewardPhilosophyRequest = null;
+            CancelBoardTasks<StewardPhilosophyTask>("stopped");
         }
 
         // suppress: the player refused (moved), so leave them be for a while.
         public void CancelStewardTuckIn(bool suppress)
         {
-            if (ActiveStewardTuckInRequest == null)
+            if (ActiveStewardTuckInTask == null)
                 return;
 
-            ActiveStewardTuckInRequest.Cancel();
-            ActiveStewardTuckInRequest = null;
+            CancelBoardTasks<StewardTuckInTask>(suppress ? "the player moved away" : "stopped");
             if (suppress)
-                _stewardTuckInSuppressedUntilGameHours = GetCurrentGameHours() + StewardTuckInSuppressGameMinutes / 60f;
+                _stewardTuckInSuppressedUntilGameHours = GetCurrentGameHours() + StewardRules.TuckInSuppressGameMinutes / 60f;
         }
 
         // Frame on which carried haul-sell cargo was put back for a save; -1 when not suspended. The game
@@ -4043,30 +3551,19 @@ namespace SailwindVirtualCrew
         public void SettleHaulSellRequestsForSave()
         {
             // Only cargo being carried needs settling; queued sales and loads (and their marks) survive the save.
-            if ((HaulSellRequests != null && HaulSellRequests.Count > 0) || (HaulLoadRequests != null && HaulLoadRequests.Count > 0))
+            if (HaulSellTasks.Any() || HaulLoadTasks.Any())
             {
                 _haulSellSaveSuspendFrame = Time.frameCount;
-                if (HaulSellRequests != null)
-                    foreach (var request in HaulSellRequests)
-                        request.SuspendForSave();
-                if (HaulLoadRequests != null)
-                    foreach (var request in HaulLoadRequests)
-                        request.SuspendForSave();
+                foreach (var task in HaulSellTasks)
+                    task.SuspendForSave();
+                foreach (var task in HaulLoadTasks)
+                    task.SuspendForSave();
             }
 
-            if (StewardFoodRequests != null)
-            {
-                foreach (var request in StewardFoodRequests.ToList())
-                    CancelStewardFoodRequest(request);
-                StewardFoodRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (StewardWaterRequests != null)
-            {
-                foreach (var request in StewardWaterRequests.ToList())
-                    CancelStewardWaterRequest(request);
-                StewardWaterRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
+            CancelBoardTasks<StewardFoodTask>("the game is saving");
+            CancelBoardTasks<StewardWaterTask>("the game is saving");
+            // Whatever the steward carries goes back where it was; the order carries on from what is saved.
+            Galley.SuspendForSave();
 
             CancelStewardPhilosophy();
             CancelStewardTuckIn(suppress: false);
@@ -4076,12 +3573,10 @@ namespace SailwindVirtualCrew
         public void ResumeHaulSellRequestsAfterSave()
         {
             _haulSellSaveSuspendFrame = -1;
-            if (HaulSellRequests != null)
-                foreach (var request in HaulSellRequests)
-                    request.ResumeAfterSave();
-            if (HaulLoadRequests != null)
-                foreach (var request in HaulLoadRequests)
-                    request.ResumeAfterSave();
+            foreach (var task in HaulSellTasks)
+                task.ResumeAfterSave();
+            foreach (var task in HaulLoadTasks)
+                task.ResumeAfterSave();
         }
 
         private void TickSteward()
@@ -4092,34 +3587,6 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            if (StewardWaterRequests != null)
-            {
-                foreach (var request in StewardWaterRequests)
-                    request.Tick();
-                StewardWaterRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (StewardFoodRequests != null)
-            {
-                foreach (var request in StewardFoodRequests)
-                    request.Tick();
-                StewardFoodRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (ActiveStewardPhilosophyRequest != null)
-            {
-                ActiveStewardPhilosophyRequest.Tick();
-                if (ActiveStewardPhilosophyRequest.Status == WorkRequestStatus.Complete)
-                    ActiveStewardPhilosophyRequest = null;
-            }
-
-            if (ActiveStewardTuckInRequest != null)
-            {
-                ActiveStewardTuckInRequest.Tick();
-                if (ActiveStewardTuckInRequest.Status == WorkRequestStatus.Complete)
-                    ActiveStewardTuckInRequest = null;
-            }
-
             if (PlayerNeeds.instance == null)
                 return;
 
@@ -4127,88 +3594,127 @@ namespace SailwindVirtualCrew
             if (steward == null)
                 return;
 
-            if (ShouldStartStewardTuckIn() && TryFindStewardTuckInBed(out var tuckInBed))
+            if (Tasks != null && ShouldStartStewardTuckIn() && TryFindStewardTuckInBed(out var tuckInBed))
             {
-                ActiveStewardTuckInRequest = new StewardTuckInRequest(tuckInBed);
-                ActiveStewardTuckInRequest.Begin(steward);
-                if (ActiveStewardTuckInRequest.Status == WorkRequestStatus.Complete)
-                    ActiveStewardTuckInRequest = null;
+                var tuckIn = Tasks.Submit(new StewardTuckInTask(tuckInBed), Core.CommandSource.Crew("steward"));
+                if (!Tasks.AssignNow(tuckIn, steward))
+                    Tasks.Cancel(tuckIn, "the steward is busy");
                 return;
             }
 
-            if (PlayerNeeds.water < StewardThirstLimitPercent
-                && !StewardWaterRequests.Any(r => r.Status != WorkRequestStatus.Complete)
-                && Time.realtimeSinceStartup >= _nextStewardWaterSourceScanRealtime
-                && TryFindStewardWaterSource(out var waterBarrel))
-            {
-                var request = new StewardWaterRequest(waterBarrel);
-                StewardWaterRequests.Add(request);
-                request.Begin(steward);
-            }
-            else if (PlayerNeeds.water < StewardThirstLimitPercent
-                && !StewardWaterRequests.Any(r => r.Status != WorkRequestStatus.Complete)
+            // When the player needs what is the core's (step 6: StewardRules); finding it on board is ours. The Dining
+            // Style says whether it is set before them (the old tasks) or offered with a hail (the galley's rounds).
+            if (StewardRules.NeedsWater(PlayerNeeds.water, Settings.Steward)
+                && !StewardWaterTasks.Any() && !Galley.Pending("water")
                 && Time.realtimeSinceStartup >= _nextStewardWaterSourceScanRealtime)
             {
-                _nextStewardWaterSourceScanRealtime = Time.realtimeSinceStartup + StewardSourceScanCooldownSeconds;
+                if (Tasks != null && TryFindStewardWaterSource(out var waterBarrel))
+                {
+                    // Taken by the freshest free steward on the next assignment pass.
+                    if (Settings.Steward.IsHailed(DiningCategory.Water))
+                        Galley.OfferWater(waterBarrel, PlayerNeeds.water);
+                    else
+                        Tasks.Submit(new StewardWaterTask(waterBarrel), Core.CommandSource.Crew("steward"));
+                }
+                else
+                    _nextStewardWaterSourceScanRealtime = Time.realtimeSinceStartup + StewardRules.SourceScanCooldownSeconds;
             }
 
-            if (PlayerNeeds.food < StewardHungerLimitPercent
-                && !StewardFoodRequests.Any(r => r.Status != WorkRequestStatus.Complete)
-                && Time.realtimeSinceStartup >= _nextStewardFoodSourceScanRealtime
-                && TryFindStewardFoodSource(out var food))
-            {
-                var request = new StewardFoodRequest(food);
-                StewardFoodRequests.Add(request);
-                request.Begin(steward);
-            }
-            else if (PlayerNeeds.food < StewardHungerLimitPercent
-                && !StewardFoodRequests.Any(r => r.Status != WorkRequestStatus.Complete)
+            if (StewardRules.NeedsFood(PlayerNeeds.food, Settings.Steward)
+                && !StewardFoodTasks.Any() && !Galley.Pending("food")
                 && Time.realtimeSinceStartup >= _nextStewardFoodSourceScanRealtime)
             {
-                _nextStewardFoodSourceScanRealtime = Time.realtimeSinceStartup + StewardSourceScanCooldownSeconds;
+                // Meals: a soup on the stove feeds the Captain (unless they are starving meanwhile).
+                bool souping = Galley.Busy<SoupJob>();
+                if (souping && PlayerNeeds.food > StewardStarvingPercent)
+                    return;
+                if (!souping && Settings.Steward.PreferSoup && TryStartStewardSoup("a single item instead"))
+                    return;
+
+                if (Tasks != null && TryFindStewardFoodSource(out var food))
+                {
+                    if (Settings.Steward.IsHailed(DiningCategory.Food))
+                        Galley.OfferFood(food);
+                    else
+                        Tasks.Submit(new StewardFoodTask(food), Core.CommandSource.Crew("steward"));
+                }
+                else if (!souping && !Settings.Steward.PreferSoup && TryStartStewardSoup("nothing else"))
+                {
+                    // Single items first, but none to bring: the soup in the pot (or one made of what's left).
+                }
+                else
+                    _nextStewardFoodSourceScanRealtime = Time.realtimeSinceStartup + StewardRules.SourceScanCooldownSeconds;
             }
         }
 
-        private bool ShouldStartStewardTuckIn()
+        /// <summary>Below this the Captain gets a single item even while a soup cooks.</summary>
+        private const float StewardStarvingPercent = 10f;
+        /// <summary>A soup that couldn't be made is tried again after this long.</summary>
+        private const float StewardSoupRetrySeconds = 120f;
+        private float _nextStewardSoupRealtime;
+
+        /// <summary>
+        /// Starts a soup for the hungry Captain, unless one was started or refused lately; false if it can't be made now.
+        /// A started one counts too: a soup that fails while being put on (food that won't go in, a pot taken) would
+        /// otherwise be planned again the next second, drawing fresh water for the pot every round.
+        /// </summary>
+        private bool TryStartStewardSoup(string otherwise)
         {
-            return StewardTuckInEnabled
-                && ActiveStewardTuckInRequest == null
-                && PlayerNeeds.sleep < StewardTuckInEnergyPercent
-                && GetCurrentGameHours() >= _stewardTuckInSuppressedUntilGameHours
-                && Time.realtimeSinceStartup >= _nextStewardTuckInBedScanRealtime
-                && !GameState.inBed
-                && !GameState.sleeping
-                && !GameState.recovering
-                && !GameState.currentlyLoading
-                && !GameState.onRatlines
-                && !GameState.inCursorMenu
-                && !PlayerSwimming.swimming
-                && !PlayerWaitingState.IsActive
-                && Refs.observerMirror != null
-                && Refs.charController != null;
+            if (Time.realtimeSinceStartup < _nextStewardSoupRealtime)
+                return false;
+            string missing = Galley.StartSoup(Core.CommandSource.Crew("steward"));
+            _nextStewardSoupRealtime = Time.realtimeSinceStartup + StewardSoupRetrySeconds;
+            if (missing == null)
+                return true;
+            CrewDebugLog.Debug("Galley", "no soup for the hungry Captain (" + missing + "): " + otherwise);
+            return false;
         }
 
-        // The free bed nearest the player. Beds claimed by sleeping crew are left alone.
+        private bool ShouldStartStewardTuckIn() =>
+            ActiveStewardTuckInTask == null
+            && Time.realtimeSinceStartup >= _nextStewardTuckInBedScanRealtime
+            && StewardRules.ShouldTuckIn(Settings.Steward, PlayerNeeds.sleep, GetCurrentGameHours(),
+                _stewardTuckInSuppressedUntilGameHours, CanPlayerBeCarriedToBed());
+
+        private static bool CanPlayerBeCarriedToBed() =>
+            !GameState.inBed
+            && !GameState.sleeping
+            && !GameState.recovering
+            && !GameState.currentlyLoading
+            && !GameState.onRatlines
+            && !GameState.inCursorMenu
+            && !PlayerSwimming.swimming
+            && !PlayerWaitingState.IsActive
+            && Refs.observerMirror != null
+            && Refs.charController != null;
+
+        // The free bed nearest the player, a bed they reserved for themselves first. Beds claimed by sleeping crew
+        // are left alone.
         private bool TryFindStewardTuckInBed(out Component bed)
         {
             bed = null;
             float bestDistance = float.MaxValue;
+            bool bestReserved = false;
             Vector3 playerPosition = Refs.observerMirror.transform.position;
             foreach (var candidate in LocatorUtils.FindBedsOnBoat())
             {
-                if (SleepRequests.Any(s => s.AssignedBed == candidate))
+                if (SleepTasks.Any(s => s.AssignedBed == candidate))
                     continue;
 
+                bool reserved = IsBedReserved(candidate);
+                if (bestReserved && !reserved)
+                    continue;
                 float distance = (candidate.transform.position - playerPosition).sqrMagnitude;
-                if (distance < bestDistance)
+                if (distance < bestDistance || (reserved && !bestReserved))
                 {
                     bestDistance = distance;
+                    bestReserved = reserved;
                     bed = candidate;
                 }
             }
 
             if (bed == null)
-                _nextStewardTuckInBedScanRealtime = Time.realtimeSinceStartup + StewardSourceScanCooldownSeconds;
+                _nextStewardTuckInBedScanRealtime = Time.realtimeSinceStartup + StewardRules.SourceScanCooldownSeconds;
             return bed != null;
         }
 
@@ -4216,33 +3722,9 @@ namespace SailwindVirtualCrew
         {
             CancelStewardTuckIn(suppress: false);
 
-            if (StewardWaterRequests != null)
-            {
-                foreach (var request in StewardWaterRequests.ToList())
-                    CancelStewardWaterRequest(request);
-                StewardWaterRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (StewardFoodRequests != null)
-            {
-                foreach (var request in StewardFoodRequests.ToList())
-                    CancelStewardFoodRequest(request);
-                StewardFoodRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (LanternRequests != null)
-            {
-                foreach (var request in LanternRequests.ToList())
-                    CancelLanternRequest(request);
-                LanternRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            if (LanternRefillRequests != null)
-            {
-                foreach (var request in LanternRefillRequests.ToList())
-                    CancelLanternRefillRequest(request);
-                LanternRefillRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
+            CancelBoardTasks<StewardWaterTask>("the player is not aboard");
+            CancelBoardTasks<StewardFoodTask>("the player is not aboard");
+            // Lanterns are the ship's, not the player's: the crew aboard keep tending them while the player is ashore.
         }
 
         private static bool IsPlayerEmbarkedOnActiveVessel()
@@ -4291,62 +3773,15 @@ namespace SailwindVirtualCrew
                 return false;
 
             var scanContext = new StewardFoodSourceScanContext(vesselContext);
-            ShipItemFood bestVitaminFood = null;
-            float bestVitaminEnergy = float.MinValue;
-            ShipItemFood bestProteinFood = null;
-            float bestProteinEnergy = float.MinValue;
-            ShipItemFood bestSafeFood = null;
-            float bestSafeEnergy = float.MinValue;
-            ShipItemFood bestAnyFood = null;
-            float bestAnyEnergy = float.MinValue;
-            foreach (var candidate in GameObject.FindObjectsOfType<ShipItemFood>())
-            {
-                if (!IsStewardFoodSource(candidate, scanContext)
-                    || HasActiveStewardFoodRequest(candidate))
-                    continue;
-
-                float energy = candidate.GetEnergyPerBite();
-                float protein = GetFoodProteinPerBite(candidate);
-                float vitamins = GetFoodVitaminsPerBite(candidate);
-                if (vitamins > 0f && (bestVitaminFood == null || energy > bestVitaminEnergy))
-                {
-                    bestVitaminFood = candidate;
-                    bestVitaminEnergy = energy;
-                }
-
-                if (protein > 0f && (bestProteinFood == null || energy > bestProteinEnergy))
-                {
-                    bestProteinFood = candidate;
-                    bestProteinEnergy = energy;
-                }
-
-                if (PlayerNeeds.protein + protein <= 100f && PlayerNeeds.vitamins + vitamins <= 100f)
-                {
-                    if (bestSafeFood == null || energy > bestSafeEnergy)
-                    {
-                        bestSafeFood = candidate;
-                        bestSafeEnergy = energy;
-                    }
-                }
-
-                if (bestAnyFood == null || energy > bestAnyEnergy)
-                {
-                    bestAnyFood = candidate;
-                    bestAnyEnergy = energy;
-                }
-            }
-
-            if (PlayerNeeds.vitamins < 20f && bestVitaminFood != null)
-                food = bestVitaminFood;
-            else if (PlayerNeeds.protein < 20f && bestProteinFood != null)
-                food = bestProteinFood;
-            else
-                food = bestSafeFood ?? bestProteinFood ?? bestAnyFood;
-
-            return food != null;
+            var options = GameObject.FindObjectsOfType<ShipItemFood>()
+                .Where(candidate => IsStewardFoodSource(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
+                                    && !Galley.IsClaimed(candidate))
+                .Select(candidate => new FoodOption<ShipItemFood>(candidate, candidate.GetEnergyPerBite(),
+                    GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate)));
+            return StewardRules.TryChooseFood(options, PlayerNeeds.protein, PlayerNeeds.vitamins, out food);
         }
 
-        private static float GetFoodProteinPerBite(ShipItemFood food)
+        internal static float GetFoodProteinPerBite(ShipItemFood food)
         {
             if (food == null)
                 return 0f;
@@ -4356,7 +3791,7 @@ namespace SailwindVirtualCrew
             return protein;
         }
 
-        private static float GetFoodVitaminsPerBite(ShipItemFood food)
+        internal static float GetFoodVitaminsPerBite(ShipItemFood food)
         {
             if (food == null)
                 return 0f;
@@ -4384,14 +3819,7 @@ namespace SailwindVirtualCrew
 
         private bool HasActiveStewardFoodRequest(ShipItemFood food)
         {
-            if (food == null || StewardFoodRequests == null)
-                return false;
-
-            foreach (var request in StewardFoodRequests)
-                if (request.Food == food && request.Status != WorkRequestStatus.Complete)
-                    return true;
-
-            return false;
+            return food != null && StewardFoodTasks.Any(r => r.Food == food);
         }
 
         private static bool IsStewardFoodSource(ShipItemFood food, StewardFoodSourceScanContext context)
@@ -4525,6 +3953,71 @@ namespace SailwindVirtualCrew
                 && IsItemOnActiveVessel(shipCrate, context);
         }
 
+        /// <summary>
+        /// What the Captain has to eat and drink aboard (crew speech: the quartermaster's and steward's warnings): the
+        /// water in the steward's barrels (sips), the food's energy (as eaten), and whether anything in reach supplies
+        /// vitamins or protein. Food in sealed crates counts towards the energy (it can be opened), not the nutrients.
+        /// False when there is no active vessel.
+        /// </summary>
+        /// <summary>
+        /// The Captain's provisions aboard the active vessel. <paramref name="foodEnergy"/> is loose food and food in
+        /// opened crates; <paramref name="sealedFoodEnergy"/> is what still-sealed crates hold (the game only creates
+        /// those items when the seal is broken, so they are counted from the crate's amount and contained prefab).
+        /// </summary>
+        internal static bool TryGetSupplies(out float waterUnits, out float foodEnergy, out float sealedFoodEnergy, out bool hasVitamins, out bool hasProtein)
+        {
+            waterUnits = 0f;
+            foodEnergy = 0f;
+            sealedFoodEnergy = 0f;
+            hasVitamins = hasProtein = false;
+            if (!TryGetActiveVesselItemContext(out var vessel))
+                return false;
+
+            foreach (var bottle in GameObject.FindObjectsOfType<ShipItemBottle>())
+                if (IsStewardWaterSource(bottle, vessel))
+                    waterUnits += bottle.health;
+
+            var crates = new Dictionary<int, ShipItemCrate>();
+            foreach (var crate in GameObject.FindObjectsOfType<CrateInventory>())
+            {
+                var saveable = crate.GetComponent<SaveablePrefab>();
+                var shipCrate = crate.GetComponent<ShipItemCrate>();
+                if (saveable != null && shipCrate != null && IsItemOnActiveVessel(shipCrate, vessel))
+                    crates[saveable.instanceId] = shipCrate;
+            }
+
+            var scan = new StewardFoodSourceScanContext(vessel);
+            foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
+            {
+                if (food == null || !food.sold || food.health <= 0f)
+                    continue;
+                var good = food.GetComponent<Good>();
+                if (good != null && good.GetMissionIndex() > -1)
+                    continue;
+                bool inReach = IsStewardFoodSource(food, scan);
+                bool sealedAboard = !inReach && IsFoodInCrate(food) && crates.ContainsKey(food.GetComponent<SaveablePrefab>().currentCrateId);
+                if (!inReach && !sealedAboard)
+                    continue;
+                foodEnergy += food.GetEnergyPerBite() * 1.5f;
+                if (inReach && GetFoodVitaminsPerBite(food) > 0f) hasVitamins = true;
+                if (inReach && GetFoodProteinPerBite(food) > 0f) hasProtein = true;
+            }
+
+            foreach (var crate in crates.Values)
+            {
+                if (crate == null || !crate.sold || crate.amount < 1f)
+                    continue;
+                var good = crate.GetComponent<Good>();
+                if (good != null && good.GetMissionIndex() > -1)
+                    continue;
+                var prefab = crate.GetContainedPrefab();
+                var contained = prefab != null ? prefab.GetComponent<ShipItemFood>() : null;
+                if (contained != null)
+                    sealedFoodEnergy += Mathf.Floor(crate.amount) * contained.GetEnergyPerBite() * 1.5f;
+            }
+            return true;
+        }
+
         private static bool IsFoodInCrate(ShipItemFood food)
         {
             var saveable = food != null ? food.GetComponent<SaveablePrefab>() : null;
@@ -4590,57 +4083,99 @@ namespace SailwindVirtualCrew
                 return;
 
             float waterLevel = damage.waterLevel;
-            int deckhandCount = Crew.Count(IsDeckhandCapable);
-            if (deckhandCount <= 0)
-                return;
-
-            int targetRequests = 0;
-            if (waterLevel >= MaintenanceBailAllDeckhandsThresholdPercent / 100f)
-            {
+            // How many bail is the core's (step 6: MaintenanceRules). A bail stops at 5%; ordering one below that
+            // finished at once and was re-ordered every tick (seen in the trace, step 4), so under 5% nobody bails.
+            int targetRequests = MaintenanceRules.BailersWanted(waterLevel, Crew.Count(IsDeckhandCapable),
+                Settings.Maintenance, out bool wakeSleepers);
+            if (wakeSleepers)
                 WakeSleepingDeckhands();
-                targetRequests = deckhandCount;
-            }
-            else if (waterLevel >= MaintenanceBailTwoDeckhandsThresholdPercent / 100f)
-            {
-                targetRequests = deckhandCount >= 2 ? 2 : 1;
-            }
-            else if (waterLevel >= MaintenanceBailOneDeckhandThresholdPercent / 100f)
-            {
-                targetRequests = 1;
-            }
 
             if (targetRequests <= 0)
                 return;
 
-            int currentRequests = BailRequests.Count(r => r.Status != WorkRequestStatus.Complete);
+            if (Tasks == null)
+                return;
+            int currentRequests = Tasks.OfType<BailTask>().Count();
             if (currentRequests >= targetRequests)
                 return;
 
-            using (DiagnosticRecorder.BeginOrder(OrderSource.Crew, "Quartermaster",
-                       "Bail (bilge " + (waterLevel * 100f).ToString("0") + "%)"))
+            string bilge = "bilge " + (waterLevel * 100f).ToString("0") + "%";
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Crew, "Quartermaster", "Bail (" + bilge + ")"))
+            using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("quartermaster"), "maintenance.bail", bilge))
             {
                 for (int i = currentRequests; i < targetRequests; i++)
-                    AddBailRequest(new BailRequest(damage, GetNextBailToolUnits()));
+                    Tasks.Submit(NewBailTask(damage));
             }
         }
 
+        /// <summary>
+        /// Every <see cref="MaintenanceRules.CaulkScanIntervalSeconds"/>, an awake quartermaster looks the hull over
+        /// and, once its uncaulked damage reaches the threshold, caulks it with oakum aboard (one caulking at a time).
+        /// </summary>
+        private void TickQuartermasterCaulking()
+        {
+            if (!MaintenanceCaulkEnabled || Tasks == null || Time.realtimeSinceStartup < _nextCaulkScanRealtime)
+                return;
+            _nextCaulkScanRealtime = Time.realtimeSinceStartup + MaintenanceRules.CaulkScanIntervalSeconds;
+
+            if (Tasks.OfType<CaulkHullTask>().Any()
+                || !Crew.Any(c => c.Role == ShipRole.Quartermaster && IsCrewAvailable(c)))
+                return;
+
+            var damage = GetCurrentBoatDamage();
+            if (damage == null
+                || !MaintenanceRules.CaulkWanted(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity, Settings.Maintenance))
+                return;
+
+            var oakum = FindOakumAboard();
+            if (oakum == null)
+            {
+                CrewDebugLog.Debug("Caulk", "Hull wants caulking (damage " + damage.hullDamage.ToString("0.###")
+                    + ", oakum " + damage.oakum.ToString("0.##") + ") but there is no oakum aboard.");
+                return;
+            }
+
+            string hull = "hull " + (MaintenanceRules.UncaulkedDamage(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity) * 100f)
+                .ToString("0") + "% uncaulked";
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Crew, "Quartermaster", "Caulk (" + hull + ")"))
+            using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("quartermaster"), "maintenance.caulk", hull))
+                Tasks.Submit(new CaulkHullTask(damage, oakum));
+        }
+
+        /// <summary>Usable oakum aboard, the emptiest first so part-used oakum is finished before a new one is opened.</summary>
+        internal static ShipItemOakum FindOakumAboard() =>
+            UnityEngine.Object.FindObjectsOfType<ShipItemOakum>()
+                .Where(CaulkHullTask.IsUsable)
+                .OrderBy(o => o.amount)
+                .FirstOrDefault();
+
+        internal BoatDamage CurrentBoatDamage => GetCurrentBoatDamage();
+
         private void WakeSleepingDeckhands()
         {
-            foreach (var sleep in SleepRequests
+            foreach (var sleep in SleepTasks
                 .Where(r => r.AssignedCrewman != null && r.AssignedCrewman.Role == ShipRole.Deckhand)
                 .ToList())
             {
-                CancelSleepRequest(sleep);
+                CancelSleepRequest(sleep, "woken to bail");
             }
+        }
+
+        /// <summary>
+        /// The next bailer's job: a bilge pump nobody is queued at first, then a free bucket, then a mug.
+        /// </summary>
+        internal BailTask NewBailTask(BoatDamage damage)
+        {
+            var queued = Tasks?.OfType<BailTask>().ToList() ?? new List<BailTask>();
+            var pump = BailTask.UsablePumps(damage).FirstOrDefault(p => !queued.Any(b => b.Pump == p));
+            return pump != null ? new BailTask(damage, pump) : new BailTask(damage, GetNextBailToolUnits());
         }
 
         private float GetNextBailToolUnits()
         {
             int bucketCount = LocatorUtils.findItemCounts(new[] { "bucket" })[0];
-            int bucketUsersQueued = BailRequests.Count(r =>
-                r.Status != WorkRequestStatus.Complete
-                && r.UnitsPerScoop >= BailBucketUnits);
-            return bucketUsersQueued < bucketCount ? BailBucketUnits : BailMugUnits;
+            int bucketUsersQueued = Tasks?.OfType<BailTask>().Count(r => !r.UsesPump && r.UnitsPerScoop >= MaintenanceRules.BucketUnits) ?? 0;
+            return MaintenanceRules.ScoopUnits(bucketCount, bucketUsersQueued);
         }
 
         private static BoatDamage GetCurrentBoatDamage()
@@ -4657,10 +4192,15 @@ namespace SailwindVirtualCrew
                 || Time.realtimeSinceStartup < _nextLanternAutoScanRealtime)
                 return;
 
-            bool wantedLit = IsHourInWindow(Sun.sun.localTime, MaintenanceLanternLightHour, MaintenanceLanternExtinguishHour);
-            _nextLanternAutoScanRealtime = Time.realtimeSinceStartup + LanternAutoScanIntervalSeconds;
+            bool wantedLit = MaintenanceRules.LanternsWanted(Sun.sun.localTime, Settings.Maintenance);
+            _nextLanternAutoScanRealtime = Time.realtimeSinceStartup + MaintenanceRules.LanternScanIntervalSeconds;
             _lastLanternWantedLit = wantedLit;
-            AddLanternRequests(wantedLit);
+            var lanternTasks = NewLanternTasks(wantedLit);
+            if (lanternTasks.Count == 0)
+                return;
+            using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("quartermaster"),
+                wantedLit ? "lanterns.light" : "lanterns.extinguish", lanternTasks.Count + " lantern(s)"))
+                AddLanternTasks(lanternTasks);
         }
 
         private void TickLanternRefillScan()
@@ -4669,8 +4209,7 @@ namespace SailwindVirtualCrew
                 return;
 
             float currentGameHours = GetCurrentGameHours();
-            if (_lastLanternRefillScanGameHours >= 0f
-                && currentGameHours - _lastLanternRefillScanGameHours < LanternRefillScanIntervalGameHours)
+            if (!MaintenanceRules.IsRefillScanDue(_lastLanternRefillScanGameHours, currentGameHours))
                 return;
 
             if (QueueLanternRefillRequests(requireAwakeQuartermaster: true, trace: false) >= 0)
@@ -4695,11 +4234,11 @@ namespace SailwindVirtualCrew
                     "Scan started. requireAwakeQuartermaster=" + requireAwakeQuartermaster
                     + " hasQuartermaster=" + hasQuartermaster
                     + " hasAwakeQuartermaster=" + hasAwakeQuartermaster
-                    + " openRequests=" + LanternRefillRequests.Count(r => r.Status != WorkRequestStatus.Complete) + ".");
+                    + " openRequests=" + (Tasks?.OfType<LanternRefillTask>().Count() ?? 0) + ".");
             }
 
-            var usedFuel = LanternRefillRequests
-                .Where(r => r.Status != WorkRequestStatus.Complete && r.Fuel)
+            var usedFuel = (Tasks?.OfType<LanternRefillTask>() ?? Enumerable.Empty<LanternRefillTask>())
+                .Where(r => r.Fuel)
                 .Select(r => r.Fuel)
                 .ToList();
 
@@ -4729,7 +4268,7 @@ namespace SailwindVirtualCrew
                 }
 
                 usedFuel.Add(fuel);
-                AddLanternRefillRequest(new LanternRefillRequest(lantern, fuel));
+                AddLanternRefillTask(new LanternRefillTask(lantern, fuel), requireAwakeQuartermaster);
                 queued++;
             }
 
@@ -4739,18 +4278,10 @@ namespace SailwindVirtualCrew
             return queued;
         }
 
-        public void CancelSquareTrimRequest(SquareTrimRequest request)
-        {
-            if (request.AssignedCrewman  != null) request.AssignedCrewman.CurrentTask  = null;
-            if (request.AssignedCrewman2 != null) request.AssignedCrewman2.CurrentTask = null;
-            crewWinchInstructions.Remove(request.Sail.getPortSheetWinch());
-            crewWinchInstructions.Remove(request.Sail.getStarboardSheetWinch());
-            var nav = CrewNavigationCoordinator.Instance;
-            nav.Cancel((request, 0));
-            nav.Cancel((request, 1));
-            SquareTrimRequests.Remove(request);
-        }
+        public void CancelSquareTrimRequest(SquareTrimTask request) => Tasks?.Cancel(request);
 
+        // The first officer's timed orders and when standing orders fire are core services (step 6:
+        // FirstOfficerSchedule, StandingOrderDirector); this carries them out.
         private void TickFirstOfficer()
         {
             if (Sun.sun == null)
@@ -4761,48 +4292,123 @@ namespace SailwindVirtualCrew
             var firstOfficer = Crew.FirstOrDefault(c => c.Role == ShipRole.ChiefOfficer && IsCrewAvailable(c));
             if (firstOfficer == null)
             {
-                _lastFirstOfficerLocalTime = currentLocalTime;
+                _firstOfficerSchedule.Observe(currentLocalTime);
                 return;
             }
 
             RotateWatchCrew();
+            TickAutoTrimWatch(firstOfficer, currentGameHours);
 
-            bool hasPreviousLocalTime = _lastFirstOfficerLocalTime >= 0f;
-            if (hasPreviousLocalTime)
+            bool autoTrimAllowed = FirstOfficerAutoTrimEnabled && !IsFirstOfficerAutoTrimSuppressed();
+            bool sailsQuiet = AreSailsQuiet();
+            foreach (var order in _firstOfficerSchedule.Advance(currentLocalTime, currentGameHours, autoTrimAllowed, sailsQuiet))
             {
-                if (CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 0f))
-                    CommandMidnightNavigation();
-
-                if (CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 12f))
-                    CommandNoonNavigation();
-
-                if (CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 4f)
-                 || CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 14f))
-                    SendNavigatorToSleep();
-
-                if (CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 10f)
-                 || CrossedLocalHour(_lastFirstOfficerLocalTime, currentLocalTime, 20f))
-                    WakeNavigatorIfRested();
-            }
-
-            if (_lastFirstOfficerTrimGameHours < 0f)
-            {
-                _lastFirstOfficerTrimGameHours = currentGameHours;
-            }
-            else if (!FirstOfficerAutoTrimEnabled || IsFirstOfficerAutoTrimSuppressed())
-            {
-                _lastFirstOfficerTrimGameHours = currentGameHours;
-            }
-            else if (currentGameHours - _lastFirstOfficerTrimGameHours >= FirstOfficerTrimIntervalHours)
-            {
-                using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Trim all sails"))
-                    QueueAutoTrimAllSails();
-                _lastFirstOfficerTrimGameHours = currentGameHours;
+                switch (order)
+                {
+                    case FirstOfficerOrder.MidnightReading: CommandMidnightNavigation(); break;
+                    case FirstOfficerOrder.NoonReading: CommandNoonNavigation(); break;
+                    case FirstOfficerOrder.NavigatorToBed: SendNavigatorToSleep(); break;
+                    case FirstOfficerOrder.WakeNavigator: WakeNavigatorIfRested(); break;
+                    case FirstOfficerOrder.ChipLogReading: CommandChipLogReading(); break;
+                    case FirstOfficerOrder.TrimAllSails:
+                        if (HeelTrim.OwnsTrim)
+                        {
+                            // The heel limit binds: the sail plan sets every trim (a max-forward trim would heel her more).
+                            CrewDebugLog.Debug("AutoTrim", "Trim all sails: left to the heel limit's sail plan.");
+                            break;
+                        }
+                        using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Trim all sails"))
+                            QueueAutoTrimAllSails(firstOfficer);
+                        break;
+                }
             }
 
             TickFirstOfficerStandingOrders(currentGameHours);
 
-            _lastFirstOfficerLocalTime = currentLocalTime;
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.HeelTrim"))
+                HeelTrim.Tick(firstOfficer, autoTrimAllowed, !IsFirstOfficerAutoTrimSuppressed());
+        }
+
+        // Auto-trim switched on (or loaded on): a trim round at once, a fresh window, and the heel limit's lines measured
+        // from where they stand now.
+        private void BeginAutoTrim()
+        {
+            _autoTrimSecondsLeft = -1f;
+            _firstOfficerSchedule.RequestTrimNow();
+            HeelTrim?.BeginInvocation();
+        }
+
+        // Auto-trim is not a sail-handling autopilot: after its window the First Officer hands the trim back. Only real
+        // seconds of normal-speed play count: not paused, sleeping, waiting or in fast time (auto-trim is held then).
+        private void TickAutoTrimWatch(Crewman officer, float gameHours)
+        {
+            if (!FirstOfficerAutoTrimEnabled || AutoTrimWatchSeconds <= 0f)
+                return;
+            float now = Time.unscaledTime;
+            if (_autoTrimSecondsLeft < 0f)
+            {
+                _autoTrimSecondsLeft = AutoTrimWatchSeconds;
+                _autoTrimLastRealTime = now;
+                CrewDebugLog.Info("AutoTrim", "Auto-trim on for " + AutoTrimWatchSeconds.ToString("0") + " s.");
+                return;
+            }
+            float dt = Mathf.Clamp(now - _autoTrimLastRealTime, 0f, 2f);
+            _autoTrimLastRealTime = now;
+            if (Time.timeScale > 0f && !IsFirstOfficerAutoTrimSuppressed())
+                _autoTrimSecondsLeft = Mathf.Max(0f, _autoTrimSecondsLeft - dt);
+            if (_autoTrimSecondsLeft > 0f)
+                return;
+            SetFirstOfficerAutoTrimEnabled(false);
+            CrewDebugLog.Info("AutoTrim", "Auto-trim done: the trim is the Captain's again.");
+            ChatterSystem.TrySay(officer, "fo.autotrim.done", CrewChats.Situation(), 1.0, null, 0, force: true, loud: true);
+        }
+
+        /// <summary>
+        /// Auto-trim work (trim rounds, their hand-offs, the heel limit's trims) on a furled sail is cancelled: nothing
+        /// to trim, and deckhands walking to it waste their time. Left alone: halyard work, and anything on a sail an
+        /// order is about to hoist.
+        /// </summary>
+        private void CancelAutoTrimOnFurledSails()
+        {
+            if (Tasks == null)
+                return;
+            List<CrewTask> cancel = null;
+            foreach (var task in Tasks.Tasks)
+            {
+                if (task.Status == Core.CrewTaskStatus.Finished || task.Priority != TrimTask.PriorityAutoTrim || !task.Replaceable)
+                    continue;
+                var sail = AutoTrimSail(task);
+                var real = sail?.getRealSail();
+                if (real == null || real.currentUnroll >= 0.05f)
+                    continue;
+                var halyard = sail.getHalyardWinch();
+                if (task is SailWorkTask work && work.Targets.Any(t => t?.Winch != null && halyard && t.Winch.rope == halyard.rope))
+                    continue;
+                if (halyard && halyard.rope != null && Tasks.Tasks.Any(t => t != task && t.Status != Core.CrewTaskStatus.Finished
+                        && t is SailWorkTask w && w.Targets.Any(x => x?.Winch != null && x.Winch.rope == halyard.rope)))
+                    continue;
+                (cancel ?? (cancel = new List<CrewTask>())).Add(task);
+            }
+            if (cancel == null)
+                return;
+            foreach (var task in cancel)
+            {
+                CrewDebugLog.Debug("AutoTrim", task.Label + ": the sail is furled; cancelled.");
+                Tasks.Cancel(task);
+            }
+        }
+
+        private static ICommonSailActions AutoTrimSail(CrewTask task)
+        {
+            switch (task)
+            {
+                case TrimTask t: return t.Sail;
+                case JibTrimTask j: return j.Sail;
+                case SquareTrimTask q: return q.Sail;
+                case LateenWorkTask l: return l.Sail;
+                case SailWorkTask w: return w.Sail;
+                default: return null;
+            }
         }
 
         private static bool IsFirstOfficerAutoTrimSuppressed()
@@ -4820,122 +4426,12 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            // Special triggers go first so their (usually safety) orders claim the winches before
-            // any wind-change orders issued in the same tick.
-            TickSpecialStandingOrderTriggers();
-
-            if (!WindAngleUtils.TryGetApparentWindAngle(out float apparentWindAngle))
-                return;
-
-            var state = WindAngleUtils.ClassifyStandingOrderWindState(apparentWindAngle);
-            if (state != _lastStandingOrdersObservedState)
-            {
-                CrewDebugLog.Info("StandingOrders",
-                    "Wind changed from " + WindAngleUtils.GetStateLabel(_lastStandingOrdersObservedState)
-                    + " to " + WindAngleUtils.GetStateLabel(state)
-                    + " angle=" + apparentWindAngle.ToString("0.0")
-                    + " lastIssued=" + WindAngleUtils.GetStateLabel(_lastStandingOrdersIssuedState));
-                _lastStandingOrdersObservedState = state;
-            }
-
-            if (state == StandingOrderWindState.None)
-                return;
-
-            if (_lastStandingOrdersIssuedState == StandingOrderWindState.None)
-            {
-                IssueStandingOrdersForWindState(state);
-                RecordStandingOrdersIssuedState(state);
-                return;
-            }
-
-            if (state == _lastStandingOrdersIssuedState)
-            {
-                _pendingStandingOrdersReturnState = StandingOrderWindState.None;
-                _standingOrdersReturnStartedGameHours = -1f;
-                return;
-            }
-
-            if (state == _previousStandingOrdersIssuedState)
-            {
-                if (_pendingStandingOrdersReturnState != state)
-                {
-                    _pendingStandingOrdersReturnState = state;
-                    _standingOrdersReturnStartedGameHours = currentGameHours;
-                    CrewDebugLog.Info("StandingOrders",
-                        "Delaying return to " + WindAngleUtils.GetStateLabel(state)
-                        + " for " + FirstOfficerStandingOrderReturnDelayHours.ToString("0.00") + " game hours.");
-                    return;
-                }
-
-                if (currentGameHours - _standingOrdersReturnStartedGameHours < FirstOfficerStandingOrderReturnDelayHours)
-                    return;
-
-                IssueStandingOrdersForWindState(state);
-                RecordStandingOrdersIssuedState(state);
-                return;
-            }
-
-            IssueStandingOrdersForWindState(state);
-            RecordStandingOrdersIssuedState(state);
-        }
-
-        private void TickSpecialStandingOrderTriggers()
-        {
-            if (WindAngleUtils.TryGetHeelAngle(out float heel))
-            {
-                // Check the steeper trigger first; when it fires, the 20 degree trigger is
-                // considered fired too so its gentler orders don't follow and fight it.
-                if (TickSpecialStandingOrderTrigger(StandingOrderWindState.HeelAbove40, heel, 40f,
-                        StandingOrderHeelRearmMarginDegrees))
-                {
-                    _firedSpecialStandingOrders.Add(StandingOrderWindState.HeelAbove20);
-                    _specialStandingOrderSustainTicks[StandingOrderWindState.HeelAbove20] = 0;
-                }
-
-                TickSpecialStandingOrderTrigger(StandingOrderWindState.HeelAbove20, heel, 20f,
-                    StandingOrderHeelRearmMarginDegrees);
-            }
-
+            float? wind = WindAngleUtils.TryGetApparentWindAngle(out float apparentWindAngle) ? apparentWindAngle : (float?)null;
+            float? heel = WindAngleUtils.TryGetHeelAngle(out float heelAngle) ? heelAngle : (float?)null;
             var damage = GetCurrentBoatDamage();
-            if (damage != null)
-                TickSpecialStandingOrderTrigger(StandingOrderWindState.WaterAbove30, damage.waterLevel * 100f, 30f,
-                    StandingOrderWaterRearmMarginPercent);
-        }
-
-        // Fires the trigger's saved orders once when the reading stays above the threshold, then
-        // waits for it to fall below threshold - rearmMargin before it can fire again.
-        private bool TickSpecialStandingOrderTrigger(StandingOrderWindState trigger, float value,
-                                                     float threshold, float rearmMargin)
-        {
-            if (_firedSpecialStandingOrders.Contains(trigger))
-            {
-                if (value < threshold - rearmMargin)
-                {
-                    _firedSpecialStandingOrders.Remove(trigger);
-                    CrewDebugLog.Info("StandingOrders",
-                        WindAngleUtils.GetStateLabel(trigger) + " re-armed at " + value.ToString("0.0") + ".");
-                }
-                return false;
-            }
-
-            if (value <= threshold)
-            {
-                _specialStandingOrderSustainTicks[trigger] = 0;
-                return false;
-            }
-
-            _specialStandingOrderSustainTicks.TryGetValue(trigger, out int ticks);
-            ticks++;
-            _specialStandingOrderSustainTicks[trigger] = ticks;
-            if (ticks < StandingOrderSpecialTriggerSustainTicks)
-                return false;
-
-            _specialStandingOrderSustainTicks[trigger] = 0;
-            _firedSpecialStandingOrders.Add(trigger);
-            CrewDebugLog.Info("StandingOrders",
-                WindAngleUtils.GetStateLabel(trigger) + " triggered at " + value.ToString("0.0") + ".");
-            IssueStandingOrdersForWindState(trigger);
-            return true;
+            float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
+            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water))
+                IssueStandingOrdersForWindState(state);
         }
 
         private void IssueStandingOrdersForWindState(StandingOrderWindState state)
@@ -4947,7 +4443,7 @@ namespace SailwindVirtualCrew
         private void IssueStandingOrdersForWindStateCore(StandingOrderWindState state)
         {
             int orderCount = 0;
-            CrewDebugLog.Info("StandingOrders",
+            CrewDebugLog.Debug("StandingOrders",
                 "Issuing standing orders for " + WindAngleUtils.GetStateLabel(state) + ".");
 
             foreach (var sail in allSails)
@@ -4956,21 +4452,40 @@ namespace SailwindVirtualCrew
                     continue;
 
                 orderCount++;
-                CrewDebugLog.Info("StandingOrders",
+                CrewDebugLog.Debug("StandingOrders",
                     "Invoking " + WindAngleUtils.GetStateLabel(state)
                     + " for sail='" + sail.getSailName() + "' targets=" + FormatStandingOrderTargets(targets));
                 QueueStandingOrderTargets(sail, targets);
             }
 
+            // A heel standing order that orders sail work has the sails for a while; one with nothing saved leaves the
+            // heel limit free to act.
+            if (orderCount > 0 && (state == StandingOrderWindState.HeelAbove20 || state == StandingOrderWindState.HeelAbove40))
+                HeelTrim.OnHeelStandingOrder();
+
             if (orderCount == 0)
-                CrewDebugLog.Info("StandingOrders",
+                CrewDebugLog.Debug("StandingOrders",
                     "No saved standing orders for " + WindAngleUtils.GetStateLabel(state) + ".");
+            else
+                RoleWatch.OnStandingOrder(state, allSails.FirstOrDefault(s => TryGetStandingOrderTargets(state, s, out _)));
         }
 
         private void QueueStandingOrderTargets(ICommonSailActions sail, StandingOrderTargets targets)
         {
             if (sail == null || targets == null)
                 return;
+
+            // Breathing Lateens: pitch and ease share the reef and sheet winches, so the whole order is one task.
+            if ((targets.HasPitch || targets.HasEase) && sail is SimpleSail lateen && BreathingLateens.Handles(lateen))
+            {
+                if (CanQueueLiveSailWork(lateen))
+                    AddLateenOrder(lateen, "Standing Order",
+                        targets.HasHalyard ? targets.Halyard : (float?)null,
+                        targets.HasSimpleSheet ? targets.SimpleSheet : (float?)null,
+                        targets.HasPitch ? targets.Pitch : (float?)null,
+                        targets.HasEase ? targets.Ease : (float?)null);
+                return;
+            }
 
             if (targets.HasHalyard)
                 QueueStandingOrderWinch(sail, "Standing Order Halyard",
@@ -5017,7 +4532,7 @@ namespace SailwindVirtualCrew
             if (requestTargets.Count == 0)
                 return;
 
-            AddWorkRequest(new WorkRequest(sail, "Standing Order Square Sheet", requestTargets.ToArray())
+            AddWorkRequest(new SailWorkTask(sail, "Standing Order Square Sheet", requestTargets.ToArray())
             {
                 RequiresTwoDeckhands = true
             });
@@ -5062,46 +4577,54 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            AddWorkRequest(new WorkRequest(sail, commandName, winchTarget));
+            AddWorkRequest(new SailWorkTask(sail, commandName, winchTarget));
         }
 
-        private void RecordStandingOrdersIssuedState(StandingOrderWindState state)
-        {
-            _previousStandingOrdersIssuedState = _lastStandingOrdersIssuedState;
-            _lastStandingOrdersIssuedState = state;
-            _pendingStandingOrdersReturnState = StandingOrderWindState.None;
-            _standingOrdersReturnStartedGameHours = -1f;
-        }
-
-        private void ResetStandingOrdersRuntimeState()
-        {
-            _lastStandingOrdersIssuedState = StandingOrderWindState.None;
-            _previousStandingOrdersIssuedState = StandingOrderWindState.None;
-            _pendingStandingOrdersReturnState = StandingOrderWindState.None;
-            _lastStandingOrdersObservedState = StandingOrderWindState.None;
-            _standingOrdersReturnStartedGameHours = -1f;
-            _specialStandingOrderSustainTicks.Clear();
-            _firedSpecialStandingOrders.Clear();
-        }
+        private void ResetStandingOrdersRuntimeState() => _standingOrderDirector.Reset();
 
         private void RotateWatchCrew()
         {
             if (ActivePilotTask != null
                 && ActivePilotTask.AssignedCrewman.IsExhausted)
+            {
+                RoleWatch.OnStoodDownExhausted(ActivePilotTask.AssignedCrewman, "helm");
                 StopPilot();
+            }
 
             if (ActiveLookoutTask != null
                 && ActiveLookoutTask.AssignedCrewman.IsExhausted)
+            {
+                RoleWatch.OnStoodDownExhausted(ActiveLookoutTask.AssignedCrewman, "lookout");
                 StopLookout();
+            }
 
             if (!Crew.Any(c => c.Role == ShipRole.ChiefOfficer))
                 return;
 
+            // The first officer keeps the helm and the watch manned (so a stood-down pilot is replaced at once).
             if (ActivePilotTask == null)
-                StartPilot(FreshestContinuousDutyCrewman(ShipRole.Pilot));
+            {
+                var pilot = FreshestContinuousDutyCrewman(ShipRole.Pilot);
+                if (pilot != null)
+                {
+                    using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("first officer"), "pilot.post", pilot.Name))
+                        StartPilot(pilot);
+                    if (ActivePilotTask?.AssignedCrewman == pilot)
+                        RoleWatch.OnStation(pilot, "helm");
+                }
+            }
 
             if (ActiveLookoutTask == null)
-                StartLookout(FreshestContinuousDutyCrewman(ShipRole.Lookout));
+            {
+                var lookout = FreshestContinuousDutyCrewman(ShipRole.Lookout);
+                if (lookout != null)
+                {
+                    using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("first officer"), "lookout.post", lookout.Name))
+                        StartLookout(lookout);
+                    if (ActiveLookoutTask?.AssignedCrewman == lookout)
+                        RoleWatch.OnStation(lookout, "lookout");
+                }
+            }
         }
 
         private void CommandMidnightNavigation()
@@ -5112,61 +4635,142 @@ namespace SailwindVirtualCrew
 
         private void CommandNoonNavigation()
         {
-            if (HasNavigationTool(NavigationMethod.Chronocompass))
-            {
-                TryAddNavigateRequest(NavigationMethod.Chronocompass, out _, requireTool: true, allowQueue: true);
-            }
-
-            if (HasNavigationTool(NavigationMethod.Chronometer))
-            {
-                TryAddNavigateRequest(NavigationMethod.Chronometer, out _, requireTool: true, allowQueue: true);
-            }
-
-            if (HasNavigationTool(NavigationMethod.SunCompass))
-            {
-                TryAddNavigateRequest(NavigationMethod.SunCompass, out _, requireTool: true, allowQueue: true);
-            }
+            foreach (var method in NavigationRules.NoonMethods)
+                if (HasNavigationTool(method))
+                    TryAddNavigateRequest(method, out _, requireTool: true, allowQueue: true);
         }
 
+        // Hourly, while the navigator is free: not while asleep or off watch (the request is refused), not over
+        // chart work (a reading would interrupt it every hour), and never a second one waiting.
+        private void CommandChipLogReading()
+        {
+            var navigator = Navigator;
+            if (!HasNavigationTool(NavigationMethod.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
+                || NavigateTasks.Any(t => t.Method == NavigationMethod.ChipLog))
+                return;
+            TryAddNavigateRequest(NavigationMethod.ChipLog, out _, requireTool: true, allowQueue: true);
+        }
+
+        // The navigator's own bed times (04:00, 14:00) and wake-ups (10:00, 20:00) keep a navigator without a shift
+        // up for the noon and midnight sights. A navigator with a shift keeps the watch clock like everyone else.
         private void SendNavigatorToSleep()
         {
             var navigator = Navigator;
+            if (navigator == null || navigator.Shift != CrewShift.AdHoc)
+                return;
+            // Chart work gives way to the watch's sleep; the chart is offered again later.
+            if (navigator?.CurrentTask is NavigatorMapTask chart && IsCrewAvailable(navigator))
+                Tasks?.End(chart, CrewTaskResult.Abandoned("to bed"));
             if (IsCrewAssignable(navigator))
                 AddSleepRequest(navigator);
         }
 
         private void WakeNavigatorIfRested()
         {
-            var navigator = Navigator;
-            if (navigator == null || navigator.AdrenalineCrash
-                || navigator.CurrentStamina < navigator.MaxStamina * NavigatorWakeStaminaRatio)
-                return;
-
-            var sleep = SleepRequests.FirstOrDefault(r => r.AssignedCrewman == navigator);
-            if (sleep != null)
-                CancelSleepRequest(sleep);
+            // Every rested navigator without a shift: the one asleep may be the better navigator.
+            foreach (var navigator in Crew.Where(c => c.Role == ShipRole.Navigator && c.Shift == CrewShift.AdHoc).ToList())
+            {
+                if (!CrewRoster.IsRestedForWatch(navigator))
+                    continue;
+                var sleep = SleepTasks.FirstOrDefault(r => r.AssignedCrewman == navigator);
+                if (sleep != null)
+                    CancelSleepRequest(sleep, "rested enough for the watch");
+            }
         }
 
-        private void QueueAutoTrimAllSails()
+        // ------------------------------------------------------------------ auto-trim
+        // The first officer's trim waits until the sails have been left alone: no sail work on the board, and none
+        // finished in the last FirstOfficerSchedule.QuietSailsSeconds. Sampled once a second, so a task counts as
+        // finished at the first tick that no longer sees it.
+
+        private float _lastSailWorkSeenAt = float.NegativeInfinity;
+
+        private bool AreSailsQuiet()
         {
+            if (Tasks != null && Tasks.Tasks.Any(IsSailWork))
+                _lastSailWorkSeenAt = Time.time;
+            return Time.time - _lastSailWorkSeenAt >= FirstOfficerSchedule.QuietSailsSeconds;
+        }
+
+        // Work on a sail's halyard or sheets, trims and stowing; not anchor work (a SailWorkTask without a sail).
+        private static bool IsSailWork(CrewTask task) =>
+            (task is SailWorkTask work && work.Sail != null)
+            || task is TrimTask || task is JibTrimTask || task is SquareTrimTask || task is LateenWorkTask
+            || task is SailStorageTask;
+
+        /// <summary>
+        /// The first officer looks the set sails over and orders a trim on each one whose sheets are far enough from
+        /// their ideal lengths for them to notice (FirstOfficerSchedule.TrimNoticeThreshold, from their Wisdom).
+        /// </summary>
+        private void QueueAutoTrimAllSails(Crewman officer)
+        {
+            int wisdom = officer != null ? officer.Wisdom : 1;
+            float threshold = FirstOfficerSchedule.TrimNoticeThreshold(wisdom);
+            int ordered = 0;
             foreach (var sail in allSails)
             {
                 var realSail = sail.getRealSail();
                 if (realSail != null && realSail.currentUnroll < 0.05f)
                     continue;
 
+                if (BreathingLateens.Handles(sail))
+                {
+                    if (QueueLateenAutoTrim((SimpleSail)sail, wisdom, threshold))
+                        ordered++;
+                    continue;
+                }
+
+                var ideal = SailTrimSolver.PlanIdeal(sail);
+                float off = ideal.MaxDeviation;
+                bool notices = ideal.HasMove && FirstOfficerSchedule.NoticesTrimError(wisdom, off);
+                CrewDebugLog.Debug("AutoTrim",
+                    sail.getSailName() + ": sheets " + (off * 100f).ToString("F0") + "% off ideal, notice threshold "
+                    + (threshold * 100f).ToString("F0") + "% (Wisdom " + wisdom + ") -> " + (notices ? "trim" : "leave")
+                    + "  [" + ideal + "]");
+                if (!notices)
+                    continue;
+
+                int before = Tasks?.Tasks.Count ?? 0;
                 if (sail is SimpleSail simple)
                 {
-                    AddTrimRequest(new TrimRequest(simple));
+                    AddTrimRequest(new TrimTask(simple));
                 }
                 else if (sail is DualSheetSail dual)
                 {
                     if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib)
-                        AddJibTrimRequest(new JibTrimRequest(dual));
+                        AddJibTrimRequest(new JibTrimTask(dual));
                     else if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
-                        AddSquareTrimRequest(new SquareTrimRequest(dual));
+                        AddSquareTrimRequest(new SquareTrimTask(dual));
                 }
+                if ((Tasks?.Tasks.Count ?? 0) > before)
+                    ordered++;
             }
+            if (ordered > 0)
+                RoleWatch.OnAutoTrim();
+        }
+
+        // A Breathing Lateens lateen: judged on the planner's latest ideal plan (planned in the background while
+        // auto-trim is on). A yard on the bad tack (a recommended dip) is always noticed; otherwise as for any sail, by how far off it is.
+        private bool QueueLateenAutoTrim(SimpleSail sail, int wisdom, float threshold)
+        {
+            var ideal = LateenTrimPlanner.LatestIdeal(sail);
+            if (ideal == null)
+            {
+                LateenTrimPlanner.RequestIdeal(sail);
+                CrewDebugLog.Debug("AutoTrim", sail.getSailName() + ": no recent lateen plan yet; planning");
+                return false;
+            }
+            float off = ideal.MaxDeviation;
+            bool notices = ideal.DipRecommended || (ideal.HasMove && FirstOfficerSchedule.NoticesTrimError(wisdom, off));
+            CrewDebugLog.Debug("AutoTrim",
+                sail.getSailName() + ": lateen " + (off * 100f).ToString("F0") + "% off ideal, notice threshold "
+                + (threshold * 100f).ToString("F0") + "% (Wisdom " + wisdom + ") -> " + (notices ? "trim" : "leave")
+                + "  [" + ideal + "]");
+            if (!notices)
+                return false;
+            int before = Tasks?.Tasks.Count ?? 0;
+            AddLateenTrimRequest(new LateenTrimTask(sail));
+            return (Tasks?.Tasks.Count ?? 0) > before;
         }
 
         private void TickShiftSchedule()
@@ -5177,24 +4781,16 @@ namespace SailwindVirtualCrew
             if (!EnsureFirstOfficerShiftAuthority())
                 return;
 
-            float currentLocalTime = NormalizeHour(Sun.sun.localTime);
-            bool hasPreviousLocalTime = _lastShiftLocalTime >= 0f;
-            if (hasPreviousLocalTime)
+            foreach (var passed in _watchClock.Advance(Sun.sun.localTime))
             {
-                if (CrossedLocalHour(_lastShiftLocalTime, currentLocalTime, DayShiftStartHour))
-                    BeginShiftChange(CrewShift.Day);
-
-                if (CrossedLocalHour(_lastShiftLocalTime, currentLocalTime, DayShiftStartHour + ShiftSleepDelayHours))
-                    SendShiftToSleep(CrewShift.Night);
-
-                if (CrossedLocalHour(_lastShiftLocalTime, currentLocalTime, NightShiftStartHour))
-                    BeginShiftChange(CrewShift.Night);
-
-                if (CrossedLocalHour(_lastShiftLocalTime, currentLocalTime, NightShiftStartHour + ShiftSleepDelayHours))
-                    SendShiftToSleep(CrewShift.Day);
+                switch (passed)
+                {
+                    case WatchEvent.DayWatchBegins: BeginShiftChange(CrewShift.Day); break;
+                    case WatchEvent.NightWatchToBed: SendShiftToSleep(CrewShift.Night); break;
+                    case WatchEvent.NightWatchBegins: BeginShiftChange(CrewShift.Night); break;
+                    case WatchEvent.DayWatchToBed: SendShiftToSleep(CrewShift.Day); break;
+                }
             }
-
-            _lastShiftLocalTime = currentLocalTime;
         }
 
         private bool EnsureFirstOfficerShiftAuthority()
@@ -5203,24 +4799,46 @@ namespace SailwindVirtualCrew
                 return true;
 
             ResetAllCrewShiftsToAdHoc();
-            _lastShiftLocalTime = -1f;
+            _watchClock.Reset();
             return false;
         }
 
-        private void ResetAllCrewShiftsToAdHoc()
+        private void ResetAllCrewShiftsToAdHoc() => Roster.ResetShiftsToAdHoc();
+
+        // The game day scrutiny last saw; -1 until the first tick after a reset or load, which only sets it (the
+        // saved watch-day records carry on from there).
+        private int _lastScrutinyDay = -1;
+
+        /// <summary>
+        /// First officers seeing through bluster (<see cref="BlusterScrutiny"/>): when the game day turns over, the
+        /// day just ended is credited; then this second is noted against the new one.
+        /// </summary>
+        private void TickBlusterScrutiny()
         {
-            foreach (var crewman in Crew)
+            int day = GameState.day;
+            if (_lastScrutinyDay >= 0 && day > _lastScrutinyDay)
             {
-                crewman.SetShift(CrewShift.AdHoc);
-                crewman.SetShiftSleepPending(false);
+                foreach (var c in BlusterScrutiny.EndDay(Roster))
+                    CrewDebugLog.Debug("BlusterScrutiny", c.Name + ": bluster removed now " + c.BlusterRemoved + " (" + c.AdvertisedStatLine() + ")");
             }
+            else if (day < _lastScrutinyDay)
+            {
+                // The clock went back (another save): start a fresh day without crediting anything.
+                foreach (var c in Roster.All)
+                    c.WatchDay.Begin(c.Shift);
+            }
+            _lastScrutinyDay = day;
+            BlusterScrutiny.Observe(Roster, ShoreLeave.IsOnLeave);
         }
 
         private void BeginShiftChange(CrewShift newShift)
         {
+            var oldPilot = ActivePilotTask?.AssignedCrewman;
+            var oldLookout = ActiveLookoutTask?.AssignedCrewman;
             WakeCrewForShift(newShift);
             AssignShiftPilot(newShift);
             AssignShiftLookout(newShift);
+            RoleWatch.OnShiftChange(newShift, oldPilot, ActivePilotTask?.AssignedCrewman, oldLookout, ActiveLookoutTask?.AssignedCrewman);
         }
 
         private void AssignShiftPilot(CrewShift shift)
@@ -5230,7 +4848,8 @@ namespace SailwindVirtualCrew
 
             var pilot = FreshestCrewmanInShift(ShipRole.Pilot, shift);
             if (pilot != null)
-                StartPilot(pilot, shiftHandoff: true);
+                using (CrewRuntime.BeginCommand(Core.CommandSource.System("shift change"), "pilot.post", pilot.Name))
+                    StartPilot(pilot, shiftHandoff: true);
         }
 
         private void AssignShiftLookout(CrewShift shift)
@@ -5240,24 +4859,23 @@ namespace SailwindVirtualCrew
 
             var lookout = FreshestCrewmanInShift(ShipRole.Lookout, shift);
             if (lookout != null)
-                StartLookout(lookout, suppressFirstLandBell: true);
+                using (CrewRuntime.BeginCommand(Core.CommandSource.System("shift change"), "lookout.post", lookout.Name))
+                    StartLookout(lookout, suppressFirstLandBell: true);
         }
 
-        private Crewman FreshestCrewmanInShift(ShipRole role, CrewShift shift)
-        {
-            return Crew.Where(c => c.Role == role && c.Shift == shift && IsCrewAssignable(c))
-                .OrderByDescending(c => (float)c.CurrentStamina / c.MaxStamina)
-                .FirstOrDefault();
-        }
+        private Crewman FreshestCrewmanInShift(ShipRole role, CrewShift shift) => Roster.Freshest(role, c => c.Shift == shift);
 
         private void WakeCrewForShift(CrewShift shift)
         {
             foreach (var crewman in Crew.Where(c => c.Shift == shift))
             {
+                var sleep = SleepTasks.FirstOrDefault(r => r.AssignedCrewman == crewman);
+                // Sent to bed by the player: they sleep on, and the watch starts without them.
+                if (sleep != null && sleep.OrderedByPlayer)
+                    continue;
                 crewman.SetShiftSleepPending(false);
-                var sleep = SleepRequests.FirstOrDefault(r => r.AssignedCrewman == crewman);
                 if (sleep != null)
-                    CancelSleepRequest(sleep);
+                    CancelSleepRequest(sleep, "their shift");
             }
         }
 
@@ -5267,20 +4885,8 @@ namespace SailwindVirtualCrew
             if (IsPanicActive)
                 return;
 
-            foreach (var crewman in Crew.Where(c => c.Shift == shift))
-            {
-                StopContinuousDutyForCrewman(crewman);
-
-                if (!ShouldOffShiftCrewSleep(crewman))
-                {
-                    crewman.SetShiftSleepPending(false);
-                    continue;
-                }
-
-                crewman.SetShiftSleepPending(true);
-                if (!crewman.IsOccupied)
-                    AddSleepRequest(crewman);
-            }
+            foreach (var crewman in Roster.EndWatch(shift, StopContinuousDutyForCrewman))
+                AddSleepRequest(crewman);
         }
 
         private void StopContinuousDutyForCrewman(Crewman crewman)
@@ -5295,90 +4901,18 @@ namespace SailwindVirtualCrew
                 StopLookout();
         }
 
-        private void QueuePendingShiftSleepRequests()
+        private void UpdateShiftSleep()
         {
-            foreach (var crewman in Crew)
-            {
-                if (!crewman.ShiftSleepPending)
-                    continue;
-
-                if (crewman.CurrentStamina >= crewman.MaxStamina)
-                {
-                    crewman.SetShiftSleepPending(false);
-                    continue;
-                }
-
-                if (crewman.IsOccupied)
-                    continue;
-
+            foreach (var crewman in Roster.UpdateShiftSleep(GetCurrentLocalHour()))
                 AddSleepRequest(crewman);
-            }
         }
 
-        private void EvaluateOffShiftSleepNeeds()
-        {
-            foreach (var crewman in Crew)
-            {
-                if (!IsCrewOffShift(crewman))
-                    continue;
+        private bool IsCrewEligibleForContinuousDuty(Crewman crewman) =>
+            crewman != null && !CrewRoster.IsOffShift(crewman, GetCurrentLocalHour());
 
-                if (crewman.CurrentStamina >= crewman.MaxStamina)
-                {
-                    crewman.SetShiftSleepPending(false);
-                    continue;
-                }
+        private static bool CrossedLocalHour(float previous, float current, float hour) => WatchClock.CrossedHour(previous, current, hour);
 
-                if (!crewman.ShiftSleepPending && ShouldOffShiftCrewSleep(crewman))
-                    crewman.SetShiftSleepPending(true);
-            }
-        }
-
-        private static bool ShouldOffShiftCrewSleep(Crewman crewman)
-        {
-            return crewman != null
-                && crewman.CurrentStamina < crewman.MaxStamina * OffShiftSleepStaminaRatio;
-        }
-
-        private CrewShift GetActiveShift()
-        {
-            float currentLocalHour = GetCurrentLocalHour();
-            return currentLocalHour >= DayShiftStartHour && currentLocalHour < NightShiftStartHour
-                ? CrewShift.Day
-                : CrewShift.Night;
-        }
-
-        private bool IsCrewOffShift(Crewman crewman)
-        {
-            return crewman != null
-                && crewman.Shift != CrewShift.AdHoc
-                && crewman.Shift != GetActiveShift();
-        }
-
-        private bool IsCrewEligibleForContinuousDuty(Crewman crewman)
-        {
-            return crewman != null && !IsCrewOffShift(crewman);
-        }
-
-        private static bool CrossedLocalHour(float previous, float current, float hour)
-        {
-            previous = NormalizeHour(previous);
-            current = NormalizeHour(current);
-            hour = NormalizeHour(hour);
-
-            if (Mathf.Approximately(previous, current))
-                return false;
-
-            if (previous < current)
-                return previous < hour && hour <= current;
-
-            return previous < hour || hour <= current;
-        }
-
-        private static float NormalizeHour(float hour)
-        {
-            hour %= 24f;
-            return hour < 0f ? hour + 24f : hour;
-        }
+        private static float NormalizeHour(float hour) => WatchClock.NormalizeHour(hour);
 
         private bool HasNavigationTimekeepingDevice()
         {
@@ -5386,22 +4920,8 @@ namespace SailwindVirtualCrew
                 || HasNavigationTool(NavigationMethod.Chronocompass);
         }
 
-        private static int GetCurrentLocalDay()
-        {
-            if (Sun.sun == null)
-                return GameState.day;
-
-            float global = NormalizeHour(Sun.sun.globalTime);
-            float local = NormalizeHour(Sun.sun.localTime);
-            float delta = local - global;
-
-            if (delta < -12f)
-                return GameState.day + 1;
-            if (delta > 12f)
-                return GameState.day - 1;
-
-            return GameState.day;
-        }
+        private static int GetCurrentLocalDay() =>
+            Sun.sun == null ? GameState.day : NavigationRules.LocalDay(GameState.day, Sun.sun.globalTime, Sun.sun.localTime);
 
         private static float GetCurrentLocalHour()
         {
@@ -5414,12 +4934,14 @@ namespace SailwindVirtualCrew
         // deckhands and marks completed tasks as done.
         public void Tick()
         {
+            ApplyPendingCrewActivation();
+
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Panic"))
                 TickPanic();
 
             // Drain stamina at 1 unit per in-game minute. Optional config restores the old
             // behavior where actively working crew drain twice as fast.
-            // Sleeping crew are exempt from drain — their stamina is handled by SleepRequest.Tick().
+            // Sleeping crew are exempt from drain — their stamina is handled by SleepTask.
             float deltaMinutes = 0f;
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.StaminaDrain"))
             {
@@ -5429,34 +4951,27 @@ namespace SailwindVirtualCrew
                     float deltaHours = currentTime - _lastGlobalTime;
                     if (deltaHours < 0f) deltaHours += 24f; // midnight rollover
                     deltaMinutes = deltaHours * 60f;
-                    foreach (var c in Crew)
-                    {
-                        if (c.CurrentTask is SleepRequest) continue;
-                        float drain = deltaMinutes;
-                        if (Plugin.ExtraWorkingStaminaDrain != null
-                            && Plugin.ExtraWorkingStaminaDrain.Value
-                            && c.IsOccupied)
-                            drain *= 2f;
-                        c.DrainStamina(drain);
-                    }
+                    Roster.Drain(deltaMinutes, Plugin.ExtraWorkingStaminaDrain != null && Plugin.ExtraWorkingStaminaDrain.Value);
                 }
                 _lastGlobalTime = currentTime;
             }
+            LastTickGameMinutes = deltaMinutes;
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.ShiftSchedule"))
                 TickShiftSchedule();
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.FirstOfficer"))
                 TickFirstOfficer();
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.AutoTrimFurled"))
+                CancelAutoTrimOnFurledSails();
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.BlusterScrutiny"))
+                TickBlusterScrutiny();
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.LookoutPassiveCertaintyDecay"))
                 TickLookoutPassiveCertaintyDecay();
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.LookoutGroundingRisk"))
                 LookoutGroundingRisk.Tick(ActiveLookoutTask);
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.OffShiftSleepEvaluation"))
-            {
-                EvaluateOffShiftSleepNeeds();
-                QueuePendingShiftSleepRequests();
-            }
+                UpdateShiftSleep();
 
             // Auto-trigger sleep for exhausted, unoccupied crew, but only up to the number of
             // available beds. Crew with no bed to claim stay unoccupied so the player can still
@@ -5467,14 +4982,16 @@ namespace SailwindVirtualCrew
                 foreach (var c in Crew)
                 {
                     if (!c.IsExhausted || c.IsOccupied) continue;
-                    if (autoTriggerBedCount == null) autoTriggerBedCount = LocatorUtils.CountBeds();
-                    if (SleepRequests.Count >= autoTriggerBedCount.Value) break;
+                    if (autoTriggerBedCount == null) autoTriggerBedCount = BedReservations.FindCrewBedsOnBoat().Count;
+                    if (SleepTasks.Count() >= autoTriggerBedCount.Value) break;
                     AddSleepRequest(c);
                 }
             }
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.QuartermasterBailing"))
                 TickQuartermasterBailing();
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.QuartermasterCaulking"))
+                TickQuartermasterCaulking();
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.LanternAutomation"))
             {
                 TickLanternAutomation();
@@ -5483,402 +5000,30 @@ namespace SailwindVirtualCrew
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Steward"))
                 TickSteward();
 
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SkullingRequest"))
-            {
-                if (ActiveSkullingRequest != null)
-                {
-                    ActiveSkullingRequest.Tick();
-                    if (ActiveSkullingRequest.Status == WorkRequestStatus.Complete)
-                        ActiveSkullingRequest = null;
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.WorkRequests"))
-            {
-                foreach (var req in WorkRequests)
-                {
-                    if (req.Status == WorkRequestStatus.InProgress && req.IsComplete())
-                    {
-                        req.Status = WorkRequestStatus.Complete;
-                        if (req.AssignedCrewman != null)
-                            req.AssignedCrewman.CurrentTask = null;
-                        if (req.AssignedCrewman2 != null)
-                            req.AssignedCrewman2.CurrentTask = null;
-                        foreach (var t in req.Targets)
-                            crewWinchInstructions.Remove(t.Winch);
-                    }
-                    else if (req.Status == WorkRequestStatus.Positioning)
-                    {
-                        if (req.IsPositioningComplete())
-                        {
-                            for (int i = 0; i < req.Targets.Length; i++)
-                            {
-                                var t = req.Targets[i];
-                                var targetCrew = req.RequiresTwoDeckhands && i == 1 && req.AssignedCrewman2 != null
-                                    ? req.AssignedCrewman2
-                                    : req.AssignedCrewman;
-                                if (targetCrew == null)
-                                    continue;
-                                t.MaxPower = targetCrew.Strength * 5f;
-                                crewWinchInstructions[t.Winch] = t;
-                            }
-                            req.Begin();
-                        }
-                    }
-                }
-
-                WorkRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SailStorageRequests"))
-            {
-                foreach (var req in SailStorageRequests.ToList())
-                {
-                    if (req.Status == WorkRequestStatus.InProgress && req.IsComplete())
-                    {
-                        CompleteSailStorageRequest(req);
-                    }
-                    else if (req.Status == WorkRequestStatus.Positioning)
-                    {
-                        if (req.IsPositioningComplete())
-                            req.Begin();
-                    }
-                }
-
-                SailStorageRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            var navCoord = CrewNavigationCoordinator.Instance;
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.TrimRequests"))
-            {
-                foreach (var trim in TrimRequests)
-                {
-                    if (trim.Status == WorkRequestStatus.InProgress && trim.IsComplete())
-                    {
-                        trim.Status = WorkRequestStatus.Complete;
-                        if (trim.AssignedCrewman != null)
-                            trim.AssignedCrewman.CurrentTask = null;
-                        crewWinchInstructions.Remove(trim.Sail.getSheetWinch());
-                    }
-                    else if (trim.Status == WorkRequestStatus.Positioning &&
-                             (navCoord.IsPositioningComplete(trim) || trim.IsPositioningComplete()))
-                    {
-                        navCoord.Complete(trim);
-                        trim.Begin(trim.AssignedCrewman);
-                    }
-                }
-
-                TrimRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.JibTrimRequests"))
-            {
-                foreach (var jtrim in JibTrimRequests)
-                {
-                    if (jtrim.Status == WorkRequestStatus.InProgress && jtrim.IsComplete())
-                    {
-                        jtrim.Status = WorkRequestStatus.Complete;
-                        if (jtrim.AssignedCrewman != null)
-                            jtrim.AssignedCrewman.CurrentTask = null;
-                        crewWinchInstructions.Remove(jtrim.Sail.getPortSheetWinch());
-                        crewWinchInstructions.Remove(jtrim.Sail.getStarboardSheetWinch());
-                    }
-                    else if (jtrim.Status == WorkRequestStatus.InProgress && jtrim.IsRepositioning && jtrim.SecondWinch != null)
-                    {
-                        navCoord.TryBeginWinchPositioning((jtrim, 1), jtrim.AssignedCrewman, jtrim.SecondWinch);
-                        if (navCoord.IsPositioningComplete((jtrim, 1)))
-                        {
-                            navCoord.Complete((jtrim, 1));
-                            jtrim.BeginSecondWinch();
-                        }
-                    }
-                    else if (jtrim.Status == WorkRequestStatus.Positioning &&
-                             (navCoord.IsPositioningComplete(jtrim) || jtrim.IsPositioningComplete()))
-                    {
-                        navCoord.Complete(jtrim);
-                        jtrim.Begin(jtrim.AssignedCrewman);
-                    }
-                }
-
-                JibTrimRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SquareTrimRequests"))
-            {
-                foreach (var strim in SquareTrimRequests)
-                {
-                    if (strim.Status == WorkRequestStatus.InProgress && strim.IsComplete())
-                    {
-                        strim.Status = WorkRequestStatus.Complete;
-                        if (strim.AssignedCrewman  != null) strim.AssignedCrewman.CurrentTask  = null;
-                        if (strim.AssignedCrewman2 != null) strim.AssignedCrewman2.CurrentTask = null;
-                        crewWinchInstructions.Remove(strim.Sail.getPortSheetWinch());
-                        crewWinchInstructions.Remove(strim.Sail.getStarboardSheetWinch());
-                    }
-                    else if (strim.Status == WorkRequestStatus.Positioning)
-                    {
-                        bool c1 = navCoord.IsPositioningComplete((strim, 0)) || strim.IsPositioningComplete();
-                        bool c2 = navCoord.IsPositioningComplete((strim, 1)) || strim.IsPositioningComplete();
-                        if (c1 && c2)
-                        {
-                            navCoord.Complete((strim, 0));
-                            navCoord.Complete((strim, 1));
-                            strim.Begin();
-                        }
-                    }
-                }
-
-                SquareTrimRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.AssignOpenDeckhandTasksByDistance"))
                 AssignOpenDeckhandTasksByDistance();
 
-            // Navigate requests: assign navigator when free, complete when timer expires.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.NavigateRequests"))
+            // Board tasks (bail, swab so far): tick running ones, prune finished ones. Assignment comes below.
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.TaskBoard"))
+                Tasks?.Tick(1.0);
+
+
+            // Sleep tasks run on the board; hand free beds to crew still waiting for one.
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SleepBeds"))
             {
-                foreach (var nav in NavigateRequests)
-                {
-                    if (nav.Status == WorkRequestStatus.Open)
-                    {
-                        var crewman = Navigator;
-                        if (crewman != null && !crewman.IsOccupied)
-                        {
-                            if (!nav.RequireTimeWindow || IsNavigationMethodInTimeWindow(nav.Method))
-                            {
-                                nav.Begin(crewman);
-                            }
-                            else
-                            {
-                                nav.Status = WorkRequestStatus.Complete;
-                                AddNavigationMessage(GetNavigationToolLabel(nav.Method) + " missed its time window.");
-                            }
-                        }
-                    }
-                    else if (nav.Status == WorkRequestStatus.InProgress && nav.IsComplete())
-                    {
-                        nav.Status = WorkRequestStatus.Complete;
-                        if (nav.Navigator != null) nav.Navigator.CurrentTask = null;
-
-                        var boat = CrewBoatContextResolver.GetActiveWorldBoat();
-                        if (boat != null)
-                        {
-                            var coords  = FloatingOriginManager.instance.GetGlobeCoords(boat);
-                            float trueLat = coords.z;
-                            float trueLon = coords.x;
-
-                            var weatherState = WeatherUtils.GetWeatherState();
-
-                            if (weatherState >= WeatherState.Rain)
-                            {
-                                nav.OnComplete?.Invoke(NavigationResult.Failure(nav.Method, weatherState));
-                            }
-                            else
-                            {
-                                int intel    = nav.Navigator?.Intelligence ?? 3;
-                                float maxErr = intel == 1 ? 5f : Mathf.Max(0f, (6 - intel) * 0.25f);
-                                float latErr = (float)(rng.NextDouble() * 2.0 - 1.0) * maxErr;
-                                float lonErr = (float)(rng.NextDouble() * 2.0 - 1.0) * maxErr;
-
-                                var result = new NavigationResult(
-                                    nav.Method,
-                                    GetCurrentLocalDay(), GetCurrentLocalHour(),
-                                    nav.CanEstimateLatitude,  trueLat + (nav.CanEstimateLatitude  ? latErr : 0f),
-                                    nav.CanEstimateLongitude, trueLon + (nav.CanEstimateLongitude ? lonErr : 0f),
-                                    HasNavigationTimekeepingDevice());
-                                nav.OnComplete?.Invoke(result);
-                            }
-                        }
-                    }
-                }
-                NavigateRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            // Mooring requests: walk to the selected side, tie available ropes to matching dock cleats, then complete.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.MooringRequests"))
-            {
-                foreach (var mooring in MooringRequests)
-                {
-                    if (mooring.Status == WorkRequestStatus.Positioning
-                        && (mooring.IsPositioningComplete() || mooring.IsPositioningTimedOut()))
-                    {
-                        mooring.Begin();
-                    }
-                    else if (mooring.Status == WorkRequestStatus.InProgress)
-                    {
-                        mooring.Tick();
-                    }
-                }
-
-                MooringRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            // Haul & Sell requests: walk to the cargo, then hand off to the per-frame cargo haul.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.HaulSellRequests"))
-            {
-                // Don't pick up new cargo, or abort-and-restore suspended cargo, while a save is capturing items.
-                if (!IsHaulSellSuspendedForSave)
-                {
-                    foreach (var haul in HaulSellRequests)
-                        haul.AbortIfPlayerLeftOriginBoat();
-
-                    foreach (var haul in HaulSellRequests)
-                    {
-                        if (haul.Status == WorkRequestStatus.Positioning
-                            && (haul.IsPositioningComplete() || haul.IsPositioningTimedOut()))
-                        {
-                            haul.BeginHaul();
-                        }
-                    }
-
-                    HaulSellRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-                }
-            }
-
-            // Haul & Load requests: walk to the mooring, then hand off to the per-frame fetch and carry.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.HaulLoadRequests"))
-            {
-                if (!IsHaulSellSuspendedForSave)
-                {
-                    foreach (var load in HaulLoadRequests)
-                        load.AbortIfPlayerLeftOriginBoat();
-
-                    foreach (var load in HaulLoadRequests)
-                    {
-                        if (load.Status == WorkRequestStatus.Positioning
-                            && (load.IsPositioningComplete() || load.IsPositioningTimedOut()))
-                        {
-                            load.BeginHaul();
-                        }
-                    }
-                }
-
-                HaulLoadRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            // Bail requests: tick active ones. Open ones are assigned by AssignOpenDeckhandTasksByDistance.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.BailRequests"))
-            {
-                foreach (var bail in BailRequests)
-                {
-                    if (bail.Status == WorkRequestStatus.InProgress)
-                        bail.Tick();
-                }
-
-                BailRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            // Swab Decks requests: roam the deck in five second cycles, cleaning a little each cycle.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SwabDecksRequests"))
-            {
-                foreach (var swab in SwabDecksRequests)
-                {
-                    if (swab.Status == WorkRequestStatus.Open && swab.IsDone())
-                        swab.Status = WorkRequestStatus.Complete;
-                    else if (swab.Status == WorkRequestStatus.InProgress)
-                        swab.Tick();
-                }
-
-                SwabDecksRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.LanternRequests"))
-            {
-                foreach (var lantern in LanternRequests)
-                {
-                    if (lantern.Status == WorkRequestStatus.Open && lantern.IsDone())
-                        lantern.Cancel();
-                    else if (lantern.Status == WorkRequestStatus.Positioning
-                        && (lantern.IsPositioningComplete() || lantern.IsPositioningTimedOut()))
-                        lantern.Begin();
-                    else if (lantern.Status == WorkRequestStatus.InProgress)
-                        lantern.Tick();
-                }
-
-                LanternRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.LanternRefillRequests"))
-            {
-                foreach (var refill in LanternRefillRequests)
-                {
-                    if (refill.Status == WorkRequestStatus.Open && refill.IsDone())
-                        refill.Cancel();
-                    else if (refill.Status == WorkRequestStatus.Positioning)
-                        refill.Tick();
-                }
-
-                LanternRefillRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-
-                foreach (var refill in LanternRefillRequests)
-                {
-                    if (refill.Status != WorkRequestStatus.Open) continue;
-                    var quartermaster = Crew
-                        .Where(c => c.Role == ShipRole.Quartermaster && IsCrewAssignable(c))
-                        .OrderByDescending(c => (float)c.CurrentStamina / c.MaxStamina)
-                        .FirstOrDefault();
-                    if (quartermaster == null)
-                    {
-                        CrewLanternService.TraceRefill("Assignment paused: no assignable quartermaster for lantern='" + refill.LanternName + "' fuel='" + refill.FuelName + "'.");
-                        break;
-                    }
-                    CrewLanternService.TraceRefill("Assigning quartermaster='" + quartermaster.Name + "' to lantern='" + refill.LanternName + "' fuel='" + refill.FuelName + "'.");
-                    refill.Begin(quartermaster);
-                }
-            }
-
-            // Sleep requests: tick active ones, advance positioning completions, assign beds to waiting ones.
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.SleepRequests"))
-            {
-                foreach (var sleep in SleepRequests)
-                {
-                    if (sleep.Status == WorkRequestStatus.InProgress)
-                    {
-                        sleep.Tick(deltaMinutes);
-                        if (sleep.Status == WorkRequestStatus.Complete)
-                        {
-                            sleep.AssignedCrewman.SetShiftSleepPending(false);
-                            navCoord.OnSleepCompleted(sleep.AssignedCrewman);
-                        }
-                    }
-                    else if (sleep.Status == WorkRequestStatus.Positioning
-                          && (navCoord.IsPositioningComplete(sleep) || sleep.IsPositioningTimedOut()))
-                    {
-                        navCoord.Complete(sleep);
-                        sleep.Begin();
-                    }
-                }
-
-                SleepRequests.RemoveAll(r => r.Status == WorkRequestStatus.Complete);
-
-                // Wake crew whose bed has left the boat (e.g. unloaded onto the dock). Auto/shift
-                // sleep will re-queue them if another bed is free.
-                foreach (var sleep in SleepRequests
-                    .Where(r => (r.Status == WorkRequestStatus.Positioning || r.Status == WorkRequestStatus.InProgress)
-                             && !LocatorUtils.IsBedStillOnBoat(r.AssignedBed))
-                    .ToList())
-                {
-                    CrewDebugLog.Warn("Sleep", "Bed no longer on board; waking crew='" + sleep.AssignedCrewman.Name + "'");
-                    CancelSleepRequest(sleep);
-                }
-
-                int bedsInUse = SleepRequests.Count(r => r.Status == WorkRequestStatus.InProgress
-                                                       || r.Status == WorkRequestStatus.Positioning);
+                DisplaceCrewFromPlayerBed();
+                ResettleDisplacedSleepers();
+                var navCoord = CrewNavigationCoordinator.Instance;
                 List<Component> availableBeds = null;
-                foreach (var sleep in SleepRequests)
+                foreach (var sleep in SleepTasks.Where(s => s.WaitingForBed).ToList())
                 {
-                    if (sleep.Status != WorkRequestStatus.Open) continue;
-                    if (sleep.AssignedCrewman.CurrentTask != sleep) continue;
-                    if (availableBeds == null) availableBeds = LocatorUtils.FindBedsOnBoat();
-                    var bed = availableBeds.FirstOrDefault(b => !SleepRequests.Any(s => s.AssignedBed == b)
-                                                             && b != ActiveStewardTuckInRequest?.Bed);
+                    if (availableBeds == null) availableBeds = BedReservations.FindCrewBedsOnBoat();
+                    var bed = availableBeds.FirstOrDefault(b => !SleepTasks.Any(s => s.AssignedBed == b)
+                                                             && b != ActiveStewardTuckInTask?.Bed);
                     if (bed == null) break;
                     if (navCoord.BeginSleep(sleep, sleep.AssignedCrewman, bed))
-                    {
                         sleep.BeginPositioning(bed);
-                        bedsInUse++;
-                    }
                 }
             }
         }
@@ -5887,660 +5032,126 @@ namespace SailwindVirtualCrew
         // The player can still order a crewman to bed manually.
         public void AddSleepRequest(Crewman crewman, bool automatic = true)
         {
-            if (crewman == null || crewman.IsOccupied || (automatic && IsPanicActive))
+            if (crewman == null || crewman.IsOccupied || (automatic && IsPanicActive) || Tasks == null)
                 return;
-            if (SleepRequests.Any(r => r.AssignedCrewman == crewman))
+            // A steward seeing a soup or a brew through stays up until it's done.
+            if (automatic && Galley.KeepsOnDuty(crewman))
                 return;
-            SleepRequests.Add(new SleepRequest(crewman));
+            if (SleepTasks.Any(r => r.AssignedCrewman == crewman))
+                return;
+            var task = Tasks.Submit(new SleepTask(crewman, orderedByPlayer: !automatic), automatic ? Core.CommandSource.System("shifts") : (Core.CommandSource?)null);
+            if (!Tasks.AssignNow(task, crewman))
+                Tasks.Cancel(task, crewman.Name + " is busy");
         }
 
+        /// <summary>One ranked pass over all open work on the board: priority first, then distance (TaskBoard.Assign).</summary>
         private void AssignOpenDeckhandTasksByDistance()
         {
-            var allCandidates = new List<DeckhandTaskCandidate>();
-            foreach (var crewman in Crew.Where(c => !c.IsOccupied && IsDeckhandCapable(c)).ToList())
-                allCandidates.AddRange(GetOpenDeckhandTaskCandidates(crewman));
+            // Board tasks check roles themselves, so everyone on watch joins the same pass (lantern refills for the
+            // quartermaster, water and food for the steward, deck work for the deckhands).
+            var eligible = Crew.Where(c => IsDeckhandCapable(c) || IsCrewAvailable(c));
+            Tasks?.Assign(eligible.Cast<ICrewMember>());
+        }
 
-            var ranked = allCandidates
-                .OrderByDescending(c => c.Priority)
-                .ThenBy(c => c.Distance)
-                .ToList();
+        // Deckhand task priorities, highest first; ties are broken by distance.
+        // Sail work: pay out 100, haul in 90, other 80 (SailWorkTask). Auto-trim: 60 (TrimTask).
+        // Sail storage: 50 (SailStorageTask.PrioritySailStorage)
+        // Mooring: 40 (MooringTask.PriorityMooring)
+        // Lanterns: 30 (LanternTask.PriorityLantern)
+        // Haul & sell, haul & load: 20 (HaulSellTask, HaulLoadTask)
 
-            foreach (var candidate in ranked)
+
+
+        // Crew woken because the Captain climbed into their bed, each with whether the player had sent them to bed,
+        // until they are free to be sent to another one.
+        private readonly Dictionary<Crewman, bool> _displacedSleepers = new Dictionary<Crewman, bool>();
+        private readonly Dictionary<Crewman, float> _displacedSince = new Dictionary<Crewman, float>();
+        // Woken from sleep (not just turned back on the way): they grumble once they are up.
+        private readonly HashSet<Crewman> _displacedGrumble = new HashSet<Crewman>();
+        private const float DisplacedResettleSeconds = 30f;
+
+        /// <summary>
+        /// The Captain lies down in a bed a crewman is asleep in (or walking to): the crewman gets up and looks for
+        /// another bed. Called when the player enters a bed (Sleep.EnterBed) and every tick.
+        /// </summary>
+        internal void DisplaceCrewFromPlayerBed()
+        {
+            if (!GameState.inBed)
+                return;
+            foreach (var sleep in SleepTasks.Where(s => s.Status != CrewTaskStatus.Finished && !s.Cancelling
+                                                         && s.AssignedBed != null && BedReservations.IsPlayerInBed(s.AssignedBed)).ToList())
             {
-                if (candidate.Crewman.IsOccupied)
+                var crewman = sleep.AssignedCrewman;
+                bool wasAsleep = sleep.Asleep;
+                CrewDebugLog.Debug("Beds", "Captain took the bed of crew='" + crewman?.Name + "' (" + (wasAsleep ? "asleep" : "on the way") + ")");
+                CancelSleepRequest(sleep, "the Captain took their bed");
+                if (crewman == null)
                     continue;
-                if (!candidate.IsStillOpen())
-                    continue;
-
-                CrewDebugLog.Ok("RuntimeNav",
-                    "Assigning task '" + candidate.Label + "' to crew='" + candidate.Crewman.Name
-                    + "' distance=" + FormatDistance(candidate.Distance)
-                    + " priority=" + candidate.Priority);
-
-                candidate.Begin(candidate.Crewman);
+                _displacedSleepers[crewman] = sleep.OrderedByPlayer;
+                _displacedSince[crewman] = Time.time;
+                if (wasAsleep)
+                    _displacedGrumble.Add(crewman);
             }
         }
 
-        private IEnumerable<DeckhandTaskCandidate> GetOpenDeckhandTaskCandidates(Crewman crewman)
+        // Displaced crew go back to bed (another one) once the cancelled sleep has let them go.
+        private void ResettleDisplacedSleepers()
         {
-            foreach (var request in WorkRequests.Where(r => r.Status == WorkRequestStatus.Open))
+            if (_displacedSleepers.Count == 0)
+                return;
+            foreach (var crewman in _displacedSleepers.Keys.ToList())
             {
-                if (request.RequiresTwoDeckhands && CountFreeDeckhands() < 2)
-                    continue;
-
-                yield return new DeckhandTaskCandidate(
-                    GetWorkRequestLabel(request),
-                    EstimateDistanceToWorkRequest(crewman, request),
-                    GetWorkRequestPriority(request),
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c =>
-                    {
-                        c.CurrentTask = request;
-                        request.AssignedCrewman = c;
-                        if (request.RequiresTwoDeckhands)
-                        {
-                            var second = FindSecondDeckhandForWorkRequest(request, c);
-                            if (second == null)
-                            {
-                                c.CurrentTask = null;
-                                request.AssignedCrewman = null;
-                                return;
-                            }
-
-                            second.CurrentTask = request;
-                            request.AssignedCrewman2 = second;
-                            request.BeginPositioning(c, second);
-                            return;
-                        }
-
-                        request.BeginPositioning(c);
-                    });
-            }
-
-            foreach (var request in SailStorageRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    request.DisplayLabel,
-                    EstimateDistanceToSailStorageRequest(crewman, request),
-                    PrioritySailStorage,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.BeginPositioning(c));
-            }
-
-            foreach (var request in MooringRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    request.CommandName,
-                    EstimateDistanceToMooringRequest(crewman, request),
-                    PriorityMooring,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.BeginPositioning(c));
-            }
-
-            foreach (var request in HaulSellRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    request.CommandName + " " + request.ItemName,
-                    EstimateDistanceToHaulSellRequest(crewman, request),
-                    PriorityHaulSell,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.BeginPositioning(c));
-            }
-
-            foreach (var request in HaulLoadRequests.Where(r => r.IsReadyToAssign))
-            {
-                yield return new DeckhandTaskCandidate(
-                    request.CommandName + " " + request.ItemName,
-                    EstimateDistanceToHaulLoadRequest(crewman, request),
-                    PriorityHaulLoad,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.BeginPositioning(c));
-            }
-
-            foreach (var request in LanternRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    request.CommandName + " " + request.LanternName,
-                    CrewLanternService.EstimateDistanceToLantern(crewman, request.Lantern),
-                    PriorityLantern,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.BeginPositioning(c));
-            }
-
-            // Bailing and swabbing have no fixed work location, so distance doesn't discriminate.
-            foreach (var request in BailRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    "Bail (" + request.ToolName + ")",
-                    0f,
-                    PriorityBail,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.Begin(c));
-            }
-
-            foreach (var request in SwabDecksRequests.Where(r => r.Status == WorkRequestStatus.Open && !r.IsDone()))
-            {
-                yield return new DeckhandTaskCandidate(
-                    "Swab Decks",
-                    0f,
-                    PrioritySwabDecks,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c => request.Begin(c));
-            }
-
-            foreach (var request in TrimRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    "Auto-Trim@" + (request.Sail?.getSailName() ?? "unknown"),
-                    EstimateDistanceToTrimRequest(crewman, request),
-                    PriorityAutoTrim,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c =>
-                    {
-                        c.CurrentTask = request;
-                        request.AssignedCrewman = c;
-                        request.BeginPositioning(c);
-                        CrewNavigationCoordinator.Instance.TryBeginWinchPositioning(request, c, request.Sail.getSheetWinch());
-                    });
-            }
-
-            foreach (var request in JibTrimRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                yield return new DeckhandTaskCandidate(
-                    "Jib Auto-Trim@" + (request.Sail?.getSailName() ?? "unknown"),
-                    EstimateDistanceToJibTrimRequest(crewman, request),
-                    PriorityAutoTrim,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c =>
-                    {
-                        c.CurrentTask = request;
-                        request.AssignedCrewman = c;
-                        request.BeginPositioning(c);
-                        CrewNavigationCoordinator.Instance.TryBeginWinchPositioning(request, c, request.Sail.getPortSheetWinch());
-                    });
-            }
-
-            // Square trim requires two simultaneous deckhands; only start when both are free.
-            foreach (var request in SquareTrimRequests.Where(r => r.Status == WorkRequestStatus.Open))
-            {
-                if (CountFreeDeckhands() < 2)
-                    continue;
-
-                yield return new DeckhandTaskCandidate(
-                    "Square Auto-Trim@" + (request.Sail?.getSailName() ?? "unknown"),
-                    EstimateDistanceToSquareTrimRequest(crewman, request),
-                    PriorityAutoTrim,
-                    crewman,
-                    () => request.Status == WorkRequestStatus.Open,
-                    c =>
-                    {
-                        var second = FindSecondDeckhandForSquareTrimRequest(request, c);
-                        if (second == null)
-                        {
-                            c.CurrentTask = null;
-                            request.AssignedCrewman = null;
-                            return;
-                        }
-
-                        c.CurrentTask = request;
-                        request.AssignedCrewman = c;
-                        second.CurrentTask = request;
-                        request.AssignedCrewman2 = second;
-                        request.BeginPositioning();
-                        CrewNavigationCoordinator.Instance.TryBeginWinchPositioning((request, 0), c, request.Sail.getPortSheetWinch());
-                        CrewNavigationCoordinator.Instance.TryBeginWinchPositioning((request, 1), second, request.Sail.getStarboardSheetWinch());
-                    });
+                bool expired = !Crew.Contains(crewman) || Time.time - _displacedSince[crewman] > DisplacedResettleSeconds;
+                // Up (the sleep has let them go, so they can talk): a word about the Captain in their bed.
+                if (!expired && _displacedGrumble.Contains(crewman) && !(crewman.CurrentTask?.IsRest ?? false))
+                {
+                    _displacedGrumble.Remove(crewman);
+                    CrewReactions.Fire("react.bed_taken", new LineContext(), opener: crewman, who: c => c == crewman);
+                }
+                if (!expired && !HasLiveSleep(crewman))
+                {
+                    if (crewman.IsOccupied)
+                        continue; // still getting up
+                    AddSleepRequest(crewman, automatic: !_displacedSleepers[crewman]);
+                    if (!HasLiveSleep(crewman))
+                        continue; // not taken yet (a panic): try again next tick
+                }
+                _displacedSleepers.Remove(crewman);
+                _displacedSince.Remove(crewman);
+                _displacedGrumble.Remove(crewman);
             }
         }
 
-        // Deckhand task priorities, highest first. Ties are broken by distance.
-        private const int PriorityWorkPayOut     = 100;
-        private const int PriorityWorkHaulIn     = 90;
-        private const int PriorityWorkNeutral    = 80;
-        private const int PriorityBail           = 70;
-        private const int PriorityAutoTrim       = 60;
-        private const int PrioritySailStorage    = 50;
-        private const int PriorityMooring        = 40;
-        private const int PriorityLantern        = 30;
-        private const int PriorityHaulSell       = 20;
-        private const int PriorityHaulLoad       = 20;
-        private const int PrioritySwabDecks      = 10;
+        private bool HasLiveSleep(Crewman crewman) =>
+            SleepTasks.Any(s => s.AssignedCrewman == crewman && s.Status != CrewTaskStatus.Finished && !s.Cancelling);
 
-        private static int GetWorkRequestPriority(WorkRequest request)
+        public void CancelSleepRequest(SleepTask task, string reason = "woken")
         {
-            if (request == null || request.Targets == null || request.Targets.Length == 0)
-                return PriorityWorkNeutral;
-
-            if (request.Targets.Any(IsLooseningTarget))
-                return PriorityWorkPayOut;
-
-            if (request.Targets.Any(IsTighteningTarget))
-                return PriorityWorkHaulIn;
-
-            return PriorityWorkNeutral;
-        }
-
-        private int CountFreeDeckhands()
-        {
-            return Crew.Count(c => !c.IsOccupied && IsDeckhandCapable(c));
-        }
-
-        private Crewman FindSecondDeckhandForWorkRequest(WorkRequest request, Crewman first)
-        {
-            var secondWinch = request != null && request.Targets != null && request.Targets.Length > 1
-                ? request.Targets[1].Winch
-                : null;
-
-            return Crew.Where(c => c != first && !c.IsOccupied && IsDeckhandCapable(c))
-                .OrderBy(c => secondWinch
-                    ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(c, secondWinch)
-                    : 0f)
-                .FirstOrDefault();
-        }
-
-        private Crewman FindSecondDeckhandForSquareTrimRequest(SquareTrimRequest request, Crewman first)
-        {
-            var starboardWinch = request?.Sail?.getStarboardSheetWinch();
-
-            return Crew.Where(c => c != first && !c.IsOccupied && IsDeckhandCapable(c))
-                .OrderBy(c => starboardWinch
-                    ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(c, starboardWinch)
-                    : 0f)
-                .FirstOrDefault();
-        }
-
-        private static bool IsLooseningTarget(WinchTarget target)
-        {
-            return target != null
-                && target.Winch != null
-                && target.Winch.rope != null
-                && target.TargetLength - target.Winch.rope.currentLength > WinchTarget.TargetTolerance;
-        }
-
-        private static bool IsTighteningTarget(WinchTarget target)
-        {
-            return target != null
-                && target.Winch != null
-                && target.Winch.rope != null
-                && target.Winch.rope.currentLength - target.TargetLength > WinchTarget.TargetTolerance;
-        }
-
-        private static float EstimateDistanceToWorkRequest(Crewman crewman, WorkRequest request)
-        {
-            var winch = GetPrimaryWinch(request);
-            return winch
-                ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, winch)
-                : float.MaxValue;
-        }
-
-        private static float EstimateDistanceToSailStorageRequest(Crewman crewman, SailStorageRequest request)
-        {
-            var winch = request?.HalyardWinch;
-            if (winch == null && request != null && request.Kind == SailStorageRequestKind.Restore)
-                winch = SailStorageService.FindHalyardWinch(request.StowedData);
-
-            return winch
-                ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, winch)
-                : float.MaxValue;
-        }
-
-        private static float EstimateDistanceToMooringRequest(Crewman crewman, MooringRequest request)
-        {
-            if (request == null || !request.TryGetWorkLocalPosition(out var localPosition))
-                return float.MaxValue;
-
-            return CrewNavigationCoordinator.Instance.EstimateDistanceToLocalPosition(crewman, localPosition);
-        }
-
-        private static float EstimateDistanceToHaulSellRequest(Crewman crewman, HaulSellRequest request)
-        {
-            if (request == null || !request.Item)
-                return float.MaxValue;
-
-            Transform worldBoat = request.Item.currentActualBoat
-                ? request.Item.currentActualBoat
-                : CrewBoatContextResolver.GetActiveWorldBoat();
-            if (!worldBoat)
-                return float.MaxValue;
-
-            Vector3 localPosition = worldBoat.InverseTransformPoint(request.Item.transform.position);
-            return CrewNavigationCoordinator.Instance.EstimateDistanceToLocalPosition(crewman, localPosition);
-        }
-
-        // Loads with a planned spot go out first, so deckhands don't carry cargo aboard only to wait for a plan; then in
-        // the order they were requested (the order their spots are planned, bow first); each to the nearest free
-        // deckhand: the request's place in the queue outweighs any distance on a boat.
-        private static float EstimateDistanceToHaulLoadRequest(Crewman crewman, HaulLoadRequest request)
-        {
-            if (request == null || !request.Item)
-                return float.MaxValue;
-
-            var worldBoat = CrewBoatContextResolver.GetActiveWorldBoat();
-            float distance = worldBoat
-                ? CrewNavigationCoordinator.Instance.EstimateDistanceToLocalPosition(crewman, worldBoat.InverseTransformPoint(request.Item.transform.position))
-                : 0f;
-            return (request.HasSpot ? 0f : 1e7f) + request.Sequence * 1000f + Mathf.Min(distance, 999f);
-        }
-
-        private static float EstimateDistanceToTrimRequest(Crewman crewman, TrimRequest request)
-        {
-            var winch = request?.Sail?.getSheetWinch();
-            return winch
-                ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, winch)
-                : float.MaxValue;
-        }
-
-        private static float EstimateDistanceToJibTrimRequest(Crewman crewman, JibTrimRequest request)
-        {
-            if (request?.Sail == null)
-                return float.MaxValue;
-
-            var port = request.Sail.getPortSheetWinch();
-            var starboard = request.Sail.getStarboardSheetWinch();
-            float distance = float.MaxValue;
-            if (port)
-                distance = Mathf.Min(distance, CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, port));
-            if (starboard)
-                distance = Mathf.Min(distance, CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, starboard));
-            return distance;
-        }
-
-        private static float EstimateDistanceToSquareTrimRequest(Crewman crewman, SquareTrimRequest request)
-        {
-            var winch = request?.Sail?.getPortSheetWinch();
-            return winch
-                ? CrewNavigationCoordinator.Instance.EstimateDistanceToWinch(crewman, winch)
-                : float.MaxValue;
-        }
-
-        private static GPButtonRopeWinch GetPrimaryWinch(WorkRequest request)
-        {
-            return request?.Targets?.FirstOrDefault()?.Winch;
-        }
-
-        private static string GetWorkRequestLabel(WorkRequest request)
-        {
-            if (request == null)
-                return "null";
-
-            var winch = GetPrimaryWinch(request);
-            string winchName = winch ? winch.name : "no-winch";
-            return request.DisplayLabel + "@" + winchName;
-        }
-
-        private static string FormatDistance(float distance)
-        {
-            return float.IsInfinity(distance) || distance == float.MaxValue
-                ? "unreachable"
-                : distance.ToString("0.0") + "m";
-        }
-
-        private sealed class DeckhandTaskCandidate
-        {
-            internal string Label { get; }
-            internal float Distance { get; }
-            internal int Priority { get; }
-            internal Crewman Crewman { get; }
-            internal Func<bool> IsStillOpen { get; }
-            internal Action<Crewman> Begin { get; }
-
-            internal DeckhandTaskCandidate(string label, float distance, int priority, Crewman crewman, Func<bool> isStillOpen, Action<Crewman> begin)
-            {
-                Label = label;
-                Distance = distance;
-                Priority = priority;
-                Crewman = crewman;
-                IsStillOpen = isStillOpen;
-                Begin = begin;
-            }
-        }
-
-        public void CancelSleepRequest(SleepRequest request)
-        {
-            if (request.AssignedCrewman != null)
-                request.AssignedCrewman.CurrentTask = null;
-            CrewNavigationCoordinator.Instance.Cancel(request);
-            SleepRequests.Remove(request);
+            Tasks?.Cancel(task, reason);
         }
 
         // Called every frame from Plugin.Update(). Drives the per-frame evaluation logic
         // for active trim operations.
         public void TrimTick()
         {
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.SkullingRequest"))
-                ActiveSkullingRequest?.UpdateFrame();
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.TaskBoard"))
+                Tasks?.Frame(Time.deltaTime);
 
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.TrimRequests"))
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.HeelTrim"))
+                _heelTrim?.Frame();
+
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.Mooring"))
             {
-                foreach (var trim in TrimRequests)
-                {
-                    if (trim.Status == WorkRequestStatus.InProgress)
-                        trim.UpdateFrame();
-                }
+                HeaveInOperation.Frame(Time.deltaTime);
+                MooringLineTender.Frame();
             }
 
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.JibTrimRequests"))
-            {
-                foreach (var jtrim in JibTrimRequests)
-                {
-                    if (jtrim.Status == WorkRequestStatus.InProgress)
-                        jtrim.UpdateFrame();
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.SquareTrimRequests"))
-            {
-                foreach (var strim in SquareTrimRequests)
-                {
-                    if (strim.Status == WorkRequestStatus.InProgress)
-                        strim.UpdateFrame();
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.HaulSellRequests"))
-            {
-                foreach (var haul in HaulSellRequests)
-                {
-                    if (haul.Status == WorkRequestStatus.InProgress)
-                        haul.UpdateFrame();
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.HaulLoadRequests"))
-            {
-                foreach (var load in HaulLoadRequests)
-                {
-                    if (load.Status == WorkRequestStatus.InProgress)
-                        load.UpdateFrame();
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.MooringRequests"))
-            {
-                foreach (var mooring in MooringRequests)
-                {
-                    if (mooring.Status == WorkRequestStatus.InProgress)
-                        mooring.UpdateFrame();
-                }
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.StewardFoodRequests"))
-            {
-                foreach (var food in StewardFoodRequests)
-                    food.UpdateFrame();
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.LanternRefillRequests"))
-            {
-                foreach (var refill in LanternRefillRequests)
-                    refill.UpdateFrame();
-            }
-
-            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.StewardPhilosophyRequest"))
-                ActiveStewardPhilosophyRequest?.UpdateFrame();
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.StewardTuckInRequest"))
             {
-                if (ActiveStewardTuckInRequest != null && PlayerWaitingState.HasMotionInput())
+                // Moving refuses the tuck-in (the per-frame carry itself runs on the board).
+                if (ActiveStewardTuckInTask != null && PlayerWaitingState.HasMotionInput())
                     CancelStewardTuckIn(suppress: true);
-                ActiveStewardTuckInRequest?.UpdateFrame();
-            }
-        }
-
-        public void deployAllSails()
-        {
-            foreach (ICommonSailActions sail in allSails)
-                sail.deploySail();
-            PrepareWinchInstructions();
-        }
-
-        public void reefAllSails()
-        {
-            foreach (ICommonSailActions sail in allSails)
-                sail.reefSail();
-            PrepareWinchInstructions();
-        }
-
-        public void easeAllSails()
-        {
-            foreach (ICommonSailActions sail in allSails)
-                sail.easeSail();
-            PrepareWinchInstructions();
-        }
-
-        public void trimAllSails()
-        {
-            foreach (ICommonSailActions sail in allSails)
-                sail.trimSail();
-            PrepareWinchInstructions();
-        }
-
-        public void stop()
-        {
-            foreach (ICommonSailActions sail in allSails)
-                sail.stop();
-            PrepareWinchInstructions();
-        }
-
-        public void bringToPort()
-        {
-            foreach (DualSheetSail sail in squareSails)
-                sail.bringToPort();
-            PrepareWinchInstructions();
-        }
-
-        public void bringToStarboard()
-        {
-            foreach (DualSheetSail sail in squareSails)
-                sail.bringToStarboard();
-            PrepareWinchInstructions();
-        }
-
-        public void deploySquares()
-        {
-            foreach (DualSheetSail sail in squareSails)
-                sail.deploySail();
-            PrepareWinchInstructions();
-        }
-
-        public void reefSquares()
-        {
-            foreach (DualSheetSail sail in squareSails)
-                sail.reefSail();
-            PrepareWinchInstructions();
-        }
-
-        public void deployOthers()
-        {
-            foreach (ICommonSailActions sail in allSails)
-            {
-                if (!squareSails.Contains(sail))
-                    sail.deploySail();
-            }
-            PrepareWinchInstructions();
-        }
-
-        public void reefOthers()
-        {
-            foreach (ICommonSailActions sail in allSails)
-            {
-                if (!squareSails.Contains(sail))
-                    sail.reefSail();
-            }
-            PrepareWinchInstructions();
-        }
-
-        private void PrepareWinchInstructions()
-        {
-            winchInstructions = new Dictionary<GPButtonRopeWinch, float>();
-            foreach (SimpleSail sail in simpleSails)
-            {
-                if (sail.getHalyardWinch() != null)
-                    winchInstructions.Add(sail.getHalyardWinch(), sail.halyardWinchPower);
-                else if (sail.halyardWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null halyard winch for Simple sail {sail.getSailName()} despite non-zero power instruction.");
-
-                if (sail.getSheetWinch() != null)
-                    winchInstructions.Add(sail.getSheetWinch(), sail.sheetWinchPower);
-                else if (sail.sheetWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null sheet winch for Simple sail {sail.getSailName()} despite non-zero power instruction.");
-            }
-
-            foreach (DualSheetSail sail in dualSheetSails)
-            {
-                if (sail.getHalyardWinch() != null)
-                    winchInstructions.Add(sail.getHalyardWinch(), sail.halyardWinchPower);
-                else if (sail.halyardWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null halyard winch for DualSheet sail {sail.getSailName()} despite non-zero power instruction.");
-
-                if (sail.getPortSheetWinch() != null)
-                    winchInstructions.Add(sail.getPortSheetWinch(), sail.portSheetWinchPower);
-                else if (sail.portSheetWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null port sheet winch for DualSheet sail {sail.getSailName()} despite non-zero power instruction.");
-
-                if (sail.getStarboardSheetWinch() != null)
-                    winchInstructions.Add(sail.getStarboardSheetWinch(), sail.starboardSheetWinchPower);
-                else if (sail.starboardSheetWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null starboard sheet winch for DualSheet sail {sail.getSailName()} despite non-zero power instruction.");
-            }
-
-            foreach (DualSheetSail sail in squareSails)
-            {
-                if (sail.getHalyardWinch() != null)
-                    winchInstructions.Add(sail.getHalyardWinch(), sail.halyardWinchPower);
-                else if (sail.halyardWinchPower != 0)
-                    Console.WriteLine($"WARNING: Null halyard winch for Square sail {sail.getSailName()} despite non-zero power instruction.");
-
-                // Ganged square sails share sheet winches — avoid duplicating instructions.
-                if (sail.getPortSheetWinch() != null)
-                {
-                    if (!winchInstructions.ContainsKey(sail.getPortSheetWinch()))
-                        winchInstructions.Add(sail.getPortSheetWinch(), sail.portSheetWinchPower);
-                }
-                else if (sail.portSheetWinchPower != 0)
-                {
-                    Console.WriteLine($"WARNING: Null port sheet winch for Square sail {sail.getSailName()} despite non-zero power instruction.");
-                }
-
-                if (sail.getStarboardSheetWinch() != null)
-                {
-                    if (!winchInstructions.ContainsKey(sail.getStarboardSheetWinch()))
-                        winchInstructions.Add(sail.getStarboardSheetWinch(), sail.starboardSheetWinchPower);
-                }
-                else if (sail.starboardSheetWinchPower != 0)
-                {
-                    Console.WriteLine($"WARNING: Null starboard sheet winch for Square sail {sail.getSailName()} despite non-zero power instruction.");
-                }
             }
         }
     }

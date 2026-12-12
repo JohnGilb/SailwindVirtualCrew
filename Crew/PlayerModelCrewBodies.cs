@@ -23,6 +23,8 @@ namespace SailwindVirtualCrew
         CrossLegged,
         KneeUp,
         KneesHugged,
+        // On a chair or stool: feet on the floor in front. Kept last: callers pick a floor pose at random from the first four.
+        FeetDown,
     }
 
     /// <summary>
@@ -35,11 +37,24 @@ namespace SailwindVirtualCrew
         void SetAction(CrewBodyAction action, Transform target);
         // Tilts the head and upper body up or down toward a point, within what a neck and back can do.
         void SetLookTarget(Vector3 worldPoint);
+        // Nods once: the head dips forward and comes back up over a moment.
+        void Nod();
+        // Where the body's eyes are as posed right now. The drawn body can sit well off the root: hands on the
+        // helm or a winch slide it toward the control, and seats and bunks move it too.
+        bool TryGetEye(out Vector3 eye);
+        // The body's joints as posed right now, in CrewLookTargeting's skeleton layout (eye, hips, knees, feet),
+        // into an array of at least CrewLookTargeting.SkeletonPoints. False when the body can't say.
+        bool TryGetSkeleton(Vector3[] into);
         // Holds an item in the hands, gripped to suit it. True when the body places the item itself this frame;
         // otherwise the item stays wherever the caller put it.
-        bool SetHeldItem(Transform item, bool big);
+        bool SetHeldItem(Transform item, bool big, float sip = 0f);
+        // Lets go of whatever the body held: it must not pose last frame's item again (the body keeps a held item
+        // posed for one frame after the last SetHeldItem, which would move one just put where the game sets it once).
+        void ClearHeldItem();
         // Lies on the back: head at headWorld, feet toward alongWorld, chest toward upWorld.
         void SetLying(Vector3 headWorld, Vector3 alongWorld, Vector3 upWorld);
+        // Lying in a hammock: with SetLying the same frame, the body is centred along the cloth and bent to its sag.
+        void SetLyingCurve(HammockProfile profile);
         // Sits on the deck: hip joints at hipsWorld, facing forwardWorld, over a floor at floorWorldY.
         void SetSeat(Vector3 hipsWorld, Vector3 forwardWorld, CrewSeatPose pose, float floorWorldY);
         // Re-dresses the body in place in another look (a PlayerAppearance string).
@@ -102,7 +117,7 @@ namespace SailwindVirtualCrew
         {
             if (!Chainloader.PluginInfos.ContainsKey(PluginGuid))
             {
-                CrewDebugLog.Ok(Phase, "Sailwind Player Model not installed; crew use cloned NPC bodies.");
+                CrewDebugLog.Info(Phase, "Sailwind Player Model not installed; crew use cloned NPC bodies.");
                 return false;
             }
 
@@ -188,6 +203,33 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// Whether a saved look is female (its gender slot is 2). False when the mod is absent or the look can't be
+        /// read, in which case callers fall back to the name.
+        /// </summary>
+        internal static bool TryGetFemale(string appearance, out bool female)
+        {
+            female = false;
+            if (!IsEnabled || string.IsNullOrEmpty(appearance))
+                return false;
+            return TryGetFemaleCore(appearance, out female);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryGetFemaleCore(string appearance, out bool female)
+        {
+            try
+            {
+                female = PlayerModelAppearanceEditor.IsFemale(appearance);
+                return true;
+            }
+            catch (Exception)
+            {
+                female = false;
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Start editing a look. <paramref name="liveBody"/>, if the crewman has one, is restyled as the edit
         /// goes. Null when the mod is absent or its NPC template has not loaded yet.
         /// </summary>
@@ -211,6 +253,25 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Warn(Phase, "Could not open the appearance editor: " + e.Message);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Harness: how a crewman's Player Model body stands against the heel, as degrees from world up of
+        /// [the deck's up, the torso (spine to head), the lean the body applied], then each ankle's height above the
+        /// deck in metres [left, right] (NaN without a leg chain). Null without such a body.
+        /// </summary>
+        internal static float[] HeelPose(string crewId)
+        {
+            if (!IsEnabled)
+                return null;
+            var body = CrewNavigationCoordinator.Instance?.TryGetCrewBody(ChatterSystem.CrewById(crewId));
+            return body != null ? HeelPoseCore(body) : null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float[] HeelPoseCore(ICrewBodyAnimator body)
+        {
+            return body is PlayerModelCrewBody pm ? pm.HeelPose() : null;
         }
 
         // FNV-1a, so a crewman keeps the same look across sessions (string.GetHashCode is not guaranteed stable).
@@ -241,12 +302,43 @@ namespace SailwindVirtualCrew
         // chest, so a carried cup or loaf stays carried.
         private const float RestingItemForward = 1.1f;
         private const float RestingItemHeightFraction = 0.55f;
+        // Fully at the lips, the item is this far in front of the eyes (the mod's drink target is 0.25 m from the head).
+        private const float SipItemForward = 0.2f;
+        // The root stands square to the deck, so on a heeling ship the whole body heels with it. The body braces
+        // back toward upright about its feet by a share of that (the CrewHeelLean setting), up to this much.
+        private const float HeelLeanFallback = 0.7f;
+        private const float MaxHeelLeanDeg = 35f;
+        // How quickly the lean eases in and out as the body takes up or leaves a pose that has no room for it.
+        private const float HeelLeanBlendRate = 6f;
+        // Bracing, the feet spread apart along the deck by up to this much each (at the largest lean), and the
+        // hips sink by up to this much even where both legs could reach, so neither knee locks.
+        private const float BraceWidenMeters = 0.09f;
+        private const float BraceSinkMeters = 0.05f;
+        // A leg reaches at most this share of its full length, so the knee always keeps a hint of bend to solve.
+        private const float LegReachShare = 0.995f;
 
         private readonly SyntyBody _body;
         private readonly Transform _root;
         private readonly string _name;
         private float _crouchThisFrame;
         private float _lookPitchThisFrame;
+        // Per-frame: whether the body is working a control or sitting or lying this frame (no lean then: the
+        // hands are on something fixed to the deck, or the body is on it), and the item it put in its hands.
+        private bool _boundThisFrame;
+        private Transform _heldInHandThisFrame;
+        private float _heelLeanWeight = 1f;
+        private float _heelLeanDeg;
+        // The hips bone as the Player Model mod left it before the brace moved it. It resets the bone itself
+        // every frame, but putting it back here too means the brace can never build on its own last frame.
+        private bool _pelvisMoved;
+        // A nod under way (Time.time it began, or negative), and the head bone as it was before the nod tipped it.
+        private float _nodStart = -1f;
+        private bool _headNodded;
+        private Quaternion _headLocalRot;
+        private Vector3 _pelvisLocalPos;
+        private Quaternion _pelvisLocalRot;
+        private LegBones _legL, _legR;
+        private bool _legsLooked;
         // Set when the Player Model mod throws. The body is then left as it stands rather than letting the
         // exception out into our per-frame update, where it would stop everything after it every frame.
         private bool _faulted;
@@ -287,6 +379,7 @@ namespace SailwindVirtualCrew
             try
             {
                 _body.SetInteraction(ToInteractionKind(action), target);
+                _boundThisFrame = true;
                 if (action == CrewBodyAction.Crank)
                     _crouchThisFrame = Mathf.Max(_crouchThisFrame, CrouchForLowControl(target));
             }
@@ -298,7 +391,16 @@ namespace SailwindVirtualCrew
             if (_faulted || !_root)
                 return;
 
-            Vector3 eye = _root.position + _root.up * (StandingHeight() * EyeHeightFraction);
+            // The posed eye, not a share of the measured height: that height is the renderers' bounds, hat and
+            // plume included, so a tall hat put the eye well above the head and the body looked ever further down
+            // as the target came close.
+            Vector3 eye;
+            try
+            {
+                if (!_body.TryGetEye(out eye, out _))
+                    eye = _root.position + _root.up * (StandingHeight() * EyeHeightFraction);
+            }
+            catch (Exception e) { Fault("SetLookTarget", e); return; }
             Vector3 toTarget = worldPoint - eye;
             float rise = Vector3.Dot(toTarget, _root.up);
             float across = Vector3.ProjectOnPlane(toTarget, _root.up).magnitude;
@@ -306,7 +408,38 @@ namespace SailwindVirtualCrew
             _lookPitchThisFrame = Mathf.Clamp(pitch, -MaxLookDownDeg, MaxLookUpDeg);
         }
 
-        public bool SetHeldItem(Transform item, bool big)
+        public bool TryGetEye(out Vector3 eye)
+        {
+            eye = Vector3.zero;
+            if (_faulted)
+                return false;
+            try { return _body.TryGetEye(out eye, out _); }
+            catch (Exception e) { Fault("TryGetEye", e); return false; }
+        }
+
+        public bool TryGetSkeleton(Vector3[] into)
+        {
+            if (_faulted || into == null || into.Length < CrewLookTargeting.SkeletonPoints)
+                return false;
+            try
+            {
+                if (!_body.TryGetEye(out var eye, out _))
+                    return false;
+                EnsureLegs();
+                if (_legL == null || _legR == null)
+                    return false;
+                into[CrewLookTargeting.Eye] = eye;
+                into[CrewLookTargeting.Hips] = _legL.Thigh.parent.position;
+                into[CrewLookTargeting.KneeL] = _legL.Shin.position;
+                into[CrewLookTargeting.FootL] = _legL.Foot.position;
+                into[CrewLookTargeting.KneeR] = _legR.Shin.position;
+                into[CrewLookTargeting.FootR] = _legR.Foot.position;
+                return true;
+            }
+            catch (Exception e) { Fault("TryGetSkeleton", e); return false; }
+        }
+
+        public bool SetHeldItem(Transform item, bool big, float sip = 0f)
         {
             if (_faulted || !item || !_root)
                 return false;
@@ -316,8 +449,14 @@ namespace SailwindVirtualCrew
                 Vector3 restingPosition = _root.position
                     + _root.forward * RestingItemForward
                     + _root.up * (StandingHeight() * RestingItemHeightFraction);
+                // A sip: the item drawn in towards the face, which the Player Model mod plays as drinking (a bottle
+                // this close to the head is that far through a drink).
+                if (sip > 0f && _body.TryGetEye(out var eye, out _))
+                    restingPosition = Vector3.Lerp(restingPosition, eye + _root.forward * SipItemForward, Mathf.Clamp01(sip));
                 _body.SetHeldItemPose(item, null, restingPosition, item.rotation, big);
-                return _body.PlacesHeldItemInHand;
+                bool inHand = _body.PlacesHeldItemInHand;
+                _heldInHandThisFrame = inHand ? item : null;
+                return inHand;
             }
             catch (Exception e)
             {
@@ -326,16 +465,39 @@ namespace SailwindVirtualCrew
             }
         }
 
+        public void ClearHeldItem()
+        {
+            if (_faulted)
+                return;
+            try
+            {
+                _body.SetHeldItemPose(null, null, Vector3.zero, Quaternion.identity, false);
+                _heldInHandThisFrame = null;
+            }
+            catch (Exception e) { Fault("ClearHeldItem", e); }
+        }
+
         public void SetLying(Vector3 headWorld, Vector3 alongWorld, Vector3 upWorld)
         {
-            if (!_faulted)
-                _body.SetLying(headWorld, alongWorld, upWorld);
+            if (_faulted)
+                return;
+            _body.SetLying(headWorld, alongWorld, upWorld);
+            _boundThisFrame = true;
+        }
+
+        public void SetLyingCurve(HammockProfile profile)
+        {
+            if (_faulted || profile == null || !profile.IsValid)
+                return;
+            _curveThisFrame = profile;
         }
 
         public void SetSeat(Vector3 hipsWorld, Vector3 forwardWorld, CrewSeatPose pose, float floorWorldY)
         {
-            if (!_faulted)
-                _body.SetSeat(hipsWorld, forwardWorld, ToSeatPose(pose), floorWorldY);
+            if (_faulted)
+                return;
+            _body.SetSeat(hipsWorld, forwardWorld, ToSeatPose(pose), floorWorldY);
+            _boundThisFrame = true;
         }
 
         private static SeatPose ToSeatPose(CrewSeatPose pose)
@@ -345,6 +507,7 @@ namespace SailwindVirtualCrew
                 case CrewSeatPose.CrossLegged: return SeatPose.FloorCrossLegged;
                 case CrewSeatPose.KneeUp: return SeatPose.FloorKneeUp;
                 case CrewSeatPose.KneesHugged: return SeatPose.FloorKneesHugged;
+                case CrewSeatPose.FeetDown: return SeatPose.FeetDown;
                 default: return SeatPose.FloorLegsOut;
             }
         }
@@ -369,8 +532,348 @@ namespace SailwindVirtualCrew
             _body.LookPitchDegTarget = _lookPitchThisFrame;
             _crouchThisFrame = 0f;
             _lookPitchThisFrame = 0f;
-            try { _body.Tick(deltaTime); }
+            bool bound = _boundThisFrame;
+            Transform heldInHand = _heldInHandThisFrame;
+            _boundThisFrame = false;
+            _heldInHandThisFrame = null;
+            HammockProfile curve = _curveThisFrame;
+            _curveThisFrame = null;
+            try
+            {
+                // In the reverse of the order they were applied: the brace saved the pelvis after the curve moved it.
+                RestorePelvis();
+                RestoreCurve();
+                RestoreHead();
+                _body.Tick(deltaTime);
+                ApplyCurve(deltaTime, curve);
+                ApplyHeelBrace(deltaTime, bound, heldInHand);
+                ApplyNod();
+            }
             catch (Exception e) { Fault("Tick", e); }
+        }
+
+        private sealed class LegBones
+        {
+            internal Transform Thigh, Shin, Foot;
+        }
+
+        private LegBones FindLeg(string side)
+        {
+            var thigh = _body.GetBone("UpperLeg_" + side);
+            var shin = _body.GetBone("LowerLeg_" + side);
+            var foot = _body.GetBone("Foot_" + side) ?? _body.GetBone("Ankle_" + side);
+            if (!foot && shin && shin.childCount > 0) foot = shin.GetChild(0);
+            return thigh && shin && foot && shin.parent == thigh && thigh.parent ? new LegBones { Thigh = thigh, Shin = shin, Foot = foot } : null;
+        }
+
+        public void Nod()
+        {
+            if (!_faulted)
+                _nodStart = Time.time;
+        }
+
+        private const float NodSeconds = 0.6f;
+        private const float NodDeg = 20f;
+
+        // Tips the head forward about the body's right, after the Player Model mod has posed it: down and back up
+        // once over NodSeconds.
+        private void ApplyNod()
+        {
+            if (_nodStart < 0f)
+                return;
+            float t = (Time.time - _nodStart) / NodSeconds;
+            Transform head = _body.Head;
+            if (t >= 1f || !head || !_root)
+            {
+                _nodStart = -1f;
+                return;
+            }
+            _headLocalRot = head.localRotation;
+            _headNodded = true;
+            float angle = Mathf.Sin(t * Mathf.PI) * NodDeg;
+            head.rotation = Quaternion.AngleAxis(angle, _root.right) * head.rotation;
+        }
+
+        // The mod poses the head afresh each frame, but putting it back first means a nod never builds on itself.
+        private void RestoreHead()
+        {
+            if (!_headNodded)
+                return;
+            _headNodded = false;
+            Transform head = _body.Head;
+            if (head)
+                head.localRotation = _headLocalRot;
+        }
+
+        private void RestorePelvis()
+        {
+            if (!_pelvisMoved)
+                return;
+            _pelvisMoved = false;
+            Transform pelvis = _legL?.Thigh ? _legL.Thigh.parent : null;
+            if (pelvis)
+            {
+                pelvis.localPosition = _pelvisLocalPos;
+                pelvis.localRotation = _pelvisLocalRot;
+            }
+        }
+
+        /// <summary>
+        /// Braces the body back toward upright against the deck's heel and pitch: the whole skeleton turns about
+        /// the planted feet, the feet spread a little, the hips sink until the downhill leg reaches, and both legs
+        /// are re-planted by IK, so the downhill leg straightens and the uphill knee bends. After the body's own
+        /// Tick, which has posed the arms, so an item the body put in its hands is carried round with it. Eased out
+        /// while the hands are on a control or the body sits or lies, since those hold it to the deck.
+        /// </summary>
+        private void ApplyHeelBrace(float deltaTime, bool bound, Transform heldInHand)
+        {
+            if (!_root)
+                return;
+            EnsureLegs();
+
+            bool blocked = bound || _body.IsSeated || _body.IsDowned || _body.IsSwimming;
+            _heelLeanWeight = Mathf.Lerp(_heelLeanWeight, blocked ? 0f : 1f, 1f - Mathf.Exp(-HeelLeanBlendRate * deltaTime));
+            _heelLeanDeg = 0f;
+            if (_legL == null)
+                return;
+
+            float share = Plugin.CrewHeelLean != null ? Plugin.CrewHeelLean.Value : HeelLeanFallback;
+            float weight = share * _heelLeanWeight;
+            if (weight < 0.001f)
+                return;
+
+            Quaternion.FromToRotation(_root.up, Vector3.up).ToAngleAxis(out float heelDeg, out Vector3 axis);
+            float leanDeg = Mathf.Min(heelDeg * weight, MaxHeelLeanDeg);
+            if (leanDeg < 0.05f || axis.sqrMagnitude < 0.5f)
+                return;
+            float brace01 = leanDeg / MaxHeelLeanDeg;
+
+            // Where the body put its feet this frame (stride and all), spread apart along the deck.
+            Vector3 ankleL = _legL.Foot.position, ankleR = _legR.Foot.position;
+            Quaternion soleL = _legL.Foot.rotation, soleR = _legR.Foot.rotation;
+            Vector3 across = Vector3.ProjectOnPlane(ankleL - ankleR, _root.up);
+            if (across.sqrMagnitude < 1e-4f) across = -_root.right;
+            across = across.normalized * (BraceWidenMeters * brace01);
+            ankleL += across;
+            ankleR -= across;
+            Vector3 pivot = (ankleL + ankleR) * 0.5f;
+
+            // Turn the skeleton upright about the feet.
+            Transform pelvis = _legL.Thigh.parent;
+            _pelvisLocalPos = pelvis.localPosition;
+            _pelvisLocalRot = pelvis.localRotation;
+            _pelvisMoved = true;
+            Quaternion lean = Quaternion.AngleAxis(leanDeg, axis);
+            pelvis.SetPositionAndRotation(pivot + lean * (pelvis.position - pivot), lean * pelvis.rotation);
+
+            // Sink the hips straight down until the farther foot is in reach.
+            float sink = Mathf.Max(BraceSinkMeters * brace01, Mathf.Max(SinkToReach(_legL, ankleL), SinkToReach(_legR, ankleR)));
+            pelvis.position -= Vector3.up * sink;
+
+            SolveLeg(_legL, ankleL, soleL);
+            SolveLeg(_legR, ankleR, soleR);
+            _heelLeanDeg = leanDeg;
+
+            if (heldInHand)
+                heldInHand.SetPositionAndRotation(pivot + lean * (heldInHand.position - pivot) - Vector3.up * sink, lean * heldInHand.rotation);
+        }
+
+        private void EnsureLegs()
+        {
+            if (_legsLooked)
+                return;
+            _legsLooked = true;
+            _legL = FindLeg("L");
+            _legR = FindLeg("R");
+            if (_legL == null || _legR == null || _legL.Thigh.parent != _legR.Thigh.parent)
+            {
+                _legL = _legR = null;
+                CrewDebugLog.Warn("PlayerModel", "Body '" + _name + "' has no leg chain to brace with; it stands square to the deck.");
+            }
+        }
+
+        // How far each bone sits off the cloth beneath it, lying on the back. The cloth wraps the body a little, so
+        // these are a touch under the body's real depth there.
+        private const float CurveHipsAbove = 0.09f;
+        private const float CurveChestAbove = 0.11f;
+        private const float CurveHeadAbove = 0.10f;
+        private const float CurveAnkleAbove = 0.07f;
+        // From the head bone (the base of the skull) to the crown, and from the ankle to the soles: what the body
+        // reaches past its end bones, for centring it along the cloth.
+        private const float CrownBeyondHead = 0.2f;
+        private const float SolesBeyondAnkle = 0.08f;
+        // The same easing as the Player Model mod's own lying blend, so the bend comes and goes with the lie.
+        private const float CurveBlendRate = 5f;
+
+        private HammockProfile _curveThisFrame, _curveProfile;
+        private float _curve01;
+        // The bones the curve moved, as the Player Model mod left them, put back before its next Tick.
+        private bool _curveApplied;
+        private Transform _curvePelvis, _curveSpineLow, _curveSpineHigh;
+        private Vector3 _curvePelvisPos;
+        private Quaternion _curvePelvisRot, _curveSpineLowRot, _curveSpineHighRot, _curveThighLRot, _curveThighRRot;
+
+        /// <summary>
+        /// Lays the straight lying pose into a hammock's sag: the hips go down onto the cloth with the body centred
+        /// along it, the back is turned in two pieces to follow the cloth up to the head, and each leg is turned
+        /// about the hip so the ankle rests on the cloth toward the foot end. After the body's own Tick, which laid
+        /// the body out straight.
+        /// </summary>
+        private void ApplyCurve(float deltaTime, HammockProfile curve)
+        {
+            if (curve != null)
+                _curveProfile = curve;
+            _curve01 = Mathf.Lerp(_curve01, curve != null ? 1f : 0f, 1f - Mathf.Exp(-CurveBlendRate * deltaTime));
+            if (curve == null && _curve01 < 0.002f)
+            {
+                _curve01 = 0f;
+                _curveProfile = null;
+            }
+            HammockProfile p = _curveProfile;
+            if (p == null || !p.IsValid || _curve01 <= 0f)
+                return;
+
+            EnsureLegs();
+            Transform head = _body.Head;
+            Transform spineLow = _body.GetBone("Spine_01") ?? _body.Spine;
+            Transform spineHigh = _body.GetBone("Spine_03");
+            if (_legL == null || !head || !spineLow)
+                return;
+            if (spineHigh && (spineHigh == spineLow || !spineHigh.IsChildOf(spineLow) || !head.IsChildOf(spineHigh)))
+                spineHigh = null;
+            Transform pelvis = _legL.Thigh.parent;
+            float w = _curve01;
+
+            _curvePelvis = pelvis;
+            _curveSpineLow = spineLow;
+            _curveSpineHigh = spineHigh;
+            _curvePelvisPos = pelvis.localPosition;
+            _curvePelvisRot = pelvis.localRotation;
+            _curveSpineLowRot = spineLow.localRotation;
+            _curveSpineHighRot = spineHigh ? spineHigh.localRotation : Quaternion.identity;
+            _curveThighLRot = _legL.Thigh.localRotation;
+            _curveThighRRot = _legR.Thigh.localRotation;
+            _curveApplied = true;
+
+            // Centre the body along the cloth, measured from the straight pose: as much body past the middle of the
+            // cloth toward the head as toward the feet.
+            Vector3 hips = pelvis.position;
+            float toCrown = Vector3.Distance(head.position, hips) + CrownBeyondHead;
+            float toSoles = 0.5f * (Vector3.Distance(_legL.Foot.position, hips) + Vector3.Distance(_legR.Foot.position, hips)) + SolesBeyondAnkle;
+            float sHips = 0.5f * (toSoles - toCrown);
+
+            pelvis.position = Vector3.Lerp(hips, p.PointAt(sHips, CurveHipsAbove), w);
+            hips = pelvis.position;
+
+            // The back, in two turns so it curves: the lower spine aims the chest at the cloth, the upper spine
+            // aims the head.
+            Vector3 low = spineLow.position;
+            float sChest = sHips;
+            if (spineHigh)
+            {
+                Vector3 chestTarget = p.PointAtChord(low, sHips, 1f, Vector3.Distance(spineHigh.position, low), CurveChestAbove, out sChest);
+                Aim(spineLow, spineHigh.position, chestTarget, w);
+                Vector3 chest = spineHigh.position;
+                Vector3 headTarget = p.PointAtChord(chest, sChest, 1f, Vector3.Distance(head.position, chest), CurveHeadAbove, out _);
+                Aim(spineHigh, head.position, headTarget, w);
+            }
+            else
+            {
+                Vector3 headTarget = p.PointAtChord(low, sHips, 1f, Vector3.Distance(head.position, low), CurveHeadAbove, out _);
+                Aim(spineLow, head.position, headTarget, w);
+            }
+
+            // Each leg turns about its hip, keeping whatever bend the knee has, to put the ankle on the cloth.
+            Vector3 side = p.SideWorld;
+            foreach (var leg in new[] { _legL, _legR })
+            {
+                Vector3 hip = leg.Thigh.position;
+                float across = Vector3.Dot(hip - hips, side);
+                Vector3 ankleTarget = p.PointAtChord(hip, sHips, -1f, Vector3.Distance(leg.Foot.position, hip), CurveAnkleAbove, out _, across);
+                Aim(leg.Thigh, leg.Foot.position, ankleTarget, w);
+            }
+        }
+
+        // Turns the bone about its own position so the point now at 'from' heads for 'to', by a share w.
+        private static void Aim(Transform bone, Vector3 from, Vector3 to, float w)
+        {
+            Vector3 a = from - bone.position, b = to - bone.position;
+            if (a.sqrMagnitude < 1e-6f || b.sqrMagnitude < 1e-6f)
+                return;
+            bone.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(a, b), w) * bone.rotation;
+        }
+
+        private void RestoreCurve()
+        {
+            if (!_curveApplied)
+                return;
+            _curveApplied = false;
+            if (_curvePelvis)
+            {
+                _curvePelvis.localPosition = _curvePelvisPos;
+                _curvePelvis.localRotation = _curvePelvisRot;
+            }
+            if (_curveSpineLow)
+                _curveSpineLow.localRotation = _curveSpineLowRot;
+            if (_curveSpineHigh)
+                _curveSpineHigh.localRotation = _curveSpineHighRot;
+            if (_legL != null)
+                _legL.Thigh.localRotation = _curveThighLRot;
+            if (_legR != null)
+                _legR.Thigh.localRotation = _curveThighRRot;
+        }
+
+        private static float LegLength(LegBones leg) =>
+            Vector3.Distance(leg.Thigh.position, leg.Shin.position) + Vector3.Distance(leg.Shin.position, leg.Foot.position);
+
+        // How far the hip joint must drop straight down to come within reach of the ankle.
+        private static float SinkToReach(LegBones leg, Vector3 ankle)
+        {
+            float reach = LegLength(leg) * LegReachShare;
+            Vector3 v = leg.Thigh.position - ankle;
+            if (v.sqrMagnitude <= reach * reach)
+                return 0f;
+            float along = Vector3.Dot(v, Vector3.up);
+            float disc = along * along - (v.sqrMagnitude - reach * reach);
+            return disc >= 0f ? along - Mathf.Sqrt(disc) : Mathf.Max(0f, along);
+        }
+
+        // Two-bone IK: thigh and shin turned so the ankle lands on the target, the knee bending forward; the foot
+        // then keeps the sole it had, flat on the deck.
+        private void SolveLeg(LegBones leg, Vector3 target, Quaternion sole)
+        {
+            Vector3 hip = leg.Thigh.position;
+            float thigh = Vector3.Distance(hip, leg.Shin.position);
+            float shin = Vector3.Distance(leg.Shin.position, leg.Foot.position);
+            Vector3 toTarget = target - hip;
+            float dist = Mathf.Clamp(toTarget.magnitude, Mathf.Abs(thigh - shin) + 1e-3f, (thigh + shin) * LegReachShare);
+            if (toTarget.sqrMagnitude < 1e-6f || thigh < 1e-3f || shin < 1e-3f)
+                return;
+            Vector3 dir = toTarget.normalized;
+
+            Vector3 bend = Vector3.ProjectOnPlane(_root.forward, dir);
+            if (bend.sqrMagnitude < 1e-6f) bend = Vector3.ProjectOnPlane(leg.Shin.position - hip, dir);
+            if (bend.sqrMagnitude < 1e-6f) return;
+            bend.Normalize();
+
+            float cosHip = Mathf.Clamp((thigh * thigh + dist * dist - shin * shin) / (2f * thigh * dist), -1f, 1f);
+            Vector3 knee = hip + (dir * cosHip + bend * Mathf.Sqrt(1f - cosHip * cosHip)) * thigh;
+            leg.Thigh.rotation = Quaternion.FromToRotation(leg.Shin.position - hip, knee - hip) * leg.Thigh.rotation;
+            Vector3 kneeNow = leg.Shin.position;
+            leg.Shin.rotation = Quaternion.FromToRotation(leg.Foot.position - kneeNow, hip + dir * dist - kneeNow) * leg.Shin.rotation;
+            leg.Foot.rotation = sole;
+        }
+
+        /// <summary>See <see cref="PlayerModelCrewBodies.HeelPose"/>.</summary>
+        internal float[] HeelPose()
+        {
+            if (_faulted || !_root || !_body.Spine || !_body.Head)
+                return null;
+            float deck = Vector3.Angle(_root.up, Vector3.up);
+            float torso = Vector3.Angle(_body.Head.position - _body.Spine.position, Vector3.up);
+            float footL = _legL != null ? Vector3.Dot(_legL.Foot.position - _root.position, _root.up) : float.NaN;
+            float footR = _legR != null ? Vector3.Dot(_legR.Foot.position - _root.position, _root.up) : float.NaN;
+            return new[] { deck, torso, _heelLeanDeg, footL, footR };
         }
 
         private float StandingHeight()
@@ -415,6 +918,7 @@ namespace SailwindVirtualCrew
     /// Edits a crewman's look with the Player Model mod's own pieces: its slot and color lists and its option
     /// counting and wrapping (the same rules as its character screen), with a <see cref="CrewPreviewStudio"/> for
     /// the rotating model. The character screen itself only edits the player, so this is our own front end.
+    /// Adapted from the Player Model mod's CharacterScreen (MIT); see THIRD_PARTY_NOTICES.txt.
     /// </summary>
     internal sealed class PlayerModelAppearanceEditor : ICrewAppearanceEditor
     {
@@ -470,6 +974,9 @@ namespace SailwindVirtualCrew
             look[GenderSlot] = (byte)(female ? 2 : 1);
             return look.Serialize();
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool IsFemale(string appearance) => PlayerAppearance.Deserialize(appearance)[GenderSlot] == 2;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static ICrewAppearanceEditor TryOpen(string appearance, ICrewBodyAnimator liveBody)
@@ -652,6 +1159,8 @@ namespace SailwindVirtualCrew
     ///
     /// Everything here lives on one layer that nothing in the game uses, and the lights and camera see only
     /// that layer, so the studio never shows up in, or lights, the game.
+    ///
+    /// Adapted from the Player Model mod's CharacterPreviewStudio (MIT); see THIRD_PARTY_NOTICES.txt.
     /// </summary>
     internal sealed class CrewPreviewStudio
     {

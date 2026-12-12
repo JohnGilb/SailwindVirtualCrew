@@ -255,7 +255,7 @@ namespace SailwindVirtualCrew
         private static void AddPathReport(string message)
         {
             PathReport.Add(message);
-            CrewDebugLog.Info(Phase, message);
+            CrewDebugLog.Debug(Phase, message);
         }
     }
 }

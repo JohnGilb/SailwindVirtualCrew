@@ -1,0 +1,29 @@
+{
+  "description": "Large dhow with 17 crew about 1.1 km south-east of Gold Rock in open water (~28 m deep), sails furled, player aboard. Setup re-applies: wind frozen 8 m/s from the north-east, clear weather, 10:00 frozen.",
+  "gameVersion": "0.40.1",
+  "modVersion": "0.2.3",
+  "capturedAt": "2026-11-28T18:17:22.475Z",
+  "setup": [
+    {
+      "cmd": "wind",
+      "args": {
+        "from": 45,
+        "speed": 8,
+        "freeze": true
+      }
+    },
+    {
+      "cmd": "weather",
+      "args": {
+        "preset": "clear"
+      }
+    },
+    {
+      "cmd": "time",
+      "args": {
+        "hour": 10,
+        "freeze": true
+      }
+    }
+  ]
+}

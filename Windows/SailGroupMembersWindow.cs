@@ -1,96 +1,84 @@
-using System.Linq;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    public class SailGroupMembersWindow : MonoBehaviour, IWindowPosition
+    public sealed class SailGroupMembersWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(860, 20, 320, 560);
-        private static readonly int windowId = "VirtualCrewSailGroupMembersWindow".GetHashCode();
+        public override string WindowKey => "SailGroupMembersWindow";
+        protected override string Title => "Group Members";
+        protected override Rect DefaultRect => new Rect(860, 20, 320, 400);
+        protected override float RefreshSeconds => 0.5f;
 
-        private WindowResizer _resizer;
+        private KitLabel _header;
+        private SailGroup _builtGroup;
+        private readonly List<KitLabel> _memberLabels = new List<KitLabel>();
+        private readonly List<ICommonSailActions> _members = new List<ICommonSailActions>();
 
-        public string WindowKey => "SailGroupMembersWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 860f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-        private const float ButtonHeight      = 28f;
-        private const float BaseContentHeight = 300f;
-
-        public bool IsVisible => showWindow;
-
-        public void ToggleWindow()
+        // Rebuilt when the selected group, its member count or the vessel's sails change.
+        protected override int StructureVersion
         {
-            showWindow = !showWindow;
-        }
-
-        public void SetVisible(bool visible)
-        {
-            showWindow = visible;
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-
-            var manager       = VirtualCrewManager.Instance;
-            var sails         = manager.AllSails;
-            var selectedGroup = manager.SelectedGroup;
-
-            float contentHeight = ButtonHeight; // header label
-            if (selectedGroup == null)
-                contentHeight += ButtonHeight;
-            else if (selectedGroup.IsAllSails)
-                contentHeight += ButtonHeight;
-            else
-                contentHeight += selectedGroup.GetMembers(sails).Count() * ButtonHeight;
-
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : BaseContentHeight + contentHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Group Members");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
-
-            var manager       = VirtualCrewManager.Instance;
-            var sails         = manager.AllSails;
-            var selectedGroup = manager.SelectedGroup;
-
-            if (selectedGroup == null)
+            get
             {
-                GUILayout.Label("No group selected.");
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+                var manager = Manager;
+                var group = manager.SelectedGroup;
+                if (group == null)
+                    return -1;
+                if (group.IsAllSails)
+                    return -2;
+                return RuntimeHelpers.GetHashCode(group) ^ (group.MemberIdentifiers.Count * 7919) ^ (manager.AllSails.Count * 104729);
+            }
+        }
+
+        protected override void Build(KitPanel body)
+        {
+            _memberLabels.Clear();
+            _members.Clear();
+            _header = null;
+            var manager = Manager;
+            var group = manager.SelectedGroup;
+            _builtGroup = group;
+            body.Space(4);
+
+            if (group == null)
+            {
+                body.Label("No group selected.");
                 return;
             }
 
-            GUILayout.Label($"Members: {selectedGroup.Name}");
+            _header = body.Label("Members: " + group.Name);
 
-            if (selectedGroup.IsAllSails)
+            if (group.IsAllSails)
             {
-                GUILayout.Label("All sails — managed automatically.");
-            }
-            else
-            {
-                ICommonSailActions memberToRemove = null;
-                foreach (var member in selectedGroup.GetMembers(sails))
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(member.getSailName());
-                    if (GUILayout.Button("−", GUILayout.Width(28))) memberToRemove = member;
-                    GUILayout.EndHorizontal();
-                }
-                if (memberToRemove != null) manager.RemoveSailFromGroup(selectedGroup, memberToRemove);
+                body.Label("All sails — managed automatically.");
+                return;
             }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            foreach (var member in group.GetMembers(manager.AllSails))
+            {
+                var sail = member;
+                var row = body.Row();
+                row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                var label = row.Label(sail.getSailName(), KitTextStyle.Body, TextAnchor.MiddleLeft);
+                label.Size(flexibleWidth: 1f);
+                _memberLabels.Add(label);
+                _members.Add(sail);
+                row.Button("−", () => Manager.RemoveSailFromGroup(group, sail), 28f);
+            }
+        }
+
+        protected override void Refresh()
+        {
+            if (_builtGroup == null || _header == null)
+                return;
+            _header.Set("Members: " + _builtGroup.Name);
+            for (int i = 0; i < _memberLabels.Count; i++)
+                _memberLabels[i].Set(_members[i].getSailName());
         }
     }
 }

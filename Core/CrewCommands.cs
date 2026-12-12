@@ -1,0 +1,419 @@
+using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.Core;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Player and automatic intents, one method each, run as commands: every call is recorded in the trace with
+    /// its source, the events it causes are attributed to it, and a refusal is recorded with its reason. Windows
+    /// (and later the ledger, the map and the public API) call these instead of changing services directly.
+    ///
+    /// The services still live in the plugin, so the commands do too; they move into the core with the services
+    /// (architecture step 6). Commands are added as player actions are touched; this is the first set.
+    /// </summary>
+    internal static class CrewCommands
+    {
+        private static CommandScope Begin(CommandSource source, string name, string detail = null)
+        {
+            var core = CrewRuntime.Current?.Core;
+            // Outside a runtime (unit tests, teardown) commands still work; they are just not recorded.
+            return core != null ? core.Commands.Begin(source, name, detail) : new CommandLog(new EventBus()).Begin(source, name, detail);
+        }
+
+        // ------------------------------------------------------------------ roster
+
+        internal static bool HireCrew(CommandSource source, Crewman crewman)
+        {
+            using (var cmd = Begin(source, "crew.hire", crewman?.Name))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (crewman == null) return cmd.Reject("no crewman selected");
+                if (!mgr.CanHireCrew(crewman, out string reason)) return cmd.Reject(reason);
+                mgr.HireCrew(crewman);
+                return true;
+            }
+        }
+
+        /// <summary>Hire a crewman waiting by a port's trader, in person (in-world hiring).</summary>
+        internal static bool HireRecruit(CommandSource source, Crewman crewman, string port)
+        {
+            using (var cmd = Begin(source, "crew.hire", crewman?.Name + " at " + port))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (crewman == null) return cmd.Reject("no crewman selected");
+                if (!mgr.CanHireRecruitInPerson(crewman, port, out string reason)) return cmd.Reject(reason);
+                mgr.HireRecruitInPerson(crewman, port);
+                return true;
+            }
+        }
+
+        internal static bool FireCrew(CommandSource source, Crewman crewman)
+        {
+            using (var cmd = Begin(source, "crew.fire", crewman?.Name))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (crewman == null || !mgr.Crew.Contains(crewman)) return cmd.Reject("not in the crew");
+                mgr.FireCrew(crewman);
+                return true;
+            }
+        }
+
+        // ------------------------------------------------------------------ standing posts
+
+        internal static bool PostPilot(CommandSource source, Crewman pilot)
+        {
+            using (var cmd = Begin(source, "pilot.post", pilot?.Name))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (pilot == null) return cmd.Reject("no pilot available");
+                if (pilot.Role != ShipRole.Pilot) return cmd.Reject(pilot.Name + " is not a pilot");
+                if (!mgr.IsCrewAssignable(pilot)) return cmd.Reject(pilot.Name + " is not available");
+                mgr.StartPilot(pilot);
+                return true;
+            }
+        }
+
+        internal static bool StandDownPilot(CommandSource source)
+        {
+            using (var cmd = Begin(source, "pilot.stand_down"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.ActivePilotTask == null) return cmd.Reject("no pilot at the helm");
+                mgr.StopPilot();
+                return true;
+            }
+        }
+
+        internal static bool PostLookout(CommandSource source, Crewman lookout)
+        {
+            using (var cmd = Begin(source, "lookout.post", lookout?.Name))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (lookout == null) return cmd.Reject("no lookout available");
+                if (lookout.Role != ShipRole.Lookout) return cmd.Reject(lookout.Name + " is not a lookout");
+                if (!mgr.IsCrewAssignable(lookout)) return cmd.Reject(lookout.Name + " is not available");
+                mgr.StartLookout(lookout);
+                return true;
+            }
+        }
+
+        internal static bool StandDownLookout(CommandSource source)
+        {
+            using (var cmd = Begin(source, "lookout.stand_down"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.ActiveLookoutTask == null) return cmd.Reject("no lookout on watch");
+                mgr.StopLookout();
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// The pilot or lookout leaves their post and goes straight to bed (the Work Requests window's Send to Sleep).
+        /// A First Officer posts only crew who are up, so they stay off duty while they sleep, and the watch change
+        /// doesn't wake them either (SleepTask.OrderedByPlayer).
+        /// </summary>
+        internal static bool SendPostToSleep(CommandSource source, Crewman crewman)
+        {
+            using (var cmd = Begin(source, "post.sleep", crewman?.Name))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (crewman == null) return cmd.Reject("nobody on the post");
+                if (mgr.ActivePilotTask?.AssignedCrewman == crewman) mgr.StopPilot();
+                else if (mgr.ActiveLookoutTask?.AssignedCrewman == crewman) mgr.StopLookout();
+                else return cmd.Reject(crewman.Name + " holds no post");
+                mgr.AddSleepRequest(crewman, automatic: false);
+                if (!(crewman.CurrentTask is SleepTask)) return cmd.Reject(crewman.Name + " could not turn in");
+                return true;
+            }
+        }
+
+        // ------------------------------------------------------------------ maintenance and the task board
+
+        /// <summary>Bail until nearly empty: at a free bilge pump if the ship has one, else with a bucket if one is free, else a mug.</summary>
+        internal static bool Bail(CommandSource source, BoatDamage damage)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var task = damage != null && mgr.Tasks != null ? mgr.NewBailTask(damage) : null;
+            using (var cmd = Begin(source, "maintenance.bail", task?.ToolName))
+            {
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (damage == null) return cmd.Reject("no boat to bail");
+                mgr.Tasks.Submit(task);
+                return true;
+            }
+        }
+
+        /// <summary>Swab the decks; at most one swab per deckhand.</summary>
+        internal static bool SwabDecks(CommandSource source, CleanableObject cleanable)
+        {
+            using (var cmd = Begin(source, "maintenance.swab"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (cleanable == null) return cmd.Reject("this boat has no deck to swab");
+                var task = new SwabDecksTask(cleanable);
+                if (task.IsDone()) return cmd.Reject("the deck is clean");
+                if (mgr.ActiveSwabDecksRequestCount >= mgr.SwabDecksRequestCapacity) return cmd.Reject("every deckhand is already swabbing");
+                mgr.Tasks.Submit(task);
+                return true;
+            }
+        }
+
+        /// <summary>Have the quartermaster caulk the hull now, whatever the threshold, with oakum aboard.</summary>
+        internal static bool CaulkHull(CommandSource source)
+        {
+            using (var cmd = Begin(source, "maintenance.caulk"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (!mgr.Crew.Any(c => c.Role == ShipRole.Quartermaster)) return cmd.Reject("there is no quartermaster aboard");
+                if (mgr.Tasks.OfType<CaulkHullTask>().Any()) return cmd.Reject("the quartermaster is already caulking");
+                var damage = mgr.CurrentBoatDamage;
+                if (damage == null || damage.waterUnitsCapacity <= 0f) return cmd.Reject("this boat has no hull to caulk");
+                if (MaintenanceRules.OakumNeeded(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity) <= MaintenanceRules.CaulkMinUnits)
+                    return cmd.Reject("the hull is already caulked");
+                var oakum = VirtualCrewManager.FindOakumAboard();
+                if (oakum == null) return cmd.Reject("there is no oakum aboard");
+                mgr.Tasks.Submit(new CaulkHullTask(damage, oakum));
+                return true;
+            }
+        }
+
+        /// <summary>Light (or put out) every lantern aboard that isn't already so: one board task per lantern.</summary>
+        internal static bool Lanterns(CommandSource source, bool light)
+        {
+            using (var cmd = Begin(source, light ? "lanterns.light" : "lanterns.extinguish"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                var tasks = mgr.NewLanternTasks(light);
+                if (tasks.Count == 0) return cmd.Reject(light ? "every lantern is lit or ordered" : "every lantern is out or ordered");
+                mgr.AddLanternTasks(tasks);
+                return true;
+            }
+        }
+
+        /// <summary>Look for lanterns low on fuel now, as the quartermaster does hourly (developer button).</summary>
+        internal static int ScanLanternRefills(CommandSource source)
+        {
+            using (Begin(source, "lanterns.refill_scan"))
+                return VirtualCrewManager.Instance.ForceLanternRefillScan();
+        }
+
+        /// <summary>Cast off that side's lines if any are tied, else tie them to the nearest cleats: one task per line.</summary>
+        internal static bool Moor(CommandSource source, MooringSide side)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            bool unmoor = mgr.CanAddUnmooringRequest(side);
+            using (var cmd = Begin(source, unmoor ? "mooring.cast_off" : "mooring.tie", side.ToString()))
+            {
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (mgr.HasPendingMooringRequest(side)) return cmd.Reject("the " + side + " lines are already being worked");
+                if (!unmoor && !mgr.CanAddMooringRequest(side)) return cmd.Reject("no " + side + " line can reach a cleat");
+                mgr.AddMooringOrUnmooringRequests(side);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Heave the vessel in to the dock: the deckhands shorten the lines leading toward it until the hull lies close
+        /// alongside, then tend them against tide and swell.
+        /// </summary>
+        internal static bool HeaveIn(CommandSource source)
+        {
+            using (var cmd = Begin(source, "mooring.heave_in"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (!mgr.Crew.Any(mgr.IsDeckhandCapable)) return cmd.Reject("no deckhand aboard");
+                if (!HeaveInOperation.TryStart(out _, out string why)) return cmd.Reject(why);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// All stop (man overboard): the autopilot lets go, every set sail is furled and the anchor dropped. Returns
+        /// the tasks it put on the board (none for sails already furled or winches already being worked).
+        /// </summary>
+        internal static List<CrewTask> StopShip(CommandSource source)
+        {
+            var submitted = new List<CrewTask>();
+            using (var cmd = Begin(source, "ship.stop"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null)
+                {
+                    cmd.Reject("no task board");
+                    return submitted;
+                }
+
+                if (Ap != null && Ap.autopilotEngaged)
+                    Ap.Disengage();
+
+                foreach (var sail in mgr.AllSails.ToList())
+                {
+                    if (sail is StowedSail || sail.getRealSail() == null || sail.getHalyardWinch() == null)
+                        continue;
+                    var furl = new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0f));
+                    mgr.AddWorkRequest(furl);
+                    if (furl.Board != null)
+                        submitted.Add(furl);
+                }
+
+                var anchors = mgr.AnchorWinches;
+                if (anchors != null && anchors.Count > 0)
+                {
+                    var drop = new SailWorkTask(null, "Drop Anchor",
+                        anchors.Where(w => w != null).Select(w => new WinchTarget(w, 1f)).ToArray());
+                    mgr.AddWorkRequest(drop);
+                    if (drop.Board != null)
+                        submitted.Add(drop);
+                }
+                return submitted;
+            }
+        }
+
+        /// <summary>The freshest free steward comes over to talk philosophy while time passes.</summary>
+        internal static bool StewardPhilosophy(CommandSource source)
+        {
+            using (var cmd = Begin(source, "steward.philosophy"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (!mgr.CanStartStewardPhilosophy()) return cmd.Reject("no free steward, or already talking");
+                mgr.StartStewardPhilosophy();
+                return mgr.ActiveStewardPhilosophyTask != null || cmd.Reject("the steward could not start");
+            }
+        }
+
+        /// <summary>
+        /// The steward brews coffee or tea (a LiquidType index) in the galley and brings the Captain a mugful
+        /// (docs/Galley.md). The steward says it's coming, or why it can't be made.
+        /// </summary>
+        internal static bool StewardBrew(CommandSource source, int liquid)
+        {
+            using (var cmd = Begin(source, "steward.brew", StewardOrderDialog.ItemName(liquid)))
+            {
+                string result = StewardOrderDialog.Order(null, liquid, source);
+                return result == "ordered" || cmd.Reject(StewardOrderDialog.MissingText(result));
+            }
+        }
+
+        /// <summary>Cancel any task on the board (the Work Requests window's X).</summary>
+        internal static bool CancelTask(CommandSource source, CrewTask task)
+        {
+            using (var cmd = Begin(source, "task.cancel", task?.Label))
+            {
+                if (task == null || task.Status == CrewTaskStatus.Finished) return cmd.Reject("already finished");
+                task.Board.Cancel(task, "cancelled by " + source);
+                return true;
+            }
+        }
+
+        // ------------------------------------------------------------------ autopilot
+
+        private static Autopilot Ap => Autopilot.Instance;
+
+        /// <summary>Hold a heading; <paramref name="heading"/> in the autopilot's convention (see Autopilot.GetCompassHeading).</summary>
+        internal static bool SetHeading(CommandSource source, float heading)
+        {
+            using (Begin(source, "autopilot.heading", Format(PilotController.Normalize(heading + 90f))))
+            {
+                Ap.SetPlayerTarget(heading);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        internal static bool AdjustHeading(CommandSource source, float delta)
+        {
+            using (var cmd = Begin(source, "autopilot.adjust_heading", Signed(delta)))
+            {
+                if (!Ap.hasPlayerSelection) return cmd.Reject("no order to adjust");
+                Ap.AdjustPlayerTarget(delta);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        /// <summary>Hold an apparent wind angle off the bow (negative: wind on the port side).</summary>
+        internal static bool SetWindAngle(CommandSource source, float angle)
+        {
+            using (Begin(source, "autopilot.wind_angle", Signed(angle)))
+            {
+                Ap.SetWindAngleTarget(angle);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        internal static bool AdjustWindAngle(CommandSource source, float delta)
+        {
+            using (var cmd = Begin(source, "autopilot.adjust_wind_angle", Signed(delta)))
+            {
+                if (!Ap.holdWindAngle) return cmd.Reject("not holding a wind angle");
+                Ap.AdjustWindAngleMagnitude(delta);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        internal static bool ClearOrder(CommandSource source)
+        {
+            using (Begin(source, "autopilot.clear"))
+            {
+                Ap.ResetPilotingOrder();
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        internal static bool EngageAutopilot(CommandSource source)
+        {
+            using (var cmd = Begin(source, "autopilot.engage"))
+            {
+                if (!Ap.hasPlayerSelection) return cmd.Reject("no heading ordered");
+                if (Ap.steeringWheel == null) return cmd.Reject("no helm found");
+                if (VirtualCrewManager.Instance.Pilot == null) return cmd.Reject("no pilot in the crew");
+                Ap.Engage();
+                return true;
+            }
+        }
+
+        internal static bool DisengageAutopilot(CommandSource source)
+        {
+            using (var cmd = Begin(source, "autopilot.disengage"))
+            {
+                if (!Ap.autopilotEngaged) return cmd.Reject("autopilot is not engaged");
+                Ap.Disengage();
+                return true;
+            }
+        }
+
+        internal static bool SetDestination(CommandSource source, string key, string name, float latitude, float longitude)
+        {
+            using (var cmd = Begin(source, "autopilot.destination", name))
+            {
+                if (!Ap.SetDestination(key, name, latitude, longitude))
+                    return cmd.Reject("could not plot a course to " + name);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        internal static bool ClearDestination(CommandSource source)
+        {
+            using (var cmd = Begin(source, "autopilot.clear_destination"))
+            {
+                if (!Ap.HasDestination) return cmd.Reject("no destination set");
+                Ap.ClearDestination();
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
+        private static string Format(float degrees) => degrees.ToString("000.0", System.Globalization.CultureInfo.InvariantCulture);
+        private static string Signed(float degrees) => degrees.ToString("+0.#;-0.#;0", System.Globalization.CultureInfo.InvariantCulture);
+    }
+}

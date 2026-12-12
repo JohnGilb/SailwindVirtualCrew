@@ -431,3 +431,18 @@ FodyWeavers.xsd
 /CLAUDE.md
 AGENTS.md
 /.github/copilot-instructions.md
+
+# Validation harness working files (sandbox saves, staged builds, run output)
+.harness/
+/audio/Animalese/deep
+/audio/Animalese/light
+/audio/Animalese/robot
+/audio/Animalese/squeaky
+/audio/Animalese/tired
+
+# Local only: design docs, the harness MCP server and the play launchers
+/docs/
+/.mcp.json
+/tools/harness/mcp-server.mjs
+/Play-Sailwind.cmd
+/Play-Sailwind-Persistent.cmd

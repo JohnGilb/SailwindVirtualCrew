@@ -13,28 +13,37 @@ namespace SailwindVirtualCrew
 {
     [BepInPlugin(PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION)]
     [BepInDependency(PlayerModelCrewBodies.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    // Soft, not hard: a hard dependency would have BepInEx skip this plugin with only a log line, and the player
+    // would never learn why the crew is gone. Soft still loads ModSaveBackups first when it is there.
+    [BepInDependency(MissingDependencyNotice.ModSaveBackupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(MissingDependencyNotice.ModSaveBackupsLegacyGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PLUGIN_ID = "com.zorkinian.virtualcrew";
         public const string PLUGIN_NAME = "VirtualCrew";
-        public const string PLUGIN_VERSION = "0.2.3";
+        public const string PLUGIN_VERSION = "0.3.1";
 
         //--settings--
-        internal static ConfigEntry<bool> exampleSetting;
         internal static ConfigEntry<KeyboardShortcut> ToggleCrewWindow;
         internal static ConfigEntry<KeyboardShortcut> ResetWindowPositions;
         internal static ConfigEntry<KeyboardShortcut> SupercargoSellAtPortKey;
+        internal static ConfigEntry<KeyboardShortcut> HireRecruitKey;
         internal static ConfigEntry<KeyboardShortcut> SupercargoKeepCargoKey;
+        internal static ConfigEntry<KeyboardShortcut> ReserveBedKey;
         internal static ConfigEntry<KeyboardShortcut> CargoControllerGrabPortCargoKey;
         internal static ConfigEntry<KeyboardShortcut> CargoPaintCycleModeKey;
         internal static ConfigEntry<bool> ShowCargoArea;
+        internal static ConfigEntry<bool> ShowKeepStamps;
         internal static ConfigEntry<KeyboardShortcut> CargoSolverKey;
         internal static ConfigEntry<KeyboardShortcut> CargoSolverClaimKey;
         internal static ConfigEntry<bool> RequireCrewForExternalModFeatures;
         internal static ConfigEntry<bool> ExtraWorkingStaminaDrain;
+        internal static ConfigEntry<float> AutoTrimWatchSeconds;
+        internal static ConfigEntry<float> HeaveInGap;
         internal static ConfigEntry<bool> InstrumentationEnabled;
         internal static ConfigEntry<bool> LockWindowPositions;
         internal static ConfigEntry<bool> UsePlayerModelBodies;
+        internal static ConfigEntry<float> CrewHeelLean;
         internal static ConfigEntry<string> InstrumentationOutputDirectory;
         internal static ConfigEntry<float> InstrumentationFlushIntervalSeconds;
         internal static ConfigEntry<bool> DiagnosticLogEnabled;
@@ -43,29 +52,83 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<int> DiagnosticMaxFiles;
         internal static ConfigEntry<bool> DiagnosticSkipUnchangedSnapshots;
         internal static ConfigEntry<KeyboardShortcut> DiagnosticMarkKey;
+        internal static ConfigEntry<KeyboardShortcut> ReportKey;
+        internal static ConfigEntry<bool> VerboseLogging;
+        internal static ConfigEntry<int> ReportLogBufferMb;
+        internal static ConfigEntry<int> ReportVesselBufferMb;
+        internal static ConfigEntry<int> ReportBlueprintBufferMb;
+        internal static ConfigEntry<int> ReportSessionsKept;
+
+        internal static ConfigEntry<KeyboardShortcut> PanicAllHands;
+        internal static ConfigEntry<bool> CommandWheelEnabled;
+        internal static ConfigEntry<KeyboardShortcut> CommandWheelKey;
+        internal static ConfigEntry<CrewRosterSortOrder> CrewRosterSort;
+
+        // Navigator maps (docs/NavigatorMaps.md)
+        internal static ConfigEntry<KeyboardShortcut> NavigatorMapKey;
+        internal static ConfigEntry<KeyboardShortcut> FirstOfficerDestinationKey;
+        internal static ConfigEntry<KeyboardShortcut> FirstOfficerPoliciesKey;
+        internal static ConfigEntry<KeyboardShortcut> StewardOrderKey;
+        internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
+        internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
+        internal static ConfigEntry<string> NavigatorMajorPorts;
+        internal static ConfigEntry<bool> ShowNavigatorMapWindow;
+
+        // Crew speech (docs/AnimaleseIntegration.md)
+        internal static ConfigEntry<bool> ChatterEnabled;
+        internal static ConfigEntry<float> ChatterVolume;
+        internal static ConfigEntry<bool> ChatterTextOnly;
+        internal static ConfigEntry<float> ChatterChattiness;
+        internal static ConfigEntry<bool> ChatterActionBarks;
+        internal static ConfigEntry<int> ChatterMaxSpeakers;
+        internal static ConfigEntry<bool> ChatterForceAllBarks;
+        internal static ConfigEntry<bool> ChatterReactions;
 
         // PID slider ranges
         internal static ConfigEntry<float> PidMaxP;
         internal static ConfigEntry<float> PidMaxI;
         internal static ConfigEntry<float> PidMaxD;
 
-        private float tickTimer = 0f;
-        private const float tickInterval = 1f;
-        private string _lastScannedVesselKey;
-        private bool _vesselScanRequested;
-
-        private ConfigEntry<KeyboardShortcut> PanicAllHands;
-
         public static Plugin Instance { get; private set; }
+
+        /// <summary>1 for the copy BepInEx loaded; the harness sets 2, 3, ... on each hot-reloaded copy before it starts.</summary>
+        internal static int Generation = 1;
+
+        /// <summary>Patch classes that failed to apply ("Type: message"). The rest of the mod still runs.</summary>
+        internal static readonly List<string> PatchFailures = new List<string>();
+
+        /// <summary>True when a required mod is missing: nothing is patched and no crew runtime starts.</summary>
+        internal static bool Disabled;
+
         private Harmony _harmony;
+        private CrewRuntime _runtime;
 
         private void Awake()
         {
             Instance = this;
-            _harmony = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PLUGIN_ID);
+            CrewDebugLog.Initialize(Logger);
 
-            exampleSetting = Config.Bind("Section", "Key", true, new ConfigDescription("Information about the config setting"));
+            // Config first: several patches read config entries as soon as they run.
+            BindConfig();
 
+            // Without ModSaveBackups the crew could not be saved: run nothing, and say why on screen.
+            if (!MissingDependencyNotice.ModSaveBackupsPresent())
+            {
+                Disabled = true;
+                Logger.LogError("ModSaveBackups is not installed. Virtual Crew needs it to save the crew and is disabled. "
+                    + "Get it from " + MissingDependencyNotice.ModSaveBackupsUrl);
+                gameObject.AddComponent<MissingDependencyNotice>();
+                return;
+            }
+
+            _harmony = new Harmony(PLUGIN_ID);
+            PatchEachClass();
+
+            _runtime = new CrewRuntime();
+        }
+
+        private void BindConfig()
+        {
             PidMaxP = Config.Bind("Autopilot", "PidMaxP", 0.25f, "Maximum value for the P (proportional) slider.");
             PidMaxI = Config.Bind("Autopilot", "PidMaxI", 0.25f, "Maximum value for the I (integral) slider.");
             PidMaxD = Config.Bind("Autopilot", "PidMaxD", 0.25f, "Maximum value for the D (derivative) slider.");
@@ -74,6 +137,18 @@ namespace SailwindVirtualCrew
                 "ExtraWorkingStaminaDrain",
                 false,
                 "When enabled, crew assigned to active tasks lose stamina twice as fast. When disabled, working and idle crew use the same baseline stamina drain.");
+            AutoTrimWatchSeconds = Config.Bind(
+                "Crew",
+                "AutoTrimWatchSeconds",
+                150f,
+                new ConfigDescription("How long the First Officer minds the trim once auto-trim is switched on, in real seconds of normal-speed play (paused, sleeping, waiting and fast time don't count). Auto-trim is a tune-up, not a sail-handling autopilot: it trims once at once, keeps the heel limit for this long, and moves no sheet or lateen control more than a fifth from where it stood (halyards are free: reefing keeps the heel limit). Then the trim is the Captain's again until auto-trim is switched on anew. 0 = no limit.",
+                    new AcceptableValueRange<float>(0f, 600f)));
+            HeaveInGap = Config.Bind(
+                "Crew",
+                "HeaveInGap",
+                0.6f,
+                new ConfigDescription("Heave In: the gap in metres the deckhands leave between hull and dock.",
+                    new AcceptableValueRange<float>(0.1f, 3f)));
             InstrumentationEnabled = Config.Bind(
                 "Instrumentation",
                 "Enabled",
@@ -125,6 +200,55 @@ namespace SailwindVirtualCrew
                 "MarkKey",
                 KeyboardShortcut.Empty,
                 "Optional hotkey that drops a player mark into the diagnostic log.");
+            ReportKey = Config.Bind(
+                "DiagnosticLog",
+                "ReportKey",
+                new KeyboardShortcut(KeyCode.F12, KeyCode.LeftControl),
+                "Writes a problem report (the same as the Report Issue button in the Virtual Crew launcher) to a zip in the save folder's VirtualCrewReports, for sending with a bug report.");
+            VerboseLogging = Config.Bind(
+                "Logging",
+                "Verbose",
+                false,
+                "Write Virtual Crew's detailed log lines (crew movement, chatter, task progress) to LogOutput.log. "
+                + "Off: only warnings, errors and occasional notices. Turn on when reproducing a problem for a bug report.");
+            ReportLogBufferMb = Config.Bind(
+                "Report",
+                "LogBufferMB",
+                10,
+                new ConfigDescription(
+                    "How much of Virtual Crew's recent detailed log to keep in memory for the Report Issue button, whether or not Verbose is on. "
+                    + "The oldest lines are dropped first. Uses about twice this much memory. 0 keeps none.",
+                    new AcceptableValueRange<int>(0, 100)));
+            ReportVesselBufferMb = Config.Bind(
+                "Report",
+                "VesselBufferMB",
+                5,
+                new ConfigDescription(
+                    "How much of the recent vessel record (ship, sails, wind, orders and crew actions; about 1 MB an hour) to keep in memory for the Report Issue button. "
+                    + "The oldest records are dropped first. 0 keeps none, and the recorder then runs only while the diagnostic log is on.",
+                    new AcceptableValueRange<int>(0, 100)));
+            ReportBlueprintBufferMb = Config.Bind(
+                "Report",
+                "BlueprintBufferMB",
+                20,
+                new ConfigDescription(
+                    "How much room (compressed) to keep for vessel blueprints: the layout of each boat you sail this session (decks, controls, rigging, "
+                    + "not its look), taken when you change boat or leave a shipyard, for the Report Issue button. About 0.3 MB each. "
+                    + "The oldest are dropped first. 0 keeps none (a report still includes the current boat).",
+                    new AcceptableValueRange<int>(0, 200)));
+            ReportSessionsKept = Config.Bind(
+                "Report",
+                "SessionsKept",
+                3,
+                new ConfigDescription(
+                    "How many earlier play sessions to keep on disk, so a problem from a session that has ended can still be reported. "
+                    + "Each is the buffers above plus the game's logs, written when you quit (and when the game saves, in case it crashes); "
+                    + "up to about 30 MB each. 0 keeps none.",
+                    new AcceptableValueRange<int>(0, 10)));
+            ReportLogBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
+            ReportVesselBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
+            ReportBlueprintBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
+            ReportBuffers.ApplyConfig();
             RequireCrewForExternalModFeatures = Config.Bind(
                 "Integrations",
                 "RequireCrewForProfitPercentAndCargoController",
@@ -136,6 +260,31 @@ namespace SailwindVirtualCrew
                 "UsePlayerModelBodies",
                 true,
                 "When the Sailwind Player Model mod is installed, build crew bodies with it so they walk and put their hands on the helm and winches. Applies to crew spawned after the change.");
+            CrewHeelLean = Config.Bind(
+                "Integrations",
+                "CrewHeelLean",
+                0.7f,
+                new ConfigDescription("How far Player Model crew bodies lean their upper body back toward upright as the ship heels and pitches: 0 stands square to the deck, 1 keeps the torso fully upright.",
+                    new AcceptableValueRange<float>(0f, 1f)));
+
+            ChatterEnabled = Config.Bind("Chatter", "Enabled", true,
+                "Crew and recruits speak: their words appear letter by letter over their heads, with a mumbled voice.");
+            ChatterVolume = Config.Bind("Chatter", "Volume", 0.6f,
+                new ConfigDescription("Loudness of crew voices.", new AcceptableValueRange<float>(0f, 1f)));
+            ChatterTextOnly = Config.Bind("Chatter", "TextOnly", false,
+                "Show what the crew say without playing their voices.");
+            ChatterChattiness = Config.Bind("Chatter", "Chattiness", 1f,
+                new ConfigDescription("How often the crew speak: multiplies every line's chance (0 = never, 2 = twice as often).",
+                    new AcceptableValueRange<float>(0f, 2f)));
+            ChatterActionBarks = Config.Bind("Chatter", "ActionBarks", true,
+                "Crew may say something as they start a job (\"Hauling on the Jib!\") or acknowledge your orders.");
+            ChatterMaxSpeakers = Config.Bind("Chatter", "MaxSimultaneousSpeakers", 2,
+                new ConfigDescription("Most crew speaking at the same moment.", new AcceptableValueRange<int>(1, 6)));
+            ChatterReactions = Config.Bind("Chatter", "Reactions", true,
+                "Crew react to what happens: land sighted, mooring and anchoring, setting off, a panic, crew hired or fired, dawn and dusk, getting tired.");
+            // Temporary, for reviewing lines: remove once the line set settles.
+            ChatterForceAllBarks = Config.Bind("Chatter", "ForceAllBarks", false,
+                "TESTING: every job bark and acknowledgement is said (100% chance, no shared cooldown for automatic work). Crew still wait a few seconds between their own lines. Also toggled by the Developer window's \"Force All Barks\" button.");
 
             LockWindowPositions = Config.Bind("UI", "LockWindowPositions", false,
                 "Prevent Virtual Crew windows from being dragged. Toggled by the Lock/Unlock Windows button in the launcher.");
@@ -144,458 +293,144 @@ namespace SailwindVirtualCrew
                 "Tap to show or hide the Virtual Crew windows. Hold to free the mouse cursor so the windows can be clicked.");
             ResetWindowPositions = Config.Bind("CrewHotkeys", "ResetWindowPositions", new KeyboardShortcut(KeyCode.Backslash));
             SupercargoSellAtPortKey = Config.Bind("CrewHotkeys", "SupercargoSellAtPort", new KeyboardShortcut(KeyCode.X));
+            HireRecruitKey = Config.Bind("CrewHotkeys", "HireRecruit", new KeyboardShortcut(KeyCode.H),
+                "Hire the crewman you are looking at among those waiting by a port trader.");
             SupercargoKeepCargoKey = Config.Bind("CrewHotkeys", "SupercargoKeepCargo", new KeyboardShortcut(KeyCode.N));
-            CargoControllerGrabPortCargoKey = Config.Bind("CrewHotkeys", "CargoControllerGrabPortCargo", new KeyboardShortcut(KeyCode.Z));
+            ReserveBedKey = Config.Bind("CrewHotkeys", "ReserveBed", new KeyboardShortcut(KeyCode.K),
+                "Looking at a bed aboard: reserve it for yourself so the crew won't sleep in it, or open it to the crew again.");
+            CargoControllerGrabPortCargoKey = Config.Bind("CrewHotkeys", "CargoControllerGrabPortCargo", new KeyboardShortcut(KeyCode.Z),
+                "With Cargo Controller near a port: aboard, take the next port cargo into your hands; ashore, take the next cargo off your boat (skipping KEPT and nailed cargo).");
             CargoPaintCycleModeKey = Config.Bind("CrewHotkeys", "CargoPaintCycleMode", new KeyboardShortcut(KeyCode.Semicolon),
                 "Cycle cargo area painting between Paint, Erase and Off.");
             ShowCargoArea = Config.Bind("UI", "ShowCargoArea", false,
                 "Show the painted cargo area on the boat. Toggled from the Supercargo window.");
+            ShowKeepStamps = Config.Bind("UI", "ShowKeepStamps", false,
+                "Show the KEEP text on cargo marked to keep. Toggled from the Supercargo window.");
+            ShowKeepStamps.SettingChanged += (_, __) => SupercargoTradeService.RefreshAllKeepMarkers();
             CargoSolverKey = Config.Bind("CrewHotkeys", "CargoSolverPreviewPlace", new KeyboardShortcut(KeyCode.Quote),
                 "Developer mode only: preview where the held or looked-at item would be packed in the painted cargo area; press again on the same item to place it.");
             CargoSolverClaimKey = Config.Bind("CrewHotkeys", "CargoSolverClaimSpot", new KeyboardShortcut(KeyCode.RightBracket),
                 "Developer mode only: claim that the looked-at item's current spot works, and log how the packing solver judges it.");
 
+            NavigatorMapKey = Config.Bind("CrewHotkeys", "NavigatorMap", new KeyboardShortcut(KeyCode.J),
+                "Looking at a navigator: ask for a chart (with a charting kit aboard), or hand back the chart you hold. "
+                + "Looking at a navigator's chart set out aboard: ask for it to be redrawn.");
+            FirstOfficerDestinationKey = Config.Bind("CrewHotkeys", "FirstOfficerDestination", new KeyboardShortcut(KeyCode.J),
+                "Looking at the First Officer: set a destination from the islands the navigator has charted.");
+            FirstOfficerPoliciesKey = Config.Bind("CrewHotkeys", "FirstOfficerPolicies", new KeyboardShortcut(KeyCode.L),
+                "Looking at the First Officer: set their standing policies (Destination Navigation: how close to the wind the pilot steers for a destination).");
+            StewardOrderKey = Config.Bind("CrewHotkeys", "StewardOrder", new KeyboardShortcut(KeyCode.J),
+                "Looking at a steward: order refreshments (coffee or tea, brewed in the galley and brought to you in a mug).");
+            IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
+                "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
+                + "from there), and strike out sights you don't trust. Needs no charting kit.");
+            NameIslandKey = Config.Bind("CrewHotkeys", "NameIsland", new KeyboardShortcut(KeyCode.U),
+                "Looking at a navigator while land you have set foot on is still uncharted (Terra Incognita): "
+                + "name it. The name is used on charts, by the lookout and by the crew from then on.");
+            ScrambledSeasCharting.BindConfig(Config);
+            NavigatorMajorPorts = Config.Bind("NavigatorMaps", "MajorPorts", "",
+                "Port names (comma separated) a navigator's chart letters under \"Major ports\". Empty: the game's regional capitals (hub ports).");
+            ShowNavigatorMapWindow = Config.Bind("NavigatorMaps", "ShowNavigatorMapWindow", false,
+                "Show the Navigator Map window in the launcher. Off by default: ask a navigator for a chart instead. Takes effect on restart.");
+
+            CommandWheelEnabled = Config.Bind("UI", "CommandWheel", true,
+                "Hold the command wheel key (CrewHotkeys > CommandWheel, right-click by default) for half a second to open a wheel of orders: for the sail you are looking at "
+                + "(reef or deploy, sheet positions), or, looking at nothing in particular, Take My Heading for the pilot. "
+                + "Release on an order to give it; release on the centre or press Escape to cancel.");
+            CommandWheelKey = Config.Bind("CrewHotkeys", "CommandWheel", new KeyboardShortcut(KeyCode.Mouse1),
+                "Hold to open the command wheel (see UI > CommandWheel). Mouse1 (right-click) uses the game's Activate button, "
+                + "and then the wheel stays out of the way of right-click's own uses (an item in hand, a button or winch under the "
+                + "crosshair, hailing a crewman). Any other mouse button or key opens the wheel wherever it can.");
+
+            CrewRosterSort = Config.Bind("UI", "CrewRosterSortOrder", CrewRosterSortOrder.DateHired,
+                "How the Crew Roster lists the crew on the ship: DateHired, Watch, Role or Alphabetical. "
+                + "The roster's Sort Order button cycles through them.");
+
             PanicAllHands = Config.Bind("CrewHotkeys", "PanicAllHandsOnDeck", new KeyboardShortcut(KeyCode.P),
                 "Panic: for 5 real-time minutes all crew are fully rested, awake, have at least 5 in every stat, "
                 + "take deckhand work regardless of role, and move twice as fast. Afterwards all crew crash to 0 energy.");
+        }
 
-            gameObject.AddComponent<CrewSoundPlayer>();
-            gameObject.AddComponent<WindowLauncherWindow>();
-            gameObject.AddComponent<DeveloperWindow>();
-            gameObject.AddComponent<VirtualCrewDebugWindow>();
-            gameObject.AddComponent<CrewWindow>();
-            gameObject.AddComponent<SailGroupsWindow>();
-            gameObject.AddComponent<SailGroupMembersWindow>();
-            gameObject.AddComponent<WorkRequestsWindow>();
-            gameObject.AddComponent<NavigatorWindow>();
-            gameObject.AddComponent<NavigatorMapWindow>();
-            gameObject.AddComponent<NavigatorShipLogWindow>();
-            gameObject.AddComponent<MaintenanceWindow>();
-            gameObject.AddComponent<SupercargoWindow>();
-            gameObject.AddComponent<StewardWindow>();
-            gameObject.AddComponent<FirstOfficerWindow>();
-            gameObject.AddComponent<StandingOrdersWindow>();
-            gameObject.AddComponent<FirstOfficerDestinationWindow>();
-            gameObject.AddComponent<PilotingWindow>();
-            gameObject.AddComponent<SkullingWindow>();
-            gameObject.AddComponent<CrewRosterWindow>();
-            gameObject.AddComponent<CrewAppearanceWindow>();
-            gameObject.AddComponent<LookoutWindow>();
-            gameObject.AddComponent<WorkstationCustomizerWindow>();
-            gameObject.AddComponent<FavoriteActionsWindow>();
-            gameObject.AddComponent<DiagnosticsWindow>();
+        /// <summary>
+        /// Applies each patch class on its own, so one class broken by a game update does not stop the rest
+        /// (Harmony's PatchAll stops at the first failure).
+        /// </summary>
+        private void PatchEachClass()
+        {
+            PatchFailures.Clear();
+            foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
+            {
+                try
+                {
+                    _harmony.CreateClassProcessor(type).Patch();
+                }
+                catch (Exception e)
+                {
+                    PatchFailures.Add(type.Name + ": " + e.Message);
+                    Logger.LogError("Patch class " + type.Name + " failed; that feature is disabled. " + e);
+                }
+            }
         }
 
         private void OnApplicationQuit()
         {
+            if (Disabled)
+                return;
             DiagnosticRecorder.Shutdown();
+            // Last, so the archive has everything logged on the way out.
+            SessionArchive.Flush(final: true);
         }
 
         private void Start()
         {
+            if (Disabled)
+                return;
             ModIntegrations.Initialize(_harmony);
-            CrewApiProbe.Run();
+            IslandTallTerrainPatches.ApplyToStartedSwitchers();
+            if (DeveloperMode.IsEnabled)
+                CrewApiProbe.Run();
         }
 
         private void Update()
         {
-            PerformanceInstrumentation.Update();
-
-            using (PerformanceInstrumentation.Measure("Plugin.Update"))
-            {
-                tickTimer += Time.deltaTime;
-                if (tickTimer >= tickInterval)
-                {
-                    tickTimer -= tickInterval;
-                    using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick"))
-                        VirtualCrewManager.Instance.Tick();
-                }
-
-                using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick"))
-                    VirtualCrewManager.Instance.TrimTick();
-                using (PerformanceInstrumentation.Measure("CrewDebugObjects.Tick"))
-                    CrewDebugObjects.Tick();
-                using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick"))
-                    CrewNavigationCoordinator.Instance.Tick();
-                using (PerformanceInstrumentation.Measure("CargoControllerPortCargoHotkey.Tick"))
-                    CargoControllerPortCargoHotkey.Tick();
-                using (PerformanceInstrumentation.Measure("PlayerWaitingState.Tick"))
-                    PlayerWaitingState.Tick();
-                using (PerformanceInstrumentation.Measure("CargoAreaPainter.Tick"))
-                    CargoAreaPainter.Tick();
-                using (PerformanceInstrumentation.Measure("CargoPackingSolver.Tick"))
-                    CargoPackingSolver.Tick();
-                using (PerformanceInstrumentation.Measure("CargoLoadService.Tick"))
-                    CargoLoadService.Tick();
-                using (PerformanceInstrumentation.Measure("CargoLoadPlanner.Tick"))
-                    CargoLoadPlanner.Tick();
-                using (PerformanceInstrumentation.Measure("ShoreNavMesh.Tick"))
-                    ShoreNavMesh.Tick();
-                ShoreNavMeshProbe.Tick();
-                using (PerformanceInstrumentation.Measure("DiagnosticRecorder.Tick"))
-                    DiagnosticRecorder.Tick();
-
-                FreeMouseMode.Tick();
-
-                if (ResetWindowPositions.Value.IsDown())
-                    ResetAllWindowPositions();
-
-                if (_vesselScanRequested)
-                {
-                    _vesselScanRequested = false;
-	                Console.WriteLine("====================");
-	                Console.WriteLine("Building ship map!");
-	                Console.WriteLine("====================");
-                    var context = CrewBoatContextResolver.ResolveAndLog();
-                    if (context == null)
-                    {
-                        Console.WriteLine("CRITICAL ERROR: Could not resolve active vessel context!");
-                        return;
-                    }
-
-                    Transform worldBoat = context.WorldBoat;
-	            // Ok, now to learn about iteration. Grab each mast, get all sails on mast, give them a name, spray output.
-	            string vesselKey = worldBoat.name.Replace("(Clone)", "").Trim();
-                Console.WriteLine($"Vessel detected: {worldBoat.name} (Key: {vesselKey})");
-	            VirtualCrewManager.Instance.BeginVesselMapScan(vesselKey);
-
-                // Find the true boat root (the parent with BoatRefs) to find all sibling hardware
-                BoatRefs rootRefs = context.TopBoat.GetComponent<BoatRefs>() ?? worldBoat.GetComponentInParent<BoatRefs>();
-                if (rootRefs == null)
-                {
-                    Console.WriteLine("CRITICAL ERROR: Could not find BoatRefs for current boat!");
-                    return;
-                }
-                Transform boatRoot = rootRefs.transform;
-
-	            // Phase 1: Scan this specific boat hierarchy for all winches and build physical mapping
-	            GPButtonRopeWinch[] winches = boatRoot.GetComponentsInChildren<GPButtonRopeWinch>();
-                var reefWinchesBySail = new Dictionary<Sail, GPButtonRopeWinch>();
-                var angleWinchesBySail = new Dictionary<Sail, List<GPButtonRopeWinch>>();
-
-                int validSailWinches = 0;
-                int anchorWinchesFound = 0;
-
-	            foreach (GPButtonRopeWinch winch in winches)
-	            {
-                    if (winch.rope == null) continue; // Ignore broken templates left by mods
-
-                    // Only capture winches where this vessel is the nearest boat parent 
-                    // (prevents capturing winches from stowed/nested boats like dinghies).
-                    if (winch.GetComponentInParent<BoatRefs>() != rootRefs) continue;
-
-                    if (winch.rope is RopeControllerAnchor)
-                    {
-                        VirtualCrewManager.Instance.AnchorWinches.Add(winch);
-                        anchorWinchesFound++;
-                        continue;
-                    }
-
-                    Sail attachedSail = findAttachedSailForWinchIfExists(winch);
-                    if (attachedSail != null)
-                    {
-                        validSailWinches++;
-                        if (winch.rope is RopeControllerSailReef)
-                        {
-                            if (!reefWinchesBySail.ContainsKey(attachedSail))
-                                reefWinchesBySail.Add(attachedSail, winch);
-                            else
-                                Console.WriteLine($"WARNING: Multiple reef winches found for sail {attachedSail.name}");
-                        }
-                        else
-                        {
-                            if (!angleWinchesBySail.ContainsKey(attachedSail))
-                                angleWinchesBySail.Add(attachedSail, new List<GPButtonRopeWinch>());
-                            angleWinchesBySail[attachedSail].Add(winch);
-                        }
-                    }
-	            }
-                Console.WriteLine($"Found {validSailWinches} active sail winches and {anchorWinchesFound} anchors on {boatRoot.name}.");
-
-
-	            Mast[] mastList = worldBoat.GetComponentsInChildren<Mast>();
-
-	            var mastNameDictionary = new Dictionary<string, Mast>();
-	            var processedSails = new HashSet<Sail>();
-
-	            Console.WriteLine("Found the following masts:");
-
-	            foreach (Mast mast in mastList)
-	            {
-		            Console.WriteLine("-" + mast.name);
-		            if (!mastNameDictionary.ContainsKey(mast.name))
-		            {
-			            mastNameDictionary.Add(mast.name, mast);
-		            }
-	            }
-	            Console.WriteLine("-------------------------------------------");
-
-	            foreach (Mast mast in mastList)
-	            {
-		            Console.WriteLine("Processing mast:" + mast.name);
-
-                    // DIAGNOSTIC: Check if the mast "knows" its winches
-                    Console.WriteLine($"DIAGNOSTIC: Mast Blueprint -> ReefWinches: {mast.reefWinch?.Length ?? -1}, MidWinches: {mast.midAngleWinch?.Length ?? -1}, LeftWinches: {mast.leftAngleWinch?.Length ?? -1}, RightWinches: {mast.rightAngleWinch?.Length ?? -1}");
-
-		            Sail[] sails = mast.GetComponentsInChildren<Sail>(); //get all the sails attached to said mast
-
-		            Console.WriteLine("Mast has the following sails:");
-		            foreach (Sail sail in sails)
-		            {
-			            Console.WriteLine("-" + sail.name);
-		            }
-
-		            // There are some cases where a mast is just an "Extension" of another mast. We need
-		            // to treat it as though it's part of the main mast.
-		            string possibleExtensionName = mast.name + "_extension"; 
-		            if (mastNameDictionary.ContainsKey(possibleExtensionName))
-		            {
-			            Console.WriteLine("Mast also has an extension. Adding those sails to be processed.");
-			            var extensionSails = mastNameDictionary[possibleExtensionName].GetComponentsInChildren<Sail>();
-			            foreach (Sail sail in extensionSails)
-			            {
-				            Console.WriteLine("-" + sail.name);
-			            }
-
-			            sails = sails.AddRangeToArray(extensionSails);
-		            }
-
-		            List<Sail> deferredSquares = new List<Sail>();
-
-		            foreach (Sail sail in sails) {
-			            if (processedSails.Contains(sail))
-			            {
-				            Console.WriteLine("Skipping already processed sail:" + sail.name);
-				            continue;
-			            }
-
-			            processedSails.Add(sail);
-			            Console.WriteLine(string.Format("Processing the combination of Mast: {0}, Sail: {1}", mast.name, sail.name));
-
-			            GPButtonRopeWinch halyardCandidate = null;
-			            GPButtonRopeWinch sheetCandidate = null;
-			            GPButtonRopeWinch portSheetCandidate = null;
-			            GPButtonRopeWinch starboardSheetCandidate = null;
-
-			            SailConnections connections = sail.GetComponent<SailConnections>();
-                        if (connections == null)
-                        {
-                            Console.WriteLine("CRITICAL: Sail has no SailConnections component: " + sail.name);
-                            continue;
-                        }
-
-                        // Log what components we found on this sail
-                        Console.WriteLine($"Sail Capabilities: Reef={connections.reefController != null}, Mid={connections.angleControllerMid != null}, Left={connections.angleControllerLeft != null}, Right={connections.angleControllerRight != null}");
-
-                        // Get winches using physical mapping from Phase 1
-                        reefWinchesBySail.TryGetValue(sail, out halyardCandidate);
-                        angleWinchesBySail.TryGetValue(sail, out List<GPButtonRopeWinch> candidates);
-
-                        if (candidates != null)
-                        {
-                            foreach (var w in candidates)
-                            {
-                                if (w.rope == connections.angleControllerMid) sheetCandidate = w;
-                                if (w.rope == connections.angleControllerLeft) portSheetCandidate = w;
-                                if (w.rope == connections.angleControllerRight) starboardSheetCandidate = w;
-                            }
-                        }
-
-                        string nameLower = sail.name.ToLower();
-
-			            // Classification Logic (Square > Dual-Sheet > Single-Sheet)
-			            if (sail.squareSail || nameLower.Contains("square"))
-			            {
-				            Console.WriteLine("Classified as: SQUARE");
-
-				            if (portSheetCandidate == null || starboardSheetCandidate == null)
-				            {
-					            // This is one of those squares that is ganged to another square. 
-					            Console.WriteLine("This is a deferred square sail (no sheets found attached physically)");
-					            deferredSquares.Add(sail);
-				            }
-				            else {
-					            Console.WriteLine("This is a primary square sail");
-
-					            DualSheetSail dual = new DualSheetSail(sail, halyardCandidate, portSheetCandidate, starboardSheetCandidate, DualSheetSail.DualSheetSailSubtype.Square, mast.name);
-					            VirtualCrewManager.Instance.addSquareSail(dual);
-					            Console.WriteLine("Successfully added Square sail to map");
-					            Console.WriteLine("---");
-				            }
-			            }
-			            else if (portSheetCandidate != null && starboardSheetCandidate != null) {
-				            Console.WriteLine("Classified as: JIB/GENOA (Dual-Sheeted)");
-
-				            DualSheetSail dual = new DualSheetSail(sail, halyardCandidate, portSheetCandidate, starboardSheetCandidate, DualSheetSail.DualSheetSailSubtype.Jib, mast.name);
-				            VirtualCrewManager.Instance.addDualSheetSail(dual);
-				            Console.WriteLine("Successfully added Dual-Sheet sail to map");
-			            }                            
-			            else if (sheetCandidate != null)
-			            {
-				            Console.WriteLine("Classified as: SIMPLE (Lateen/Gaff/Junk)");
-				            SimpleSail simple = new SimpleSail(sail, halyardCandidate, sheetCandidate, mast.name);
-				            VirtualCrewManager.Instance.addSail(simple);
-				            Console.WriteLine("Successfully added Simple sail to map");
-				            Console.WriteLine("---");
-			            }
-			            else {
-				            Console.WriteLine("Could not classify sail by physical connections. Skipping.");
-			            }
-
-		            }
-
-		            Console.WriteLine("All sails on this mast have been first-pass-processed.");
-		            if (deferredSquares.Count > 0)
-		            {
-			            Console.WriteLine("There are " + deferredSquares.Count + " deferred squares that need to be second-pass-processed.");
-		            }
-
-		            foreach (Sail deferredSquareSail in deferredSquares)
-		            {
-			            Console.WriteLine("Attempting to add deferred square sail:" + deferredSquareSail.name);
-			            
-                        // Find the primary sail by traversing the mirror components
-                        Sail primarySail = FindPrimarySquare(deferredSquareSail);
-                        if (primarySail == null)
-                        {
-                            Console.WriteLine("WARNING: Could not find primary square for deferred sail: " + deferredSquareSail.name);
-                            continue;
-                        }
-
-                        Console.WriteLine($"Found Primary Square link: {deferredSquareSail.name} -> {primarySail.name}");
-
-                        reefWinchesBySail.TryGetValue(deferredSquareSail, out GPButtonRopeWinch halyardWinch);
-                        angleWinchesBySail.TryGetValue(primarySail, out List<GPButtonRopeWinch> primarySheets);
-
-                        GPButtonRopeWinch portSheetWinch = null;
-                        GPButtonRopeWinch starbSheetWinch = null;
-
-                        if (primarySheets != null)
-                        {
-                            SailConnections primaryConnections = primarySail.GetComponent<SailConnections>();
-                            foreach (var w in primarySheets)
-                            {
-                                if (w.rope == primaryConnections.angleControllerLeft) portSheetWinch = w;
-                                if (w.rope == primaryConnections.angleControllerRight) starbSheetWinch = w;
-                            }
-                        }
-                        else
-                        {
-                            Console.WriteLine($"WARNING: Primary square {primarySail.name} found for {deferredSquareSail.name}, but primary square has no sheets in angleWinchesBySail!");
-                        }
-
-			            DualSheetSail dual = new DualSheetSail(deferredSquareSail, halyardWinch, portSheetWinch, starbSheetWinch, DualSheetSail.DualSheetSailSubtype.Square, mast.name);
-			            VirtualCrewManager.Instance.addSquareSail(dual);
-			            Console.WriteLine("Successfully added deferred Square sail to map:" + deferredSquareSail.name);
-		            }
-
-		            Console.WriteLine("-------------------------------------------");
-	            }
-
-	            CrewNavigationCoordinator.Instance.RebuildWorkstations();
-	            CrewNavigationCoordinator.Instance.RefreshActorsForCurrentVessel();
-                VirtualCrewManager.Instance.FinishVesselMapScan();
-                _lastScannedVesselKey = vesselKey;
-            }
-
-            if (PanicAllHands.Value.IsDown() && !TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
-            {
-                VirtualCrewManager.Instance.ActivatePanic();
-            }
-            }
+            _runtime?.Update();
         }
 
-        private void ResetAllWindowPositions()
+        /// <summary>
+        /// Stops this generation of the mod completely: the runtime's teardown, then every Harmony patch, then
+        /// this component. Used by hot reload; returns what was done.
+        /// </summary>
+        internal List<string> Teardown()
         {
-            foreach (var window in GetComponents<IWindowPosition>())
+            var report = _runtime != null ? _runtime.Teardown() : new List<string>();
+            try
             {
-                var position = window.GetDefaultPosition();
-                if (position == null || position.Length < 2)
-                    continue;
-
-                window.SetPosition(position[0], position[1], position.Length >= 3 ? position[2] : 0f);
+                _harmony?.UnpatchSelf();
+                report.Add("unpatched " + PLUGIN_ID);
             }
+            catch (Exception e)
+            {
+                report.Add("unpatch failed: " + e.Message);
+            }
+            _runtime = null;
+            StopAllCoroutines();
+            if (Instance == this)
+                Instance = null;
+            Destroy(this);
+            return report;
         }
 
-        internal void RequestEmbarkedVesselScan()
-        {
-            var context = CrewBoatContextResolver.Resolve();
-            if (context == null || !context.PlayerEmbarked || !context.WorldBoat)
-                return;
+        internal void RequestEmbarkedVesselScan() => _runtime?.RequestEmbarkedVesselScan();
 
-            string vesselKey = context.WorldBoat.name.Replace("(Clone)", "").Trim();
-            if (!string.IsNullOrEmpty(vesselKey) && vesselKey != _lastScannedVesselKey)
-                _vesselScanRequested = true;
-        }
+        internal void RequestVesselScan() => _runtime?.RequestVesselScan();
 
-        internal void RequestVesselScan()
-        {
-            _vesselScanRequested = true;
-        }
+        internal void OnShipyardEntered() => _runtime?.OnShipyardEntered();
 
-        internal bool IsVesselScanPending => _vesselScanRequested;
+        internal void OnShipyardLeft() => _runtime?.OnShipyardLeft();
 
-        private static Sail FindPrimarySquare(Sail topsail)
-        {
-            var mirror = topsail.GetComponent<SquareTopsailAngleMirror>();
-            if (mirror == null || mirror.sailBelow == null) return null;
+        internal bool IsVesselScanPending => _runtime != null && _runtime.IsVesselScanPending;
 
-            HingeJoint current = mirror.sailBelow;
-            int safety = 0;
-            while (current != null)
-            {
-                if (++safety >= 20) { Console.WriteLine($"WARNING: Exceeded maximum allowed sail stack depth (20) while searching for primary square for '{topsail.name}'. Stack may be circular or too deep."); return null; }
-                var nextMirror = current.GetComponent<SquareTopsailAngleMirror>();
-                if (nextMirror == null || nextMirror.sailBelow == null)
-                {
-                    return current.GetComponent<Sail>();
-                }
-                current = nextMirror.sailBelow;
-            }
-            return null;
-        }
-
-        private static T GetPrivateField<T>(object obj, string fieldName)
-            => Traverse.Create(obj).Field(fieldName).GetValue<T>();
-
-        private static GPButtonRopeWinch GetWinch(Dictionary<RopeController, GPButtonRopeWinch> dict, RopeController controller)
-        {
-            if (controller != null && dict.TryGetValue(controller, out var winch))
-            {
-                return winch;
-            }
-            return null;
-        }
-
-        private Sail findAttachedSailForWinchIfExists(GPButtonRopeWinch winch)
-        {
-            //Console.WriteLine("Checking winch " + winch.name);
-            // Check for single-sheeted sails
-            if (winch.rope is RopeControllerSailAngle)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>((RopeControllerSailAngle)winch.rope, "sail");
-            }
-            if (winch.rope is RopeControllerSailReef)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>((RopeControllerSailReef)winch.rope, "sail");
-            }
-
-            // Check for double-sheeted sails
-            if (winch.rope is RopeControllerSailAngleJib)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>(((RopeControllerSailAngleJib)winch.rope).jibAngleMaster, "sail");
-            }
-            if(winch.rope is RopeControllerSailAngleSquare)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>(((RopeControllerSailAngleSquare)winch.rope).squareAngleMaster, "sail");
-            }
-
-            //Console.WriteLine("Could not determine associated sail");
-            return null;
-        }
+        /// <summary>Counts vessel scans run, so windows showing sails can rebuild after one.</summary>
+        internal int VesselScanCount => _runtime != null ? _runtime.VesselScanCount : 0;
     }
 }

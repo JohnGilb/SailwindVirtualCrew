@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -29,10 +30,13 @@ namespace SailwindVirtualCrew
     ///  - Poses come in tiers of preference, and a tier is only used once the ones before it have no stable spot
     ///    anywhere: a barrel stands on end before it lies down; a box-like item lies flat (shortest side up) with its
     ///    longest side along the ship before it is turned across, and flat before it is stood on a side or end.
-    ///  - The hold fills from bow to stern: spots are grouped into bands along the ship by where the item's front would
-    ///    be, and the band furthest forward wins. Within a band the lowest spot wins, then the one touching the most
-    ///    sides. So a row across the bow is filled and stacked before the next row aft, and deckhands carrying cargo in
-    ///    from aft mostly avoid walking through what they've already stowed.
+    ///  - The hold fills from bow to stern, or stern to bow when the Supercargo's Cargo Load Direction policy is aft to
+    ///    fore (SupercargoSettings.LoadDirection): spots are grouped into bands along the ship by where the item's front
+    ///    (its face towards the starting end) would be, and the band nearest the starting end wins. Within a band the
+    ///    lowest spot wins, then the one touching the most sides. So the row at the starting end is filled and stacked
+    ///    before the next. Starting from the end furthest from where cargo comes aboard keeps deckhands from walking
+    ///    through what they've already stowed; which end that is depends on the boat's layout (the vanilla boats are
+    ///    mostly loaded from aft, hence the default, but a modded boat's hatch may be anywhere), so it's a policy.
     ///
     /// Solves run a slice at a time (SolveRoutine, driven by CargoLoadPlanner), a few milliseconds per frame, so even
     /// a large hold never stalls the game. Successive solves for the same kind of item share a plan cache (PlanCache):
@@ -73,6 +77,9 @@ namespace SailwindVirtualCrew
         internal const float ConfirmStartLift = RestCheckLift + 0.005f;
         // How far the start comes down each time it turns out to be inside structure.
         private const float StructureStepDown = 0.1f;
+        // A drop from a painted spot that lands on structure more than this above the painted floor has found structure
+        // the painting doesn't know about (a deck above a run whose top went unprobed), not the floor it was meant for.
+        private const float UnpaintedStructureTolerance = 0.1f;
         // Points of the underside within this of its lowest point form its base, which is what it stands on.
         private const float BaseTolerance = 0.03f;
         private const int MaxSupportSamples = 16;
@@ -86,7 +93,7 @@ namespace SailwindVirtualCrew
         private const float RoundWidthTolerance = 0.06f;
         // ...and nothing of the item lies this far out towards the corners of its bounds (a circle reaches 0.71).
         private const float RoundCornerFraction = 0.8f;
-        // Depth of the bands along the ship that the hold fills in, bow first.
+        // Depth of the bands along the ship that the hold fills in, from the starting end.
         private const float FillBandDepth = 0.25f;
         // Where in each column the shape is sampled, as fractions across the cell.
         private static readonly float[] ProfileSamples = { 0.1f, 0.5f, 0.9f };
@@ -95,7 +102,8 @@ namespace SailwindVirtualCrew
         {
             // The item can't start above the spot: structure or cargo is already there.
             NoRoom,
-            // The drop found nothing to land on above the painted floor.
+            // The drop found nothing to land on above the painted floor, or landed on structure well above it that the
+            // painting doesn't know about (a deck over the painted run).
             NoSurface,
             // The drop landed on something, but none of the probes under the item's base reach it: it is caught on an
             // edge or rim (another barrel's belly, a ledge) that it would slide off.
@@ -112,7 +120,7 @@ namespace SailwindVirtualCrew
             public string PoseLabel;
             public int Level;
             public int Tier;
-            // Which band along the ship, counted from stern to bow (higher is further forward).
+            // Which band along the ship, counted towards the end the stowing starts from (higher is nearer it).
             public int Band;
             // The item's own origin and rotation in walk-collider (boat-local) space.
             public Vector3 Position;
@@ -232,12 +240,12 @@ namespace SailwindVirtualCrew
         }
 
         // What successive solves for one kind of item can share, as long as the boat, the painted area (and its stack
-        // height) and the bow haven't changed.
+        // height) and the end the stowing starts from haven't changed.
         private sealed class PlanCache
         {
             public Transform WalkCol;
             public int AreaVersion = -1;
-            public Vector3 BowAxis;
+            public Vector3 FillAxis;
             public int PoseCount;
             public bool Valid;
             public readonly List<Candidate> Candidates = new List<Candidate>();
@@ -283,6 +291,8 @@ namespace SailwindVirtualCrew
         private static readonly List<string>[] OutcomeSamples = { new List<string>(), new List<string>(), new List<string>(), new List<string>(), new List<string>() };
         private const int SamplesPerOutcome = 3;
         private static string lastSweepHit;
+        // The collider the last SweepProbe stopped at.
+        private static Collider lastSweepCollider;
         private static string lastCoarseFailure;
         // Height intervals occupied by cargo already aboard, per column, from each item's boat-local bounds.
         private static readonly Dictionary<long, List<Vector2>> CargoColumns = new Dictionary<long, List<Vector2>>();
@@ -290,6 +300,9 @@ namespace SailwindVirtualCrew
         private static Transform walkCol;
         // Towards the bow, along whichever horizontal boat axis is the ship's length (+/- x or z, boat-local).
         private static Vector3 bowAxis = Vector3.forward;
+        // Towards the end the stowing starts from: the bow, or the stern when the Supercargo's Cargo Load Direction policy
+        // is aft to fore. Bands are counted along it, so the band nearest that end fills first.
+        private static Vector3 fillAxis = Vector3.forward;
         private static ItemRigidbody selectedBody;
         private static ShipItem selectedItem;
         private static ShapeProbe probe;
@@ -445,6 +458,9 @@ namespace SailwindVirtualCrew
             }
 
             bowAxis = ResolveBowAxis(context);
+            fillAxis = VirtualCrewManager.Instance != null
+                && VirtualCrewManager.Instance.Settings.Supercargo.LoadDirection == CargoLoadDirection.AftToFore
+                ? -bowAxis : bowAxis;
             bool shapeBackfaces = Physics.queriesHitBackfaces;
             Physics.queriesHitBackfaces = true;
             bool haveShape;
@@ -545,7 +561,8 @@ namespace SailwindVirtualCrew
                     cache.Valid = true;
                 }
 
-                // Lowest level first, then preferred poses, then spots not already full of cargo, then bow first,
+                // Lowest level first, then preferred poses, then spots not already full of cargo, then the starting end
+                // first (the bow, unless loading aft to fore),
                 // then lowest first.
                 Candidates.Sort((a, b) =>
                 {
@@ -583,7 +600,7 @@ namespace SailwindVirtualCrew
                     if (HasPlacement)
                     {
                         // A higher level, a later tier, or a spot that looks full are only for when nothing else was
-                        // found; candidates are sorted that way, then bow first, so once they fall behind the best spot's
+                        // found; candidates are sorted that way, then starting end first, so once they fall behind the best spot's
                         // band nothing later can beat it.
                         if (candidate.Level != best.Level || candidate.Tier != best.Tier || candidate.LikelyBlocked
                             || candidate.Band < best.Band)
@@ -677,21 +694,21 @@ namespace SailwindVirtualCrew
             string timing = " itemBody#" + (itemBody ? itemBody.GetInstanceID() : 0)
                 + " frames=" + job.Frames + " activeMs=" + job.ActiveMilliseconds.ToString("0");
             if (job.ActiveMilliseconds > LongSolveMilliseconds)
-                CrewDebugLog.Warn(Phase, "LONG SOLVE item='" + name + "'" + timing + " " + job.Summary);
+                CrewDebugLog.Debug(Phase, "LONG SOLVE item='" + name + "'" + timing + " " + job.Summary);
 
             if (!job.HasPlacement)
             {
-                CrewDebugLog.Ok(Phase, "Solve item='" + name + "' FAILED (" + job.Failure + ")" + timing + " " + job.Summary);
+                CrewDebugLog.Debug(Phase, "Solve item='" + name + "' FAILED (" + job.Failure + ")" + timing + " " + job.Summary);
                 LogOutcomeSamples();
                 return;
             }
 
             var best = job.Best;
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Solve item='" + name + "'"
                 + " best origin=" + Format(best.Position)
                 + " level=" + best.Level + " pose='" + best.PoseLabel + "' tier=" + best.Tier
-                + " band=" + best.Band + " (bow " + AxisLabel(bowAxis) + ")"
+                + " band=" + best.Band + " (bow " + AxisLabel(bowAxis) + ", fill from " + (fillAxis == bowAxis ? "bow" : "stern") + ")"
                 + " restBottom=" + best.RestBottomY.ToString("0.000")
                 + " support=" + best.SupportHits + "/" + best.SupportSamples + " flat=" + best.FlatHits
                 + " contacts=" + best.SideContacts
@@ -895,7 +912,7 @@ namespace SailwindVirtualCrew
         {
             for (int i = 0; i < OutcomeSamples.Length; i++)
                 foreach (var sample in OutcomeSamples[i])
-                    CrewDebugLog.Ok(Phase, "  " + (Outcome)i + ": " + sample);
+                    CrewDebugLog.Debug(Phase, "  " + (Outcome)i + ": " + sample);
         }
 
         /// <summary>Moves the selected item (which must be aboard and not held) to the previewed spot.</summary>
@@ -947,7 +964,7 @@ namespace SailwindVirtualCrew
             settleExpectedPosition = position;
             settleExpectedRotation = rotation;
 
-            CrewDebugLog.Ok(Phase, "Placed item='" + item.name + "' at local=" + Format(position) + " yaw=" + rotation.eulerAngles.y.ToString("0"));
+            CrewDebugLog.Debug(Phase, "Placed item='" + item.name + "' at local=" + Format(position) + " yaw=" + rotation.eulerAngles.y.ToString("0"));
             ClearPreview();
             SelectedItem = null;
             Notify("Placed. Measuring how it settles...");
@@ -989,7 +1006,7 @@ namespace SailwindVirtualCrew
             if (!worldBoat)
             {
                 Notify("'" + item.name + "' left the boat while settling!");
-                CrewDebugLog.Warn(Phase, "Settle item='" + item.name + "' left the boat.");
+                CrewDebugLog.Debug(Phase, "Settle item='" + item.name + "' left the boat.");
                 return;
             }
 
@@ -1000,7 +1017,7 @@ namespace SailwindVirtualCrew
 
             string message = "Settled: moved " + (drift * 100f).ToString("0") + "cm, turned " + turned.ToString("0") + "°";
             Notify(message);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Settle item='" + item.name + "' drift=" + drift.ToString("0.000")
                 + "m angle=" + turned.ToString("0.0") + "deg expected=" + Format(settleExpectedPosition)
                 + " actual=" + Format(position));
@@ -1169,13 +1186,14 @@ namespace SailwindVirtualCrew
             }
         }
 
-        // The band along the ship holding an item whose origin is at (x, z): by where its front (bow-most) face is.
+        // The band along the ship holding an item whose origin is at (x, z): by where its front face is (the one towards
+        // the end the stowing starts from: bow-most, or stern-most when loading aft to fore).
         private static int FillBand(PoseProfile profile, float x, float z)
         {
             float front;
-            if (bowAxis.x > 0f) front = x + profile.MaxX;
-            else if (bowAxis.x < 0f) front = -(x + profile.MinX);
-            else if (bowAxis.z > 0f) front = z + profile.MaxZ;
+            if (fillAxis.x > 0f) front = x + profile.MaxX;
+            else if (fillAxis.x < 0f) front = -(x + profile.MinX);
+            else if (fillAxis.z > 0f) front = z + profile.MaxZ;
             else front = -(z + profile.MinZ);
             return Mathf.FloorToInt(front / FillBandDepth);
         }
@@ -1467,13 +1485,13 @@ namespace SailwindVirtualCrew
                 PlanCaches[prefab] = cache;
             }
 
-            if (cache.WalkCol != walkCol || cache.AreaVersion != area.Version || cache.BowAxis != bowAxis
+            if (cache.WalkCol != walkCol || cache.AreaVersion != area.Version || cache.FillAxis != fillAxis
                 || cache.PoseCount != probe.Profiles.Count)
             {
                 cache.Valid = false;
                 cache.WalkCol = walkCol;
                 cache.AreaVersion = area.Version;
-                cache.BowAxis = bowAxis;
+                cache.FillAxis = fillAxis;
                 cache.PoseCount = probe.Profiles.Count;
             }
 
@@ -1771,13 +1789,15 @@ namespace SailwindVirtualCrew
         {
             Vector2 origin = CandidateOrigin(candidate);
             return EvaluatePose(origin.x, origin.y, probe.Profiles[candidate.PoseIndex], candidate.FloorRest, candidate.StartY,
-                out placement, out restYOut, out supportHitsOut);
+                out placement, out restYOut, out supportHitsOut, floorIsPainted: true);
         }
 
         // Tests the item (as the active probe) with its origin over (x, z) in the profile's orientation: it must start clear
-        // at startY, is swept down no further than a little below floorRest, and is then judged for support.
+        // at startY, is swept down no further than a little below floorRest, and is then judged for support. When
+        // floorIsPainted, floorRest is where the item meets the painted floor, so landing on structure well above it means
+        // the drop found something the painting never saw; confirming a spot passes only a search limit, and skips that.
         private static Outcome EvaluatePose(float x, float z, PoseProfile profile, float floorRest, float startY,
-            out Placement placement, out float restYOut, out int supportHitsOut)
+            out Placement placement, out float restYOut, out int supportHitsOut, bool floorIsPainted = false)
         {
             placement = default(Placement);
             restYOut = float.NaN;
@@ -1787,8 +1807,9 @@ namespace SailwindVirtualCrew
             if (y0 < floorRest - 0.03f)
                 return Outcome.NoRoom;
 
-            // A capped top only says where painting stopped: unpainted structure (a deck) may lie below the stack
-            // height. If the start is inside structure, come down in steps until it's clear. Cargo in the way means no.
+            // A legacy capped top (see CargoArea.Run.LegacyCap) only says where a short probe stopped: unpainted
+            // structure (a deck) may lie below the stack height. If the start is inside structure, come down in steps
+            // until it's clear. Cargo in the way means no.
             MoveProbe(new Vector3(x, y0, z), profile.Rotation);
             while (StartsBlocked(out bool byStructure))
             {
@@ -1803,6 +1824,14 @@ namespace SailwindVirtualCrew
 
             float restY = y0 - distance;
             restYOut = restY;
+
+            // The start may also be clear but above unpainted structure (over a deck that lies under the stack height),
+            // and the drop then lands on that deck. Painted floors are structure's highest point in each column and
+            // nothing else intrudes into a painted run, so structure met well above the painted floor is not the run's.
+            // Cargo there is fine: stacking on it is what lifts an item above the floor.
+            if (floorIsPainted && restY > floorRest + UnpaintedStructureTolerance
+                && CargoAreaPainter.IsStructure(walkCol, lastSweepCollider))
+                return Outcome.NoSurface;
 
             // A sweep can't see anything it starts out touching (such hits are dropped), so when the start is resting
             // against the top of a stack it falls straight through it. Check the rest pose itself for anything inside.
@@ -1889,6 +1918,7 @@ namespace SailwindVirtualCrew
         private static bool SweepProbe(Vector3 localDirection, float localDistance, out float hitDistance)
         {
             hitDistance = 0f;
+            lastSweepCollider = null;
             Vector3 worldDirection = walkCol.TransformVector(localDirection);
             float scale = worldDirection.magnitude;
             var hits = probe.Body.SweepTestAll(worldDirection / scale, localDistance * scale, QueryTriggerInteraction.Ignore);
@@ -1900,6 +1930,7 @@ namespace SailwindVirtualCrew
                     continue;
 
                 best = hit.distance;
+                lastSweepCollider = hit.collider;
                 lastSweepHit = DescribeHit(hit.collider) + "@y=" + walkCol.InverseTransformPoint(hit.point).y.ToString("0.00");
             }
 

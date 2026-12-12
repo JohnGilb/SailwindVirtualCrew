@@ -10,7 +10,7 @@ namespace SailwindVirtualCrew
 
     internal sealed class CrewStationTask
     {
-        private const string Phase = "Phase09";
+        private const string Phase = "StationTask";
         private readonly CrewStation _station;
         private readonly ProxyLogicAgent _logicAgent;
         private readonly ProxyNavMeshNavigationProvider _navMesh;
@@ -33,15 +33,15 @@ namespace SailwindVirtualCrew
         {
             if (_station == null || !_station.Projected || _logicAgent == null || !_logicAgent.IsValid || _navMesh == null || !_navMesh.IsBaked)
             {
-                CrewDebugLog.Fail(Phase, "Cannot assign station task; station, agent, or navmesh is unavailable.");
+                CrewDebugLog.Error(Phase, "Cannot assign station task; station, agent, or navmesh is unavailable.");
                 return;
             }
 
             State = CrewStationTaskState.Moving;
             _arrivalLogged = false;
             _poseSync?.ClearRotationOverride();
-            CrewDebugLog.Ok(Phase, "Task assigned crew='test-crew-001' station='" + _station.Id + "'");
-            CrewDebugLog.Ok(Phase, "Station reserved station='" + _station.Id + "'");
+            CrewDebugLog.Debug(Phase, "Task assigned crew='test-crew-001' station='" + _station.Id + "'");
+            CrewDebugLog.Debug(Phase, "Station reserved station='" + _station.Id + "'");
 
             var destinationWorld = _navMesh.Proxy.Root.transform.TransformPoint(_station.ProjectedLocalStand);
             _logicAgent.SetDestination(destinationWorld, _station.ProjectedLocalStand);
@@ -59,8 +59,8 @@ namespace SailwindVirtualCrew
                 if (!_arrivalLogged)
                 {
                     _arrivalLogged = true;
-                    CrewDebugLog.Ok(Phase, "Arrived at station='" + _station.Id + "'");
-                    CrewDebugLog.Ok(Phase, "Task state=Working");
+                    CrewDebugLog.Debug(Phase, "Arrived at station='" + _station.Id + "'");
+                    CrewDebugLog.Debug(Phase, "Task state=Working");
                 }
             }
         }
@@ -73,12 +73,12 @@ namespace SailwindVirtualCrew
             State = CrewStationTaskState.Cancelled;
             _poseSync?.ClearRotationOverride();
             _logicAgent?.Stop();
-            CrewDebugLog.Ok(Phase, "Task cancelled station='" + ReservedStationId + "'");
+            CrewDebugLog.Debug(Phase, "Task cancelled station='" + ReservedStationId + "'");
         }
 
         internal void Dump()
         {
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Task state=" + State
                 + " reservedStation='" + (ReservedStationId ?? "none") + "'");
         }

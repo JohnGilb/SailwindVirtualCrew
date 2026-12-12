@@ -1,0 +1,7 @@
+{
+  "description": "Junk (BOAT junk medium (80)) owned and moored by the crew (port lines) at the Gold Rock dock berth where the large dhow normally sits; the dhow is moved off to (520, 560). Wind 0. The Junk's lower deck (local x 0..5, floor y -0.15, cargo trapdoors closed) has a painted cargo area of ~22 m2. Player aboard on the lower deck, 17 crew aboard. Built from goldrock_dhow_moored for issue #80 (items crew-loaded onto a Junk fall through docks).",
+  "gameVersion": "0.41.1",
+  "modVersion": "0.2.3",
+  "capturedAt": "2026-12-03T18:08:55.165Z",
+  "setup": []
+}

@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx.Configuration;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.UI;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Setting a destination through the First Officer, in person (the conversation of <see cref="NavigatorMapDialog"/>).
+    /// Looking at a First Officer offers the key ("set a destination"). The First Officer asks which region, then
+    /// which island, from the islands the navigator has charted (and that can be steered for now: a full fix aboard,
+    /// or the island in the lookout's sight). Once an island is picked the First Officer calls the pilot and the
+    /// navigator by name, the navigator gives the initial heading, and the pilot acknowledges it.
+    /// </summary>
+    internal sealed class FirstOfficerDestinationDialog : MonoBehaviour, IConversationView
+    {
+        private const string Phase = "Piloting";
+        /// <summary>Seconds between one speaker finishing and the next starting, in the order exchange.</summary>
+        private const float TurnPause = 0.5f;
+
+        private sealed class Choice
+        {
+            public ChartIsland Island;
+            public ChartRegion Region;
+        }
+
+        private static FirstOfficerDestinationDialog _instance;
+        internal static bool IsOpen => _instance != null && _instance._officer != null;
+
+        /// <summary>The destination the last exchange ordered, so the navigator's usual course bark doesn't repeat it.</summary>
+        internal static string Ordered { get; private set; }
+        private static float _orderedAt = -100f;
+        internal static bool JustOrdered(string destination) =>
+            destination != null && destination == Ordered && Time.unscaledTime - _orderedAt < 15f;
+
+        private Crewman _officer;
+        private List<Choice> _choices = new List<Choice>();
+        private List<ChartRegion> _regions = new List<ChartRegion>();
+        private ChartRegion? _region;
+        private int _choice;
+        private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(Phase);
+        private ConversationWindow _window;
+        private int _shape;
+        private List<KitButton> _buttons;
+        private string _hint;
+
+        private void Awake()
+        {
+            _instance = this;
+            _window = ConversationWindow.Create(this, "FirstOfficerDestinationDialog", this);
+        }
+
+        private void OnDestroy()
+        {
+            Close();
+            if (_instance == this) _instance = null;
+        }
+
+        private static KeyboardShortcut Key => Plugin.FirstOfficerDestinationKey != null ? Plugin.FirstOfficerDestinationKey.Value : new KeyboardShortcut(KeyCode.J);
+        private static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
+
+        // ------------------------------------------------------------------ look and key
+
+        private void Update()
+        {
+            _hint = null;
+            if (_officer == null)
+            {
+                TickLook();
+                return;
+            }
+            if (ConversationRules.MustEnd || !VirtualCrewManager.Instance.Crew.Contains(_officer))
+            {
+                Close();
+                return;
+            }
+            if (ConversationRules.Leaving)
+            {
+                Cancel();
+                return;
+            }
+            TickAsking();
+        }
+
+        private void TickLook()
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (!ConversationRules.CanOffer(mgr))
+                return;
+            var c = CrewChats.LookedAt(mgr);
+            if (c == null || c.Role != ShipRole.ChiefOfficer || (c.CurrentTask?.IsRest ?? false))
+                return;
+            _hint = KeyName + " set a destination";
+            CrewLookHint.Show(c, KeyName, "set a destination");
+            if (Key.MainKey != KeyCode.None && Key.IsDown())
+                Ask(c);
+        }
+
+        // ------------------------------------------------------------------ open and close
+
+        /// <summary>
+        /// The Captain asks <paramref name="officer"/> for a destination: the questions open, or the First Officer
+        /// says why not. Returns what happened, for logs and the harness.
+        /// </summary>
+        internal static string AskFor(Crewman officer) => _instance == null ? "no dialog" : _instance.Ask(officer);
+
+        private string Ask(Crewman officer)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (officer == null || _officer != null || !ConversationRules.CanBegin)
+                return "busy";
+            if (!mgr.Crew.Any(c => c.Role == ShipRole.Navigator) || !mgr.Crew.Any(c => c.Role == ShipRole.Pilot))
+                return Say(officer, "fo.dest.nocrew", CrewChats.Situation()
+                    .Set("missing", !mgr.Crew.Any(c => c.Role == ShipRole.Navigator) ? "navigator" : "pilot"));
+
+            var plotted = mgr.NavigatorLog.PlottedIslands();
+            if (plotted.Count == 0)
+                return Say(officer, "fo.dest.nofix", CrewChats.Situation());
+            bool hasFix = mgr.TryGetNavigatorPosition(out _, out _);
+            _choices = plotted
+                .Where(i => hasFix || mgr.TryGetLookoutSightedIsland(i.Key, out _))
+                .Select(i => new Choice { Island = i, Region = RegionOf(i) })
+                .ToList();
+            if (_choices.Count == 0)
+                return Say(officer, "fo.dest.noposition", CrewChats.Situation());
+            _regions = ChartRegions.Present(_choices, ch => ch.Region);
+
+            _officer = officer;
+            _region = null;
+            _choice = 0;
+            _controls.Take();
+            Changed();
+            Say(officer, "fo.dest.ask.region", CrewChats.Situation());
+            CrewDebugLog.Debug(Phase, "Asking " + officer.Name + " for a destination (" + _choices.Count + " islands in "
+                + _regions.Count + " regions).");
+            return "asking region";
+        }
+
+        private void Close()
+        {
+            _controls.GiveBack();
+            _officer = null;
+            _region = null;
+            _choices = new List<Choice>();
+            _regions = new List<ChartRegion>();
+            _buttons = null;
+            if (_window) _window.Hide();
+        }
+
+        private void Cancel()
+        {
+            var officer = _officer;
+            Close();
+            if (officer != null) Say(officer, "fo.dest.cancel", CrewChats.Situation());
+        }
+
+        /// <summary>The conversation moved on: the window shows the new question.</summary>
+        private void Changed()
+        {
+            _shape++;
+            if (_window) _window.Show();
+        }
+
+        // ------------------------------------------------------------------ asking
+
+        private string Question => _region == null ? "Which region, Captain?" : "Which island?";
+
+        private List<string> Options => _region == null
+            ? _regions.Select(ChartRegions.Name).ToList()
+            : Islands(_region.Value).Select(ch => ch.Island.DisplayName).ToList();
+
+        private List<Choice> Islands(ChartRegion region) =>
+            _choices.Where(ch => ch.Region == region).OrderBy(ch => ch.Island.DisplayName).ToList();
+
+        private void TickAsking()
+        {
+            int n = Options.Count;
+            if (n == 0)
+                return;
+            _choice = ConversationRules.Moved(_choice, n);
+            if (ConversationRules.Answering())
+                Answer(_choice);
+            else if (ConversationRules.GoingBack())
+                Back();
+        }
+
+        private void Answer(int choice)
+        {
+            if (_region == null)
+            {
+                if (choice < 0 || choice >= _regions.Count) return;
+                _region = _regions[choice];
+                _choice = 0;
+                Changed();
+                Say(_officer, "fo.dest.ask.island", CrewChats.Situation().Set("region", ChartRegions.Name(_region.Value)));
+                return;
+            }
+            var islands = Islands(_region.Value);
+            if (choice < 0 || choice >= islands.Count) return;
+            var officer = _officer;
+            Close();
+            Order(officer, islands[choice].Island);
+        }
+
+        private void Back()
+        {
+            if (_region == null)
+            {
+                Cancel();
+                return;
+            }
+            _choice = Math.Max(0, _regions.IndexOf(_region.Value));
+            _region = null;
+            Changed();
+        }
+
+        // ------------------------------------------------------------------ the order
+
+        /// <summary>
+        /// The First Officer orders the course for <paramref name="island"/>: the pilot is posted if nobody steers,
+        /// the First Officer calls the pilot and navigator and the navigator gives the heading; only then is the
+        /// destination set (so the pilot turns when told) and the pilot acknowledges the heading they take.
+        /// </summary>
+        private string Order(Crewman officer, ChartIsland island)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var source = CommandSource.Player("First Officer");
+            if (!mgr.TryGetNavigatorPosition(out _, out _) && !mgr.TryGetLookoutSightedIsland(island.Key, out _))
+                return Say(officer, "fo.dest.noposition", CrewChats.Situation());
+            if (mgr.ActivePilotTask == null)
+                CrewCommands.PostPilot(source, mgr.FreshestCrewman(ShipRole.Pilot));
+
+            var pilot = mgr.Pilot ?? mgr.FreshestCrewman(ShipRole.Pilot);
+            var navigator = mgr.Navigator;
+            bool navigatorAnswers = navigator != null && ChatterSystem.CanTalk(navigator);
+
+            var ctx = CrewChats.Situation().Set("destination", island.DisplayName);
+            if (pilot != null) ctx.Set("pilot", pilot.Name);
+            if (navigator != null) ctx.Set("navigator", navigator.Name);
+            ctx.Set("navigator_answers", navigatorAnswers ? "yes" : "no");
+            if (TryInitialCourse(island, out double bearing, out double miles))
+                ctx.Set("direction", CompassWords.Point16(bearing)).Set("distance", Math.Round(miles).ToString("0"));
+
+            var said = new List<string>();
+            float at = Speak(officer, "fo.dest.order", ctx, 0f, said);
+            if (navigatorAnswers)
+                at = Speak(navigator, "fo.dest.heading", ctx, at + TurnPause, said);
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island, ctx));
+            string text = "order: " + string.Join(" | ", said.ToArray());
+            CrewDebugLog.Debug(Phase, text);
+            return text;
+        }
+
+        /// <summary>Once the heading has been given: the destination is set and the pilot acknowledges it.</summary>
+        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, ChartIsland island, LineContext ctx)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null)
+                yield break;
+            var source = CommandSource.Player("First Officer");
+            Ordered = island.DisplayName;
+            _orderedAt = Time.unscaledTime;
+            if (!CrewCommands.SetDestination(source, island.Key, island.DisplayName, island.Latitude, island.Longitude))
+            {
+                Ordered = null;
+                Say(officer, "fo.dest.noposition", CrewChats.Situation());
+                yield break;
+            }
+            CrewDebugLog.Debug(Phase, officer.Name + " set destination '" + island.DisplayName + "'.");
+
+            // The heading the pilot actually takes: the island's bearing, or the close-hauled course when it's upwind.
+            var ap = Autopilot.Instance;
+            bool beating = ap != null && ap.destinationBeating;
+            ctx.Set("beating", beating ? "yes" : "no");
+            if (ap != null)
+                ctx.Set("heading", CompassWords.Point16(PilotController.Normalize(ap.playerSelectedHeading + 90f)));
+            pilot = mgr.Pilot ?? pilot;
+            if (pilot != null && ChatterSystem.CanTalk(pilot))
+            {
+                var said = new List<string>();
+                Speak(pilot, "fo.dest.ack", ctx, 0f, said);
+                CrewDebugLog.Debug(Phase, "order: " + string.Join(" | ", said.ToArray()));
+            }
+        }
+
+        /// <summary>
+        /// The navigator's initial course to the island: from the boat when the lookout has it in sight, else from
+        /// the dead reckoning or last fix aboard, whichever is later (the same sources the pilot steers by).
+        /// </summary>
+        private static bool TryInitialCourse(ChartIsland island, out double bearing, out double miles)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (boat != null && mgr.TryGetLookoutSightedIsland(island.Key, out Vector3 world))
+            {
+                Vector3 to = world - boat.position;
+                to.y = 0f;
+                bearing = ShipWatch.Bearing(to);
+                miles = to.magnitude / 9000f * NavigatorMapRules.MilesPerDegree;
+                return true;
+            }
+            if (mgr.TryGetNavigatorPosition(out float lat, out float lon))
+            {
+                bearing = NavigatorMapRules.Bearing(lat, lon, island.Latitude, island.Longitude);
+                miles = NavigatorMapRules.DistanceMiles(lat, lon, island.Latitude, island.Longitude);
+                return true;
+            }
+            bearing = miles = 0;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ regions
+
+        internal static ChartRegion RegionOf(ChartIsland island) => RegionOf(island?.Key);
+
+        internal static ChartRegion RegionOf(string islandKey) => IslandNaming.RegionOf(islandKey);
+
+        // ------------------------------------------------------------------ speech
+        // The whole exchange is yelled (loud): heard and shown wherever the Captain is, so a pilot at a helm the deck
+        // test puts on another deck from the Captain still answers.
+
+        private static float Speak(Crewman c, string key, LineContext ctx, float delay, List<string> said)
+        {
+            var line = CrewSpeech.Picker.Pick(key, ctx.WithSpeaker(c, CrewSpeech.IsFemale(c)));
+            if (line == null)
+            {
+                said.Add(c.Name + ": no line in [" + key + "] fits");
+                return delay;
+            }
+            said.Add(c.Name + ": " + line.Text);
+            return ChatterSystem.SayParts(c, line.Parts, key, delay, loud: true);
+        }
+
+        private static string Say(Crewman c, string key, LineContext ctx)
+        {
+            if (c == null) return "nobody";
+            string result = ChatterSystem.TrySay(c, key, ctx, 1.0, null, 0, force: true, loud: true);
+            CrewDebugLog.Debug(Phase, key + " " + c.Name + ": " + result);
+            return result;
+        }
+
+        // ------------------------------------------------------------------ the window
+
+        string IConversationView.Title => ConversationRules.Title(_officer, "First Officer", "Destination");
+        int IConversationView.Shape => _shape;
+        float IConversationView.Width => 520f;
+        bool IConversationView.Centered => false;
+        string IConversationView.Help => ConversationRules.ChooseHelp;
+
+        void IConversationView.Build(ConversationWindow window, KitPanel body)
+        {
+            _buttons = null;
+            if (_officer == null)
+                return;
+            window.Question(body, Question);
+            _buttons = window.Options(body, Options, i =>
+            {
+                _choice = i;
+                Answer(i);
+            });
+        }
+
+        void IConversationView.Refresh(ConversationWindow window) => window.Choose(_buttons, _choice);
+
+        void IConversationView.CloseClicked() => Cancel();
+
+        // ------------------------------------------------------------------ harness
+
+        /// <summary>Harness: where the dialog is ("closed", "region (choice 0): Al'Ankh, Aestrin", "island ...").</summary>
+        internal static string State() =>
+            _instance == null ? "no dialog" :
+            _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
+            (_instance._region == null ? "region" : "island in " + ChartRegions.Name(_instance._region.Value))
+                + " (choice " + _instance._choice + "): " + string.Join(", ", _instance.Options.ToArray());
+
+        /// <summary>Harness: open the questions with the First Officer, as the key does.</summary>
+        internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FirstOfficer);
+
+        /// <summary>Harness: answer the current question with option <paramref name="choice"/>.</summary>
+        internal static string HarnessAnswer(int choice)
+        {
+            if (_instance == null || _instance._officer == null) return State();
+            _instance._choice = choice;
+            _instance.Answer(choice);
+            return State();
+        }
+
+        internal static string HarnessCancel()
+        {
+            _instance?.Cancel();
+            return State();
+        }
+    }
+}

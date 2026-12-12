@@ -1,0 +1,306 @@
+using System;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>
+    /// The player's standing settings for the first officer, the steward and maintenance (architecture step 6),
+    /// with the rules they keep: percentages clamp to 0-100, bailing thresholds stay in order, lantern hours snap to
+    /// quarter hours, and older saves get the defaults their version predates. Side effects of a change (resetting
+    /// a tick's state, cancelling a tuck-in) stay with the caller.
+    /// </summary>
+    public sealed class CrewSettings
+    {
+        public FirstOfficerSettings FirstOfficer { get; } = new FirstOfficerSettings();
+        public StewardSettings Steward { get; } = new StewardSettings();
+        public MaintenanceSettings Maintenance { get; } = new MaintenanceSettings();
+        public SupercargoSettings Supercargo { get; } = new SupercargoSettings();
+        public PilotSettings Pilot { get; } = new PilotSettings();
+
+        internal static float ClampPercent(float percent) => percent < 0f ? 0f : percent > 100f ? 100f : percent;
+    }
+
+    public sealed class FirstOfficerSettings
+    {
+        public const int CurrentVersion = 1;
+
+        public bool AutoTrimEnabled { get; set; } = true;
+        public bool StandingOrdersEnabled { get; set; }
+
+        // ---- policies (the First Officer's Policies conversation)
+
+        /// <summary>A compass point: 32 to the circle.</summary>
+        public const float DegreesPerPoint = 11.25f;
+        public const int MinDestinationWindPoints = 1;
+        public const int MaxDestinationWindPoints = 8;
+        public const int DefaultDestinationWindPoints = 3;
+
+        /// <summary>
+        /// Destination Navigation: how close to the apparent wind, in points, the pilot points when the destination
+        /// lies upwind. Closer, the ship beats for it at this angle.
+        /// </summary>
+        public int DestinationWindPoints { get; private set; } = DefaultDestinationWindPoints;
+
+        public float DestinationWindDegrees => DestinationWindPoints * DegreesPerPoint;
+
+        public void SetDestinationWindPoints(int points) =>
+            DestinationWindPoints = points < MinDestinationWindPoints ? MinDestinationWindPoints
+                : points > MaxDestinationWindPoints ? MaxDestinationWindPoints : points;
+
+        /// <summary>Version 0 saves predate both settings: auto-trim on, standing orders off.</summary>
+        public void Restore(int version, bool autoTrimEnabled, bool standingOrdersEnabled)
+        {
+            AutoTrimEnabled = version <= 0 || autoTrimEnabled;
+            StandingOrdersEnabled = version > 0 && standingOrdersEnabled;
+        }
+
+        /// <summary>
+        /// Changing Tack: false (the default) tacks, bow through the wind; true wears, turning the long way round with
+        /// the stern through the wind.
+        /// </summary>
+        public bool DestinationWear { get; set; }
+
+        /// <summary>Heeling policy steps (degrees); <see cref="MaxHeelOff"/> is no limit.</summary>
+        public const float MaxHeelOff = 0f, MaxHeelStep = 5f, MinMaxHeel = 5f, MaxMaxHeel = 30f;
+
+        /// <summary>
+        /// Heeling: the most the First Officer lets the ship heel, in degrees (docs/HeelLimitedTrim.md). Auto-trim then
+        /// reefs and re-trims for the most drive within it, and sets struck sails again when the wind drops. 0: off.
+        /// </summary>
+        public float MaxHeelDegrees { get; private set; } = MaxHeelOff;
+
+        public bool MaxHeelEnabled => MaxHeelDegrees > 0f;
+
+        /// <summary>Snaps to 5° steps between 5° and 30°; anything below 2.5° turns the limit off.</summary>
+        public void SetMaxHeelDegrees(float degrees)
+        {
+            if (float.IsNaN(degrees) || degrees < MinMaxHeel / 2f)
+            {
+                MaxHeelDegrees = MaxHeelOff;
+                return;
+            }
+            float snapped = (float)Math.Round(degrees / MaxHeelStep) * MaxHeelStep;
+            MaxHeelDegrees = snapped < MinMaxHeel ? MinMaxHeel : snapped > MaxMaxHeel ? MaxMaxHeel : snapped;
+        }
+
+        /// <summary>Saves from before the policies hold 0 and false: the defaults (3 points, tack).</summary>
+        public void RestorePolicies(int destinationWindPoints, bool destinationWear)
+        {
+            if (destinationWindPoints <= 0)
+                DestinationWindPoints = DefaultDestinationWindPoints;
+            else
+                SetDestinationWindPoints(destinationWindPoints);
+            DestinationWear = destinationWear;
+        }
+    }
+
+    public sealed class StewardSettings
+    {
+        public const int CurrentVersion = 3;
+        public const float DefaultLimitPercent = 50f;
+
+        // ---- policies (the Steward's Policies conversation; docs/Galley.md)
+
+        /// <summary>
+        /// Meals: when the Captain is hungry, cook a soup first (a single item if none can be made), rather than bring a
+        /// single item first (soup already in the pot if there's none).
+        /// </summary>
+        public bool PreferSoup { get; set; }
+
+        /// <summary>Dining Style by default: water and single items set before the Captain as always; the rest hailed.</summary>
+        public const int DefaultHailMask = (1 << (int)DiningCategory.Stimulants) | (1 << (int)DiningCategory.Alcohol)
+                                           | (1 << (int)DiningCategory.Soup);
+
+        /// <summary>Dining Style, one bit per <see cref="DiningCategory"/>: set, hailed and taken with a click.</summary>
+        public int HailMask { get; private set; } = DefaultHailMask;
+
+        /// <summary>Is this kind offered with a hail (taken with a click) rather than set before the Captain?</summary>
+        public bool IsHailed(DiningCategory category) => (HailMask & (1 << (int)category)) != 0;
+
+        public void SetHailed(DiningCategory category, bool hailed) =>
+            HailMask = hailed ? HailMask | (1 << (int)category) : HailMask & ~(1 << (int)category);
+
+        /// <summary>Saves before version 3 predate the policies: single items first, the default dining style.</summary>
+        public void RestorePolicies(int version, bool preferSoup, int hailMask)
+        {
+            if (version < 3)
+            {
+                PreferSoup = false;
+                HailMask = DefaultHailMask;
+                return;
+            }
+            PreferSoup = preferSoup;
+            HailMask = hailMask & 0x1F;
+        }
+
+        public float ThirstLimitPercent { get; private set; } = DefaultLimitPercent;
+        public float HungerLimitPercent { get; private set; } = DefaultLimitPercent;
+        public bool TuckInEnabled { get; set; }
+
+        public void SetThirstLimit(float percent) => ThirstLimitPercent = CrewSettings.ClampPercent(percent);
+        public void SetHungerLimit(float percent) => HungerLimitPercent = CrewSettings.ClampPercent(percent);
+
+        /// <summary>Version 0 saves predate the limits (50%), versions before 2 predate tuck-in (off).</summary>
+        public void Restore(int version, float thirstLimitPercent, float hungerLimitPercent, bool tuckInEnabled)
+        {
+            ThirstLimitPercent = version <= 0 ? DefaultLimitPercent : CrewSettings.ClampPercent(thirstLimitPercent);
+            HungerLimitPercent = version <= 0 ? DefaultLimitPercent : CrewSettings.ClampPercent(hungerLimitPercent);
+            TuckInEnabled = version >= 2 && tuckInEnabled;
+        }
+    }
+
+    /// <summary>Which end of the hold cargo is stowed from first.</summary>
+    public enum CargoLoadDirection
+    {
+        /// <summary>Bow first, working aft (the default).</summary>
+        ForeToAft = 0,
+        /// <summary>Stern first, working forward.</summary>
+        AftToFore = 1,
+    }
+
+    public sealed class SupercargoSettings
+    {
+        // ---- policies (the Supercargo's Policies conversation)
+
+        /// <summary>
+        /// Cargo Load Direction: the end of each painted area the stowing starts from. It orders spots for cargo loaded
+        /// from now on; cargo already stowed or with a spot reserved stays where it is.
+        /// </summary>
+        public CargoLoadDirection LoadDirection { get; set; } = CargoLoadDirection.ForeToAft;
+
+        /// <summary>Saves from before the policy hold 0 (fore to aft); unknown values fall back to it too.</summary>
+        public void RestorePolicies(int loadDirection) =>
+            LoadDirection = loadDirection == (int)CargoLoadDirection.AftToFore ? CargoLoadDirection.AftToFore : CargoLoadDirection.ForeToAft;
+    }
+
+    public sealed class PilotSettings
+    {
+        // ---- policies (the Pilot's Policies conversation)
+
+        public const int WindResponseIgnore = 0;
+        public const int MaxWindResponsePoints = 8;
+
+        /// <summary>
+        /// Wind Response: holding a heading on the autopilot, how far off the wind, in compass points, the pilot keeps her
+        /// when the wind shifts round toward the bow. 0 (the default) ignores the wind and holds the heading. It only
+        /// acts on a heading that stood clear of the limit: the Captain may still order her up into the wind.
+        /// </summary>
+        public int WindResponsePoints { get; private set; } = WindResponseIgnore;
+
+        public bool WindResponseEnabled => WindResponsePoints > WindResponseIgnore;
+
+        public float WindResponseDegrees => WindResponsePoints * FirstOfficerSettings.DegreesPerPoint;
+
+        public void SetWindResponsePoints(int points) =>
+            WindResponsePoints = points < WindResponseIgnore ? WindResponseIgnore
+                : points > MaxWindResponsePoints ? MaxWindResponsePoints : points;
+
+        /// <summary>Saves from before the policy hold 0: ignore the wind.</summary>
+        public void RestorePolicies(int windResponsePoints) => SetWindResponsePoints(windResponsePoints);
+    }
+
+    public sealed class MaintenanceSettings
+    {
+        public const int CurrentVersion = 4;
+        /// <summary>
+        /// Uncaulked hull damage (percent) at which the quartermaster caulks. Every buyable boat's bilge starts
+        /// gaining water at about 17% damage (below that the hull's own drain keeps up), so 15% starts just ahead.
+        /// </summary>
+        public const float DefaultCaulkStartDamagePercent = 15f;
+        public const float DefaultBailOnePercent = 15f;
+        public const float DefaultBailTwoPercent = 35f;
+        public const float DefaultBailAllPercent = 66f;
+        public const float DefaultLanternLightHour = 18f;
+        public const float DefaultLanternExtinguishHour = 6f;
+
+        /// <summary>Water levels (percent) at which one, two and all deckhands bail; always one &lt;= two &lt;= all.</summary>
+        public float BailOneDeckhandPercent { get; private set; } = DefaultBailOnePercent;
+        public float BailTwoDeckhandsPercent { get; private set; } = DefaultBailTwoPercent;
+        public float BailAllDeckhandsPercent { get; private set; } = DefaultBailAllPercent;
+
+        public bool LanternAutoEnabled { get; set; } = true;
+        public bool LanternRefillEnabled { get; set; } = true;
+        /// <summary>Local hours (0-24) at which the crew light and extinguish lanterns.</summary>
+        public float LanternLightHour { get; private set; } = DefaultLanternLightHour;
+        public float LanternExtinguishHour { get; private set; } = DefaultLanternExtinguishHour;
+
+        public bool CaulkEnabled { get; set; } = true;
+        /// <summary>Uncaulked hull damage (percent, 0-100) at which the quartermaster caulks.</summary>
+        public float CaulkStartDamagePercent { get; private set; } = DefaultCaulkStartDamagePercent;
+
+        public void SetCaulkStartDamage(float percent) => CaulkStartDamagePercent = CrewSettings.ClampPercent(percent);
+
+        /// <summary>Versions before 4 predate caulking: on, at the default threshold.</summary>
+        public void RestoreCaulk(int version, bool enabled, float startDamagePercent)
+        {
+            CaulkEnabled = version < 4 || enabled;
+            SetCaulkStartDamage(version < 4 ? DefaultCaulkStartDamagePercent : startDamagePercent);
+        }
+
+        // Each threshold pushes the others out of its way, so the order holds whichever slider moves.
+        public void SetBailOneDeckhand(float percent)
+        {
+            BailOneDeckhandPercent = CrewSettings.ClampPercent(percent);
+            if (BailTwoDeckhandsPercent < BailOneDeckhandPercent)
+                BailTwoDeckhandsPercent = BailOneDeckhandPercent;
+            if (BailAllDeckhandsPercent < BailTwoDeckhandsPercent)
+                BailAllDeckhandsPercent = BailTwoDeckhandsPercent;
+        }
+
+        public void SetBailTwoDeckhands(float percent)
+        {
+            BailTwoDeckhandsPercent = CrewSettings.ClampPercent(percent);
+            if (BailOneDeckhandPercent > BailTwoDeckhandsPercent)
+                BailOneDeckhandPercent = BailTwoDeckhandsPercent;
+            if (BailAllDeckhandsPercent < BailTwoDeckhandsPercent)
+                BailAllDeckhandsPercent = BailTwoDeckhandsPercent;
+        }
+
+        public void SetBailAllDeckhands(float percent)
+        {
+            BailAllDeckhandsPercent = CrewSettings.ClampPercent(percent);
+            if (BailTwoDeckhandsPercent > BailAllDeckhandsPercent)
+                BailTwoDeckhandsPercent = BailAllDeckhandsPercent;
+            if (BailOneDeckhandPercent > BailTwoDeckhandsPercent)
+                BailOneDeckhandPercent = BailTwoDeckhandsPercent;
+        }
+
+        public void SetLanternLightHour(float hour) => LanternLightHour = SnapLanternHour(hour);
+        public void SetLanternExtinguishHour(float hour) => LanternExtinguishHour = SnapLanternHour(hour);
+
+        /// <summary>Quarter-hour steps; 24:00 is the same as 00:00.</summary>
+        public static float SnapLanternHour(float hour)
+        {
+            float clamped = hour < 0f ? 0f : hour > 24f ? 24f : hour;
+            return WatchClock.NormalizeHour((float)Math.Round(clamped * 4f) / 4f);
+        }
+
+        /// <summary>
+        /// Version 0 saves predate the thresholds, versions before 2 the lantern switches (on), versions before 3 the
+        /// lantern hours. Thresholds out of order in a save are put back in order.
+        /// </summary>
+        public void Restore(int version, float bailOnePercent, float bailTwoPercent, float bailAllPercent,
+                            bool lanternAutoEnabled, bool lanternRefillEnabled, float lanternLightHour, float lanternExtinguishHour)
+        {
+            SetLanternLightHour(version < 3 ? DefaultLanternLightHour : lanternLightHour);
+            SetLanternExtinguishHour(version < 3 ? DefaultLanternExtinguishHour : lanternExtinguishHour);
+
+            if (version <= 0)
+            {
+                BailOneDeckhandPercent = DefaultBailOnePercent;
+                BailTwoDeckhandsPercent = DefaultBailTwoPercent;
+                BailAllDeckhandsPercent = DefaultBailAllPercent;
+                LanternAutoEnabled = true;
+                LanternRefillEnabled = true;
+                return;
+            }
+
+            BailOneDeckhandPercent = CrewSettings.ClampPercent(bailOnePercent);
+            BailTwoDeckhandsPercent = CrewSettings.ClampPercent(bailTwoPercent);
+            BailAllDeckhandsPercent = CrewSettings.ClampPercent(bailAllPercent);
+            LanternAutoEnabled = version < 2 || lanternAutoEnabled;
+            LanternRefillEnabled = version < 2 || lanternRefillEnabled;
+            SetBailTwoDeckhands(BailTwoDeckhandsPercent);
+            SetBailAllDeckhands(BailAllDeckhandsPercent);
+        }
+    }
+}

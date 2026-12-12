@@ -1,139 +1,135 @@
 using System.Collections.Generic;
-using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
     // Lists the Navigator's plotted islands; picking one has the First Officer send the Pilot
     // a destination to steer for.
-    public class FirstOfficerDestinationWindow : MonoBehaviour, IWindowPosition
+    public sealed class FirstOfficerDestinationWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(860, 340, 340, 420);
-        private static readonly int windowId = "VirtualCrewFirstOfficerDestinationWindow".GetHashCode();
+        public override string WindowKey => "FirstOfficerDestinationWindow";
+        protected override string Title => "Set Destination";
+        protected override Rect DefaultRect => new Rect(860, 340, 340, 420);
+        protected override float RefreshSeconds => 0.5f;
 
-        private WindowResizer _resizer;
-        private Vector2 _scroll;
+        private KitPanel _currentRow;
+        private KitLabel _current, _fix;
+        private readonly List<Core.ChartIsland> _builtIslands = new List<Core.ChartIsland>();
+        private readonly List<KitButton> _islandButtons = new List<KitButton>();
 
-        private const float DefaultHeight = 420f;
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-        public string WindowKey => "FirstOfficerDestinationWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 860f, 340f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        // Rebuilt when the order becomes possible or impossible; Refresh rebuilds when the plotted islands change.
+        protected override int StructureVersion => Manager.CanSetFirstOfficerDestination ? 1 : 0;
 
-        public bool IsVisible => showWindow;
-
-        public void ToggleWindow()
+        protected override void Build(KitPanel body)
         {
-            showWindow = !showWindow;
-        }
+            _currentRow = null;
+            _current = _fix = null;
+            _builtIslands.Clear();
+            _islandButtons.Clear();
 
-        private void Update()
-        {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : DefaultHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Set Destination");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-
-            GUILayout.Space(4);
-
-            var manager = VirtualCrewManager.Instance;
-            var pilotingWindow = GetComponent<PilotingWindow>();
+            body.Space(4);
+            var manager = Manager;
 
             if (!manager.CanSetFirstOfficerDestination)
             {
-                GUILayout.Label("Requires a First Officer, a Navigator, and a Pilot.");
+                body.Label("Requires a First Officer, a Navigator, and a Pilot.");
             }
             else
             {
-                if (pilotingWindow != null && pilotingWindow.HasDestination)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("Current: " + pilotingWindow.DestinationName);
-                    if (GUILayout.Button("Clear", GUILayout.Width(60)))
-                        pilotingWindow.ClearDestination();
-                    GUILayout.EndHorizontal();
-                }
+                _currentRow = body.Row();
+                _currentRow.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                _current = _currentRow.Label("");
+                _current.Size(flexibleWidth: 1f);
+                _currentRow.Button("Clear",
+                    () => CrewCommands.ClearDestination(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination")), 60f);
+                _currentRow.Visible = false;
 
-                bool hasFix = manager.TryGetLastNavigatorFix(out float fixLatitude, out float fixLongitude);
-                GUILayout.Label(hasFix
-                    ? "Last fix: " + NavigationResult.FormatLat(fixLatitude) + ", " + NavigationResult.FormatLon(fixLongitude)
-                    : "No full Navigator fix yet (latitude and longitude). Only islands the Lookout has in sight can be set.");
+                _fix = body.Label("");
 
-                List<NavigatorIslandMapEntrySaveData> islands = GetPlottedIslands(manager);
-                if (islands.Count == 0)
+                _builtIslands.AddRange(manager.NavigatorLog.PlottedIslands());
+                if (_builtIslands.Count == 0)
                 {
-                    GUILayout.Label("No islands plotted yet. The Navigator plots an island when taking a fix while moored or anchored there.");
+                    body.Label("No islands plotted yet. The Navigator plots an island when taking a fix while moored or anchored there.");
                 }
                 else
                 {
-                    GUILayout.Label("Plotted islands");
-                    _scroll = GUILayout.BeginScrollView(_scroll);
-                    foreach (var island in islands)
+                    body.Label("Plotted islands");
+                    foreach (var island in _builtIslands)
                     {
-                        bool sighted = manager.TryGetLookoutSightedIsland(island.key, out _);
-                        GUI.enabled = hasFix || sighted;
-                        string label = GetIslandName(island) + "   "
-                            + NavigationResult.FormatLat(island.Latitude) + ", "
-                            + NavigationResult.FormatLon(island.Longitude)
-                            + (sighted ? "   (in sight)" : "");
-                        if (GUILayout.Button(label))
-                            SendDestination(manager, pilotingWindow, island);
+                        var target = island;
+                        _islandButtons.Add(body.Button("", () => SendDestination(Manager, Autopilot.Instance, target)));
                     }
-                    GUILayout.EndScrollView();
-                    GUI.enabled = true;
                 }
             }
 
-            if (GUILayout.Button("Close"))
-                showWindow = false;
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            body.Button("Close", () => SetVisible(false));
         }
 
-        private void SendDestination(VirtualCrewManager manager, PilotingWindow pilotingWindow,
-                                     NavigatorIslandMapEntrySaveData island)
+        protected override void Refresh()
+        {
+            if (_fix == null)
+                return;
+            var manager = Manager;
+
+            var islands = manager.NavigatorLog.PlottedIslands();
+            if (!SameIslands(islands))
+            {
+                RequestRebuild();
+                return;
+            }
+
+            var pilotingWindow = Autopilot.Instance;
+            bool hasDestination = pilotingWindow != null && pilotingWindow.HasDestination;
+            _currentRow.Visible = hasDestination;
+            if (hasDestination)
+                _current.Set("Current: " + pilotingWindow.DestinationName);
+
+            bool hasFix = manager.TryGetNavigatorPosition(out float fixLatitude, out float fixLongitude, out bool reckoned);
+            _fix.Set(hasFix
+                ? (reckoned ? "Reckoned position: " : "Last fix: ") + NavigationResult.FormatLat(fixLatitude) + ", " + NavigationResult.FormatLon(fixLongitude)
+                : "No full Navigator fix yet (latitude and longitude). Only islands the Lookout has in sight can be set.");
+
+            for (int i = 0; i < _islandButtons.Count; i++)
+            {
+                var island = _builtIslands[i];
+                bool sighted = manager.TryGetLookoutSightedIsland(island.Key, out _);
+                _islandButtons[i].Interactable = hasFix || sighted;
+                _islandButtons[i].Set(island.DisplayName + "   "
+                    + NavigationResult.FormatLat(island.Latitude) + ", "
+                    + NavigationResult.FormatLon(island.Longitude)
+                    + (sighted ? "   (in sight)" : ""));
+            }
+        }
+
+        private bool SameIslands(List<Core.ChartIsland> islands)
+        {
+            if (islands.Count != _builtIslands.Count)
+                return false;
+            for (int i = 0; i < islands.Count; i++)
+                if (!ReferenceEquals(islands[i], _builtIslands[i]))
+                    return false;
+            return true;
+        }
+
+        private void SendDestination(VirtualCrewManager manager, Autopilot pilotingWindow,
+                                     Core.ChartIsland island)
         {
             if (pilotingWindow == null)
                 return;
 
             // Put the freshest pilot on the helm if nobody is steering yet.
             if (manager.ActivePilotTask == null)
-                manager.StartPilot(manager.FreshestCrewman(ShipRole.Pilot));
+                CrewCommands.PostPilot(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), manager.FreshestCrewman(ShipRole.Pilot));
 
-            if (pilotingWindow.SetDestination(island.key, GetIslandName(island), island.Latitude, island.Longitude))
+            if (CrewCommands.SetDestination(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), island.Key, island.DisplayName, island.Latitude, island.Longitude))
             {
-                CrewDebugLog.Info("Piloting", "First Officer set destination '" + GetIslandName(island) + "'.");
-                showWindow = false;
+                CrewDebugLog.Debug("Piloting", "First Officer set destination '" + island.DisplayName + "'.");
+                SetVisible(false);
             }
-        }
-
-        private static List<NavigatorIslandMapEntrySaveData> GetPlottedIslands(VirtualCrewManager manager)
-        {
-            return (manager.NavigatorIslandMap ?? new Dictionary<string, NavigatorIslandMapEntrySaveData>())
-                .Values
-                .Where(e => e != null && e.HasPosition)
-                .OrderBy(e => GetIslandName(e))
-                .ToList();
-        }
-
-        private static string GetIslandName(NavigatorIslandMapEntrySaveData island)
-        {
-            return !string.IsNullOrEmpty(island.name) ? island.name : "Island";
         }
     }
 }

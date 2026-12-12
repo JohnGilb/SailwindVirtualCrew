@@ -1,0 +1,45 @@
+{
+  "description": "Docked at Gold Rock just after the 18:05 shift change. Setup tires the day shift to 50% stamina (off-shift crew only turn in below 80%), runs the sun at 20x from 17:57 so the mod sends them to bed itself, freezes time and waits until nobody is still walking to a bed. Use for sleeping-pose work; orbit with flash ~1.5 to light them.",
+  "base": "goldrock_dhow_crewed",
+  "setup": [
+    {
+      "cmd": "weather",
+      "args": {
+        "preset": "clear"
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "foreach (var c in VirtualCrewManager.Instance.Crew.Where(c => c.Shift == CrewShift.Day)) { c.SetStaminaToZero(); c.RestoreStamina(c.MaxStamina * 0.5f); } H.Result = VirtualCrewManager.Instance.Crew.Count(c => c.Shift == CrewShift.Day);"
+      }
+    },
+    {
+      "cmd": "time",
+      "args": {
+        "hour": 17.95,
+        "rate": 20
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "H.Then(H.WaitUntil(() => Sun.sun.localTime > 18.15f && Sun.sun.localTime < 20f, 120), () => Sun.sun.localTime)"
+      },
+      "timeoutSec": 150
+    },
+    {
+      "cmd": "time",
+      "args": {
+        "freeze": true
+      }
+    },
+    {
+      "cmd": "eval",
+      "args": {
+        "code": "H.Then(H.WaitUntil(() => { var s = VirtualCrewManager.Instance.Crew.Select(c => c.CurrentTask).OfType<SleepTask>().ToList(); return s.Any(x => x.Asleep) && !s.Any(x => x.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Positioning && !x.WaitingForBed); }, 150), () => VirtualCrewManager.Instance.Crew.Select(c => c.CurrentTask).OfType<SleepTask>().GroupBy(x => x.StatusText ?? x.Status.ToString()).ToDictionary(g => g.Key, g => g.Count()))"
+      },
+      "timeoutSec": 180
+    }
+  ]
+}

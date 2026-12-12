@@ -16,6 +16,9 @@ namespace SailwindVirtualCrew
         private CrewBoatContext _context;
         private ProxyBoat _proxyBoat;
         private ProxyNavMeshNavigationProvider _navMeshProvider;
+        // A bake that failed is tried again after this long, not every frame (architecture step 12, pulled forward).
+        private const float BakeRetrySeconds = 5f;
+        private float _nextBakeAttemptRealtime;
         private List<CrewStation> _stations = new List<CrewStation>();
         private readonly Dictionary<Crewman, RuntimeActor> _actorsByCrew = new Dictionary<Crewman, RuntimeActor>();
         private readonly Dictionary<object, RuntimeActor> _actorsByOwner = new Dictionary<object, RuntimeActor>();
@@ -27,15 +30,18 @@ namespace SailwindVirtualCrew
         private bool  _landVisibleAtLastStop;
         private const float ShiftChangeWindow = 5f;
         private const float CrowsNestVerticalThreshold = 3f;
+        // How far the deck spot at the foot of the rigging may be from where the rigging meets the rail.
+        private const float MaxRiggingFootDistance = 3f;
 
         private CrewNavigationCoordinator()
         {
         }
 
-        private void TryRingLookoutBell()
+        private bool TryRingLookoutBell()
         {
-            if (UnityEngine.Time.realtimeSinceStartup - _lastBellRealTime < 60f) return;
+            if (UnityEngine.Time.realtimeSinceStartup - _lastBellRealTime < 60f) return false;
             RingLookoutBell();
+            return true;
         }
 
         internal void ForceRingLookoutBell()
@@ -54,6 +60,36 @@ namespace SailwindVirtualCrew
             EnsureRuntimeReady();
             return _stations.AsReadOnly();
         }
+
+        /// <summary>
+        /// What the vessel blueprint reads: the active boat, its proxy and NavMesh, and the work spots. Tries to
+        /// get them ready first; any of them can be null when that failed (which is often what a report is about).
+        /// </summary>
+        internal void GetBlueprintInputs(bool prepare, out CrewBoatContext context, out ProxyBoat proxy,
+            out ProxyNavMeshNavigationProvider navMesh, out IReadOnlyList<CrewStation> stations)
+        {
+            if (prepare)
+                EnsureRuntimeReady();
+            var active = CrewBoatContextResolver.Resolve();
+            // Without preparing, what the runtime holds may be another boat's: then only the active boat itself.
+            if (!prepare && (active == null || _context == null || _context.TopBoat != active.TopBoat || _context.WalkCol != active.WalkCol))
+            {
+                context = active;
+                proxy = null;
+                navMesh = null;
+                stations = null;
+                return;
+            }
+            context = _context ?? active;
+            proxy = _proxyBoat != null && _proxyBoat.IsValid ? _proxyBoat : null;
+            navMesh = _navMeshProvider != null && _navMeshProvider.IsBaked ? _navMeshProvider : null;
+            stations = _stations?.AsReadOnly();
+        }
+
+        /// <summary>True when the runtime has baked the active boat's NavMesh and scanned its work spots.</summary>
+        internal bool IsReadyFor(Transform topBoat) =>
+            topBoat && _context != null && _context.TopBoat == topBoat
+            && _navMeshProvider != null && _navMeshProvider.IsBaked && _stations != null && _stations.Count > 0;
 
         internal void RebuildWorkstations()
         {
@@ -122,9 +158,17 @@ namespace SailwindVirtualCrew
 
             Vector3 approachLocal = _navMeshProvider.WorldToProxyLocal(approachWorld);
             bool isCrowsNest = localPosition.y - approachLocal.y >= CrowsNestVerticalThreshold;
+            // The nest floor is on the navmesh too, so the nearest navmesh point is often the nest itself. Rigging
+            // that leads up to the spot marks it as a crow's nest, reached from the rigging's foot.
+            if (TryGetRiggingRoute(localPosition, out var footLocal, out var climb))
+            {
+                isCrowsNest = true;
+                approachLocal = footLocal;
+                CrewDebugLog.Debug(Phase, "Lookout station is reached by rigging '" + climb.Name + "'.");
+            }
             Vector3 stationLocal = isCrowsNest ? localPosition : approachLocal;
             VirtualCrewManager.Instance.SetLookoutStation(stationLocal, localRotation, isCrowsNest, approachLocal);
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Set lookout station local=" + Format(stationLocal)
                 + " approach=" + Format(approachLocal)
                 + " crowsNest=" + isCrowsNest);
@@ -134,6 +178,50 @@ namespace SailwindVirtualCrew
         internal void ClearLookoutStation()
         {
             VirtualCrewManager.Instance.ClearLookoutStation();
+        }
+
+        /// <summary>How a lookout gets up to a crow's nest station: walk to ApproachLocal, then climb the rigging
+        /// if there is some, or else rise straight up.</summary>
+        internal sealed class CrowsNestRoute
+        {
+            internal Vector3 ApproachLocal;
+            internal bool HasRigging;
+            internal RiggingClimb Climb;
+        }
+
+        // Rigging leading up to the station, and the deck spot at its foot.
+        private bool TryGetRiggingRoute(Vector3 stationLocal, out Vector3 footLocal, out RiggingClimb climb)
+        {
+            footLocal = Vector3.zero;
+            if (_context == null || !_context.WalkCol || !CrowsNestRigging.TryFind(_context.WalkCol, stationLocal, out climb))
+            {
+                climb = default(RiggingClimb);
+                return false;
+            }
+
+            if (!_navMeshProvider.TryGetWorldOnNavMeshQuiet(climb.BottomLocal, GetNavMeshSearchDistance(), out var footWorld))
+                return false;
+
+            footLocal = _navMeshProvider.WorldToProxyLocal(footWorld);
+            return Vector3.Distance(footLocal, climb.BottomLocal) <= MaxRiggingFootDistance
+                && stationLocal.y - footLocal.y >= CrowsNestVerticalThreshold;
+        }
+
+        // Stations saved before rigging was looked for may be marked as on deck although they are up a mast; the
+        // rigging is looked for again each time.
+        private CrowsNestRoute ResolveCrowsNestRoute(LookoutStationSaveData station)
+        {
+            if (station == null || station.localPosition == null)
+                return null;
+
+            Vector3 stationLocal = ToVector3(station.localPosition);
+            if (TryGetRiggingRoute(stationLocal, out var footLocal, out var climb))
+                return new CrowsNestRoute { ApproachLocal = footLocal, HasRigging = true, Climb = climb };
+
+            if (station.isCrowsNest && station.approachLocalPosition != null)
+                return new CrowsNestRoute { ApproachLocal = ToVector3(station.approachLocalPosition) };
+
+            return null;
         }
 
         private void RingLookoutBell()
@@ -151,6 +239,15 @@ namespace SailwindVirtualCrew
 
         internal void Tick()
         {
+            if (Time.unscaledTime >= _nextPostCheck)
+            {
+                _nextPostCheck = Time.unscaledTime + PostCheckInterval;
+                using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.Posts"))
+                {
+                    CheckForRefit();
+                    ResumeOrphanedPosts();
+                }
+            }
             using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.EnsureRestActors"))
                 EnsureRestActors();
             using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.Actors"))
@@ -159,6 +256,65 @@ namespace SailwindVirtualCrew
                     actor.Tick();
             }
         }
+
+        // ------------------------------------------------------------------ refits and posts
+        private const float PostCheckInterval = 1f;
+        private float _nextPostCheck;
+        private Transform _fitBoat;
+        private string _fitSignature;
+
+        /// <summary>
+        /// A shipyard refit swaps part options in place (the brig's helm moves between the main deck and the
+        /// quarterdeck, bilge pumps and masts come and go), switching their controls and walk colliders on or off.
+        /// The deck map and work spots were built from the old fit, so they are rebuilt as on a change of boat.
+        /// </summary>
+        private void CheckForRefit()
+        {
+            if (_context == null || !_context.TopBoat || GameState.currentShipyard)
+                return;
+
+            var parts = _context.TopBoat.GetComponent<BoatCustomParts>();
+            if (!parts || parts.availableParts == null)
+                return;
+
+            string signature = string.Join(",", parts.availableParts.Select(p => p.activeOption.ToString()).ToArray());
+            bool sameBoat = _fitBoat == _context.TopBoat;
+            string previous = _fitSignature;
+            _fitBoat = _context.TopBoat;
+            _fitSignature = signature;
+            if (!sameBoat || previous == null || previous == signature)
+                return;
+
+            CrewDebugLog.Debug(Phase, "Boat refitted (" + previous + " -> " + signature + "); rebuilding deck map and work spots.");
+            ResetForNewDeck();
+        }
+
+        /// <summary>
+        /// The pilot and lookout hold their posts until stood down, so when the crew's movement is reset under them
+        /// (a change of boat, a refit) nothing else would send them back to the helm or the watch.
+        /// </summary>
+        private void ResumeOrphanedPosts()
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var pilot = mgr.ActivePilotTask;
+            if (IsOrphanedPost(pilot))
+            {
+                BeginPilot(pilot);
+                if (_actorsByOwner.ContainsKey(pilot))
+                    CrewDebugLog.Debug(Phase, "Resumed pilot post crew='" + pilot.AssignedCrewman?.Name + "'.");
+            }
+
+            var lookout = mgr.ActiveLookoutTask;
+            if (IsOrphanedPost(lookout))
+            {
+                BeginLookout(lookout);
+                if (_actorsByOwner.ContainsKey(lookout))
+                    CrewDebugLog.Debug(Phase, "Resumed lookout post crew='" + lookout.AssignedCrewman?.Name + "'.");
+            }
+        }
+
+        private bool IsOrphanedPost(SailwindVirtualCrew.Core.CrewTask task) =>
+            task != null && task.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working && !_actorsByOwner.ContainsKey(task);
 
         internal void OnRestLocationChanged(Crewman crewman)
         {
@@ -231,12 +387,12 @@ namespace SailwindVirtualCrew
             {
                 Vector3 hitLocal = _navMeshProvider.WorldToProxyLocal(hitWorld);
                 CreateDiagnosticMarker("VC_RuntimeNav_SampledNavMesh", hitLocal, Color.green, 0.35f);
-                CrewDebugLog.Ok(Phase, "Created nav diagnostic markers at player local and sampled NavMesh local.");
+                CrewDebugLog.Debug(Phase, "Created nav diagnostic markers at player local and sampled NavMesh local.");
             }
             else if (_navMeshProvider.TryGetNearestNavMeshVertexLocal(localPosition, out var nearestLocal, out var distance))
             {
                 CreateDiagnosticMarker("VC_RuntimeNav_NearestVertex", nearestLocal, Color.yellow, 0.35f);
-                CrewDebugLog.Warn(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Created nav diagnostic markers; SamplePosition failed, nearest vertex distance="
                     + distance.ToString("0.000"));
             }
@@ -245,11 +401,11 @@ namespace SailwindVirtualCrew
                 if (ProxyBoatBuilder.TryFindNearestColliderTop(_proxyBoat, localPosition, out var colliderTopLocal, out var description))
                 {
                     CreateDiagnosticMarker("VC_RuntimeNav_NearestColliderTop", colliderTopLocal, Color.cyan, 0.35f);
-                    CrewDebugLog.Warn(Phase, "Created player and nearest collider-top markers; " + description);
+                    CrewDebugLog.Debug(Phase, "Created player and nearest collider-top markers; " + description);
                 }
                 else
                 {
-                    CrewDebugLog.Warn(Phase, "Created player marker only; no proxy NavMesh vertices or collider tops found.");
+                    CrewDebugLog.Debug(Phase, "Created player marker only; no proxy NavMesh vertices or collider tops found.");
                 }
             }
         }
@@ -283,7 +439,7 @@ namespace SailwindVirtualCrew
 
             if (actor.ActiveOwner != null)
             {
-                CrewDebugLog.Warn(Phase, "Concrete actor is busy for crew='" + crewman.Name + "'; falling back to simulated positioning.");
+                CrewDebugLog.Debug(Phase, "Concrete actor is busy for crew='" + crewman.Name + "'; falling back to simulated positioning.");
                 return false;
             }
 
@@ -299,6 +455,43 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>
+        /// Walks <paramref name="crewman"/> to the station of a crank-worked control that is not a rope winch (a
+        /// bilge pump) and has them work it with the crank pose. False falls back to simulated positioning.
+        /// </summary>
+        internal bool TryBeginControlPositioning(object owner, Crewman crewman, Component control)
+        {
+            if (owner == null || crewman == null || !control)
+                return false;
+
+            if (_actorsByOwner.ContainsKey(owner))
+                return true;
+
+            if (!EnsureRuntimeReady())
+                return false;
+
+            var actor = GetOrCreateActor(crewman);
+            if (actor == null || actor.ActiveOwner != null)
+            {
+                CrewDebugLog.Debug(Phase, "No free concrete actor for crew='" + crewman.Name + "'; falling back to simulated positioning.");
+                return false;
+            }
+
+            var station = _stations
+                .Where(s => s.Projected && s.Control == control)
+                .OrderBy(s => Vector3.Distance(actor.CurrentLocalPosition, s.ProjectedLocalStand))
+                .FirstOrDefault();
+            if (station == null)
+            {
+                CrewDebugLog.Warn(Phase, "No projected station found for control='" + control.name + "'; falling back to simulated positioning.");
+                return false;
+            }
+
+            actor.Begin(owner, station, control);
+            _actorsByOwner[owner] = actor;
+            return true;
+        }
+
         internal void BeginPilot(PilotTask task)
         {
             if (task == null || task.AssignedCrewman == null || !EnsureRuntimeReady())
@@ -307,6 +500,9 @@ namespace SailwindVirtualCrew
             var actor = GetOrCreateActor(task.AssignedCrewman);
             if (actor == null || actor.ActiveOwner != null)
                 return;
+
+            if (_pilotStandingAside == task)
+                _pilotStandingAside = null; // back at the helm (e.g. a post resumed after a refit)
 
             var station = FindClosestStation("helm", actor.CurrentLocalPosition);
             if (station == null)
@@ -320,6 +516,58 @@ namespace SailwindVirtualCrew
                 _actorsByOwner[task] = actor;
                 if (station.Control)
                     actor.SetBodyAction(CrewBodyAction.Helm, station.Control.transform);
+            }
+        }
+
+        // The pilot post whose body has stepped back from the wheel to their rest spot while the Captain steers.
+        private PilotTask _pilotStandingAside;
+        // The pilot post that could not stand aside (no reachable rest spot) this time the Captain took the helm.
+        private PilotTask _pilotStandAsideFailed;
+
+        /// <summary>
+        /// While the Captain has the helm the pilot steps back from the wheel to their rest spot, still on duty; once
+        /// the helm is theirs again they go back to it. Called every frame by the autopilot.
+        /// </summary>
+        internal void SetPilotStandAside(PilotTask task, bool standAside)
+        {
+            if (task == null)
+                return;
+
+            if (_pilotStandingAside != null && _pilotStandingAside != task)
+                _pilotStandingAside = null; // a new pilot's post began at the helm
+
+            if (!standAside)
+                _pilotStandAsideFailed = null;
+
+            if (standAside == (_pilotStandingAside == task) || _pilotStandAsideFailed == task || !EnsureRuntimeReady())
+                return;
+
+            if (!_actorsByOwner.TryGetValue(task, out var actor))
+                return; // not on the deck yet; ResumeOrphanedPosts puts them at the helm
+
+            if (standAside)
+            {
+                actor.Cancel();
+                if (actor.BeginStandAside(task))
+                {
+                    _pilotStandingAside = task;
+                    CrewDebugLog.Debug(Phase, "Pilot stands aside for the Captain crew='" + task.AssignedCrewman?.Name + "'.");
+                }
+                else
+                {
+                    // No rest spot to go to: stay at the helm, and don't try again until the Captain lets go.
+                    _pilotStandAsideFailed = task;
+                    _actorsByOwner.Remove(task);
+                    BeginPilot(task);
+                }
+            }
+            else
+            {
+                _pilotStandingAside = null;
+                actor.Cancel();
+                _actorsByOwner.Remove(task);
+                BeginPilot(task);
+                CrewDebugLog.Debug(Phase, "Pilot returns to the helm crew='" + task.AssignedCrewman?.Name + "'.");
             }
         }
 
@@ -345,19 +593,21 @@ namespace SailwindVirtualCrew
                 startLocal = projectedStartLocal;
             }
 
+            CrowsNestRoute crowsNestRoute = null;
             if (VirtualCrewManager.Instance.TryGetLookoutStation(out var savedStation))
             {
                 lookoutStation = savedStation;
-                startLocal = ToVector3(savedStation.isCrowsNest ? savedStation.approachLocalPosition : savedStation.localPosition);
+                crowsNestRoute = ResolveCrowsNestRoute(savedStation);
+                startLocal = crowsNestRoute != null ? crowsNestRoute.ApproachLocal : ToVector3(savedStation.localPosition);
                 startRotation = ToQuaternion(savedStation.localEulerAngles);
             }
 
-            if (actor.BeginLookout(task, startLocal, startRotation, _random, lookoutStation))
+            if (actor.BeginLookout(task, startLocal, startRotation, _random, lookoutStation, crowsNestRoute))
             {
                 _actorsByOwner[task] = actor;
                 var spyglass = LocatorUtils.FindBestSpyglassOnCurrentVessel();
                 if (spyglass)
-                    actor.HoldTemporaryItem(task, CrewTemporaryItems.PrefabFor(spyglass), "spyglass");
+                    actor.SetLookoutSpyglass(task, CrewTemporaryItems.PrefabFor(spyglass));
                 bool isShiftChange = (UnityEngine.Time.realtimeSinceStartup - _lastLookoutStopReal) < ShiftChangeWindow;
                 actor.SetLookoutSuppressFirst(task.SuppressFirstLandBell || (isShiftChange && _landVisibleAtLastStop));
             }
@@ -388,7 +638,94 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        internal bool TryBeginRandomDeckMovement(object owner, Crewman crewman, string label)
+        /// <summary>
+        /// A new hire coming aboard from ashore (<see cref="BoardTask"/>): the crewman's body is placed where
+        /// <paramref name="owner"/> poses it (<see cref="TrySetPoseOverrideWorld"/>) while their logic agent already
+        /// waits at <paramref name="anchorLocal"/>, where they land on deck. Once <see cref="Complete"/> releases them they
+        /// walk on from there to their rest spot.
+        /// </summary>
+        internal bool TryBeginBoarding(object owner, Crewman crewman, Vector3 anchorLocal, Quaternion arrivalLocalRotation, Vector3 startWorld, Quaternion startWorldRotation)
+        {
+            if (owner == null || crewman == null || !EnsureRuntimeReady())
+                return false;
+
+            var actor = GetOrCreateActor(crewman);
+            if (actor == null || actor.ActiveOwner != null)
+            {
+                CrewDebugLog.Warn(Phase, "Could not start boarding crew='" + crewman.Name + "'");
+                return false;
+            }
+
+            if (!_navMeshProvider.TryGetWorldOnNavMeshQuiet(anchorLocal, 4f, out var anchorWorld))
+            {
+                CrewDebugLog.Warn(Phase, "Could not project the boarding spot crew='" + crewman.Name + "' anchor=" + anchorLocal);
+                return false;
+            }
+
+            actor.BeginBoarding(owner, _navMeshProvider.WorldToProxyLocal(anchorWorld), arrivalLocalRotation, startWorld, startWorldRotation);
+            _actorsByOwner[owner] = actor;
+            return true;
+        }
+
+        /// <summary>
+        /// A spot somewhere on the active vessel's decks for <paramref name="crewman"/> to rest, at least
+        /// <paramref name="minSpacing"/> from everyone else's, facing inboard (boat-local). False without a vessel.
+        /// </summary>
+        internal bool TryPickRandomRestSpot(Crewman crewman, System.Random random, float minSpacing, out Vector3 localPosition, out Quaternion localRotation)
+        {
+            localPosition = Vector3.zero;
+            localRotation = GetBowRotation();
+            if (random == null || !EnsureRuntimeReady() || _proxyBoat == null || !_proxyBoat.IsValid)
+                return false;
+
+            var mgr = VirtualCrewManager.Instance;
+            var taken = new List<Vector3>();
+            foreach (var other in mgr.Crew)
+                if (other != crewman && mgr.TryGetCrewRestLocation(other, out var spot, out _))
+                    taken.Add(spot);
+
+            Bounds bounds = _proxyBoat.Bounds;
+            Transform proxyRoot = _proxyBoat.Root.transform;
+            Vector3 centerLocal = proxyRoot.InverseTransformPoint(bounds.center);
+            bool found = false;
+            float bestClearance = -1f;
+            for (int i = 0; i < 24; i++)
+            {
+                float x = Mathf.Lerp(bounds.min.x, bounds.max.x, (float)random.NextDouble());
+                float z = Mathf.Lerp(bounds.min.z, bounds.max.z, (float)random.NextDouble());
+                Vector3 candidateLocal = proxyRoot.InverseTransformPoint(new Vector3(x, bounds.center.y, z));
+                if (!_navMeshProvider.TryGetWorldOnNavMeshQuiet(candidateLocal, GetNavMeshSearchDistance(), out var hitWorld))
+                    continue;
+
+                Vector3 local = _navMeshProvider.WorldToProxyLocal(hitWorld);
+                float clearance = float.MaxValue;
+                foreach (var spot in taken)
+                    clearance = Mathf.Min(clearance, Vector3.Distance(spot, local));
+                if (clearance > bestClearance)
+                {
+                    bestClearance = clearance;
+                    localPosition = local;
+                    found = true;
+                }
+                if (clearance >= minSpacing)
+                    break;
+            }
+
+            if (!found)
+                return false;
+
+            Vector3 inboard = centerLocal - localPosition;
+            inboard.y = 0f;
+            if (inboard.sqrMagnitude > 0.25f)
+                localRotation = Quaternion.LookRotation(inboard.normalized, Vector3.up);
+            return true;
+        }
+
+        /// <summary>
+        /// Walk the crewman to a random spot on deck (2 m or more away). With <paramref name="lowestDeck"/> the spot
+        /// is on the boat's lowest floor (see TryGetRandomLowestDeckLocal); false when they should stay where they are.
+        /// </summary>
+        internal bool TryBeginRandomDeckMovement(object owner, Crewman crewman, string label, bool lowestDeck = false)
         {
             if (owner == null || crewman == null)
                 return false;
@@ -403,7 +740,7 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (!actor.BeginRandomDeckRole(owner, _random, label))
+            if (!actor.BeginRandomDeckRole(owner, _random, label, lowestDeck))
                 return false;
 
             _actorsByOwner[owner] = actor;
@@ -418,7 +755,7 @@ namespace SailwindVirtualCrew
             return actor.BeginRole(owner, destinationLocal, arrivalRotation, label);
         }
 
-        internal bool BeginSleep(SleepRequest request, Crewman crewman, Component bed)
+        internal bool BeginSleep(SleepTask request, Crewman crewman, Component bed)
         {
             if (request == null || crewman == null || !bed || !EnsureRuntimeReady())
                 return false;
@@ -436,6 +773,23 @@ namespace SailwindVirtualCrew
             Transform boat = _context.WorldBoat;
             GetBedSleepPose(bed, boat.up, out Vector3 feetWorld, out Vector3 walkToWorld, out Quaternion bodyWorldRotation,
                 out Vector3 eyesWorld, out Vector3 headDirection);
+            // A hammock's sleep view floats well above its sagging cloth: lie in the cloth instead.
+            HammockProfile hammock = HammockProfile.TryBuild(bed, boat.up, headDirection);
+            if (hammock != null)
+            {
+                CrewDebugLog.Debug(Phase, "Hammock bed='" + bed.name + "' mesh='" + hammock.MeshName + "' clothLength=" + hammock.Length.ToString("F2"));
+                if (!actor.HasAnimatedBody)
+                {
+                    // A rigid body lies straight from the cloth under its eyes to the cloth under its feet, centred.
+                    Vector3 eyesOnCloth = hammock.PointAt(HammockRigidEyesS, HammockRigidLift);
+                    Vector3 feetOnCloth = hammock.PointAt(HammockRigidEyesS - SleeperFeetToEyes, HammockRigidLift);
+                    Vector3 headward = (eyesOnCloth - feetOnCloth).normalized;
+                    Vector3 upPerp = Vector3.ProjectOnPlane(boat.up, headward).normalized;
+                    bodyWorldRotation = Quaternion.LookRotation(upPerp, headward);
+                    feetWorld = feetOnCloth;
+                }
+            }
+
             Vector3 feetLocal = boat.InverseTransformPoint(feetWorld);
             Vector3 walkToLocal = boat.InverseTransformPoint(walkToWorld);
             Quaternion bodyLocalRotation = Quaternion.Inverse(boat.rotation) * bodyWorldRotation;
@@ -446,14 +800,17 @@ namespace SailwindVirtualCrew
                 // An animated body lies in the bed on its own, so the actor just walks to the bedside and stands
                 // there, facing up the bed, while the body is laid down; it gets up where it stands.
                 Vector3 alongLocal = boat.InverseTransformDirection(-headDirection);
-                Vector3 headLocal = boat.InverseTransformPoint(eyesWorld - boat.up * SleeperHeadBelowEyes + headDirection * SleeperHeadBehindEyes);
+                Vector3 headWorld = hammock != null
+                    ? hammock.PointAt(HammockHeadS, HammockHeadAbove)
+                    : eyesWorld - boat.up * SleeperHeadBelowEyes + headDirection * SleeperHeadBehindEyes;
+                Vector3 headLocal = boat.InverseTransformPoint(headWorld);
                 Quaternion standLocalRotation = Quaternion.LookRotation(boat.InverseTransformDirection(headDirection), Vector3.up);
                 if (!actor.BeginRole(request, walkToLocal, standLocalRotation, label, 1.5f))
                 {
-                    CrewDebugLog.Warn(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
+                    CrewDebugLog.Debug(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
                     actor.TeleportToRole(request, walkToLocal, standLocalRotation, Vector3.zero);
                 }
-                actor.SetBodyLying(headLocal, alongLocal, Vector3.up);
+                actor.SetBodyLying(headLocal, alongLocal, Vector3.up, hammock);
                 _actorsByOwner[request] = actor;
                 return true;
             }
@@ -462,7 +819,7 @@ namespace SailwindVirtualCrew
             if (!actor.BeginRole(request, walkToLocal, bodyLocalRotation, label, 1.5f,
                     exactArrivalLocalPosition: feetLocal))
             {
-                CrewDebugLog.Warn(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
+                CrewDebugLog.Debug(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
                 actor.TeleportToRole(request, feetLocal, bodyLocalRotation, Vector3.zero);
             }
             _actorsByOwner[request] = actor;
@@ -477,6 +834,14 @@ namespace SailwindVirtualCrew
         // places the player in a bed).
         private const float SleeperHeadBelowEyes = 0.08f;
         private const float SleeperHeadBehindEyes = 0.03f;
+        // In a hammock (arc length from the middle of the cloth, toward the head): where an animated body's head
+        // starts before it is bent to the cloth, and how far off the cloth. The body then centres itself.
+        private const float HammockHeadS = 0.65f;
+        private const float HammockHeadAbove = 0.10f;
+        // Where a rigid body's eyes lie, centring its 1.7 m along the cloth, and how far its back is lifted off the
+        // cloth at both ends (its middle then rides a little above the sag).
+        private const float HammockRigidEyesS = 0.75f;
+        private const float HammockRigidLift = 0.03f;
 
         // Every bed the player can use has a sleep-view transform as its first child: Sleep.Update puts the
         // player's view there (position and rotation) while in bed. That tells us where a sleeper's head is
@@ -504,7 +869,7 @@ namespace SailwindVirtualCrew
             walkToWorld = eyes - headDirection * (SleeperFeetToEyes * 0.5f);
 
             if (DeveloperMode.IsEnabled)
-                CrewDebugLog.Ok(Phase, "Bed sleep pose bed='" + bed.name + "' view='" + view.name
+                CrewDebugLog.Debug(Phase, "Bed sleep pose bed='" + bed.name + "' view='" + view.name
                     + "' viewEuler=" + view.eulerAngles + " bedEuler=" + bed.transform.eulerAngles
                     + " headDirection=" + headDirection);
         }
@@ -569,6 +934,19 @@ namespace SailwindVirtualCrew
             return station == null ? float.MaxValue : Vector3.Distance(fromLocal, station.ProjectedLocalStand);
         }
 
+        /// <summary>
+        /// Walking distance to the station of a non-winch control (a bilge pump); 0 when it has no station yet, so a
+        /// task at it is still handed out (it then falls back to simulated positioning).
+        /// </summary>
+        internal float EstimateDistanceToControl(Crewman crewman, Component control)
+        {
+            if (crewman == null || !control || !EnsureRuntimeReady())
+                return 0f;
+
+            var station = _stations.FirstOrDefault(s => s.Projected && s.Control == control);
+            return station == null ? 0f : Vector3.Distance(GetCrewReferenceLocal(crewman), station.ProjectedLocalStand);
+        }
+
         internal float EstimateDistanceToLocalPosition(Crewman crewman, Vector3 destinationLocal, float maxNavMeshDistance = 4f)
         {
             if (crewman == null || !EnsureRuntimeReady())
@@ -610,6 +988,17 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// The crewman positioned for <paramref name="owner"/> let go of what they carried this frame: the body must
+        /// not pose it into their hands after all (it has just been put somewhere, such as a stove's fire, that the
+        /// game sets only once).
+        /// </summary>
+        internal void ReleaseHeldItemThisFrame(object owner)
+        {
+            if (owner != null && _actorsByOwner.TryGetValue(owner, out var actor))
+                actor.ReleaseHeldItemThisFrame();
+        }
+
+        /// <summary>
         /// Give a crewman a temporary copy of <paramref name="prefab"/> to hold while they are on
         /// <paramref name="task"/>. Only animated bodies hold one; the copy is destroyed when the task ends.
         /// </summary>
@@ -624,6 +1013,17 @@ namespace SailwindVirtualCrew
             return actor.HoldTemporaryItem(task, prefab, label);
         }
 
+        /// <summary>Raise (1) or lower (0) the cup or bottle a crewman holds for <paramref name="task"/>: a drink.</summary>
+        internal void SetHeldSip(Crewman crewman, object task, float sip)
+        {
+            if (crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor))
+                actor.SetHeldSip(task, sip);
+        }
+
+        /// <summary>Whether the crewman holds a temporary item made for <paramref name="task"/>.</summary>
+        internal bool IsHoldingTemporaryItem(Crewman crewman, object task) =>
+            crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor) && actor.IsHolding(task);
+
         /// <summary>The crewman's animated body, if they are aboard and have one.</summary>
         internal ICrewBodyAnimator TryGetCrewBody(Crewman crewman)
         {
@@ -631,6 +1031,81 @@ namespace SailwindVirtualCrew
                 ? actor.Body
                 : null;
         }
+
+        /// <summary>
+        /// Like <see cref="TryGetCrewWorldPose"/>, but with the feet slid across the deck to sit under the posed
+        /// head: an animated body can be drawn well off its root (at the helm it is slid ~0.6 m toward the wheel).
+        /// </summary>
+        internal bool TryGetCrewDrawnFeet(Crewman crewman, out Vector3 feet, out Quaternion worldRotation)
+        {
+            if (!TryGetCrewWorldPose(crewman, out feet, out worldRotation))
+                return false;
+            var body = TryGetCrewBody(crewman);
+            if (body != null && body.TryGetEye(out var eye))
+                feet += Vector3.ProjectOnPlane(eye - feet, worldRotation * Vector3.up);
+            return true;
+        }
+
+        /// <summary>Where the crewman's body aboard stands, if they have one.</summary>
+        internal bool TryGetCrewWorldPose(Crewman crewman, out Vector3 worldPosition, out Quaternion worldRotation)
+        {
+            worldPosition = Vector3.zero;
+            worldRotation = Quaternion.identity;
+            if (crewman == null || !_actorsByCrew.TryGetValue(crewman, out var actor) || !actor.IsValid)
+                return false;
+
+            // Where the body is drawn, not where its navigation agent is: a task posing the body itself (walking
+            // aboard from the trader, hauling cargo ashore) leaves the agent waiting elsewhere on deck, and speech
+            // placed there would come from the wrong spot.
+            actor.GetDrawnWorldPose(out worldPosition, out worldRotation);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether the crewman stands on the boat's lowest deck: no walkable floor under their feet further down
+        /// (probed at 1.2, 1.8 and 2.4 m below them). False without a body aboard.
+        /// </summary>
+        internal bool IsOnLowestDeck(Crewman crewman)
+        {
+            if (crewman == null || !_actorsByCrew.TryGetValue(crewman, out var actor) || !actor.IsValid || !EnsureRuntimeReady())
+                return false;
+            return IsLowestDeckAt(actor.CurrentLocalPosition);
+        }
+
+        /// <summary>
+        /// Whether the player stands on the lowest deck of the crew's ship (same test as the crew's); null when they
+        /// aren't aboard it or there is no deck reading.
+        /// </summary>
+        internal bool? IsPlayerOnLowestDeck()
+        {
+            var cam = Camera.main;
+            var top = CrewBoatContextResolver.GetActiveTopBoat();
+            if (!cam || !top || GameState.currentBoat == null || !GameState.currentBoat.IsChildOf(top) || !EnsureRuntimeReady())
+                return null;
+            var context = CrewBoatContextResolver.Resolve();
+            if (context == null)
+                return null;
+            Vector3 feet = new CrewSpaceMapper(context).WorldBoatLocalFromWorld(cam.transform.position - Vector3.up * PlayerEyeHeight);
+            return IsLowestDeckAt(feet);
+        }
+
+        private const float PlayerEyeHeight = 1.5f;
+
+        private bool IsLowestDeckAt(Vector3 feet)
+        {
+            foreach (float depth in LowerDeckProbeDepths)
+            {
+                Vector3 probe = feet - Vector3.up * depth;
+                if (_navMeshProvider.TryGetWorldOnNavMeshQuiet(probe, LowerDeckProbeRadius, out var world)
+                    && _navMeshProvider.WorldToProxyLocal(world).y < feet.y - LowerDeckMinDrop)
+                    return false;
+            }
+            return true;
+        }
+
+        private static readonly float[] LowerDeckProbeDepths = { 1.2f, 1.8f, 2.4f };
+        private const float LowerDeckProbeRadius = 0.5f;
+        private const float LowerDeckMinDrop = 0.8f;
 
         internal void ReleaseTemporaryItem(Crewman crewman, object task)
         {
@@ -643,11 +1118,21 @@ namespace SailwindVirtualCrew
             if (owner == null || !_actorsByOwner.TryGetValue(owner, out var actor))
                 return;
 
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Concrete positioning complete crew='" + actor.Crew.Name
                 + "' destination='" + (actor.ActiveStation != null ? actor.ActiveStation.Id : "role") + "'");
             actor.Complete();
             _actorsByOwner.Remove(owner);
+        }
+
+        /// <summary>
+        /// Puts a crewman who ran out of time getting there into their arrival pose as if they had arrived, so a
+        /// pose that needs arrival (lying in a bed) is kept when the owner then completes positioning.
+        /// </summary>
+        internal void ForceArrival(object owner)
+        {
+            if (owner != null && _actorsByOwner.TryGetValue(owner, out var actor))
+                actor.ForceArrival();
         }
 
         internal void Cancel(object owner)
@@ -714,33 +1199,79 @@ namespace SailwindVirtualCrew
 
             if (_context != null
                 && (_context.TopBoat != context.TopBoat || _context.WorldBoat != context.WorldBoat || _context.WalkCol != context.WalkCol))
-            {
-                CancelAllActiveTasks();
-                foreach (var actor in _actorsByCrew.Values.ToList())
-                    actor.Destroy();
-                _actorsByCrew.Clear();
-                _actorsByOwner.Clear();
-                _proxyBoat = null;
-                _navMeshProvider = null;
-                _stations = new List<CrewStation>();
-            }
+                ResetForNewDeck();
 
             _context = context;
 
             if (_proxyBoat == null || !_proxyBoat.IsValid)
+            {
+                ReleaseProxy();
                 _proxyBoat = ProxyBoatBuilder.Create(_context);
+            }
 
             if (_navMeshProvider == null || !_navMeshProvider.IsBaked)
             {
+                if (Time.realtimeSinceStartup < _nextBakeAttemptRealtime)
+                    return false;
+                _navMeshProvider?.Clear();
                 _navMeshProvider = new ProxyNavMeshNavigationProvider(_proxyBoat);
                 if (!_navMeshProvider.Bake())
+                {
+                    _nextBakeAttemptRealtime = Time.realtimeSinceStartup + BakeRetrySeconds;
+                    CrewDebugLog.Warn(Phase, "Proxy NavMesh bake failed; retrying in " + BakeRetrySeconds + " s.");
                     return false;
+                }
+                _nextBakeAttemptRealtime = 0f;
             }
 
             if (_stations == null || _stations.Count == 0)
                 _stations = new CrewStationScanner(_context, _navMeshProvider).Scan();
 
             return true;
+        }
+
+        /// <summary>
+        /// Drops every crew body's movement, the proxy boat, its NavMesh and the work spots, to be rebuilt for the
+        /// deck as it is now. Posts (pilot, lookout) are picked up again by <see cref="ResumeOrphanedPosts"/>.
+        /// </summary>
+        private void ResetForNewDeck()
+        {
+            CancelAllActiveTasks();
+            foreach (var actor in _actorsByCrew.Values.ToList())
+                actor.Destroy();
+            _actorsByCrew.Clear();
+            _actorsByOwner.Clear();
+            // The old proxy and NavMesh go with it (they used to stay behind, one set per boat change).
+            ReleaseProxy();
+            _stations = new List<CrewStation>();
+            // Check the posts on the next tick rather than in a second.
+            _nextPostCheck = 0f;
+        }
+
+        private void ReleaseProxy()
+        {
+            _navMeshProvider?.Clear();
+            _navMeshProvider = null;
+            if (_proxyBoat != null && _proxyBoat.Root)
+                UnityEngine.Object.Destroy(_proxyBoat.Root);
+            _proxyBoat = null;
+            _nextBakeAttemptRealtime = 0f;
+        }
+
+        /// <summary>
+        /// The runtime is going away (hot reload, mod teardown): stop every crew body and remove the proxy boat and
+        /// its NavMesh, which destroying the mod's objects alone would leave registered with Unity.
+        /// </summary>
+        internal void Shutdown()
+        {
+            CancelAllActiveTasks();
+            foreach (var actor in _actorsByCrew.Values.ToList())
+                actor.Destroy();
+            _actorsByCrew.Clear();
+            _actorsByOwner.Clear();
+            ReleaseProxy();
+            _stations = new List<CrewStation>();
+            _context = null;
         }
 
         private bool TryGetPlayerLocalPosition(out Vector3 localPosition)
@@ -751,7 +1282,7 @@ namespace SailwindVirtualCrew
 
             if (Refs.observerMirror == null)
             {
-                CrewDebugLog.Warn(Phase, "Cannot diagnose player NavMesh position; Refs.observerMirror is null.");
+                CrewDebugLog.Debug(Phase, "Cannot diagnose player NavMesh position; Refs.observerMirror is null.");
                 return false;
             }
 
@@ -761,7 +1292,7 @@ namespace SailwindVirtualCrew
 
         private void DumpRuntimeContext(string label)
         {
-            CrewDebugLog.Ok(Phase,
+            CrewDebugLog.Debug(Phase,
                 "Runtime context label='" + label
                 + "' worldBoat='" + GetPath(_context.WorldBoat)
                 + "' walkCol='" + GetPath(_context.WalkCol)
@@ -830,13 +1361,29 @@ namespace SailwindVirtualCrew
 
             actor = new RuntimeActor(crewman, _context, _navMeshProvider, startWorld);
             _actorsByCrew[crewman] = actor;
-            CrewDebugLog.Ok(Phase, "Created concrete actor crew='" + crewman.Name + "' actors=" + _actorsByCrew.Count);
+            CrewDebugLog.Debug(Phase, "Created concrete actor crew='" + crewman.Name + "' actors=" + _actorsByCrew.Count);
             return actor;
         }
 
         private void EnsureRestActors()
         {
             var mgr = VirtualCrewManager.Instance;
+
+            // Crew who left (fired, removed) lose their body aboard, even when nobody aboard has a rest spot.
+            if (_actorsByCrew.Count > 0)
+            {
+                List<Crewman> gone = null;
+                foreach (var pair in _actorsByCrew)
+                    if (!mgr.Crew.Contains(pair.Key))
+                        (gone ?? (gone = new List<Crewman>())).Add(pair.Key);
+                if (gone != null)
+                    foreach (var crewman in gone)
+                    {
+                        _actorsByCrew[crewman].Destroy();
+                        _actorsByCrew.Remove(crewman);
+                    }
+            }
+
             bool anyRestCrew = false;
             foreach (var crewman in mgr.Crew)
             {
@@ -852,16 +1399,6 @@ namespace SailwindVirtualCrew
 
             if (!EnsureRuntimeReady())
                 return;
-
-            var currentCrew = new HashSet<Crewman>(mgr.Crew);
-            foreach (var pair in _actorsByCrew.ToList())
-            {
-                if (currentCrew.Contains(pair.Key))
-                    continue;
-
-                pair.Value.Destroy();
-                _actorsByCrew.Remove(pair.Key);
-            }
 
             foreach (var crewman in mgr.Crew)
             {
@@ -1014,12 +1551,18 @@ namespace SailwindVirtualCrew
             private Quaternion _lookoutScanTargetRotation;
             private bool _crowsNestAscentActive;
             private bool _crowsNestDescentActive;
-            private Vector3 _crowsNestLerpFromLocal;
-            private Vector3 _crowsNestLerpToLocal;
-            private Quaternion _crowsNestLerpFromRotation;
-            private Quaternion _crowsNestLerpToRotation;
-            private float _crowsNestLerpStartTime;
-            private float _crowsNestLerpDuration;
+            private CrowsNestRoute _crowsNestRoute;
+            // The way up from the approach spot (first) to the station (last); the way down runs it backward.
+            private readonly List<ClimbWaypoint> _crowsNestAscentWaypoints = new List<ClimbWaypoint>();
+            // The transition under way: moving from _crowsNestPath[_crowsNestSegment] to the next waypoint.
+            private readonly List<ClimbWaypoint> _crowsNestPath = new List<ClimbWaypoint>();
+            private int _crowsNestSegment;
+            private float _crowsNestSegmentStartTime;
+            private float _crowsNestSegmentDuration;
+            private GameObject _climbGrip;
+            // The lookout's spyglass, taken out only once in position and put away to walk or climb.
+            private object _lookoutSpyglassTask;
+            private GameObject _lookoutSpyglassPrefab;
             private bool _returningToRest;
             private Vector3 _restLocalPosition;
             private Vector3 _restStandLocalPosition;
@@ -1038,11 +1581,13 @@ namespace SailwindVirtualCrew
             private Vector3 _bodyLieHeadLocal;
             private Vector3 _bodyLieAlongLocal;
             private Vector3 _bodyLieUpLocal;
+            private HammockProfile _bodyLieHammock;
             private object _bodyActionTask;
             // A real item a request is carrying this frame, or a temporary one held for a task.
             private Transform _frameHeldItem;
             private bool _frameHeldItemBig;
             private int _frameHeldItemFrame = -1;
+            private int _frameReleasedItemFrame = -1;
             private CrewHeldProp _heldProp;
             private Vector3 _lastBodyLocalPosition;
             private bool _hasLastBodyLocalPosition;
@@ -1076,7 +1621,7 @@ namespace SailwindVirtualCrew
             internal Vector3 CurrentLocalPosition => _logicAgent.CurrentLocalPosition;
             internal Quaternion CurrentLocalRotation => _logicAgent.CurrentLocalRotation;
 
-            internal void Begin(object owner, CrewStation station, GPButtonRopeWinch winch, Transform lookTarget = null)
+            internal void Begin(object owner, CrewStation station, Component winch, Transform lookTarget = null)
             {
                 ActiveOwner = owner;
                 ActiveStation = station;
@@ -1095,7 +1640,7 @@ namespace SailwindVirtualCrew
                 var destinationWorld = _navMeshProvider.Proxy.Root.transform.TransformPoint(station.ProjectedLocalStand);
                 _initialDistance = Mathf.Max(0.01f, Vector3.Distance(_logicAgent.CurrentLocalPosition, station.ProjectedLocalStand));
 
-                CrewDebugLog.Ok(Phase,
+                CrewDebugLog.Debug(Phase,
                     "Concrete positioning started crew='" + Crew.Name
                     + "' station='" + station.Id
                     + "' winch='" + winch.name + "'");
@@ -1126,7 +1671,7 @@ namespace SailwindVirtualCrew
                 _poseSync.ClearRotationOverride();
                 ClearBodyAction();
                 _initialDistance = Mathf.Max(0.01f, Vector3.Distance(_logicAgent.CurrentLocalPosition, projectedLocal));
-                CrewDebugLog.Ok(Phase, "Role positioning started crew='" + Crew.Name + "' " + label);
+                CrewDebugLog.Debug(Phase, "Role positioning started crew='" + Crew.Name + "' " + label);
                 _logicAgent.SetDestination(destinationWorld, projectedLocal, teleportIfUnreachable: true, unreachableTeleportDelay: GetPositioningDelay());
                 return true;
             }
@@ -1149,7 +1694,57 @@ namespace SailwindVirtualCrew
                 ClearBodyAction();
                 Vector3 localOffset = _context.WorldBoat.InverseTransformDirection(arrivalWorldOffset);
                 _poseSync.SetPoseOverride(destinationLocal + localOffset, arrivalRotation);
-                CrewDebugLog.Ok(Phase, "Teleported to role crew='" + Crew.Name + "' dest=" + destinationLocal);
+                CrewDebugLog.Debug(Phase, "Teleported to role crew='" + Crew.Name + "' dest=" + destinationLocal);
+            }
+
+            // Stops the walk and places the visual where arrival would have put it (see the arrival block in
+            // TickMotion), marking arrival so Complete keeps the body pose.
+            internal void ForceArrival()
+            {
+                if (ActiveOwner == null || _workingLogged || _isTeleported)
+                    return;
+
+                Vector3 stuckAt = _logicAgent.CurrentLocalPosition;
+                Vector3 destination = _logicAgent.HasDestination ? _logicAgent.LastDestinationLocal : stuckAt;
+                Quaternion rotation = _hasActiveArrivalRotation ? _activeArrivalRotation : _logicAgent.CurrentLocalRotation;
+                _logicAgent.Stop();
+                if (_hasExactArrivalPosition)
+                {
+                    _poseSync.SetPoseOverride(_exactArrivalLocalPosition, rotation);
+                }
+                else
+                {
+                    Vector3 localOffset = _context.WorldBoat.InverseTransformDirection(_arrivalWorldOffset);
+                    _poseSync.SetPoseOverride(destination + localOffset, rotation);
+                }
+                _workingLogged = true;
+                CrewDebugLog.Debug(Phase, "Arrival forced crew='" + Crew.Name + "' " + _activeLabel
+                    + " stuck " + LocalHorizontalDistance(stuckAt, destination).ToString("F2") + " m short");
+            }
+
+            internal void BeginBoarding(object owner, Vector3 anchorLocal, Quaternion arrivalLocalRotation, Vector3 startWorld, Quaternion startWorldRotation)
+            {
+                ActiveOwner = owner;
+                ActiveStation = null;
+                // Already "there": the owner walks the body aboard itself and the agent waits on deck where it lands.
+                _isTeleported = true;
+                _workingLogged = true;
+                _activeLabel = "boarding";
+                _hasActiveArrivalRotation = true;
+                _activeArrivalRotation = arrivalLocalRotation;
+                _arrivalWorldOffset = Vector3.zero;
+                _hasExactArrivalPosition = false;
+                _lookoutActive = false;
+                _returningToRest = false;
+                ResetDowntime();
+                _poseSync.ClearRotationOverride();
+                ClearBodyAction();
+                _logicAgent.Stop();
+                _logicAgent.WarpToLocal(anchorLocal, arrivalLocalRotation);
+                SetPoseOverrideWorld(startWorld, startWorldRotation);
+                // Placed now, not at the next tick: the body was just made at the rest spot.
+                _poseSync.Tick();
+                CrewDebugLog.Debug(Phase, "Boarding crew='" + Crew.Name + "' anchor=" + anchorLocal);
             }
 
             internal void SetPoseOverrideWorld(Vector3 worldPosition, Quaternion worldRotation)
@@ -1165,17 +1760,30 @@ namespace SailwindVirtualCrew
                 worldRotation = _context.WorldBoat.rotation * _logicAgent.CurrentLocalRotation;
             }
 
+            // The visual root's pose (what the player sees); the agent's when there is no visual.
+            internal void GetDrawnWorldPose(out Vector3 worldPosition, out Quaternion worldRotation)
+            {
+                if (_visualAgent != null && _visualAgent.VisualRoot)
+                {
+                    var t = _visualAgent.VisualRoot.transform;
+                    worldPosition = t.position;
+                    worldRotation = t.rotation;
+                    return;
+                }
+                GetWorldPose(out worldPosition, out worldRotation);
+            }
+
             internal void StopMotion()
             {
                 _logicAgent.Stop();
             }
 
-            internal bool BeginLookout(object owner, Vector3 startLocal, Quaternion startRotation, System.Random random, LookoutStationSaveData station)
+            internal bool BeginLookout(object owner, Vector3 startLocal, Quaternion startRotation, System.Random random, LookoutStationSaveData station, CrowsNestRoute crowsNestRoute)
             {
                 _lookoutStartLocal = startLocal;
                 _lookoutStartRotation = startRotation;
                 _lookoutRandom = random;
-                ConfigureLookoutStation(station);
+                ConfigureLookoutStation(station, crowsNestRoute);
                 if (!BeginRole(owner, startLocal, startRotation, "lookout start"))
                     return false;
 
@@ -1188,9 +1796,11 @@ namespace SailwindVirtualCrew
                 return true;
             }
 
-            internal bool BeginRandomDeckRole(object owner, System.Random random, string label)
+            internal bool BeginRandomDeckRole(object owner, System.Random random, string label, bool lowestDeck = false)
             {
-                if (!TryGetRandomDeckLocal(random, _logicAgent.CurrentLocalPosition, out var randomLocal))
+                Vector3 randomLocal;
+                if (lowestDeck ? !TryGetRandomLowestDeckLocal(random, out randomLocal)
+                               : !TryGetRandomDeckLocal(random, _logicAgent.CurrentLocalPosition, out randomLocal))
                     return false;
 
                 return BeginRole(owner, randomLocal, _logicAgent.CurrentLocalRotation, label);
@@ -1213,9 +1823,10 @@ namespace SailwindVirtualCrew
             }
 
             // Boat-local, so the pose rides with the boat.
-            internal void SetBodyLying(Vector3 headLocal, Vector3 alongLocal, Vector3 upLocal)
+            internal void SetBodyLying(Vector3 headLocal, Vector3 alongLocal, Vector3 upLocal, HammockProfile hammock = null)
             {
                 _bodyLying = true;
+                _bodyLieHammock = hammock;
                 _bodyLieHeadLocal = headLocal;
                 _bodyLieAlongLocal = alongLocal;
                 _bodyLieUpLocal = upLocal;
@@ -1228,6 +1839,7 @@ namespace SailwindVirtualCrew
                 _bodyActionTarget = null;
                 _bodyLookTarget = null;
                 _bodyLying = false;
+                _bodyLieHammock = null;
                 _bodyActionTask = null;
             }
 
@@ -1238,6 +1850,13 @@ namespace SailwindVirtualCrew
                 _frameHeldItem = item;
                 _frameHeldItemBig = big;
                 _frameHeldItemFrame = Time.frameCount;
+            }
+
+            internal void ReleaseHeldItemThisFrame()
+            {
+                _frameHeldItem = null;
+                _frameHeldItemFrame = -1;
+                _frameReleasedItemFrame = Time.frameCount;
             }
 
             internal bool HoldTemporaryItem(object task, GameObject prefab, string label)
@@ -1252,8 +1871,47 @@ namespace SailwindVirtualCrew
                 if (_heldProp == null)
                     return false;
 
-                CrewDebugLog.Ok(Phase, "Crew='" + Crew.Name + "' holding temporary " + label + " from '" + prefab.name + "'");
+                CrewDebugLog.Debug(Phase, "Crew='" + Crew.Name + "' holding temporary " + label + " from '" + prefab.name + "'");
                 return true;
+            }
+
+            internal void SetHeldSip(object task, float sip)
+            {
+                if (_heldProp != null && _heldProp.Task == task)
+                    _heldProp.Sip = sip;
+            }
+
+            internal bool IsHolding(object task) => _heldProp != null && _heldProp.Task == task && _heldProp.Object;
+
+            internal void SetLookoutSpyglass(object task, GameObject prefab)
+            {
+                _lookoutSpyglassTask = task;
+                _lookoutSpyglassPrefab = prefab;
+            }
+
+            private void TickLookoutSpyglass()
+            {
+                if (_lookoutSpyglassTask == null)
+                    return;
+
+                if (!_lookoutActive || ActiveOwner != _lookoutSpyglassTask || !_lookoutSpyglassPrefab)
+                {
+                    ReleaseTemporaryItem(_lookoutSpyglassTask);
+                    _lookoutSpyglassTask = null;
+                    _lookoutSpyglassPrefab = null;
+                    return;
+                }
+
+                bool inPosition = _workingLogged
+                    && !_logicAgent.HasActiveDestination
+                    && !_crowsNestAscentActive
+                    && !_crowsNestDescentActive
+                    && (!_lookoutStationIsCrowsNest || _lookoutAtCrowsNest);
+                bool holding = _heldProp != null && _heldProp.Task == _lookoutSpyglassTask;
+                if (inPosition && !holding)
+                    HoldTemporaryItem(_lookoutSpyglassTask, _lookoutSpyglassPrefab, "spyglass");
+                else if (!inPosition && holding)
+                    ReleaseTemporaryItem(_lookoutSpyglassTask);
             }
 
             // Null releases whatever is held; otherwise only a prop made for that task.
@@ -1311,10 +1969,12 @@ namespace SailwindVirtualCrew
                         }
                     }
                     _workingLogged = true;
-                    CrewDebugLog.Ok(Phase,
+                    CrewDebugLog.Debug(Phase,
                         "Arrived crew='" + Crew.Name
                         + "' " + _activeLabel);
                 }
+
+                TickLookoutSpyglass();
 
                 if (TickCrowsNestTransition())
                 {
@@ -1380,16 +2040,25 @@ namespace SailwindVirtualCrew
                             _context.WorldBoat.TransformPoint(_bodyLieHeadLocal),
                             _context.WorldBoat.TransformDirection(_bodyLieAlongLocal),
                             _context.WorldBoat.TransformDirection(_bodyLieUpLocal));
+                    if (_bodyLying && _bodyLieHammock != null)
+                        body.SetLyingCurve(_bodyLieHammock);
                 }
+                if (TryGetClimbGripWorld(out var gripWorld))
+                    body.SetAction(CrewBodyAction.Rope, GetClimbGrip(gripWorld));
                 ApplyDowntimePose(body);
 
                 bool propPlaced = false;
                 if (_frameHeldItemFrame == Time.frameCount && _frameHeldItem)
                     body.SetHeldItem(_frameHeldItem, _frameHeldItemBig);
                 else if (_heldProp != null)
-                    propPlaced = body.SetHeldItem(_heldProp.Transform, false);
+                    propPlaced = body.SetHeldItem(_heldProp.Transform, false, _heldProp.Sip);
+                else if (_frameReleasedItemFrame == Time.frameCount)
+                    body.ClearHeldItem(); // or the body poses last frame's item once more, moving it from where it was put
 
-                body.Tick(ScaleBodyDeltaForDowntime(deltaTime));
+                // Paused, the body holds its pose. The Player Model mod runs its blends on at least a tiny step
+                // even when given no time, so ticking it behind the menu crept every pose change along in slow motion.
+                if (!PlayClock.Paused)
+                    body.Tick(ScaleBodyDeltaForDowntime(deltaTime));
 
                 if (_heldProp != null)
                 {
@@ -1397,7 +2066,9 @@ namespace SailwindVirtualCrew
                     if (!propPlaced)
                     {
                         Transform root = _visualAgent.VisualRoot.transform;
-                        _heldProp.Transform.SetPositionAndRotation(root.position + root.forward * 0.45f + root.up * 1f, root.rotation);
+                        float sip = Mathf.Clamp01(_heldProp.Sip);
+                        _heldProp.Transform.SetPositionAndRotation(
+                            root.position + root.forward * Mathf.Lerp(0.45f, 0.2f, sip) + root.up * Mathf.Lerp(1f, 1.55f, sip), root.rotation);
                     }
                     _heldProp.KeepCollidersOff();
                     _heldProp.TickSweep(speed, deltaTime);
@@ -1487,7 +2158,7 @@ namespace SailwindVirtualCrew
                 _logicAgent.Stop();
                 _poseSync.ClearPoseOverride();
                 _poseSync.ClearRotationOverride();
-                CrewDebugLog.Ok(Phase, "Concrete positioning cancelled crew='" + Crew.Name + "'");
+                CrewDebugLog.Debug(Phase, "Concrete positioning cancelled crew='" + Crew.Name + "'");
                 Complete();
                 ClearBodyAction();
             }
@@ -1499,14 +2170,18 @@ namespace SailwindVirtualCrew
 
                 _nextLookoutDecisionTime = Time.time + 4f;
 
-                bool landVisible = TryGetVisibleLand(out var islandPosition);
+                bool landVisible = TryGetVisibleLand(out var islandPosition, out var sightedIsland);
 
                 if (landVisible && !_lookoutSawLand)
                 {
                     if (_suppressNextLandDetection)
                         _suppressNextLandDetection = false;
-                    else
-                        CrewNavigationCoordinator.Instance.TryRingLookoutBell();
+                    // Moored in port: the land in sight is the port itself, not a landfall. It still counts as seen,
+                    // so casting off with it in view doesn't call it either.
+                    else if (MooringLocator.IsCurrentBoatMooredFast())
+                        CrewDebugLog.Debug(Phase, "lookout land bell skipped: moored");
+                    else if (CrewNavigationCoordinator.Instance.TryRingLookoutBell())
+                        RoleWatch.LookoutLandBell(LookoutVisibility.GetIslandKey(sightedIsland));
                 }
                 _lookoutSawLand = landVisible;
 
@@ -1554,20 +2229,21 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            private void ConfigureLookoutStation(LookoutStationSaveData station)
+            private void ConfigureLookoutStation(LookoutStationSaveData station, CrowsNestRoute crowsNestRoute)
             {
                 ResetLookoutStationState();
                 if (station == null)
                     return;
 
                 _lookoutHasStation = true;
-                _lookoutStationIsCrowsNest = station.isCrowsNest;
+                _lookoutStationIsCrowsNest = crowsNestRoute != null;
+                _crowsNestRoute = crowsNestRoute;
                 _lookoutStationLocal = ToVector3(station.localPosition);
-                _lookoutStationApproachLocal = station.isCrowsNest
-                    ? ToVector3(station.approachLocalPosition)
+                _lookoutStationApproachLocal = crowsNestRoute != null
+                    ? crowsNestRoute.ApproachLocal
                     : _lookoutStationLocal;
                 _lookoutStationRotation = ToQuaternion(station.localEulerAngles);
-                _lookoutStartLocal = station.isCrowsNest ? _lookoutStationApproachLocal : _lookoutStationLocal;
+                _lookoutStartLocal = _lookoutStationApproachLocal;
                 _lookoutStartRotation = _lookoutStationRotation;
                 _activeArrivalRotation = _lookoutStationRotation;
                 _hasActiveArrivalRotation = true;
@@ -1580,6 +2256,9 @@ namespace SailwindVirtualCrew
                 _lookoutAtCrowsNest = false;
                 _crowsNestAscentActive = false;
                 _crowsNestDescentActive = false;
+                _crowsNestRoute = null;
+                _crowsNestAscentWaypoints.Clear();
+                _crowsNestPath.Clear();
                 _hasLookoutScanRotation = false;
                 _nextLookoutStationScanTurnTime = 0f;
             }
@@ -1607,50 +2286,184 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
+            // How a crewman gets to a waypoint from the one before: onto or off the rigging, up or down it, or
+            // jumping between the top of the rigging and the nest.
+            private enum ClimbMove { Step, Climb, Jump }
+
+            private struct ClimbWaypoint
+            {
+                internal Vector3 Local;
+                internal Quaternion Rotation;
+                internal ClimbMove MoveIn;
+            }
+
+            private const float ClimbStepUpHeight = 0.5f;
+            private const float ClimbStepSeconds = 0.6f;
+            private const float ClimbJumpSeconds = 0.8f;
+            // How high the jump rises above the higher of its two ends.
+            private const float ClimbJumpClearance = 0.9f;
+            // Where the climb stops, below the nest floor, for the jump up and in.
+            private const float ClimbStopBelowStation = 1.0f;
+            // The hands reach for the rigging this far above the feet.
+            private const float ClimbGripHeight = 1.7f;
+
+            private void BuildCrowsNestAscentWaypoints()
+            {
+                _crowsNestAscentWaypoints.Clear();
+                var route = _crowsNestRoute;
+                if (route != null && route.HasRigging)
+                {
+                    var climb = route.Climb;
+                    Quaternion facing = climb.FacingLocal;
+                    float mount = climb.AlongAtHeight(_lookoutStationApproachLocal.y + ClimbStepUpHeight);
+                    float stop = Mathf.Max(mount, climb.AlongAtHeight(_lookoutStationLocal.y - ClimbStopBelowStation));
+                    AddAscentWaypoint(_lookoutStationApproachLocal, facing, ClimbMove.Step);
+                    AddAscentWaypoint(climb.FeetAt(mount), facing, ClimbMove.Step);
+                    AddAscentWaypoint(climb.FeetAt(stop), facing, ClimbMove.Climb);
+                    AddAscentWaypoint(_lookoutStationLocal, _lookoutStationRotation, ClimbMove.Jump);
+                    return;
+                }
+
+                // No rigging found: rise straight up from the approach spot.
+                AddAscentWaypoint(_lookoutStationApproachLocal, _lookoutStationRotation, ClimbMove.Step);
+                AddAscentWaypoint(_lookoutStationLocal, _lookoutStationRotation, ClimbMove.Climb);
+            }
+
+            private void AddAscentWaypoint(Vector3 local, Quaternion rotation, ClimbMove moveIn)
+            {
+                _crowsNestAscentWaypoints.Add(new ClimbWaypoint { Local = local, Rotation = rotation, MoveIn = moveIn });
+            }
+
             private void BeginCrowsNestAscent()
             {
-                BeginCrowsNestLerp(
-                    GetVisualLocalPosition(),
-                    _lookoutStationLocal,
-                    _lookoutStationRotation,
-                    _lookoutStationRotation,
-                    ascending: true);
+                BuildCrowsNestAscentWaypoints();
+                _crowsNestPath.Clear();
+                _crowsNestPath.AddRange(_crowsNestAscentWaypoints);
+                // Set off from where the body is drawn, not where it was meant to stop.
+                var start = _crowsNestPath[0];
+                start.Local = GetVisualLocalPosition();
+                start.Rotation = GetVisualLocalRotation();
+                _crowsNestPath[0] = start;
+                BeginCrowsNestPath(ascending: true);
+                CrewDebugLog.Debug(Phase, "Crew='" + Crew.Name + "' climbing to the crow's nest"
+                    + (_crowsNestRoute != null && _crowsNestRoute.HasRigging ? " by '" + _crowsNestRoute.Climb.Name + "'" : ""));
             }
 
+            // Back the way up: from wherever the climber is, through the waypoints already passed.
             private void BeginCrowsNestDescent()
             {
-                BeginCrowsNestLerp(
-                    GetVisualLocalPosition(),
-                    _lookoutStationApproachLocal,
-                    GetVisualLocalRotation(),
-                    _lookoutStationRotation,
-                    ascending: false);
+                if (_crowsNestAscentWaypoints.Count < 2)
+                    BuildCrowsNestAscentWaypoints();
+
+                int last = _crowsNestAscentWaypoints.Count - 1;
+                int from = _crowsNestAscentActive ? Mathf.Clamp(_crowsNestSegment, 0, last - 1) : last - 1;
+                _crowsNestPath.Clear();
+                _crowsNestPath.Add(new ClimbWaypoint { Local = GetVisualLocalPosition(), Rotation = GetVisualLocalRotation() });
+                for (int i = from; i >= 0; i--)
+                {
+                    var waypoint = _crowsNestAscentWaypoints[i];
+                    // Going down a stretch is the same kind of move as coming up it.
+                    waypoint.MoveIn = _crowsNestAscentWaypoints[i + 1].MoveIn;
+                    _crowsNestPath.Add(waypoint);
+                }
+                BeginCrowsNestPath(ascending: false);
             }
 
-            private void BeginCrowsNestLerp(Vector3 fromLocal, Vector3 toLocal, Quaternion fromRotation, Quaternion toRotation, bool ascending)
+            private void BeginCrowsNestPath(bool ascending)
             {
                 _logicAgent.Stop();
-                _crowsNestLerpFromLocal = fromLocal;
-                _crowsNestLerpToLocal = toLocal;
-                _crowsNestLerpFromRotation = fromRotation;
-                _crowsNestLerpToRotation = toRotation;
-                _crowsNestLerpStartTime = Time.time;
-                _crowsNestLerpDuration = Mathf.Max(0.1f, Vector3.Distance(fromLocal, toLocal) / GetCrowsNestClimbSpeed());
                 _crowsNestAscentActive = ascending;
                 _crowsNestDescentActive = !ascending;
+                StartCrowsNestSegment(0);
+            }
+
+            private void StartCrowsNestSegment(int segment)
+            {
+                _crowsNestSegment = segment;
+                _crowsNestSegmentStartTime = Time.time;
+                var from = _crowsNestPath[segment];
+                var to = _crowsNestPath[segment + 1];
+                switch (to.MoveIn)
+                {
+                    case ClimbMove.Jump:
+                        _crowsNestSegmentDuration = ClimbJumpSeconds;
+                        break;
+                    case ClimbMove.Climb:
+                        _crowsNestSegmentDuration = Mathf.Max(0.1f, Vector3.Distance(from.Local, to.Local) / GetCrowsNestClimbSpeed());
+                        break;
+                    default:
+                        _crowsNestSegmentDuration = Mathf.Max(0.1f, Mathf.Min(ClimbStepSeconds, Vector3.Distance(from.Local, to.Local) / 0.5f));
+                        break;
+                }
             }
 
             private void UpdateCrowsNestLerp()
             {
-                float t = Mathf.Clamp01((Time.time - _crowsNestLerpStartTime) / _crowsNestLerpDuration);
-                t = t * t * (3f - 2f * t);
-                Vector3 localPosition = Vector3.Lerp(_crowsNestLerpFromLocal, _crowsNestLerpToLocal, t);
-                Quaternion localRotation = Quaternion.Slerp(_crowsNestLerpFromRotation, _crowsNestLerpToRotation, t);
+                if (_crowsNestPath.Count < 2)
+                {
+                    FinishCrowsNestPath();
+                    return;
+                }
+
+                float t = Mathf.Clamp01((Time.time - _crowsNestSegmentStartTime) / _crowsNestSegmentDuration);
+                var from = _crowsNestPath[_crowsNestSegment];
+                var to = _crowsNestPath[_crowsNestSegment + 1];
+                Vector3 localPosition;
+                if (to.MoveIn == ClimbMove.Jump)
+                {
+                    // Steady across, up and over in an arc.
+                    float peak = Mathf.Max(from.Local.y, to.Local.y) + ClimbJumpClearance - (from.Local.y + to.Local.y) * 0.5f;
+                    localPosition = Vector3.Lerp(from.Local, to.Local, t) + Vector3.up * (4f * peak * t * (1f - t));
+                }
+                else
+                {
+                    float eased = to.MoveIn == ClimbMove.Step ? t * t * (3f - 2f * t) : t;
+                    localPosition = Vector3.Lerp(from.Local, to.Local, eased);
+                }
+                Quaternion localRotation = Quaternion.Slerp(from.Rotation, to.Rotation, t);
                 _poseSync.SetPoseOverride(localPosition, localRotation);
 
                 if (t < 1f)
                     return;
 
+                if (_crowsNestSegment + 2 < _crowsNestPath.Count)
+                {
+                    StartCrowsNestSegment(_crowsNestSegment + 1);
+                    return;
+                }
+
+                FinishCrowsNestPath();
+            }
+
+            // Hands on the rigging while stepping onto it or climbing it.
+            private bool TryGetClimbGripWorld(out Vector3 gripWorld)
+            {
+                gripWorld = Vector3.zero;
+                if (!(_crowsNestAscentActive || _crowsNestDescentActive) || _crowsNestRoute == null || !_crowsNestRoute.HasRigging
+                    || _crowsNestSegment + 1 >= _crowsNestPath.Count || _crowsNestPath[_crowsNestSegment + 1].MoveIn == ClimbMove.Jump)
+                    return false;
+
+                var climb = _crowsNestRoute.Climb;
+                Vector3 feet = GetVisualLocalPosition();
+                // Only once the feet are up off the deck.
+                if (feet.y < climb.BottomLocal.y - 0.2f)
+                    return false;
+
+                float along = climb.AlongAtHeight(feet.y + ClimbGripHeight);
+                gripWorld = _context.WorldBoat.TransformPoint(Vector3.Lerp(climb.BottomLocal, climb.TopLocal, along));
+                return true;
+            }
+
+            private Transform GetClimbGrip(Vector3 world)
+            {
+                if (!_climbGrip)
+                    _climbGrip = new GameObject("VC_ClimbGrip_" + SafeName(Crew.Name));
+                _climbGrip.transform.SetPositionAndRotation(world, _context.WorldBoat.rotation);
+                return _climbGrip.transform;
+            }
+
+            private void FinishCrowsNestPath()
+            {
                 if (_crowsNestAscentActive)
                 {
                     _lookoutAtCrowsNest = true;
@@ -1717,9 +2530,10 @@ namespace SailwindVirtualCrew
                 return Mathf.Max(0.8f, DexterityToSpeed(Crew.Dexterity) * 0.65f);
             }
 
-            private bool TryGetVisibleLand(out Vector3 islandPosition)
+            private bool TryGetVisibleLand(out Vector3 islandPosition, out IslandHorizon sightedIsland)
             {
                 islandPosition = Vector3.zero;
+                sightedIsland = null;
                 var tracker = IslandDistanceTracker.instance;
                 if (tracker == null || tracker.islands == null || tracker.islands.Count == 0)
                     return false;
@@ -1737,15 +2551,19 @@ namespace SailwindVirtualCrew
 
                 foreach (var item in nearby)
                 {
-                    bool clearView = IsLandVisible(item.Island, item.Distance, from, zoom);
-                    UpdateLookoutCertainty(item.Island, clearView, deltaGameHours);
+                    bool clearView = TryGetClearView(item.Island, item.Distance, from, zoom, out var visibility);
+                    UpdateLookoutCertainty(item.Island, clearView, visibility, deltaGameHours);
                 }
+                FadeIslandsOutOfScan(nearby.Select(x => x.Island), deltaGameHours);
 
+                // Face (and ring for) the same land the report calls: ignored islands are skipped there too.
+                var manager = VirtualCrewManager.Instance;
                 foreach (var item in nearby)
                 {
-                    if (GetLookoutCertainty(item.Island) >= 1f)
+                    if (GetLookoutCertainty(item.Island) >= 1f && !manager.IsLookoutIgnored(item.Island))
                     {
                         islandPosition = item.Island.GetPosition();
+                        sightedIsland = item.Island;
                         return true;
                     }
                 }
@@ -1763,12 +2581,14 @@ namespace SailwindVirtualCrew
                     && result.IsVisible;
             }
 
-            private bool IsLandVisible(IslandHorizon island, float distance, Vector3 observerWorld, float zoom)
+            private bool TryGetClearView(IslandHorizon island, float distance, Vector3 observerWorld, float zoom,
+                out LookoutVisibilityResult result)
             {
+                result = default;
                 if (island == null || distance <= 0f)
                     return false;
 
-                return LookoutVisibility.TryEvaluate(island, observerWorld, Crew, zoom, out var result)
+                return LookoutVisibility.TryEvaluate(island, observerWorld, Crew, zoom, out result)
                     && result.IsVisible;
             }
 
@@ -1777,17 +2597,36 @@ namespace SailwindVirtualCrew
                 return VirtualCrewManager.Instance.GetLookoutCertainty(island);
             }
 
-            private void UpdateLookoutCertainty(IslandHorizon island, bool clearView, float deltaGameHours)
+            // A clear view gains at Dexterity / 3 per game hour, sped up (up to 200x) the more the island's apparent
+            // height exceeds the smallest angle the lookout can see: land right beside the boat is named in seconds.
+            private void UpdateLookoutCertainty(IslandHorizon island, bool clearView, LookoutVisibilityResult visibility,
+                float deltaGameHours)
             {
                 if (island == null || deltaGameHours <= 0f)
                     return;
 
                 float certainty = VirtualCrewManager.Instance.GetLookoutCertainty(island);
                 float delta = clearView
-                    ? deltaGameHours * (Crew.Dexterity / 3f)
+                    ? deltaGameHours * Core.LookoutMemory.CertaintyGainPerHour(
+                        Crew.Dexterity, visibility.AngleDeg, visibility.ThresholdDeg)
                     : -deltaGameHours;
 
                 VirtualCrewManager.Instance.SetLookoutCertainty(island, certainty + delta);
+            }
+
+            // Remembered land outside the scanned (nearest) islands fades as if looked for and not seen. Without this,
+            // land that drops out of the nearest few (a long passage, a crowded archipelago, a teleport) kept its
+            // certainty for as long as the watch was kept, and the lookout went on reporting it from 100 km away:
+            // LookoutMemory.Fade only runs with nobody on watch.
+            private static void FadeIslandsOutOfScan(IEnumerable<IslandHorizon> scanned, float deltaGameHours)
+            {
+                if (deltaGameHours <= 0f)
+                    return;
+                var memory = VirtualCrewManager.Instance.LookoutMemory;
+                var scannedKeys = new HashSet<string>(scanned.Where(i => i != null).Select(LookoutVisibility.GetIslandKey));
+                foreach (var kv in memory.CertaintySnapshot())
+                    if (!scannedKeys.Contains(kv.Key))
+                        memory.SetCertainty(kv.Key, kv.Value - deltaGameHours);
             }
 
             private float GetLookoutDeltaGameHours()
@@ -1877,6 +2716,58 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
+            private const int LowestDeckProbes = 24;
+            /// <summary>Floors within this height of the lowest one found count as the lowest deck (a sloping hold).</summary>
+            private const float LowestDeckBand = 0.6f;
+            /// <summary>
+            /// Chance that a crewman already on the lowest deck, with no spot there they can walk to, is moved to
+            /// another part of it (a bulkhead the NavMesh doesn't cross) rather than staying put.
+            /// </summary>
+            private const double LowestDeckHopChance = 0.25;
+
+            /// <summary>
+            /// A random spot 2 m or more away on the boat's lowest floor: probes are dropped from the bottom of the
+            /// boat, so each finds the lowest floor under it, and only those near the lowest of all are kept (a raised
+            /// stern deck has no floor under it, but isn't the lowest deck). Spots the crewman can walk to win. With
+            /// none, a crewman on another deck is moved down; one already on the lowest deck (in a compartment the
+            /// NavMesh doesn't leave) usually stays put (false), now and then moving to another part of it.
+            /// </summary>
+            private bool TryGetRandomLowestDeckLocal(System.Random random, out Vector3 localPosition)
+            {
+                localPosition = _logicAgent.CurrentLocalPosition;
+                if (random == null)
+                    return false;
+
+                Bounds bounds = _navMeshProvider.Proxy.Bounds;
+                Transform proxyRoot = _navMeshProvider.Proxy.Root.transform;
+                var candidates = new List<KeyValuePair<Vector3, Vector3>>(); // local, world
+                for (int i = 0; i < LowestDeckProbes; i++)
+                {
+                    float x = Mathf.Lerp(bounds.min.x, bounds.max.x, (float)random.NextDouble());
+                    float z = Mathf.Lerp(bounds.min.z, bounds.max.z, (float)random.NextDouble());
+                    Vector3 candidateLocal = proxyRoot.InverseTransformPoint(new Vector3(x, bounds.min.y, z));
+                    if (_navMeshProvider.TryGetWorldOnNavMeshQuiet(candidateLocal, 20f, out var hitWorld))
+                        candidates.Add(new KeyValuePair<Vector3, Vector3>(_navMeshProvider.WorldToProxyLocal(hitWorld), hitWorld));
+                }
+                if (candidates.Count == 0)
+                    return false;
+
+                float lowest = candidates.Min(c => c.Key.y);
+                Vector3 here = _logicAgent.CurrentLocalPosition;
+                var low = candidates
+                    .Where(c => c.Key.y <= lowest + LowestDeckBand && LocalHorizontalDistance(c.Key, here) > 2f)
+                    .ToList();
+                if (low.Count == 0)
+                    return false;
+
+                var walkable = low.Where(c => _navMeshProvider.HasCompletePathQuiet(here, c.Value, 1f)).ToList();
+                if (walkable.Count == 0 && here.y <= lowest + LowestDeckBand && random.NextDouble() >= LowestDeckHopChance)
+                    return false;
+                var pool = walkable.Count > 0 ? walkable : low;
+                localPosition = pool[random.Next(pool.Count)].Key;
+                return true;
+            }
+
             internal void RefreshRestLocation()
             {
                 // A new rest location is an order: back to it, and the idle clock starts again.
@@ -1897,6 +2788,14 @@ namespace SailwindVirtualCrew
                     else
                         MoveToRest();
                 }
+            }
+
+            /// <summary>Walk to the rest spot under <paramref name="owner"/>, staying on that post (the pilot standing aside).</summary>
+            internal bool BeginStandAside(object owner)
+            {
+                RefreshRestLocation();
+                return _hasRestLocation
+                    && BeginRole(owner, _restStandLocalPosition, _restLocalRotation, "stand aside from the helm");
             }
 
             internal void StartReturnToRest()
@@ -1920,6 +2819,8 @@ namespace SailwindVirtualCrew
             internal void Destroy()
             {
                 ReleaseTemporaryItem(null);
+                if (_climbGrip)
+                    Object.Destroy(_climbGrip);
                 _logicAgent.Destroy();
                 _visualAgent.Destroy();
             }
@@ -1934,7 +2835,7 @@ namespace SailwindVirtualCrew
                 _poseSync.ClearPoseOverride();
                 _poseSync.ClearRotationOverride();
                 _logicAgent.SetDestination(restWorld, _restStandLocalPosition, teleportIfUnreachable: true, unreachableTeleportDelay: GetPositioningDelay());
-                CrewDebugLog.Ok(Phase, "Returning crew='" + Crew.Name + "' to rest location.");
+                CrewDebugLog.Debug(Phase, "Returning crew='" + Crew.Name + "' to rest location.");
             }
 
             private Vector3 GetRestStandLocalPosition()

@@ -34,3 +34,18 @@ using System.Runtime.InteropServices;
 // [assembly: AssemblyVersion("1.0.*")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+
+// The crew model moved to SailwindVirtualCrew.Core (architecture step 6); saves written before step 8 name these
+// types in this assembly, so their names resolve through these forwarders.
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.ShipRole))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.CrewShift))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.StandingOrderWindState))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.StandingOrderSailSaveData))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.StandingOrderConditionSaveData))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.NavigatorMapCoordinateAverageSaveData))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.NavigatorShipLogEntrySaveData))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.NavigatorIslandMapEntrySaveData))]
+[assembly: TypeForwardedTo(typeof(SailwindVirtualCrew.NavigatorFixSaveData))]
+
+// Lets the no-game unit tests (Tests/) reach internal logic. No effect on players.
+[assembly: InternalsVisibleTo("SailwindVirtualCrew.Tests")]

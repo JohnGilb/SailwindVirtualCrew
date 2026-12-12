@@ -78,7 +78,8 @@ namespace SailwindVirtualCrew
 
             SetKeepState(item, false);
             AttachSellStamp(item);
-            manager.AddHaulSellRequest(new HaulSellRequest(item, portDude, goodIndex));
+            manager.AddHaulSellTask(new HaulSellTask(item, portDude, goodIndex));
+            RoleWatch.OnSellOrder(item);
             return true;
         }
 
@@ -89,6 +90,20 @@ namespace SailwindVirtualCrew
 
             return FindCurrentVesselCargo()
                 .Any(item => !IsMarkedKeep(item) && !IsMarkedForHaulSell(item) && TryGetSellContext(item, out _, out _));
+        }
+
+        /// <summary>
+        /// The player's "sell everything not kept" order (the Supercargo window's button, the command wheel): marks the
+        /// cargo for sale and has the supercargo acknowledge it, or say there is nothing to sell.
+        /// </summary>
+        internal static int OrderSellAllUnmarked()
+        {
+            int queued = MarkAllUnkeptCargoForSale();
+            if (queued > 0)
+                CrewAnnounce.UnlessSpoken("bark.cargo.sell_order", "Queued " + queued + " cargo for port sale");
+            else
+                CargoLoadService.Announce("bark.cargo.nothing_to_sell", null, "No unmarked cargo available to sell");
+            return queued;
         }
 
         internal static int MarkAllUnkeptCargoForSale()
@@ -156,6 +171,15 @@ namespace SailwindVirtualCrew
                 RemoveKeepStamp(item);
         }
 
+        internal static bool ShowKeepStamps => Plugin.ShowKeepStamps != null && Plugin.ShowKeepStamps.Value;
+
+        // The Supercargo window's "Show KEEP marks" toggle: re-stamp (or unstamp) every kept item in the scene.
+        internal static void RefreshAllKeepMarkers()
+        {
+            foreach (var item in Object.FindObjectsOfType<ShipItem>())
+                RefreshPersistentKeepMarker(item);
+        }
+
         internal static bool TryGetSellContext(ShipItem item, out PortDude portDude, out int goodIndex)
         {
             portDude = null;
@@ -192,7 +216,7 @@ namespace SailwindVirtualCrew
             float bestDistance = float.MaxValue;
             foreach (var port in Port.ports)
             {
-                if (port == null)
+                if (!GamePorts.IsReal(port))
                     continue;
 
                 var dude = port.GetDude();
@@ -220,11 +244,13 @@ namespace SailwindVirtualCrew
             return TryFindNearestPortDude(out portDude);
         }
 
-        internal static bool TrySellCargoAtPort(ShipItem item, IslandMarket market, int goodIndex)
+        internal static bool TrySellCargoAtPort(ShipItem item, IslandMarket market, int goodIndex, Crewman seller = null)
         {
             if (!item || goodIndex <= 0 || !CanSellCargoAtMarket(item, market))
             {
-                NotificationUi.instance?.ShowNotification("Failed to sell - crate/barrel not full");
+                // Whoever carried it to the trader says why; else the banner.
+                CrewAnnounce.Say(seller, "bark.cargo.not_full", new Core.LineContext().Set("cargo", item ? Core.BarkKeys.SpokenName(item.name) ?? "it" : "it"),
+                    "Failed to sell - crate/barrel not full");
                 return false;
             }
 
@@ -239,10 +265,8 @@ namespace SailwindVirtualCrew
             market.UpdateSelfPriceReportForPlayer();
             int sellPrice = GetSellPrice(market, goodIndex, currency);
             market.SellGood(goodIndex);
-            if (market.currentPlayerGoods != null
-                && goodIndex < market.currentPlayerGoods.Length
-                && market.currentPlayerGoods[goodIndex] > 0)
-                market.currentPlayerGoods[goodIndex]--;
+            // Only this crate leaves the warehouse's count; Unity sends no trigger exit when it is destroyed.
+            WarehouseLedger.ForgetSold(market, item);
 
             PlayerGold.currency[currency] += sellPrice;
             LogTransaction(item, goodIndex, sellPrice, currency, market.GetPortName());
@@ -272,6 +296,11 @@ namespace SailwindVirtualCrew
         private static void AttachKeepStamp(ShipItem item)
         {
             RemoveSellStamp(item);
+            if (!ShowKeepStamps)
+            {
+                RemoveKeepStamp(item);
+                return;
+            }
             AttachMarker(item, KeepStampName, "KEEP", new Color(0.1f, 0.45f, 0.9f, 1f));
         }
 

@@ -1,0 +1,26 @@
+{
+  "description": "Docked at Gold Rock, player aboard the large dhow, no hired crew. 10:00 frozen, clear. The crew are fired with the dhow moored within reach of the Gold Rock trader, so they join the Gold Rock pool and walk to the trader.",
+  "base": "goldrock_dhow_crewed",
+  "setup": [
+    {
+      "cmd": "crew",
+      "args": {
+        "action": "clear"
+      },
+      "quiet": true
+    },
+    {
+      "cmd": "time",
+      "args": {
+        "hour": 10,
+        "freeze": true
+      }
+    },
+    {
+      "cmd": "weather",
+      "args": {
+        "preset": "clear"
+      }
+    }
+  ]
+}

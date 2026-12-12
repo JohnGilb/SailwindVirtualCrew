@@ -22,6 +22,13 @@ namespace SailwindVirtualCrew.Patches
                 InvokeMethod(instance, "UpdateMaterial");
         }
 
+        // The VR grab handle; IsGrabbed throws while its grabbable isn't set up yet.
+        private static bool RotHandleGrabbed(GPButtonRopeWinch winch)
+        {
+            try { return winch.rotHandle && winch.rotHandle.IsGrabbed(); }
+            catch (System.NullReferenceException) { return false; }
+        }
+
         [HarmonyPatch(typeof(GPButtonRopeWinch), "Update")]
         public static class GPButtonRopeWinchUpdatePatch
         {
@@ -30,18 +37,7 @@ namespace SailwindVirtualCrew.Patches
             {
                 var manager = VirtualCrewManager.Instance;
 
-                if (manager.isCrewActive)
-                {
-                    if (manager.winchInstructions.ContainsKey(__instance))
-                    {
-                        ___currentInput = manager.winchInstructions[__instance];
-                        ApplyWinchMotion(__instance, ___ropeEffect);
-                    }
-                    return false;
-                }
-
-                // Individual crew work requests drive specific winches even when
-                // global crew mode is off, letting the player control all other winches.
+                // Crew work requests drive specific winches, leaving every other winch to the player.
                 // GetPower() is called every frame so the P controller output updates
                 // continuously rather than being held fixed between ticks.
                 if (manager.crewWinchInstructions.TryGetValue(__instance, out WinchTarget target))
@@ -50,6 +46,10 @@ namespace SailwindVirtualCrew.Patches
                     ApplyWinchMotion(__instance, ___ropeEffect);
                     return false;
                 }
+
+                // The Captain working it by hand: the heel limit's plan leaves this sail alone for a while.
+                if (__instance.IsCliked() || __instance.IsStickyClicked() || RotHandleGrabbed(__instance))
+                    HeelTrimDirector.NoteCaptainHands(__instance);
 
                 return true;
             }

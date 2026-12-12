@@ -27,8 +27,7 @@ namespace SailwindVirtualCrew
 
         internal static void TraceRefill(string message)
         {
-            if (DeveloperMode.IsEnabled)
-                Debug.Log("[VirtualCrew][LanternRefill] " + message);
+            CrewDebugLog.Debug("LanternRefill", message);
         }
 
         internal static bool IsLanternLit(ShipItemLight light)
@@ -52,6 +51,22 @@ namespace SailwindVirtualCrew
         {
             return light && fuel && fuel.sold && fuel.oilBottle == light.usesOil
                 && (!fuel.oilBottle || fuel.health > 0f);
+        }
+
+        /// <summary>
+        /// The ship's lanterns and the refills aboard that fit any of them (candles, or oil bottles with oil left), for
+        /// the quartermaster's "fuel's running low".
+        /// </summary>
+        internal static void CountFuel(out int lanterns, out int refills)
+        {
+            var lights = FindCurrentVesselLanterns().ToList();
+            lanterns = lights.Count;
+            refills = 0;
+            if (lanterns == 0)
+                return;
+            foreach (var fuel in UnityEngine.Object.FindObjectsOfType<ShipItemLanternFuel>())
+                if (lights.Any(l => CanAcceptFuel(l, fuel)))
+                    refills++;
         }
 
         internal static ShipItemLanternFuel FindFuelFor(ShipItemLight light, IEnumerable<ShipItemLanternFuel> excluded = null)
@@ -139,7 +154,7 @@ namespace SailwindVirtualCrew
             }
             catch (Exception ex)
             {
-                Debug.LogWarning("[VirtualCrew] Failed to set lantern state: " + ex.Message);
+                CrewDebugLog.Warn("Lanterns", "Failed to set lantern state: " + ex.Message);
             }
         }
 
@@ -166,27 +181,29 @@ namespace SailwindVirtualCrew
             }
             catch (Exception ex)
             {
-                Debug.LogWarning("[VirtualCrew] Failed to load lantern fuel: " + ex.Message);
+                CrewDebugLog.Warn("Lanterns", "Failed to load lantern fuel: " + ex.Message);
                 return false;
             }
         }
 
+        /// <summary>
+        /// Aboard the crew's vessel (the active one, whether or not the player is aboard), in a crate or cargo carrier
+        /// there, or in the player's inventory while they are aboard it.
+        /// </summary>
         internal static bool IsOnCurrentBoat(ShipItem item)
         {
-            Transform boat = GameState.currentBoat;
-            if (!boat || !item)
+            if (!item || !TryGetVesselTransforms(out var boat, out var root, out bool playerEmbarked))
                 return false;
 
             if (item.currentActualBoat == boat || item.transform.IsChildOf(boat))
                 return true;
 
-            Transform root = GetCurrentBoatRoot();
             if (root && item.transform.IsChildOf(root))
                 return true;
 
             return IsInCrateOnCurrentBoat(item)
                 || IsInCargoCarrierOnCurrentBoat(item)
-                || item.GetCurrentInventorySlot() >= 0;
+                || (playerEmbarked && item.GetCurrentInventorySlot() >= 0);
         }
 
         internal static bool IsServiceableLanternTarget(ShipItemLight light)
@@ -198,6 +215,63 @@ namespace SailwindVirtualCrew
                 && !IsInCargoCarrier(light)
                 && light.GetCurrentInventorySlot() < 0
                 && light.held == null;
+        }
+
+        /// <summary>Set out aboard the current vessel (not in a crate or a cargo carrier); for navigator maps.</summary>
+        internal static bool IsDisplayedOnCurrentBoat(ShipItem item) =>
+            item && IsDirectlyOnCurrentBoat(item) && !FindContainingCrate(item) && !IsInCargoCarrier(item);
+
+        /// <summary>
+        /// A spot on the current boat's NavMesh beside an item (a lantern, a map) facing it, boat-local; false (with
+        /// the item's own spot) when none is near.
+        /// </summary>
+        internal static bool TryGetItemServicePose(Component target, out Vector3 localPosition, out Quaternion localRotation)
+        {
+            localPosition = Vector3.zero;
+            localRotation = Quaternion.identity;
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (!target || !boat)
+                return false;
+
+            Vector3 targetLocal = boat.InverseTransformPoint(target.transform.position);
+            Vector3 outward = targetLocal;
+            outward.y = 0f;
+            if (outward.sqrMagnitude < 0.001f)
+                outward = Vector3.back;
+            outward.Normalize();
+            // In front of a map's face first (its normal is -forward), then around it.
+            Vector3 face = boat.InverseTransformDirection(-target.transform.forward);
+            face.y = 0f;
+            Vector3[] candidates =
+            {
+                face.sqrMagnitude > 0.01f ? targetLocal + face.normalized * PreferredStandDistance : targetLocal - outward * PreferredStandDistance,
+                targetLocal - outward * PreferredStandDistance,
+                targetLocal + outward * PreferredStandDistance,
+                targetLocal + Vector3.right * PreferredStandDistance,
+                targetLocal - Vector3.right * PreferredStandDistance,
+                targetLocal + Vector3.forward * PreferredStandDistance,
+                targetLocal - Vector3.forward * PreferredStandDistance,
+                targetLocal
+            };
+            foreach (var candidate in candidates)
+            {
+                if (!CrewNavigationCoordinator.Instance.TryProjectLocalToNavMeshQuiet(candidate, ServiceSearchRadius, out localPosition))
+                    continue;
+                Vector3 look = targetLocal - localPosition;
+                look.y = 0f;
+                localRotation = look.sqrMagnitude >= 0.001f ? Quaternion.LookRotation(look.normalized, Vector3.up) : Quaternion.identity;
+                return true;
+            }
+            localPosition = targetLocal;
+            localRotation = Quaternion.identity;
+            return false;
+        }
+
+        internal static float EstimateDistanceToItem(Crewman crewman, Component target)
+        {
+            if (!TryGetItemServicePose(target, out var localPosition, out _))
+                return float.MaxValue;
+            return CrewNavigationCoordinator.Instance.EstimateDistanceToLocalPosition(crewman, localPosition, ServiceSearchRadius);
         }
 
         internal static FuelBoxRepairResult RefillLanternFuelBoxesOnCurrentVessel()
@@ -351,14 +425,19 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        private static Transform GetCurrentBoatRoot()
+        /// <summary>
+        /// The crew's vessel: its world boat (what items' <c>currentActualBoat</c> points at) and its root. The active
+        /// vessel stays the player's boat while they are ashore, so the crew aboard keep tending it.
+        /// </summary>
+        private static bool TryGetVesselTransforms(out Transform boat, out Transform root, out bool playerEmbarked)
         {
-            Transform boat = GameState.currentBoat;
-            if (!boat)
-                return null;
-
+            boat = null;
+            root = null;
+            if (!CrewBoatContextResolver.TryGetActiveVessel(out var topBoat, out boat, out playerEmbarked))
+                return false;
             var purchasableBoat = boat.GetComponentInParent<PurchasableBoat>();
-            return purchasableBoat ? purchasableBoat.transform : boat;
+            root = purchasableBoat ? purchasableBoat.transform : (topBoat ? topBoat : boat);
+            return true;
         }
 
         private static bool IsInCrateOnCurrentBoat(ShipItem item)
@@ -397,11 +476,10 @@ namespace SailwindVirtualCrew
 
         private static bool IsDirectlyOnCurrentBoat(ShipItem item)
         {
-            Transform boat = GameState.currentBoat;
-            Transform root = GetCurrentBoatRoot();
-            return item
-                && ((boat && (item.currentActualBoat == boat || item.transform.IsChildOf(boat)))
-                    || (root && item.transform.IsChildOf(root)));
+            if (!item || !TryGetVesselTransforms(out var boat, out var root, out _))
+                return false;
+            return item.currentActualBoat == boat || item.transform.IsChildOf(boat)
+                || (root && item.transform.IsChildOf(root));
         }
 
         private static float GetInitialHealth(ShipItemLight light)

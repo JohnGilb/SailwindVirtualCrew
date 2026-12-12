@@ -59,6 +59,78 @@ namespace SailwindVirtualCrew
             Plugin.Instance.StartCoroutine(ThrowBackRoutine(rope, isCancelled, onComplete));
         }
 
+        /// <summary>
+        /// Throws the rope's loop out to a point on the water (a man-overboard line): no mooring at the end, the
+        /// rope stays where it lands. <paramref name="target"/> is read every frame so it can follow the waves and
+        /// the floating origin. onComplete(true) when it landed.
+        /// </summary>
+        internal static void ThrowToWater(
+            PickupableBoatMooringRope rope,
+            Func<Vector3> target,
+            Func<bool> isCancelled,
+            Action<bool> onComplete)
+        {
+            if (!rope || target == null)
+            {
+                onComplete?.Invoke(false);
+                return;
+            }
+
+            if (Plugin.Instance == null)
+            {
+                rope.transform.position = target();
+                onComplete?.Invoke(true);
+                return;
+            }
+
+            Plugin.Instance.StartCoroutine(ThrowToWaterRoutine(rope, target, isCancelled, onComplete));
+        }
+
+        private static IEnumerator ThrowToWaterRoutine(
+            PickupableBoatMooringRope rope,
+            Func<Vector3> target,
+            Func<bool> isCancelled,
+            Action<bool> onComplete)
+        {
+            Vector3 startLocal = rope.transform.parent
+                ? rope.transform.parent.InverseTransformPoint(rope.transform.position)
+                : rope.transform.position;
+            Transform startParent = rope.transform.parent;
+            Vector3 startWorld = rope.transform.position;
+            Vector3 endWorld = target();
+            float distance = Vector3.Distance(startWorld, endWorld);
+            // A long cast: a little slower than a throw to a dock, and higher.
+            float duration = Mathf.Clamp(distance * 0.045f, MinThrowDuration, 2.2f);
+            float arcHeight = Mathf.Max(MinArcHeight, distance * 0.25f);
+
+            var colliderStates = DisableColliders(rope);
+            float startTime = Time.time;
+            bool landed = false;
+
+            while (rope)
+            {
+                if (isCancelled != null && isCancelled())
+                    break;
+
+                float normalized = Mathf.Clamp01((Time.time - startTime) / duration);
+                Vector3 from = startParent ? startParent.TransformPoint(startLocal) : startWorld;
+                Vector3 to = target();
+                rope.transform.position = Vector3.Lerp(from, to, normalized)
+                    + Vector3.up * (Mathf.Sin(normalized * Mathf.PI) * arcHeight);
+
+                if (normalized >= 1f)
+                {
+                    landed = true;
+                    break;
+                }
+
+                yield return new WaitForEndOfFrame();
+            }
+
+            RestoreColliders(colliderStates);
+            onComplete?.Invoke(landed && rope);
+        }
+
         private static IEnumerator ThrowRoutine(
             PickupableBoatMooringRope rope,
             GPButtonDockMooring dock,

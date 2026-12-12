@@ -20,13 +20,15 @@ Strongly inspired by:
 
 ## Current Features
 
-TLDR: Press B and then the CR (Crew Roster) button. Walk very close to a Port Trader (the guy with missions / cargo to buy & sell) and you can see crew for hire. Experiment with other windows & crew types, or read below for more details.
+TLDR: Crew for hire wait around the Port Trader (the guy with missions / cargo to buy & sell). Walk up to one, look at them to hear what they're good at, and press H to hire them. You can also press B and then the CR (Crew Roster) button while standing very close to the trader. Experiment with other windows & crew types, or read below for more details.
 
 ### Crew Management
 
 - Crew can be hired/fired at ports.
   - Small ports have 1 crew.
   - Hub ports have 5 crew.
+  - Crew for hire stand around the Port Trader while you're nearby. Look at one to see their name, role and how good they claim to be, and they'll tell you about themselves; press H (`CrewHotkeys.HireRecruit`) to hire them on the spot.
+  - Crew fired at a port (with you or your boat near its trader) walk off the boat to the trader and wait there to be hired again.
 - Crew have statistics, but they often try to "sell themselves", so their true stats may be a little different than advertised.
   - You'll need to evaluate them yourself to see if they live up to their bluster.
 - Stats range from 1 to 5 and use the classic:
@@ -220,3 +222,14 @@ Press `B` to bring up the windows, and press `Tab` to free the mouse so you can 
   - Press `Access Developer powers`
 - This should have a button to add 3 randomized deckhands, 1 navigator, and 1 pilot to your ship.
 - Also enables various extra information on many panels.
+
+## Credits
+
+- Crew voices use the letter samples from ["Animalese Voices" by Pinguis](https://pinguisxii.itch.io/animalese-voices), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The files ship unchanged (renamed) in `Sounds/Animalese` in the release (`audio/Animalese` in this repo); see `LICENSE.txt` there.
+- The four bells alarm is ["Four Bells,Ship Time.wav" by Benboncan](https://freesound.org/s/77694/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- The lookout's bell is ["Nautical SFX Short with Fade Out" by OctillionVG](https://freesound.org/s/727234/), released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- The crew appearance editor and its preview studio are adapted from [Sailwind Player Model](https://github.com/DiamondMiner99/sailwind-playermodel) (MIT, © 2026 Sailwind Player Model Contributors); its notice is in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## License
+
+SailwindVirtualCrew is released under the [MIT License](LICENSE). Third-party sounds and code keep their own licenses, listed above.

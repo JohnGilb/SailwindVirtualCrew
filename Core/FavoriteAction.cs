@@ -35,6 +35,11 @@ namespace SailwindVirtualCrew
         public bool hasStarboardSheet;
         public float starboardSheet;
         public bool trim;
+        // Breathing Lateens yard pitch (0 horizontal, 1 vertical) and sheet ease (0 flat, 1 scooped).
+        [System.Runtime.Serialization.OptionalField] public bool hasPitch;
+        [System.Runtime.Serialization.OptionalField] public float pitch;
+        [System.Runtime.Serialization.OptionalField] public bool hasEase;
+        [System.Runtime.Serialization.OptionalField] public float ease;
     }
 
     [Serializable]

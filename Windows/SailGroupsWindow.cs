@@ -1,349 +1,394 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class SailGroupsWindow : MonoBehaviour, IWindowPosition
+    /// <summary>
+    /// Sail Groups (architecture step 10: a kit view). The group list, the selected group's rename row, its locker
+    /// actions and its halyard/sheet/trim ladders. The ladders depend on the selected group's common capabilities,
+    /// which <see cref="Refresh"/> samples, rebuilding when they change.
+    /// </summary>
+    public sealed class SailGroupsWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(440, 20, 440, 560);
-        private static readonly int windowId = "VirtualCrewSailGroupsWindow".GetHashCode();
+        public override string WindowKey => "SailGroupsWindow";
+        protected override string Title => "Sail Groups";
+        protected override Rect DefaultRect => new Rect(440, 20, 440, 560);
+        // Wide, the group list and the selected group's orders sit side by side.
+        protected override float[] WidthBreakpoints => WideLayout;
+        private static readonly float[] WideLayout = { 700f };
 
-        private WindowResizer _resizer;
         private SailGroupMembersWindow _membersWindow;
-
-        public string WindowKey => "SailGroupsWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 440f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
 
         private string groupNameBuffer = "";
         private bool   _renamingGroup  = false;
-        private const string RenameHotkeySuppressContext = "SailGroups.RenameGroup";
-        private const string GroupRenameControl = "SailGroups.GroupRename";
 
-        private const float ButtonHeight      = 28f;
-        private const float BaseContentHeight = 300f;
+        // Sampled in Refresh (GetCommonCapabilities walks the members), so StructureVersion stays cheap.
+        private SailCapability _caps;
 
-        private void Update()
+        private KitButton _membersButton;
+        private readonly List<KitButton> _groupButtons = new List<KitButton>();
+        private readonly List<KitButton> _deleteButtons = new List<KitButton>();
+        private readonly List<SailGroup> _builtGroups = new List<SailGroup>();
+        private KitLabel _lockerLabel;
+        private KitPanel _lockerRow;
+        private KitButton _storeButton, _restoreButton;
+
+        private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
+
+        protected override int StructureVersion
         {
-            if (WindowLayoutUtility.ShouldToggleWindowsThisFrame())
-                showWindow = !showWindow;
-
-            SyncTextInputHotkeySuppression();
-        }
-
-        private void OnDestroy()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext, false);
-        }
-
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
-            SyncTextInputHotkeySuppression();
-
-            var manager       = VirtualCrewManager.Instance;
-            var sails         = manager.AllSails;
-            var selectedGroup = manager.SelectedGroup;
-
-            if (selectedGroup != null && !manager.SailGroups.Contains(selectedGroup))
+            get
             {
-                manager.SelectedGroup = null;
-                selectedGroup         = null;
-                groupNameBuffer       = "";
-                _renamingGroup        = false;
-            }
+                var manager = Manager;
+                var groups = manager.SailGroups;
+                var selected = manager.SelectedGroup;
+                if (selected != null && !groups.Contains(selected))
+                {
+                    // As the IMGUI window did each frame: a deleted group drops the selection.
+                    manager.SelectedGroup = null;
+                    selected = null;
+                    groupNameBuffer = "";
+                    _renamingGroup = false;
+                }
 
-            // Height accounting
-            float contentHeight = ButtonHeight * 3; // members toggle + header row
-            contentHeight += manager.SailGroups.Count * ButtonHeight;
+                int hash = groups.Count;
+                for (int i = 0; i < groups.Count; i++)
+                    hash = hash * 31 + groups[i].GetHashCode();
+                hash = hash * 31 + (selected != null ? selected.GetHashCode() : 0);
+                hash = hash * 31 + (_renamingGroup ? 1 : 0);
+                hash = hash * 31 + (GetMembersWindow() != null ? 1 : 0);
+                return hash;
+            }
+        }
+
+        protected override void Build(KitPanel body)
+        {
+            var manager = Manager;
+            var selectedGroup = manager.SelectedGroup;
             if (selectedGroup != null)
-            {
-                contentHeight += 2f + ButtonHeight; // Space(2) + rename row
-                var caps = selectedGroup.GetCommonCapabilities(sails);
-                if (caps.HasFlag(SailCapability.Halyard))          contentHeight += 2 * ButtonHeight;
-                if (caps.HasFlag(SailCapability.SimpleSheet))       contentHeight += 3 * ButtonHeight;
-                else if (caps.HasFlag(SailCapability.SquareSheet))  contentHeight += 2 * ButtonHeight;
-                else if (caps.HasFlag(SailCapability.JibSheet))     contentHeight += 4 * ButtonHeight;
-                if (caps.HasFlag(SailCapability.Trim))              contentHeight += ButtonHeight;
-            }
+                _caps = selectedGroup.GetCommonCapabilities(manager.AllSails);
 
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : BaseContentHeight + contentHeight;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Sail Groups");
-        }
-
-        private void DrawWindow(int id)
-        {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
-
-            var manager       = VirtualCrewManager.Instance;
-            var sails         = manager.AllSails;
-            var selectedGroup = manager.SelectedGroup;
+            // Wide, the list and the selected group's orders get a column each.
+            KitPanel list = body, detail = body;
+            if (WidthTier > 0 && selectedGroup != null)
+                body.Split(out list, out detail, 1f, 1.4f);
 
             // ── Group list ──────────────────────────────────────────────────
-            var membersWindow = GetMembersWindow();
-            if (membersWindow != null
-                && GUILayout.Button(membersWindow.IsVisible ? "Hide Group Members" : "Show Group Members"))
-                membersWindow.ToggleWindow();
+            _membersButton = null;
+            if (GetMembersWindow() != null)
+                _membersButton = list.Button("Show Group Members", () => GetMembersWindow()?.ToggleWindow());
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Groups (click to select)", GUILayout.ExpandWidth(false));
-            if (GUILayout.Button("New Group", GUILayout.Width(110)))
+            var header = list.Row();
+            header.Label("Groups (click to select)", KitTextStyle.Plain);
+            header.Button("New Group", () =>
             {
-                var newGroup = manager.CreateSailGroup("New Group");
-                manager.SelectedGroup = newGroup;
+                var newGroup = Manager.CreateSailGroup("New Group");
+                Manager.SelectedGroup = newGroup;
                 groupNameBuffer       = newGroup.Name;
                 _renamingGroup        = true;
-            }
-            GUILayout.EndHorizontal();
+            }, 110);
 
-            SailGroup groupToDelete = null;
+            _groupButtons.Clear();
+            _deleteButtons.Clear();
+            _builtGroups.Clear();
             foreach (var group in manager.SailGroups)
             {
-                GUILayout.BeginHorizontal();
-                GUI.color = (group == selectedGroup) ? Color.cyan : Color.white;
-                if (GUILayout.Button(group.Name))
-                {
-                    if (group == selectedGroup) { manager.SelectedGroup = null; groupNameBuffer = ""; _renamingGroup = false; }
-                    else                        { manager.SelectedGroup = group; groupNameBuffer = group.Name; _renamingGroup = false; }
-                }
-                GUI.color   = Color.white;
-                GUI.enabled = !group.IsAllSails;
-                if (GUILayout.Button("X", GUILayout.Width(28))) groupToDelete = group;
-                GUI.enabled = true;
-                GUILayout.EndHorizontal();
-            }
-            if (groupToDelete != null)
-            {
-                if (selectedGroup == groupToDelete) { groupNameBuffer = ""; _renamingGroup = false; }
-                manager.DeleteSailGroup(groupToDelete); // also clears SelectedGroup if needed
-                selectedGroup = manager.SelectedGroup;
+                var g = group;
+                var row = list.Row();
+                _builtGroups.Add(g);
+                _groupButtons.Add(row.Button(g.Name, () => SelectOrDeselect(g)));
+                _deleteButtons.Add(row.Button("X", () => DeleteGroup(g), 28));
             }
 
             // ── Selected-group detail ───────────────────────────────────────
-            selectedGroup = manager.SelectedGroup;
-            if (selectedGroup != null)
-            {
-                GUILayout.Space(2);
+            _lockerLabel = null;
+            _lockerRow = null;
+            _storeButton = _restoreButton = null;
+            if (selectedGroup == null)
+                return;
 
-                if (!_renamingGroup)
+            detail.Space(2);
+
+            if (!_renamingGroup)
+            {
+                detail.Button("Rename", () =>
                 {
-                    if (GUILayout.Button("Rename", GUILayout.Width(80)))
-                    {
-                        _renamingGroup  = true;
-                        groupNameBuffer = selectedGroup.Name;
-                    }
-                }
-                else
+                    _renamingGroup  = true;
+                    groupNameBuffer = selectedGroup.Name;
+                }, 80);
+            }
+            else
+            {
+                var row = detail.Row();
+                Field(row, groupNameBuffer, v => groupNameBuffer = v ?? "");
+                row.Button("Set", () =>
                 {
-                    GUILayout.BeginHorizontal();
-                    GUI.SetNextControlName(TextInputHotkeySuppressor.ControlName(GroupRenameControl));
-                    groupNameBuffer = GUILayout.TextField(groupNameBuffer);
-                    if (GUILayout.Button("Set", GUILayout.Width(46)) && groupNameBuffer.Trim().Length > 0)
+                    if (groupNameBuffer.Trim().Length > 0)
                     {
                         selectedGroup.Name = groupNameBuffer.Trim();
                         _renamingGroup     = false;
                     }
-                    GUILayout.EndHorizontal();
-                }
-
-                DrawGroupCommandPanel(manager, selectedGroup, sails);
+                }, 46);
             }
 
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
+            BuildGroupCommandPanel(detail, selectedGroup, _caps);
+        }
+
+        protected override void Refresh()
+        {
+            var manager = Manager;
+            var selectedGroup = manager.SelectedGroup;
+
+            var membersWindow = GetMembersWindow();
+            if (_membersButton != null && membersWindow != null)
+                _membersButton.Set(membersWindow.IsVisible ? "Hide Group Members" : "Show Group Members");
+
+            for (int i = 0; i < _builtGroups.Count; i++)
+            {
+                var group = _builtGroups[i];
+                _groupButtons[i].Set(group.Name);
+                _groupButtons[i].Selected = group == selectedGroup;
+                _deleteButtons[i].Interactable = !group.IsAllSails;
+            }
+
+            if (selectedGroup == null)
+                return;
+
+            var sails = manager.AllSails;
+            var caps = selectedGroup.GetCommonCapabilities(sails);
+            if (caps != _caps)
+            {
+                _caps = caps;
+                RequestRebuild();
+            }
+
+            if (_lockerRow != null)
+            {
+                var members = selectedGroup.GetMembers(sails).ToList();
+                bool canStoreAll = members.Count > 0 && members.All(SailStorageService.CanStore);
+                bool canRestoreAll = members.Count > 0 && members.All(s => s is StowedSail
+                    && !manager.HasPendingRequestForSailIdentifier(s.getDefaultIdentifier()));
+                bool any = canStoreAll || canRestoreAll;
+                _lockerLabel.Visible = any;
+                _lockerRow.Visible = any;
+                _storeButton.Visible = canStoreAll;
+                _restoreButton.Visible = canRestoreAll;
+            }
+        }
+
+        private void SelectOrDeselect(SailGroup group)
+        {
+            var manager = Manager;
+            if (group == manager.SelectedGroup) { manager.SelectedGroup = null; groupNameBuffer = ""; _renamingGroup = false; }
+            else                                { manager.SelectedGroup = group; groupNameBuffer = group.Name; _renamingGroup = false; }
+        }
+
+        private void DeleteGroup(SailGroup group)
+        {
+            if (group.IsAllSails)
+                return;
+            var manager = Manager;
+            if (manager.SelectedGroup == group) { groupNameBuffer = ""; _renamingGroup = false; }
+            manager.DeleteSailGroup(group); // also clears SelectedGroup if needed
         }
 
         // ── Group command panel ─────────────────────────────────────────────
 
-        private void DrawGroupCommandPanel(VirtualCrewManager manager, SailGroup group,
-                                           IReadOnlyList<ICommonSailActions> allSails)
+        private void BuildGroupCommandPanel(KitPanel body, SailGroup group, SailCapability caps)
         {
-            DrawGroupStorageActions(manager, group, allSails);
+            BuildGroupStorageActions(body, group);
 
-            var caps = group.GetCommonCapabilities(allSails);
             if (caps == SailCapability.None) return;
 
             if (caps.HasFlag(SailCapability.Halyard))
             {
-                GUILayout.Label("Halyard:");
-                GUILayout.BeginHorizontal();
-                DrawGroupHalyardButton(manager, "Reef", group, allSails, 0.00f);
-                DrawGroupHalyardButton(manager, "1/4",  group, allSails, 0.25f);
-                DrawGroupHalyardButton(manager, "1/2",  group, allSails, 0.50f);
-                DrawGroupHalyardButton(manager, "3/4",  group, allSails, 0.75f);
-                DrawGroupHalyardButton(manager, "Full", group, allSails, 1.00f);
-                GUILayout.EndHorizontal();
+                body.Label("Halyard:", KitTextStyle.Plain);
+                var row = body.Row();
+                HalyardButton(row, "Reef", group, 0.00f);
+                HalyardButton(row, "1/4",  group, 0.25f);
+                HalyardButton(row, "1/2",  group, 0.50f);
+                HalyardButton(row, "3/4",  group, 0.75f);
+                HalyardButton(row, "Full", group, 1.00f);
             }
 
             if (caps.HasFlag(SailCapability.SimpleSheet))
             {
-                GUILayout.Label("Sheet:");
-                GUILayout.BeginHorizontal();
-                DrawGroupSimpleSheetButton(manager, "Hard",    group, allSails, 0.00f);
-                DrawGroupSimpleSheetButton(manager, "1/4",     group, allSails, 0.25f);
-                DrawGroupSimpleSheetButton(manager, "1/2",     group, allSails, 0.50f);
-                DrawGroupSimpleSheetButton(manager, "3/4",     group, allSails, 0.75f);
-                DrawGroupSimpleSheetButton(manager, "Let Fly", group, allSails, 1.00f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                DrawGroupRelativeSheetButton(manager, "Harden Up", group, allSails, -0.10f);
-                DrawGroupRelativeSheetButton(manager, "Ease Out",  group, allSails,  0.10f);
-                DrawGroupTrimButton(manager, group, allSails);
-                GUILayout.EndHorizontal();
+                body.Label("Sheet:", KitTextStyle.Plain);
+                var row = body.Row();
+                SimpleSheetButton(row, "Hard",    group, 0.00f);
+                SimpleSheetButton(row, "1/4",     group, 0.25f);
+                SimpleSheetButton(row, "1/2",     group, 0.50f);
+                SimpleSheetButton(row, "3/4",     group, 0.75f);
+                SimpleSheetButton(row, "Let Fly", group, 1.00f);
+                var adjust = body.Row();
+                RelativeSheetButton(adjust, "Harden Up", group, -0.10f);
+                RelativeSheetButton(adjust, "Ease Out",  group,  0.10f);
+                TrimButton(adjust, group);
+
+                // Breathing Lateens, when every sail in the group is one of its lateens.
+                if (caps.HasFlag(SailCapability.Lateen))
+                    BuildLateenCommands(body, group);
             }
             else if (caps.HasFlag(SailCapability.SquareSheet))
             {
-                GUILayout.Label("Sheet:");
-                GUILayout.BeginHorizontal();
-                DrawGroupDualSheetButton(manager, "Full Port", group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Square, 0.00f, 1.00f);
-                DrawGroupDualSheetButton(manager, "1/2 Port",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Square, 0.25f, 0.75f);
-                DrawGroupDualSheetButton(manager, "Ahead",     group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Square, 0.50f, 0.50f);
-                DrawGroupDualSheetButton(manager, "1/2 Stbd",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Square, 0.75f, 0.25f);
-                DrawGroupDualSheetButton(manager, "Full Stbd", group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Square, 1.00f, 0.00f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                DrawGroupTrimButton(manager, group, allSails);
-                GUILayout.EndHorizontal();
+                body.Label("Sheet:", KitTextStyle.Plain);
+                var row = body.Row();
+                DualSheetButton(row, "Full Port", group, DualSheetSail.DualSheetSailSubtype.Square, 0.00f, 1.00f);
+                DualSheetButton(row, "1/2 Port",  group, DualSheetSail.DualSheetSailSubtype.Square, 0.25f, 0.75f);
+                DualSheetButton(row, "Ahead",     group, DualSheetSail.DualSheetSailSubtype.Square, 0.50f, 0.50f);
+                DualSheetButton(row, "1/2 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Square, 0.75f, 0.25f);
+                DualSheetButton(row, "Full Stbd", group, DualSheetSail.DualSheetSailSubtype.Square, 1.00f, 0.00f);
+                TrimButton(body.Row(), group);
             }
             else if (caps.HasFlag(SailCapability.JibSheet))
             {
-                GUILayout.Label("Sheet:");
-                GUILayout.BeginHorizontal();
-                DrawGroupDualSheetButton(manager, "Full Port", group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 0.00f, 1.00f);
-                DrawGroupDualSheetButton(manager, "3/4 Port",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 0.25f, 1.00f);
-                DrawGroupDualSheetButton(manager, "1/2 Port",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 0.50f, 1.00f);
-                DrawGroupDualSheetButton(manager, "1/4 Port",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 0.75f, 1.00f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                DrawGroupDualSheetButton(manager, "Let Fly",   group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 1.00f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                DrawGroupDualSheetButton(manager, "Full Stbd", group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.00f);
-                DrawGroupDualSheetButton(manager, "3/4 Stbd",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.25f);
-                DrawGroupDualSheetButton(manager, "1/2 Stbd",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.50f);
-                DrawGroupDualSheetButton(manager, "1/4 Stbd",  group, allSails,
-                    DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.75f);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                DrawGroupTrimButton(manager, group, allSails);
-                GUILayout.EndHorizontal();
+                body.Label("Sheet:", KitTextStyle.Plain);
+                var port = body.Row();
+                DualSheetButton(port, "Full Port", group, DualSheetSail.DualSheetSailSubtype.Jib, 0.00f, 1.00f);
+                DualSheetButton(port, "3/4 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.25f, 1.00f);
+                DualSheetButton(port, "1/2 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.50f, 1.00f);
+                DualSheetButton(port, "1/4 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.75f, 1.00f);
+                DualSheetButton(body.Row(), "Let Fly", group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 1.00f);
+                var stbd = body.Row();
+                DualSheetButton(stbd, "Full Stbd", group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.00f);
+                DualSheetButton(stbd, "3/4 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.25f);
+                DualSheetButton(stbd, "1/2 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.50f);
+                DualSheetButton(stbd, "1/4 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.75f);
+                TrimButton(body.Row(), group);
             }
             else if (caps.HasFlag(SailCapability.Trim))
             {
-                GUILayout.BeginHorizontal();
-                DrawGroupTrimButton(manager, group, allSails);
-                GUILayout.EndHorizontal();
+                TrimButton(body.Row(), group);
             }
         }
 
         // ── Group button helpers ────────────────────────────────────────────
 
-        private void DrawGroupStorageActions(VirtualCrewManager manager, SailGroup group,
-                                             IReadOnlyList<ICommonSailActions> allSails)
+        /// <summary>The locker row; which of its buttons show is decided in <see cref="Refresh"/>.</summary>
+        private void BuildGroupStorageActions(KitPanel body, SailGroup group)
         {
-            var members = group.GetMembers(allSails).ToList();
-            if (members.Count == 0)
-                return;
-
-            bool canStoreAll = members.All(SailStorageService.CanStore);
-            bool canRestoreAll = members.All(s => s is StowedSail
-                && !manager.HasPendingRequestForSailIdentifier(s.getDefaultIdentifier()));
-
-            if (!canStoreAll && !canRestoreAll)
-                return;
-
-            GUILayout.Label("Locker:");
-            GUILayout.BeginHorizontal();
-            if (canStoreAll && GUILayout.Button("Store Sails"))
+            _lockerLabel = body.Label("Locker:", KitTextStyle.Plain);
+            _lockerRow = body.Row();
+            _storeButton = _lockerRow.Button("Store Sails", () =>
             {
+                var manager = Manager;
+                var members = group.GetMembers(manager.AllSails).ToList();
+                if (members.Count == 0 || !members.All(SailStorageService.CanStore))
+                    return;
                 foreach (var sail in members)
-                    manager.AddSailStorageRequest(new SailStorageRequest(sail));
-            }
-            if (canRestoreAll && GUILayout.Button("Restore Sails"))
+                    manager.AddSailStorageRequest(new SailStorageTask(sail));
+            });
+            _restoreButton = _lockerRow.Button("Restore Sails", () =>
             {
+                var manager = Manager;
+                var members = group.GetMembers(manager.AllSails).ToList();
+                if (members.Count == 0 || !members.All(s => s is StowedSail
+                        && !manager.HasPendingRequestForSailIdentifier(s.getDefaultIdentifier())))
+                    return;
                 foreach (var stowed in members.OfType<StowedSail>())
-                    manager.AddSailStorageRequest(new SailStorageRequest(stowed.Data));
-            }
-            GUILayout.EndHorizontal();
+                    manager.AddSailStorageRequest(new SailStorageTask(stowed.Data));
+            });
+            _lockerLabel.Visible = false;
+            _lockerRow.Visible = false;
         }
 
-        private void DrawGroupHalyardButton(VirtualCrewManager manager, string label,
-                                            SailGroup group, IReadOnlyList<ICommonSailActions> allSails,
-                                            float target)
+        private static void HalyardButton(KitPanel row, string label, SailGroup group, float target)
         {
-            if (GUILayout.Button(label))
+            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
             {
-                foreach (var sail in group.GetMembers(allSails))
+                var manager = Manager;
+                foreach (var sail in group.GetMembers(manager.AllSails))
                 {
                     if (sail.getRealSail() == null || sail.getHalyardWinch() == null)
                         continue;
-                    manager.AddWorkRequest(new WorkRequest(sail, "Halyard " + label,
+                    manager.AddWorkRequest(new SailWorkTask(sail, "Halyard " + label,
                         new WinchTarget(sail.getHalyardWinch(), target)));
                 }
-            }
+            }));
         }
 
-        private void DrawGroupSimpleSheetButton(VirtualCrewManager manager, string label,
-                                                SailGroup group, IReadOnlyList<ICommonSailActions> allSails,
-                                                float target)
+        private static void SimpleSheetButton(KitPanel row, string label, SailGroup group, float target)
         {
-            if (GUILayout.Button(label))
+            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
             {
-                foreach (var sail in group.GetMembers(allSails).OfType<SimpleSail>())
+                var manager = Manager;
+                foreach (var sail in group.GetMembers(manager.AllSails).OfType<SimpleSail>())
                 {
                     if (sail.getRealSail() == null || sail.getSheetWinch() == null)
                         continue;
-                    manager.AddWorkRequest(new WorkRequest(sail, "Sheet " + label,
+                    manager.AddWorkRequest(new SailWorkTask(sail, "Sheet " + label,
                         new WinchTarget(sail.getSheetWinch(), target)));
                 }
-            }
+            }));
         }
 
-        private void DrawGroupRelativeSheetButton(VirtualCrewManager manager, string label,
-                                                  SailGroup group, IReadOnlyList<ICommonSailActions> allSails,
-                                                  float delta)
+        private static void RelativeSheetButton(KitPanel row, string label, SailGroup group, float delta)
         {
-            if (GUILayout.Button(label))
+            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
             {
-                foreach (var sail in group.GetMembers(allSails).OfType<SimpleSail>())
+                var manager = Manager;
+                foreach (var sail in group.GetMembers(manager.AllSails).OfType<SimpleSail>())
                 {
                     var winch  = sail.getSheetWinch();
                     if (sail.getRealSail() == null || winch == null || winch.rope == null)
                         continue;
-                    float target = Mathf.Clamp01(winch.rope.currentLength + delta);
-                    manager.AddWorkRequest(new WorkRequest(sail, "Sheet " + label,
-                        new WinchTarget(winch, target)));
+                    manager.AddWorkRequest(new SailWorkTask(sail, "Sheet " + label,
+                        WinchTarget.Relative(winch, delta)));
                 }
+            }));
+        }
+
+        /// <summary>Breathing Lateens' orders for a group of its lateens: dip the yard, yard pitch and sheet ease.</summary>
+        private static void BuildLateenCommands(KitPanel body, SailGroup group)
+        {
+            KitSailCommandPalette.Abbreviate(body.Row().Button("Dip Yard", () =>
+            {
+                var manager = Manager;
+                foreach (var sail in LateenMembers(manager, group))
+                    if (sail.getHalyardWinch() != null)
+                        manager.AddLateenDipRequest(new LateenDipTask(sail));
+            }));
+
+            body.Label("Yard Pitch:", KitTextStyle.Plain);
+            LateenSetRow(body.Row(), group, LateenSetTask.Control.Pitch, "Horizontal", "Vertical");
+            body.Label("Sheet Ease:", KitTextStyle.Plain);
+            LateenSetRow(body.Row(), group, LateenSetTask.Control.Ease, "Flat", "Scooped");
+        }
+
+        private static void LateenSetRow(KitPanel row, SailGroup group, LateenSetTask.Control what, string zero, string one)
+        {
+            string[] names = { zero, "1/4", "1/2", "3/4", one };
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                float target = i * 0.25f;
+                KitSailCommandPalette.Abbreviate(row.Button(name, () =>
+                {
+                    var manager = Manager;
+                    foreach (var sail in LateenMembers(manager, group))
+                    {
+                        var winch = what == LateenSetTask.Control.Pitch ? sail.getHalyardWinch() : sail.getSheetWinch();
+                        if (winch != null)
+                            manager.AddLateenSetRequest(new LateenSetTask(sail, what, target, name));
+                    }
+                }));
             }
         }
 
-        private void DrawGroupDualSheetButton(VirtualCrewManager manager, string label,
-                                              SailGroup group, IReadOnlyList<ICommonSailActions> allSails,
-                                              DualSheetSail.DualSheetSailSubtype subtype,
-                                              float portTarget, float starboardTarget)
+        private static IEnumerable<SimpleSail> LateenMembers(VirtualCrewManager manager, SailGroup group) =>
+            group.GetMembers(manager.AllSails).OfType<SimpleSail>()
+                 .Where(s => s.getRealSail() != null && BreathingLateens.Handles(s));
+
+        private static void DualSheetButton(KitPanel row, string label, SailGroup group,
+                                            DualSheetSail.DualSheetSailSubtype subtype,
+                                            float portTarget, float starboardTarget)
         {
-            if (GUILayout.Button(label))
+            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
             {
-                foreach (var sail in group.GetMembers(allSails).OfType<DualSheetSail>()
+                var manager = Manager;
+                foreach (var sail in group.GetMembers(manager.AllSails).OfType<DualSheetSail>()
                                           .Where(s => s.getSubtype() == subtype))
                 {
                     if (sail.getRealSail() == null)
@@ -351,7 +396,7 @@ namespace SailwindVirtualCrew
                     if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
                     {
                         if (sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
-                            manager.AddWorkRequest(new WorkRequest(sail, "Square Sheet " + label,
+                            manager.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + label,
                                 new WinchTarget(sail.getPortSheetWinch(), portTarget),
                                 new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget))
                             {
@@ -360,33 +405,33 @@ namespace SailwindVirtualCrew
                         continue;
                     }
                     if (sail.getPortSheetWinch() != null)
-                        manager.AddWorkRequest(new WorkRequest(sail, "Port Sheet " + label,
+                        manager.AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + label,
                         new WinchTarget(sail.getPortSheetWinch(), portTarget)));
                     if (sail.getStarboardSheetWinch() != null)
-                        manager.AddWorkRequest(new WorkRequest(sail, "Starboard Sheet " + label,
+                        manager.AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + label,
                         new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget)));
                 }
-            }
+            }));
         }
 
-        private void DrawGroupTrimButton(VirtualCrewManager manager,
-                                         SailGroup group, IReadOnlyList<ICommonSailActions> allSails)
+        private static void TrimButton(KitPanel row, SailGroup group)
         {
-            if (GUILayout.Button("Trim"))
+            KitSailCommandPalette.Abbreviate(row.Button("Trim", () =>
             {
-                foreach (var sail in group.GetMembers(allSails))
+                var manager = Manager;
+                foreach (var sail in group.GetMembers(manager.AllSails))
                 {
                     if (sail is SimpleSail simple)
-                        manager.AddTrimRequest(new TrimRequest(simple));
+                        manager.AddTrimRequest(new TrimTask(simple));
                     else if (sail is DualSheetSail dual)
                     {
                         if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib)
-                            manager.AddJibTrimRequest(new JibTrimRequest(dual));
+                            manager.AddJibTrimRequest(new JibTrimTask(dual));
                         else if (dual.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
-                            manager.AddSquareTrimRequest(new SquareTrimRequest(dual));
+                            manager.AddSquareTrimRequest(new SquareTrimTask(dual));
                     }
                 }
-            }
+            }));
         }
 
         private SailGroupMembersWindow GetMembersWindow()
@@ -394,12 +439,6 @@ namespace SailwindVirtualCrew
             if (_membersWindow == null)
                 _membersWindow = GetComponent<SailGroupMembersWindow>();
             return _membersWindow;
-        }
-
-        private void SyncTextInputHotkeySuppression()
-        {
-            TextInputHotkeySuppressor.SetActive(RenameHotkeySuppressContext,
-                showWindow && WindowLayoutUtility.ModLayerVisible && _renamingGroup);
         }
     }
 }

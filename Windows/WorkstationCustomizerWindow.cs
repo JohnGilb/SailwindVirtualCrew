@@ -1,145 +1,188 @@
+using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.UI;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    public class WorkstationCustomizerWindow : MonoBehaviour, IWindowPosition
+    public sealed class WorkstationCustomizerWindow : KitWindow
     {
-        private bool showWindow = false;
-        private Rect windowRect = new Rect(1240, 20, 420, 520);
-        private static readonly int windowId = "VirtualCrewWorkstationCustomizerWindow".GetHashCode();
+        private static readonly Color FailedColor = new Color(1f, 0.35f, 0.35f);
+        private static readonly Color CustomColor = new Color(0.55f, 1f, 0.65f);
 
-        private WindowResizer _resizer;
-        private Vector2 _scroll;
         private string _selectedKey;
         private GameObject _marker;
         private string _markerKey;
         private bool _markerProjected;
 
-        public string WindowKey => "WorkstationCustomizerWindow";
-        public float[] GetPosition() => new[] { windowRect.x, windowRect.y, _resizer.UserHeight };
-        public float[] GetDefaultPosition() => new[] { 1240f, 20f, 0f };
-        public void SetPosition(float x, float y, float userHeight) { windowRect.x = x; windowRect.y = y; _resizer.UserHeight = userHeight; }
+        // What the widgets were built for: the station count and whether one is selected.
+        private int _builtKey = int.MinValue;
+        private IReadOnlyList<CrewStation> _stations;
+        private readonly List<KitButton> _rows = new List<KitButton>();
+        private readonly List<int> _rowTints = new List<int>();
+        private KitLabel _summary, _selectedName, _selectedStatus, _selectedNote;
+        private KitButton _clearCustom;
 
-        public bool IsVisible => showWindow;
+        public override string WindowKey => "WorkstationCustomizerWindow";
+        protected override string Title => "Workstation Customizer";
+        protected override Rect DefaultRect => new Rect(1240, 20, 420, 520);
 
-        public void ToggleWindow()
+        protected override void Update()
         {
-            SetVisible(!showWindow);
-        }
-
-        public void SetVisible(bool visible)
-        {
-            showWindow = visible;
-            if (!showWindow)
+            base.Update();
+            // Hiding the window (its close button, the harness, Developer Tools) removes the marker, as before.
+            if (!showWindow && (object)_marker != null)
                 ClearMarker();
         }
 
-        private void OnDestroy()
+        protected override void OnDestroy()
         {
             ClearMarker();
+            base.OnDestroy();
         }
 
-        private void OnGUI()
-        {
-            if (!showWindow) return;
-            SailwindGuiStyle.Apply();
+        private static int KeyFor(IReadOnlyList<CrewStation> stations, CrewStation selected) =>
+            stations == null ? -1 : stations.Count * 2 + (selected != null ? 1 : 0);
 
-            windowRect.height = _resizer.UserHeight > 0f ? _resizer.UserHeight : 520f;
-            windowRect = WindowLayoutUtility.DrawClampedWindow(windowId, windowRect, DrawWindow, "Workstation Customizer");
+        private CrewStation FindSelected(IReadOnlyList<CrewStation> stations)
+        {
+            if (stations == null || _selectedKey == null)
+                return null;
+            for (int i = 0; i < stations.Count; i++)
+                if (stations[i].StableKey == _selectedKey)
+                    return stations[i];
+            return null;
         }
 
-        private void DrawWindow(int id)
+        protected override void Build(KitPanel body)
         {
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
-                Event.current.Use();
-            GUILayout.Space(4);
+            _rows.Clear();
+            _rowTints.Clear();
+            _summary = _selectedName = _selectedStatus = _selectedNote = null;
+            _clearCustom = null;
 
             var stations = CrewNavigationCoordinator.Instance.GetWorkstations();
+            _stations = stations;
+            var selected = FindSelected(stations);
+            _builtKey = KeyFor(stations, selected);
+
             if (stations == null || stations.Count == 0)
             {
-                GUILayout.Label("No workstations scanned.");
-                if (GUILayout.Button("Scan Workstations"))
-                    CrewNavigationCoordinator.Instance.RebuildWorkstations();
-                ClearMarker();
-                _resizer.HandleInWindow(ref windowRect);
-                GUI.DragWindow();
+                body.Label("No workstations scanned.");
+                body.Button("Scan Workstations", Rescan);
                 return;
             }
+
+            _summary = body.Label("");
+            body.Button("Rescan Workstations", Rescan);
+
+            if (selected == null)
+            {
+                body.Label("Select a workstation to edit.");
+            }
+            else
+            {
+                body.Space(6);
+                _selectedName = body.Label("");
+                _selectedStatus = body.Label("");
+                _selectedNote = body.Label("");
+                body.Button("Set Custom Work Location", () =>
+                {
+                    var station = FindSelected(CrewNavigationCoordinator.Instance.GetWorkstations());
+                    if (station != null)
+                        SetCustomWorkLocation(station);
+                });
+                _clearCustom = body.Button("Clear Custom Work Location", () =>
+                {
+                    var station = FindSelected(CrewNavigationCoordinator.Instance.GetWorkstations());
+                    if (station != null && station.HasCustomLocation)
+                        ClearCustomWorkLocation(station);
+                });
+            }
+
+            body.Space(6);
+            body.Label("Stations");
+            for (int i = 0; i < stations.Count; i++)
+            {
+                int index = i;
+                _rows.Add(body.Button("", () => ClickRow(index)));
+                _rowTints.Add(0);
+            }
+        }
+
+        protected override void Refresh()
+        {
+            var stations = CrewNavigationCoordinator.Instance.GetWorkstations();
+            var selected = FindSelected(stations);
+
+            // The marker follows the selection, as it did on every IMGUI frame.
+            if (stations == null || stations.Count == 0 || selected == null)
+                ClearMarker();
+            else
+                ShowMarker(selected);
+
+            if (KeyFor(stations, selected) != _builtKey)
+            {
+                RequestRebuild();
+                return;
+            }
+            _stations = stations;
+            if (stations == null || stations.Count == 0)
+                return;
 
             int failed = stations.Count(s => !s.Projected);
             int custom = stations.Count(s => s.HasCustomLocation);
-            GUILayout.Label("Workstations: " + stations.Count + "  Failed: " + failed + "  Custom: " + custom);
-            if (GUILayout.Button("Rescan Workstations"))
-                CrewNavigationCoordinator.Instance.RebuildWorkstations();
+            _summary.Set("Workstations: " + stations.Count + "  Failed: " + failed + "  Custom: " + custom);
 
-            var selected = stations.FirstOrDefault(s => s.StableKey == _selectedKey);
-            DrawSelectedStation(selected);
-
-            GUILayout.Space(6);
-            GUILayout.Label("Stations");
-
-            float selectedReserve = selected == null ? 12f : 170f;
-            float listHeight = Mathf.Max(90f, windowRect.height - selectedReserve - 160f);
-            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(listHeight));
-            foreach (var station in stations)
-                DrawStationRow(station);
-            GUILayout.EndScrollView();
-
-            _resizer.HandleInWindow(ref windowRect);
-            GUI.DragWindow();
-        }
-
-        private void DrawStationRow(CrewStation station)
-        {
-            bool selected = station.StableKey == _selectedKey;
-            Color oldColor = GUI.color;
-            if (!station.Projected)
-                GUI.color = new Color(1f, 0.35f, 0.35f);
-            else if (station.HasCustomLocation)
-                GUI.color = new Color(0.55f, 1f, 0.65f);
-
-            string prefix = selected ? "> " : "  ";
-            string status = station.HasCustomLocation ? "custom" : station.Projected ? "ok" : "failed";
-            if (GUILayout.Button(prefix + station.Id + "  [" + station.TypeName + "]  " + status))
+            if (selected != null)
             {
-                _selectedKey = selected ? null : station.StableKey;
-                if (_selectedKey == null)
-                    ClearMarker();
-                else
-                    ShowMarker(station);
+                _selectedName.Set("Selected: " + selected.Id);
+                _selectedStatus.Set((selected.HasCustomLocation ? "Custom" : selected.Projected ? "Projected" : "Failed")
+                    + "  " + Format(selected.Projected ? selected.ProjectedLocalStand : selected.RequestedLocalStand));
+                string note = !selected.Projected ? "Projection failed; red marker shows attempted location."
+                    : selected.HasCustomLocation ? "Using custom work location."
+                    : null;
+                _selectedNote.Visible = note != null;
+                if (note != null)
+                    _selectedNote.Set(note);
+                _clearCustom.Interactable = selected.HasCustomLocation;
             }
 
-            GUI.color = oldColor;
+            for (int i = 0; i < _rows.Count && i < stations.Count; i++)
+            {
+                var station = stations[i];
+                bool isSelected = station.StableKey == _selectedKey;
+                string prefix = isSelected ? "> " : "  ";
+                string status = station.HasCustomLocation ? "custom" : station.Projected ? "ok" : "failed";
+                _rows[i].Set(prefix + station.Id + "  [" + station.TypeName + "]  " + status);
+                // Failed rows red, custom rows green (the IMGUI rows were tinted the same way).
+                int tint = !station.Projected ? 1 : station.HasCustomLocation ? 2 : 3;
+                if (_rowTints[i] != tint)
+                {
+                    _rowTints[i] = tint;
+                    _rows[i].TextColor = tint == 1 ? FailedColor : tint == 2 ? CustomColor : (Color?)null;
+                }
+            }
         }
 
-        private void DrawSelectedStation(CrewStation station)
+        private void Rescan()
         {
-            if (station == null)
-            {
-                ClearMarker();
-                GUILayout.Label("Select a workstation to edit.");
+            CrewNavigationCoordinator.Instance.RebuildWorkstations();
+            RequestRebuild();
+        }
+
+        private void ClickRow(int index)
+        {
+            if (_stations == null || index >= _stations.Count)
                 return;
-            }
-
-            ShowMarker(station);
-            GUILayout.Space(6);
-            GUILayout.Label("Selected: " + station.Id);
-            GUILayout.Label((station.HasCustomLocation ? "Custom" : station.Projected ? "Projected" : "Failed")
-                + "  " + Format(station.Projected ? station.ProjectedLocalStand : station.RequestedLocalStand));
-
-            if (!station.Projected)
-                GUILayout.Label("Projection failed; red marker shows attempted location.");
-            else if (station.HasCustomLocation)
-                GUILayout.Label("Using custom work location.");
-
-            if (GUILayout.Button("Set Custom Work Location"))
-                SetCustomWorkLocation(station);
-
-            GUI.enabled = station.HasCustomLocation;
-            if (GUILayout.Button("Clear Custom Work Location"))
-                ClearCustomWorkLocation(station);
-            GUI.enabled = true;
+            var station = _stations[index];
+            bool selected = station.StableKey == _selectedKey;
+            _selectedKey = selected ? null : station.StableKey;
+            if (_selectedKey == null)
+                ClearMarker();
+            else
+                ShowMarker(station);
+            RequestRebuild();
         }
 
         private void SetCustomWorkLocation(CrewStation station)
@@ -158,7 +201,7 @@ namespace SailwindVirtualCrew
 
             Quaternion localRotation = Quaternion.LookRotation(localForward.normalized, Vector3.up);
             CrewNavigationCoordinator.Instance.ApplyCustomWorkstationLocation(station, localPosition, localRotation);
-            CrewDebugLog.Ok("RuntimeNav", "Set custom workstation location key='" + station.StableKey + "' local=" + Format(localPosition));
+            CrewDebugLog.Debug("RuntimeNav", "Set custom workstation location key='" + station.StableKey + "' local=" + Format(localPosition));
             ShowMarker(station);
         }
 

@@ -169,7 +169,7 @@ namespace SailwindVirtualCrew
             bool valid = CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
             if (!valid)
             {
-                CrewDebugLog.Ok(Phase, "Reserved spot for '" + reservation.Item.name + "' no longer works: " + detail);
+                CrewDebugLog.Debug(Phase, "Reserved spot for '" + reservation.Item.name + "' no longer works: " + detail);
                 CargoPackingSolver.ForgetSpot(reservation.Item, reservation.CandidateKey);
             }
             return valid;
@@ -274,7 +274,7 @@ namespace SailwindVirtualCrew
             }
             catch (Exception ex)
             {
-                CrewDebugLog.Fail(Phase, "Solve for '" + job.Solve.Item.name + "' failed: " + ex);
+                CrewDebugLog.Error(Phase, "Solve for '" + job.Solve.Item.name + "' failed: " + ex);
                 job.Solve.Failure = "Planning failed: " + ex.GetType().Name;
                 running = false;
             }
@@ -306,7 +306,7 @@ namespace SailwindVirtualCrew
                     CargoPackingSolver.ForgetSpot(solve.Item, solve.Best.CandidateKey);
                     if (++job.Attempts < MaxAttempts)
                     {
-                        CrewDebugLog.Ok(Phase, "Planned spot for '" + solve.Item.name + "' changed while planning (" + detail + "); planning again.");
+                        CrewDebugLog.Debug(Phase, "Planned spot for '" + solve.Item.name + "' changed while planning (" + detail + "); planning again.");
                         job.Solve = new CargoPackingSolver.SolveJob { Item = solve.Item };
                         job.Routine = null;
                         Pending.AddFirst(job);
@@ -361,7 +361,7 @@ namespace SailwindVirtualCrew
             }
 
             ReservationsByItem[item] = reservation;
-            CrewDebugLog.Ok(Phase, "Reserved spot for '" + item.name + "' (" + placement.PoseLabel + ") at " + placement.Position
+            CrewDebugLog.Debug(Phase, "Reserved spot for '" + item.name + "' (" + placement.PoseLabel + ") at " + placement.Position
                 + "; " + ReservationsByItem.Count + " reserved, " + QueueLength + " still planning.");
             return reservation;
         }

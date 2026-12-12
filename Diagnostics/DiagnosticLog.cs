@@ -9,6 +9,9 @@ namespace SailwindVirtualCrew
 {
     // Line-oriented writer for the diagnostic session log. Lines are queued from the main thread
     // and written by a background thread, so the game loop never waits on disk.
+    //
+    // Recording (the recorder producing lines) and writing the file are separate: while recording, every line
+    // goes to the report buffer (ReportBuffers.Vessel), and to the file only while it is being written.
     internal static class DiagnosticLog
     {
         internal const string BaseName = "VirtualCrew";
@@ -19,6 +22,7 @@ namespace SailwindVirtualCrew
         private static Thread _thread;
         private static AutoResetEvent _signal;
         private static volatile bool _running;
+        private static volatile bool _recording;
 
         private static StreamWriter _writer;
         private static long _bytesInFile;
@@ -26,7 +30,14 @@ namespace SailwindVirtualCrew
         private static int _maxFiles;
         private static string _header;
 
-        internal static bool IsRecording => _running;
+        /// <summary>True while the recorder is producing lines (for the report buffer, the file, or both).</summary>
+        internal static bool IsRecording => _recording;
+
+        /// <summary>True while lines are also written to VirtualCrew.log.</summary>
+        internal static bool IsWritingFile => _running;
+
+        internal static void BeginRecording() => _recording = true;
+        internal static void EndRecording() => _recording = false;
         internal static string Directory { get; private set; }
         internal static string LogPath { get; private set; }
         internal static long LinesWritten { get; private set; }
@@ -55,12 +66,12 @@ namespace SailwindVirtualCrew
                 _running = true;
                 _thread = new Thread(WriterLoop) { IsBackground = true, Name = "VirtualCrew diagnostic log" };
                 _thread.Start();
-                CrewDebugLog.Ok("Diagnostics", "Recording diagnostic log to " + LogPath);
+                CrewDebugLog.Info("Diagnostics", "Recording diagnostic log to " + LogPath);
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
-                CrewDebugLog.Fail("Diagnostics", "Could not start diagnostic log: " + ex);
+                CrewDebugLog.Error("Diagnostics", "Could not start diagnostic log: " + ex);
                 CloseWriter();
                 _running = false;
             }
@@ -91,11 +102,17 @@ namespace SailwindVirtualCrew
 
         internal static void Write(string line)
         {
-            if (!_running || line == null)
+            if (!_recording || line == null)
                 return;
 
+            bool isHeader;
             lock (_lock)
-                _queue.Enqueue(line);
+            {
+                isHeader = ReferenceEquals(line, _header);
+                if (_running)
+                    _queue.Enqueue(line);
+            }
+            ReportBuffers.Vessel.Add(line, isHeader);
         }
 
         private static string ResolveDirectory()
