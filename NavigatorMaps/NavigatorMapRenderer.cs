@@ -218,7 +218,7 @@ namespace SailwindVirtualCrew
                 DrawBorder();
                 var sol = pencil?.Solution;
                 bool northKnown = !sketch || sol.NorthKnown;
-                bool handednessKnown = !sketch || sol.HandednessKnown || sol.RotatedBy == null;
+                bool handednessKnown = !sketch || !sol.MayBeMirrored;
                 DrawCompassRose(new Vector2(_w - Margin - 70f, _h - Margin - 70f), 46f, northKnown, handednessKnown, texts);
                 _occupied.Add(new Rect(_w - Margin - 125f, _h - Margin - 125f, 110f, 110f));
                 // A sketch that can't yet be set true, with reckoning on it: a second, blue rose with a true north for
@@ -605,9 +605,10 @@ namespace SailwindVirtualCrew
                     : "Distances from " + reference + " only.\nBearings unknown.";
             if (sol.NorthByBearing)
                 return sol.HandednessKnown ? "Sketch about " + reference + ".\nSet true by the lookout's bearings."
+                    : !sol.MayBeMirrored ? "Sketch about " + reference + ".\nNorth by the lookout's bearing."
                     : "Sketch about " + reference + ".\nNorth by the lookout's bearing; may be mirrored.";
-            return sol.NorthKnown ? "Sketch about " + reference + ".\nMay be mirrored."
-                : "Sketch about " + reference + ".\nNorth unknown; may be mirrored.";
+            string mirror = sol.MayBeMirrored ? "may be mirrored." : null;
+            return "Sketch about " + reference + "." + (!sol.NorthKnown ? "\nNorth unknown" + (mirror != null ? "; " + mirror : ".") : mirror != null ? "\nMay be mirrored." : "");
         }
 
         private static void DrawScale(NavigatorMapSaveData map, float inner, List<TextDraw> texts)

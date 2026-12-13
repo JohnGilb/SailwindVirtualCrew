@@ -45,11 +45,16 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(1f);
             yield return s.Screenshot("framing", new { ui = true });
             s.Require(NavigatorMapsHarness.LatestFix(out float lat, out float lon), "the voyage track has a fix");
-            NavigatorMapsHarness.Frame(lat, lon, 3f, true);
+            state = NavigatorMapsHarness.Frame(lat, lon, 3f, true);
+            s.Check(state.StartsWith("asking name"), "framed, the navigator asks whether to name it (" + state + ")");
+            yield return s.Seconds(1f);
+            yield return s.Screenshot("naming", new { ui = true });
+            NavigatorMapsHarness.NameChart("Home waters");
             yield return s.Seconds(1f);
             int id = NavigatorMapsHarness.HeldMapId();
             s.Require(id != 0, "the chart is in the Captain's hand");
             s.Note("map", id);
+            s.Check(NavigatorMapsHarness.ChartName(id) == "Home waters", "it goes by its name (" + NavigatorMapsHarness.ChartName(id) + ")");
             s.Check(NavigatorMapsHarness.Fixes(id) > 0, "the chart shows track fixes (" + NavigatorMapsHarness.Fixes(id) + ")");
             s.Check(NavigatorMapsHarness.HasFace(id), "the chart has its drawn face");
             yield return s.Screenshot("in_hand");
@@ -88,6 +93,21 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             string said = NavigatorMapsHarness.SayFix();
             s.Note("fix", said);
             s.Check(said.StartsWith("said:") || said.StartsWith("blocked"), "a fix report (" + said + ")");
+
+            s.Step("a scroll case");
+            s.Check(NavigatorMapsHarness.GiveScrollCase() == 0, "none while a chart is in hand");
+            NavigatorMapsHarness.PlaceHeldMap(1.2f, 0.4f);
+            int box = NavigatorMapsHarness.GiveScrollCase();
+            s.Require(box != 0, "a scroll case in hand");
+            yield return s.Seconds(1f);
+            yield return s.Screenshot("scroll_case");
+            NavigatorMapsHarness.DropHeld();
+            yield return s.Seconds(1f);
+            s.Check(NavigatorMapsHarness.PickUp(id), "picked the chart up again");
+            s.Check(NavigatorMapsHarness.StowHeld(box) == 0 && NavigatorMapsHarness.ChartsIn(box).Contains(id), "the chart went in the case");
+            s.Check(!NavigatorMapsHarness.OnDisplay(id), "a chart in a case is not on display");
+            yield return s.Seconds(0.5f);
+            s.Check(NavigatorMapsHarness.TakeClosest(box) == id && NavigatorMapsHarness.ChartsIn(box).Length == 0, "the closest chart came out");
 
             s.Step("hand the chart back");
             s.Check(NavigatorMapsHarness.Return(id) == "returned", "returned");

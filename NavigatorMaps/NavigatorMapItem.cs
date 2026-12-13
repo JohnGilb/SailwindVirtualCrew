@@ -55,6 +55,8 @@ namespace SailwindVirtualCrew
             {
                 Item.allowCharting = false;
                 Item.name = NavigatorMapService.MapItemName;
+                // Shown by the game when it is looked at, as any item's.
+                if (record != null) Item.description = NavigatorMapRules.ChartName(record);
                 // Paper is free from the charting kit: a navigator's chart is worth nothing at a trader.
                 Item.value = 0;
                 try { Item.UpdateLookText(); } catch { }

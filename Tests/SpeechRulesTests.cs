@@ -155,6 +155,8 @@ namespace SailwindVirtualCrew.Tests
                 "bark.helm.drowsy", "bark.helm.doze", "bark.helm.jolt", "bark.helm.poked",
                 "bark.nav.noon_sight", "bark.nav.star_sight", "bark.nav.blocked", "bark.nav.plot_island", "bark.nav.fix",
                 "bark.nav.eta", "bark.nav.lost", "bark.nav.course",
+                "look.nav.tide.high", "look.nav.tide.low", "look.nav.tide.rising", "look.nav.tide.falling", "look.nav.tide.none",
+                "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
                 "bark.lookout.shoal", "bark.lookout.collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",

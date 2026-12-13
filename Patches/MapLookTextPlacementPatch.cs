@@ -4,8 +4,9 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Pointing at a map (vanilla or a navigator's chart): the look text is lifted to sit just above the map
-    /// on screen, so the hints never cover the chart. Kept inside the screen when the map fills the view.
+    /// Pointing at a map (vanilla or a navigator's chart): the look text is lifted to sit just above the map on screen,
+    /// and never covers it. Close up, with the map filling the view, that puts it off the top of the screen.
+    /// The item's name is drawn close under the control lines: the game leaves room for a second one.
     /// </summary>
     [HarmonyPatch(typeof(LookUI), "ShowLookText")]
     [HarmonyPriority(Priority.Last)]
@@ -17,100 +18,84 @@ namespace SailwindVirtualCrew
 
         /// <summary>World height of one line per unit of a look text's local scale (font size 60, character size 1).</summary>
         private const float LinePerScale = 8f;
-        /// <summary>Gap kept between the map's top edge and the text, and between the text and the screen top (viewport units).</summary>
+        /// <summary>The same for the name's font, whose lines are taller.</summary>
+        private const float NameLinePerScale = 10.2f;
+        /// <summary>How much closer the name is drawn to the line above it than the game has it (look UI units; a line is 0.09).</summary>
+        private const float NameCloser = 0.03f;
+        /// <summary>Gap kept between the map's top edge and the text (viewport units).</summary>
         private const float ViewportMargin = 0.02f;
 
         private static readonly Vector3[] Corners = new Vector3[8];
+        private static readonly float[] Depths = new float[8];
 
-        /// <summary>Opacity of the look text once it is pushed well down over the map (close up, map filling the view).</summary>
-        private const float OverlapAlpha = 0.3f;
-        /// <summary>Share of the text block's height that must overlap the map before the fade reaches <see cref="OverlapAlpha"/>.</summary>
-        private const float FadeOverHeight = 0.25f;
+        // The name's text, and where the game has it, while it is moved.
+        private static Transform _movedName;
+        private static Vector3 _nameHome;
 
-        private static float _appliedAlpha = 1f;
-        private static MaterialPropertyBlock _block;
+        private static void Prefix() => RestoreName();
 
         private static void Postfix(LookUI __instance, GoPointerButton button)
         {
-            if (__instance == null)
+            if (__instance == null || button == null || button.GetComponent<ShipItemFoldable>() == null)
                 return;
-            ApplyAlpha(__instance, Place(__instance, button));
+            RaiseName(__instance);
+            Place(__instance, button);
         }
 
-        /// <summary>Lifts the look text above a pointed-at map; returns the opacity it should have (lower when it still overlaps).</summary>
-        private static float Place(LookUI __instance, GoPointerButton button)
+        /// <summary>Puts the name back where the game has it (also before a hot reload).</summary>
+        internal static void RestoreName()
         {
-            if (button == null || button.GetComponent<ShipItemFoldable>() == null)
-                return 1f;
+            if (_movedName)
+                _movedName.localPosition = _nameHome;
+            _movedName = null;
+        }
+
+        /// <summary>Draws the name close under the lowest control line shown.</summary>
+        private static void RaiseName(LookUI ui)
+        {
+            var controls = ControlsTextField?.GetValue(ui) as TextMesh;
+            var name = HintTextField?.GetValue(ui) as TextMesh;
+            if (controls == null || name == null || string.IsNullOrEmpty(name.text) || controls.text.Trim().Length == 0)
+                return;
+            // "pick up" is followed by an empty line, where the activate key's action would go.
+            int empty = Lines(controls.text) - Lines(controls.text.TrimEnd());
+            _movedName = name.transform;
+            _nameHome = _movedName.localPosition;
+            _movedName.localPosition = _nameHome + Vector3.up * (NameCloser + empty * LookControlLines.GameStep(controls));
+        }
+
+        /// <summary>Lifts the look text clear of the pointed-at map, however far up that is.</summary>
+        private static void Place(LookUI __instance, GoPointerButton button)
+        {
             var cam = Camera.main;
             if (cam == null || !TryGetViewportTop(button.transform, cam, out float mapTop))
-                return 1f;
-            if (!TryGetTextExtent(__instance, out float bottom, out float top))
-                return 1f;
+                return;
+            if (!TryGetTextExtent(__instance, out float bottom, out _))
+                return;
 
             Transform ui = __instance.transform;
             Vector3 pivot = ui.position;
             float depth = Vector3.Dot(pivot - cam.transform.position, cam.transform.forward);
             if (depth <= 0.05f)
-                return 1f;
+                return;
             float worldPerViewport = 2f * depth * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             float pivotY = cam.WorldToViewportPoint(pivot).y;
 
-            float wanted = (mapTop + ViewportMargin - pivotY) * worldPerViewport - bottom;
-            float maxLift = (1f - ViewportMargin - pivotY) * worldPerViewport - top;
-            float lift = Mathf.Max(0f, Mathf.Min(wanted, maxLift));
-            if (lift > 0f)
-            {
-                ui.position = pivot + cam.transform.up * lift;
-                ui.LookAt(cam.transform);
-            }
-
-            // Held down by the screen top: the text overlaps the map by (wanted - lift); fade with the overlap.
-            float overlap = wanted - lift;
-            if (overlap <= 0f)
-                return 1f;
-            float t = Mathf.Clamp01(overlap / (FadeOverHeight * (top - bottom)));
-            return Mathf.Lerp(1f, OverlapAlpha, t);
+            // Flat to the screen rather than turned to the camera, so its lower edge is exactly where it is worked out to be.
+            float lift = Mathf.Max(0f, (mapTop + ViewportMargin - pivotY) * worldPerViewport - bottom);
+            ui.position = pivot + cam.transform.up * lift;
+            ui.rotation = Quaternion.LookRotation(-cam.transform.forward, cam.transform.up);
         }
 
-        /// <summary>Sets the opacity of every look text and icon (the GUI text shader always draws on top, so fading is the only way to see past it).</summary>
-        internal static void ApplyAlpha(LookUI ui, float alpha)
-        {
-            if (ui == null || Mathf.Approximately(alpha, _appliedAlpha))
-                return;
-            _appliedAlpha = alpha;
-            foreach (var text in ui.GetComponentsInChildren<TextMesh>(true))
-            {
-                Color c = text.color;
-                c.a = alpha;
-                text.color = c;
-            }
-            if (_block == null)
-                _block = new MaterialPropertyBlock();
-            foreach (var renderer in ui.GetComponentsInChildren<Renderer>(true))
-            {
-                if (renderer.GetComponent<TextMesh>() != null || renderer.sharedMaterial == null || !renderer.sharedMaterial.HasProperty("_Color"))
-                    continue;
-                if (renderer.sharedMaterial.shader == null || renderer.sharedMaterial.shader.name != "GUI/Text Shader")
-                    continue;
-                if (Mathf.Approximately(alpha, 1f))
-                {
-                    renderer.SetPropertyBlock(null);
-                    continue;
-                }
-                Color c = renderer.sharedMaterial.color;
-                c.a *= alpha;
-                renderer.GetPropertyBlock(_block);
-                _block.SetColor("_Color", c);
-                renderer.SetPropertyBlock(_block);
-            }
-        }
-
-        /// <summary>The highest viewport y of the item's visible meshes (tight, from mesh bounds in local space).</summary>
+        /// <summary>
+        /// The highest viewport y of the item's visible meshes (tight, from mesh bounds in local space). Where a mesh
+        /// reaches behind the camera, its edges count up to the near plane.
+        /// </summary>
         private static bool TryGetViewportTop(Transform item, Camera cam, out float top)
         {
             top = float.MinValue;
             bool any = false;
+            float near = cam.nearClipPlane;
             foreach (var filter in item.GetComponentsInChildren<MeshFilter>())
             {
                 var mesh = filter.sharedMesh;
@@ -123,15 +108,22 @@ namespace SailwindVirtualCrew
                 {
                     var local = new Vector3((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
                     Corners[i] = filter.transform.TransformPoint(local);
+                    Depths[i] = Vector3.Dot(Corners[i] - cam.transform.position, cam.transform.forward);
                 }
                 for (int i = 0; i < 8; i++)
                 {
-                    Vector3 v = cam.WorldToViewportPoint(Corners[i]);
-                    if (v.z <= 0f)
+                    if (Depths[i] < near)
                         continue;
                     any = true;
-                    if (v.y > top)
-                        top = v.y;
+                    top = Mathf.Max(top, cam.WorldToViewportPoint(Corners[i]).y);
+                    for (int axis = 1; axis < 8; axis <<= 1)
+                    {
+                        int j = i ^ axis;
+                        if (Depths[j] >= near)
+                            continue;
+                        var cut = Vector3.Lerp(Corners[i], Corners[j], (Depths[i] - near) / (Depths[i] - Depths[j]));
+                        top = Mathf.Max(top, cam.WorldToViewportPoint(cut).y);
+                    }
                 }
             }
             return any;
@@ -167,7 +159,7 @@ namespace SailwindVirtualCrew
             {
                 // Middle-centre anchored around its pivot.
                 float y = hint.transform.localPosition.y;
-                float half = 0.5f * Lines(hint.text) * LinePerScale * hint.transform.localScale.y * hint.lineSpacing + 0.02f;
+                float half = 0.5f * (1f + (Lines(hint.text) - 1) * hint.lineSpacing) * NameLinePerScale * hint.transform.localScale.y;
                 Include(ref bottom, ref top, y - half, y + half);
             }
 
@@ -183,13 +175,6 @@ namespace SailwindVirtualCrew
                 bottom = lo;
             if (hi > top)
                 top = hi;
-        }
-
-        /// <summary>Holding an item reuses the look UI: back to full opacity.</summary>
-        [HarmonyPatch(typeof(LookUI), "ShowHoldText")]
-        internal static class HoldTextPatch
-        {
-            private static void Postfix(LookUI __instance) => ApplyAlpha(__instance, 1f);
         }
 
         private static int Lines(string text)

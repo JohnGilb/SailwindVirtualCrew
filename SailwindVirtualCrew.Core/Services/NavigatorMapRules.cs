@@ -94,6 +94,18 @@ namespace SailwindVirtualCrew.Core
         public static bool IsDepthChart(NavigatorMapSaveData map) =>
             map?.settings != null && map.settings.kind == NavigatorMapKind.IslandDepth;
 
+        /// <summary>What a map goes by: the Captain's name for it, else what kind of chart it is.</summary>
+        public static string ChartName(NavigatorMapSaveData map) =>
+            IslandNames.CleanGivenName(map?.name) ?? DefaultChartName(map);
+
+        public static string DefaultChartName(NavigatorMapSaveData map)
+        {
+            if (!IsDepthChart(map))
+                return "Navigation Chart";
+            string island = map.depth?.islandName;
+            return string.IsNullOrEmpty(island) ? "Depth Chart" : island + " Depth Chart";
+        }
+
         public static float ClampSpan(float span) => Math.Max(MinSpanDegrees, Math.Min(MaxSpanDegrees, span));
 
         /// <summary>

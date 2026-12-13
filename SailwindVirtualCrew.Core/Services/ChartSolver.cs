@@ -94,6 +94,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The shapes the fixes placed (absolute solutions without coordinate boxes); null otherwise.</summary>
         internal List<ChartSolver.PlacedGroup> Groups;
         public bool NorthKnown, HandednessKnown, HeadingsKnown;
+        /// <summary>
+        /// A side was picked by convention and only it is drawn, so the whole may be its mirror image. While no side has
+        /// been picked, each island's zone shows both its sides, and there is nothing more to warn of.
+        /// </summary>
+        public bool MayBeMirrored => MirroredBy != null && !HandednessKnown;
         /// <summary>The mirror line (point and direction), when north is known and handedness isn't.</summary>
         public double AxisX, AxisY, AxisUx, AxisUy;
         public bool HasAxis;

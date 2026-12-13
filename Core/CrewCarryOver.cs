@@ -146,6 +146,7 @@ namespace SailwindVirtualCrew
             carried.navigatorLastPort = live.navigatorLastPort;
             carried.navigatorReckoning = live.navigatorReckoning;
             carried.navigatorMaps = live.navigatorMaps;
+            carried.scrollCases = live.scrollCases;
             if (carried.shipCrew == null) carried.shipCrew = live.shipCrew;
             if (carried.visitedPorts == null)
             {
@@ -214,6 +215,12 @@ namespace SailwindVirtualCrew
 
         private static void CarryNavigator(VirtualCrewSaveData data, Request request, HashSet<int> items)
         {
+            // A case is an item like any other: it and the charts in it come if their items do.
+            data.scrollCases = data.scrollCases?.Where(c => c != null && items.Contains(c.instanceId)).ToList();
+            if (data.scrollCases != null)
+                foreach (var scrollCase in data.scrollCases)
+                    scrollCase.charts?.RemoveAll(id => !items.Contains(id));
+
             // Tied to the old calendar. An empty track, not a missing one: that would be rebuilt from the ship's log.
             data.navigatorVoyageTrack = new List<NavigatorShipLogEntrySaveData>();
             data.navigatorLastPort = null;

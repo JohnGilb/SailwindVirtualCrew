@@ -2,8 +2,8 @@
 # barks.txt.
 #
 # REPORTS. Looking at a navigator: after 2 seconds they report the last fix and, once the chip log has been heaved,
-# the speed it gave (look.nav.log); a few seconds more the course made good
-# since the day before, and (when the First Officer has the Pilot holding for a destination) a few seconds more its
+# the speed it gave (look.nav.log); a few seconds more the tide (look.nav.tide.*, only with Simple Tides installed),
+# then the course made good since the day before, and (when the First Officer has the Pilot holding for a destination) a few seconds more its
 # bearing and distance.
 #   {position}   the fix as the navigator says it ("22°14'N 15°15'E", or "about 22 north" from a weak navigator)
 #   {age}        how long ago ("three hours ago", "yesterday")
@@ -68,6 +68,43 @@ The log gave {speed}, {age}.
 Last heave of the log, {age}, she was making {speed}.
 (cha>=4) By the log she was doing {speed}, {age}. Noted in the book.
 (int<=2) Log said {speed}. {age}. I think I read it right.
+
+[look.nav.tide.high]
+# The tide (Simple Tides only), after the fix and the log. High or low: within an hour or so of the turn.
+@cooldown 0s
+It's high tide, Captain.
+Tide's in, Captain. High water.
+(cha<=2) High tide.
+(int>=4) High water, Captain. All the depth we'll get.
+
+[look.nav.tide.low]
+@cooldown 0s
+It's low tide, Captain.
+Tide's out, Captain. Low water.
+(cha<=2) Low tide.
+(int>=4) Low water, Captain. Mind the shallows till it turns.
+
+[look.nav.tide.rising]
+# Between low and high water.
+@cooldown 0s
+The tide's rising, Captain.
+Tide's between low and high, Captain, and coming in.
+(cha<=2) Tide's rising.
+(int>=4) The tide's on the flood, Captain. More water under us by the hour.
+
+[look.nav.tide.falling]
+# Between high and low water.
+@cooldown 0s
+The tide's falling, Captain.
+Tide's between high and low, Captain, and going out.
+(cha<=2) Tide's falling.
+(int>=4) The tide's on the ebb, Captain. Less water under us by the hour.
+
+[look.nav.tide.none]
+# Simple Tides is installed, but there's no tide here (far from land).
+@cooldown 0s
+No tide to speak of out here, Captain.
+(cha<=2) No tide here.
 
 [look.nav.cmg]
 @cooldown 0s
@@ -206,6 +243,25 @@ Show me where you want it, Captain.
 @cooldown 0s
 Show me what you want on it, Captain. All of {island}, or just the harbour?
 How close shall I draw {island}? The whole island, or only the approaches?
+
+[nav.map.ask.name]
+# Framed: the last question, yes or no.
+@cooldown 0s
+Do you want to name this chart?
+
+[nav.map.ask.name.what]
+@cooldown 0s
+What shall I call it, Captain?
+
+[nav.case.give]
+# The scroll case key (V): a case for 8 charts, put in the Captain's hands.
+@cooldown 0s
+Here, Captain. Keep your charts in this, closest first.
+A case for your charts, Captain. Room for eight.
+
+[nav.case.handsfull]
+@cooldown 0s
+Ask me again when you have free hands.
 
 [nav.map.handover]
 @cooldown 0s

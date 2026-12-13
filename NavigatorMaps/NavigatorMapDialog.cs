@@ -18,14 +18,15 @@ namespace SailwindVirtualCrew
     /// navigator hands it over. After the paper the Captain picks the kind: a Single Island Depth Chart (section 12)
     /// asks for the island (region, then island), tide and wind instead; the island's survey is taken first when the
     /// vessel lies there and none is kept, and the Captain frames it the same way (the whole island, or closer, down to
-    /// a harbour) before it's drawn.
+    /// a harbour) before it's drawn. Last, the Captain may name the chart. The scroll case key asks for a case to keep
+    /// charts in (section 13).
     /// </summary>
     internal sealed class NavigatorMapDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "NavigatorMaps";
         private const float StartSpan = 6f;
 
-        private enum Stage { Closed, Asking, Sounding, Framing }
+        private enum Stage { Closed, Asking, Sounding, Framing, AskingName, Naming }
 
         private sealed class Question
         {
@@ -88,6 +89,13 @@ namespace SailwindVirtualCrew
         private ConversationWindow _window;
         private int _shape;
 
+        // Naming.
+        private const string InputContext = "NavigatorMapDialog";
+        private static readonly string[] YesNo = { "Yes", "No" };
+        private KitField _field;
+        private bool _focusField;
+        private string _typed = "";
+
         // Framing.
         private RenderTexture _preview;
         private bool _previewDirty;
@@ -102,7 +110,7 @@ namespace SailwindVirtualCrew
         private void Awake()
         {
             _instance = this;
-            _window = ConversationWindow.Create(this, "NavigatorMapDialog", this);
+            _window = ConversationWindow.Create(this, InputContext, this);
         }
 
         private void OnDestroy()
@@ -144,8 +152,12 @@ namespace SailwindVirtualCrew
                 if (ConversationRules.GoingBack())
                     Cancel();
             }
-            else
+            else if (_stage == Stage.Framing)
                 TickFraming();
+            else if (_stage == Stage.AskingName)
+                TickAskingName();
+            else
+                TickNaming();
         }
 
         private void TickLook()
@@ -171,6 +183,13 @@ namespace SailwindVirtualCrew
             else
                 _hint = null;
             if (_hint != null) CrewLookHint.Show(c, KeyName, _hint.Substring(KeyName.Length + 1));
+            var caseKey = Plugin.ScrollCaseKey.Value;
+            CrewLookHint.Show(c, caseKey.MainKey == KeyCode.None ? "?" : caseKey.MainKey.ToString(), "Scroll Case");
+            if (caseKey.MainKey != KeyCode.None && caseKey.IsDown())
+            {
+                GiveScrollCase(c);
+                return;
+            }
             if (Key.MainKey == KeyCode.None || !Key.IsDown())
                 return;
             if (held != null)
@@ -182,6 +201,17 @@ namespace SailwindVirtualCrew
                 Open(c);
             else
                 Say(c, "nav.map.nokit");
+        }
+
+        private static void GiveScrollCase(Crewman navigator)
+        {
+            var pointer = NavigatorMapService.PlayerPointer();
+            if (pointer == null)
+                return;
+            if (pointer.GetHeldItem() != null)
+                Say(navigator, "nav.case.handsfull");
+            else if (NavigatorMapService.Instance.Cases.GiveToPlayer() != null)
+                Say(navigator, "nav.case.give");
         }
 
         // ------------------------------------------------------------------ open and close
@@ -213,6 +243,7 @@ namespace SailwindVirtualCrew
 
         private void Close(bool spokeGoodbye)
         {
+            StopTyping();
             if (_window) _window.Hide();
             if (_stage == Stage.Closed)
             {
@@ -309,6 +340,18 @@ namespace SailwindVirtualCrew
 
         private void Back()
         {
+            if (_stage == Stage.Naming)
+            {
+                AskToName();
+                return;
+            }
+            if (_stage == Stage.AskingName)
+            {
+                _stage = Stage.Framing;
+                _previewDirty = true;
+                Changed();
+                return;
+            }
             if (_stage == Stage.Framing)
             {
                 _stage = Stage.Asking;
@@ -636,7 +679,7 @@ namespace SailwindVirtualCrew
                 else Zoom(wheel);
             }
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-                Confirm();
+                AskToName();
             else if (ConversationRules.GoingBack())
                 Back();
             // A pencil worked out in the background: draw it in.
@@ -726,6 +769,70 @@ namespace SailwindVirtualCrew
             _previewAt = Time.unscaledTime + 0.08f;
         }
 
+        // ------------------------------------------------------------------ naming
+
+        /// <summary>Framed: the last question, whether to name it.</summary>
+        private void AskToName()
+        {
+            StopTyping();
+            _stage = Stage.AskingName;
+            _choice = 0;
+            Changed();
+            Say(_navigator, "nav.map.ask.name");
+        }
+
+        private void TickAskingName()
+        {
+            _choice = ConversationRules.Moved(_choice, YesNo.Length);
+            if (ConversationRules.Answering())
+                AnswerName(_choice);
+            else if (ConversationRules.GoingBack())
+                Back();
+        }
+
+        private void AnswerName(int choice)
+        {
+            if (choice != 0)
+            {
+                _draft.name = null;
+                Confirm();
+                return;
+            }
+            _stage = Stage.Naming;
+            _typed = NavigatorMapRules.ChartName(_draft);
+            _focusField = true;
+            TextInputHotkeySuppressor.SetActive(InputContext, true);
+            Changed();
+            Say(_navigator, "nav.map.ask.name.what");
+        }
+
+        private void TickNaming()
+        {
+            bool typing = _field != null && _field.IsFocused;
+            if (_field != null) _typed = _field.Text;
+            if (ConversationRules.Answering(typing: true))
+                RecordName();
+            else if (ConversationRules.GoingBack(typing))
+                Back();
+        }
+
+        /// <summary>Takes the typed name; nothing typed, or what it goes by anyway, is no name.</summary>
+        private void RecordName()
+        {
+            string name = IslandNames.CleanGivenName(_typed);
+            _draft.name = name == NavigatorMapRules.DefaultChartName(_draft) ? null : name;
+            Confirm();
+        }
+
+        private void StopTyping()
+        {
+            if (_stage != Stage.Naming)
+                return;
+            TextInputHotkeySuppressor.SetActive(InputContext, false);
+            TextInputHotkeySuppressor.SetTyping(InputContext, false);
+            _field = null;
+        }
+
         private void Confirm()
         {
             var nav = _navigator;
@@ -760,7 +867,9 @@ namespace SailwindVirtualCrew
         float IConversationView.Width => _stage == Stage.Framing ? PreviewWidth + SideGap + SideWidth + 16f : 520f;
         bool IConversationView.Centered => _stage == Stage.Framing;
 
-        string IConversationView.Help => _stage == Stage.Framing
+        string IConversationView.Help => _stage == Stage.Naming
+            ? "Type any name · Enter to record it · right-click to go back · Esc to leave"
+            : _stage == Stage.Framing
             ? "Drag the chart to move it · wheel to zoom · Enter to draw · Backspace or right-click to go back · Esc to leave"
             : ConversationRules.ChooseHelp;
 
@@ -769,6 +878,30 @@ namespace SailwindVirtualCrew
             _buttons = null;
             _previewImage = null;
             _centre = _across = null;
+            _field = null;
+            if (_stage == Stage.AskingName)
+            {
+                window.Question(body, "Do you want to name this chart?");
+                _buttons = window.Options(body, YesNo, i =>
+                {
+                    _choice = i;
+                    AnswerName(i);
+                });
+                return;
+            }
+            if (_stage == Stage.Naming)
+            {
+                window.Question(body, "What shall I call it, Captain?");
+                _field = window.TextField(body, _typed ?? "", v => _typed = v);
+                _field.Input.characterLimit = IslandNames.MaxGivenNameLength;
+                _field.Input.textComponent.fontSize = ConversationWindow.QuestionFontSize;
+                _field.Size(height: 32f);
+                _focusField = true;
+                var answers = body.Row();
+                window.Option(answers, "Record it", RecordName);
+                window.Option(answers, "Back", Back);
+                return;
+            }
             if (_stage == Stage.Asking)
             {
                 window.Question(body, TextOf(Current));
@@ -803,7 +936,7 @@ namespace SailwindVirtualCrew
             _centre = side.Label("", KitTextStyle.Plain);
             _across = side.Label("", KitTextStyle.Plain);
             side.Space(12f);
-            var draw = window.Option(side, "Draw it", Confirm);
+            var draw = window.Option(side, "Draw it", AskToName);
             draw.Selected = true;
             window.Option(side, "Back", Back);
             window.Option(side, "Never mind", Cancel);
@@ -811,9 +944,20 @@ namespace SailwindVirtualCrew
 
         void IConversationView.Refresh(ConversationWindow window)
         {
-            if (_stage == Stage.Asking)
+            if (_stage == Stage.Asking || _stage == Stage.AskingName)
             {
                 window.Choose(_buttons, _choice);
+                return;
+            }
+            if (_stage == Stage.Naming)
+            {
+                // Focused (all of it selected, so typing replaces it) once the field is up.
+                if (_focusField && _field != null && _field.Go.activeInHierarchy)
+                {
+                    _focusField = false;
+                    _field.Input.Select();
+                    _field.Input.ActivateInputField();
+                }
                 return;
             }
             if (_stage != Stage.Framing || _draft == null)
@@ -868,6 +1012,8 @@ namespace SailwindVirtualCrew
             _instance._stage == Stage.Closed ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
             _instance._stage == Stage.Asking ? "asking " + _instance.Current.Id + " (choice " + _instance._choice + ")" :
             _instance._stage == Stage.Sounding ? "sounding" :
+            _instance._stage == Stage.AskingName ? "asking name (choice " + _instance._choice + ")" :
+            _instance._stage == Stage.Naming ? "naming \"" + _instance._typed + "\"" :
             _instance.IsDepth ? "framing depth " + _instance._draft.depth.islandKey + " centre " + _instance._draft.depth.frameX.ToString("0") + ","
                 + _instance._draft.depth.frameZ.ToString("0") + " height " + _instance._draft.depth.frameHeight.ToString("0") + " (whole " + _instance._fitHeight.ToString("0") + ")" :
             "framing centre " + _instance._draft.centerLatitude.ToString("0.00") + "," + _instance._draft.centerLongitude.ToString("0.00") + " span " + _instance._draft.spanDegrees.ToString("0.00");
@@ -881,7 +1027,18 @@ namespace SailwindVirtualCrew
             return State();
         }
 
-        /// <summary>Harness: set the frame and draw the map.</summary>
+        /// <summary>Harness: the last question, with the chart framed: name it this, or (null) don't. Draws the map.</summary>
+        internal static string HarnessName(string name)
+        {
+            if (_instance == null || _instance._stage != Stage.AskingName) return State();
+            _instance.AnswerName(name == null ? 1 : 0);
+            if (name == null) return State();
+            _instance._typed = name;
+            _instance.RecordName();
+            return State();
+        }
+
+        /// <summary>Harness: set the frame; confirmed, the navigator asks for a name.</summary>
         internal static string HarnessFrame(float lat, float lon, float span, bool confirm)
         {
             if (_instance == null || _instance._stage != Stage.Framing) return State();
@@ -889,11 +1046,11 @@ namespace SailwindVirtualCrew
             _instance._draft.centerLongitude = lon;
             _instance._draft.spanDegrees = Mathf.Clamp(span, NavigatorMapRules.MinSpanDegrees, NavigatorMapRules.MaxSpanDegrees);
             _instance._previewDirty = true;
-            if (confirm) _instance.Confirm();
+            if (confirm) _instance.AskToName();
             return State();
         }
 
-        /// <summary>Harness: frame a depth chart (island metres; height 0 = the whole island) and draw it.</summary>
+        /// <summary>Harness: frame a depth chart (island metres; height 0 = the whole island); confirmed, the navigator asks for a name.</summary>
         internal static string HarnessDepthFrame(float x, float z, float height, bool confirm)
         {
             if (_instance == null || _instance._stage != Stage.Framing || !_instance.IsDepth) return State();
@@ -902,7 +1059,7 @@ namespace SailwindVirtualCrew
             d.frameX = DepthChartRules.ClampFrameCentre(x, _instance._gridX0, _instance._gridX1);
             d.frameZ = DepthChartRules.ClampFrameCentre(z, _instance._gridZ0, _instance._gridZ1);
             _instance._previewDirty = true;
-            if (confirm) _instance.Confirm();
+            if (confirm) _instance.AskToName();
             return State();
         }
 

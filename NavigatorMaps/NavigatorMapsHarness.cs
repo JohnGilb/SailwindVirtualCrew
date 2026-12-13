@@ -53,6 +53,53 @@ namespace SailwindVirtualCrew
         public static string Answer(int choice) => NavigatorMapDialog.HarnessAnswer(choice);
         public static string Frame(float lat, float lon, float span, bool confirm) => NavigatorMapDialog.HarnessFrame(lat, lon, span, confirm);
         public static string DepthFrame(float x, float z, float height, bool confirm) => NavigatorMapDialog.HarnessDepthFrame(x, z, height, confirm);
+        /// <summary>Answers the naming question: this name, or null for none. The chart is then handed over.</summary>
+        public static string NameChart(string name) => NavigatorMapDialog.HarnessName(name);
+        public static string ChartName(int instanceId) => Find(instanceId)?.Item.description;
+
+        /// <summary>Asks for a scroll case: its instance id, or 0 (hands full).</summary>
+        public static int GiveScrollCase()
+        {
+            var box = Service.Cases.GiveToPlayer();
+            return box ? box.InstanceId : 0;
+        }
+
+        /// <summary>Lets go of whatever is in hand.</summary>
+        public static void DropHeld()
+        {
+            var pointer = NavigatorMapService.PlayerPointer();
+            var held = pointer ? pointer.GetHeldItem() : null;
+            if (!held) return;
+            held.OnDrop();
+            pointer.DropItem();
+        }
+
+        /// <summary>Puts the held chart to a case, as a click does. The chart still in hand, or 0.</summary>
+        public static int StowHeld(int caseId)
+        {
+            var box = FindCase(caseId);
+            var map = NavigatorMapService.HeldMap();
+            if (box && map) box.Item.OnItemClick(map.Item);
+            return HeldMapId();
+        }
+
+        /// <summary>Takes a case's closest chart, as a click on a nailed one does. The chart in hand, or 0.</summary>
+        public static int TakeClosest(int caseId)
+        {
+            var box = FindCase(caseId);
+            if (box) box.TakeClosest(NavigatorMapService.PlayerPointer());
+            return HeldMapId();
+        }
+
+        /// <summary>The charts in a case, in its order.</summary>
+        public static int[] ChartsIn(int caseId)
+        {
+            var box = FindCase(caseId);
+            return box ? box.Inventory.containedItems.Select(c => NavigatorMapService.InstanceIdOf(c)).ToArray() : new int[0];
+        }
+
+        private static ScrollCaseItem FindCase(int caseId) => Service.Cases.Items.FirstOrDefault(c => c.InstanceId == caseId);
+
         public static string CancelDialog() => NavigatorMapDialog.HarnessCancel();
         public static string DialogState() => NavigatorMapDialog.State();
 
@@ -104,6 +151,8 @@ namespace SailwindVirtualCrew
         }
 
         public static string SayFix() => NavigatorReports.SayFix(VirtualCrewManager.Instance.Navigator);
+        public static string SayTide() => SimpleTidesBridge.TryNow(out var tide)
+            ? NavigatorReports.SayTide(VirtualCrewManager.Instance.Navigator, tide) : "no tides";
         public static string SayCourse() => NavigatorReports.SayCourse(VirtualCrewManager.Instance.Navigator);
         public static string SayDestination() => NavigatorReports.SayDestination(VirtualCrewManager.Instance.Navigator);
 

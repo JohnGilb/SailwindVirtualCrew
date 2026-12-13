@@ -133,6 +133,8 @@ namespace SailwindVirtualCrew
     public class NavigatorMapSaveData
     {
         public int instanceId;
+        /// <summary>The name the Captain gave it; null when they gave none, and on maps from before names.</summary>
+        public string name;
         public NavigatorMapSettings settings = new NavigatorMapSettings();
         public float centerLatitude;
         public float centerLongitude;
@@ -181,6 +183,14 @@ namespace SailwindVirtualCrew
         /// top to bottom. A height of 0 (charts from before framing) shows the whole survey.
         /// </summary>
         public float frameX, frameZ, frameHeight;
+    }
+
+    /// <summary>A navigator's scroll case (docs/NavigatorMaps.md 13): its item, and the navigator maps in it, by instance id.</summary>
+    [Serializable]
+    public class ScrollCaseSaveData
+    {
+        public int instanceId;
+        public List<int> charts = new List<int>();
     }
 
     /// <summary>Where the crew were last in port, for "since last port".</summary>

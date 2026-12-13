@@ -75,6 +75,20 @@ namespace SailwindVirtualCrew.Core
             return best;
         }
 
+        /// <summary>The navigator copied the origin's board less than <paramref name="refreshDays"/> days ago.</summary>
+        public bool IsFresh(int originPort, int day, int refreshDays) =>
+            LastCopied(originPort) is int last && day - last < refreshDays;
+
+        /// <summary>
+        /// What to copy of a board just read: all of it when the last copy is stale, else only the destinations the book
+        /// lacks, whether the navigator or the Captain noted them.
+        /// </summary>
+        public List<BoardSightingSaveData> ToCopy(IEnumerable<BoardSightingSaveData> board, int originPort, int day, int refreshDays)
+        {
+            bool fresh = IsFresh(originPort, day, refreshDays);
+            return board.Where(e => Valid(e) && (!fresh || Find(e) == null)).ToList();
+        }
+
         public List<BoardSightingSaveData> Snapshot() => _entries.Values.ToList();
 
         public void Restore(IEnumerable<BoardSightingSaveData> saved)

@@ -16,11 +16,16 @@ namespace SailwindVirtualCrew
     {
         private const float StartSeconds = 20f, PerEntrySeconds = 3f;
 
-        private List<BoardSightingSaveData> _entries;
+        private readonly List<BoardSightingSaveData> _entries;
         private int _copied;
         private float _start, _perEntry, _lead;
 
-        internal CopyBoardTask(Port port) { Port = port; }
+        /// <param name="entries">What to copy: the whole board, or what it gained since the last copy.</param>
+        internal CopyBoardTask(Port port, List<BoardSightingSaveData> entries)
+        {
+            Port = port;
+            _entries = entries;
+        }
 
         internal Port Port { get; }
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
@@ -29,11 +34,11 @@ namespace SailwindVirtualCrew
         public override int Priority => NavigatorMapTask.PriorityMapWork;
         public override IEnumerable<object> Claims => Port ? new object[] { Port } : System.Array.Empty<object>();
 
-        public override string StatusText => Status == CrewTaskStatus.Working && _entries != null
+        public override string StatusText => Status == CrewTaskStatus.Working
             ? "copying " + Mathf.Min(_copied + 1, _entries.Count) + " of " + _entries.Count : null;
 
         public override double? Progress =>
-            Status != CrewTaskStatus.Working || _entries == null ? (double?)null
+            Status != CrewTaskStatus.Working ? (double?)null
             : Mathf.Clamp01((Time.time - _start) / Mathf.Max(0.01f, _lead + _perEntry * _entries.Count));
 
         public override bool CanBeDoneBy(ICrewMember member) =>
@@ -41,29 +46,14 @@ namespace SailwindVirtualCrew
 
         protected override void OnWaiting(double dtSeconds)
         {
-            if (!StillHere()) Fail("the boat left " + (Port ? Port.GetPortName() : "port"));
+            if (StillHere()) return;
+            ScrambledSeasCharting.LookAgain(Port);
+            Fail("the boat left " + (Port ? Port.GetPortName() : "port"));
         }
 
         protected override void OnBegin()
         {
             var crewman = AssignedCrewman;
-            _entries = ScrambledSeasCharting.ReadBoard(Port, "Board");
-            // Offered again within the refresh period (reputation rose): copy only what the board gained.
-            if (_entries.Any(ScrambledSeasCharting.IsFreshlyCopied))
-            {
-                _entries = _entries.Where(e => !ScrambledSeasCharting.IsFreshlyCopied(e)).ToList();
-                if (_entries.Count == 0)
-                {
-                    Complete();
-                    return;
-                }
-            }
-            if (_entries.Count == 0)
-            {
-                ScrambledSeasCharting.NoteEmptyBoard(Port);
-                Complete();
-                return;
-            }
             float scale = 3f / Mathf.Max(1, crewman?.Intelligence ?? 3);
             _lead = StartSeconds * scale;
             _perEntry = PerEntrySeconds * scale;
@@ -106,10 +96,16 @@ namespace SailwindVirtualCrew
                     .Set("hint", ScrambledSeasCharting.Hint.ToLowerInvariant()).Set("finished", finished ? "yes" : "no");
                 ChatterSystem.TrySay(crewman, "nav.board.copied", ctx, 1.0, null, 0, force: true);
             }
-            CrewDebugLog.Info("ScrambledSeas", (crewman?.Name ?? "Navigator") + " copied " + _copied + (_entries != null ? " of " + _entries.Count : "")
+            CrewDebugLog.Info("ScrambledSeas", (crewman?.Name ?? "Navigator") + " copied " + _copied + " of " + _entries.Count
                 + " entries of " + name + "'s board.");
-            if (finished) Complete();
-            else Fail("the boat left " + name);
+            if (finished)
+            {
+                Complete();
+                return;
+            }
+            // The rest is copied when we lie here again, though the part copied makes the board look fresh.
+            ScrambledSeasCharting.LookAgain(Port);
+            Fail("the boat left " + name);
         }
     }
 }

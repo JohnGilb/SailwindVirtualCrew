@@ -73,6 +73,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> QuartermasterSupplyKey;
         internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
         internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
+        internal static ConfigEntry<KeyboardShortcut> ScrollCaseKey;
         internal static ConfigEntry<string> NavigatorMajorPorts;
         internal static ConfigEntry<bool> ShowNavigatorMapWindow;
 
@@ -333,6 +334,8 @@ namespace SailwindVirtualCrew
             NameIslandKey = Config.Bind("CrewHotkeys", "NameIsland", new KeyboardShortcut(KeyCode.U),
                 "Looking at a navigator while land you have set foot on is still uncharted (Terra Incognita): "
                 + "name it. The name is used on charts, by the lookout and by the crew from then on.");
+            ScrollCaseKey = Config.Bind("CrewHotkeys", "ScrollCase", new KeyboardShortcut(KeyCode.V),
+                "Looking at a navigator with your hands empty: ask for a scroll case, which holds 8 of their charts, the closest first.");
             ScrambledSeasCharting.BindConfig(Config);
             NavigatorMajorPorts = Config.Bind("NavigatorMaps", "MajorPorts", "",
                 "Port names (comma separated) a navigator's chart letters under \"Major ports\". Empty: the game's regional capitals (hub ports).");
@@ -408,6 +411,7 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal List<string> Teardown()
         {
+            MapLookTextPlacementPatch.RestoreName();
             var report = _runtime != null ? _runtime.Teardown() : new List<string>();
             try
             {

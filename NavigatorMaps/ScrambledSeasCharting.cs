@@ -48,7 +48,8 @@ namespace SailwindVirtualCrew
                 "When the Scrambled Seas mod is loaded and enabled: navigators copy trader boards and work out where unseen islands lie "
                 + "(the Island Log, key L, and pencilled charts).");
             BoardRefreshDays = config.Bind("ScrambledSeas", "BoardRefreshDays", 3,
-                "A navigator copies a port's trader board again after this many days.");
+                "A navigator copies the whole of a port's trader board again after this many days (at least 1). "
+                + "Destinations new to the board are copied sooner.");
             CaptainNotes = config.Bind("ScrambledSeas", "CaptainNotes", true,
                 "Note the missions the Captain reads at a trader too (with a navigator aboard).");
         }
@@ -135,50 +136,78 @@ namespace SailwindVirtualCrew
             catch (Exception e) { CrewDebugLog.Warn(Phase, "Solving ahead failed: " + e.Message); }
         }
 
-        /// <summary>Moored by a port whose board is stale, with an awake navigator aboard: offer the copy.</summary>
+        /// <summary>
+        /// Moored by a port with an awake navigator aboard: offer to copy its board when the last copy is stale. A fresh
+        /// copy is looked over again each new day, when a reputation level rises and when the Captain opens the mission
+        /// list (traders bring price reports, and a port offers missions wherever it knows the prices); then only the
+        /// destinations the book lacks are copied.
+        /// </summary>
         private void OfferCopy()
         {
             var mgr = VirtualCrewManager.Instance;
             if (mgr == null || !GameState.playing || !Active || mgr.IsPanicActive
                 || !mgr.Crew.Any(c => c.Role == ShipRole.Navigator) || !VirtualCrewManager.IsCurrentBoatMooredOrAnchored())
                 return;
+            // Economy Overhaul puts the day's price reports up at midnight: give it until the next check to do so.
+            bool dayTurned = _lastCheckDay != GameState.day;
+            _lastCheckDay = GameState.day;
+            if (dayTurned) return;
+            // Economy Overhaul shows the Captain's own trade book in place of the port's prices while it is open.
+            if (EconomyUI.instance && EconomyUI.instance.uiActive) return;
             var port = NearestPort();
             if (port == null || mgr.Tasks.OfType<CopyBoardTask>().Any(t => t.Port == port))
                 return;
+            int index = port.portIndex;
             // More reputation reaches further and unlocks goods, so a board copied (or found empty) earlier may have grown.
-            bool repRose = RepRoseSinceCheck(port.portIndex);
-            if (repRose) _emptyBoardDay.Remove(port.portIndex);
-            int? last = Ledger.LastCopied(port.portIndex);
-            bool fresh = last != null && GameState.day - last.Value < RefreshDays;
-            if (fresh && !repRose)
+            bool lookAgain = RepRoseSinceCheck(index) | _lookAgain.Remove(index);
+            if (lookAgain) _emptyBoardDay.Remove(index);
+            bool fresh = Ledger.IsFresh(index, GameState.day, RefreshDays);
+            if (fresh && !lookAgain && _boardReadDay.TryGetValue(index, out int readDay) && readDay == GameState.day)
                 return;
             // A board can be empty (prices unknown, bare warehouse, too little reputation). Copying it records
             // nothing, so the ledger would still look stale and the copy would be offered again every check.
-            if (_emptyBoardDay.TryGetValue(port.portIndex, out int emptyDay) && emptyDay == GameState.day)
+            if (_emptyBoardDay.TryGetValue(index, out int emptyDay) && emptyDay == GameState.day)
                 return;
             var board = ReadBoard(port, "Board");
+            _boardReadDay[index] = GameState.day;
             if (board.Count == 0)
             {
-                NoteEmptyBoard(port);
+                _emptyBoardDay[index] = GameState.day;
+                CrewDebugLog.Debug(Phase, port.GetPortName() + "'s board is empty today; not copying it.");
                 return;
             }
-            if (fresh)
-            {
-                int added = board.Count(e => !IsFreshlyCopied(e));
-                if (added == 0) return;
-                CrewDebugLog.Debug(Phase, "Reputation rose: " + port.GetPortName() + "'s board shows " + added + " new destination(s).");
-            }
-            mgr.Tasks.Submit(new CopyBoardTask(port));
-            CrewDebugLog.Debug(Phase, "Offered to copy " + port.GetPortName() + "'s board.");
+            var entries = Ledger.ToCopy(board, index, GameState.day, RefreshDays);
+            if (entries.Count == 0) return;
+            mgr.Tasks.Submit(new CopyBoardTask(port, entries));
+            CrewDebugLog.Debug(Phase, "Offered to copy " + port.GetPortName() + "'s board: " + entries.Count
+                + (fresh ? " new destination(s) of " : " of ") + board.Count + ".");
         }
 
-        internal static int RefreshDays => Math.Max(0, BoardRefreshDays?.Value ?? 3);
+        /// <summary>At least a day: with none, a board just copied would be offered again at once.</summary>
+        internal static int RefreshDays => Math.Max(1, BoardRefreshDays?.Value ?? 3);
 
-        /// <summary>The ledger already holds this pair from a board copied within the refresh period.</summary>
-        internal static bool IsFreshlyCopied(BoardSightingSaveData e)
+        /// <summary>The game day at the last check.</summary>
+        private static int _lastCheckDay = int.MinValue;
+        /// <summary>Port index to the game day its board was last read.</summary>
+        private static readonly Dictionary<int, int> _boardReadDay = new Dictionary<int, int>();
+        /// <summary>Ports whose board is to be read again at the next check, whatever the day.</summary>
+        private static readonly HashSet<int> _lookAgain = new HashSet<int>();
+
+        /// <summary>Read the port's board again at the next check there: the Captain opened it, or a copy was cut short.</summary>
+        internal static void LookAgain(Port port)
         {
-            var known = Ledger.Find(e);
-            return known != null && known.source == "Board" && GameState.day - known.day < RefreshDays;
+            if (port) _lookAgain.Add(port.portIndex);
+        }
+
+        /// <summary>Another save was loaded: what was seen of the boards this session no longer holds.</summary>
+        internal static void ForgetChecks()
+        {
+            _lastCheckDay = int.MinValue;
+            _boardReadDay.Clear();
+            _lookAgain.Clear();
+            _emptyBoardDay.Clear();
+            _repAtCheck.Clear();
+            _repBaseline = null;
         }
 
         /// <summary>Port index to the reputation level of each region when its board was last considered.</summary>
@@ -200,14 +229,6 @@ namespace SailwindVirtualCrew
             var then = _repAtCheck.TryGetValue(portIndex, out var seen) ? seen : _repBaseline;
             _repAtCheck[portIndex] = now;
             return now.Where((lvl, i) => lvl > then[i]).Any();
-        }
-
-        /// <summary>Remember that the port's board showed nothing today, so it is not offered again until tomorrow.</summary>
-        internal static void NoteEmptyBoard(Port port)
-        {
-            if (!port) return;
-            _emptyBoardDay[port.portIndex] = GameState.day;
-            CrewDebugLog.Debug(Phase, port.GetPortName() + "'s board is empty today; not copying it.");
         }
 
         /// <summary>The port with a trade office within <see cref="BoardRangeMeters"/> of the boat, if any.</summary>
@@ -233,19 +254,62 @@ namespace SailwindVirtualCrew
             if (!port) return result;
             var seen = new HashSet<int>();
             foreach (bool world in new[] { false, true })
+                foreach (var m in EconomyOverhaulOffers(port, world) ?? PagedOffers(port, world))
+                    if (m?.destinationPort != null && seen.Add(m.destinationPort.portIndex))
+                        result.Add(Entry(m, source));
+            return result;
+        }
+
+        private static List<Mission> PagedOffers(Port port, bool world)
+        {
+            var all = new List<Mission>();
+            for (int page = 0; page < 40; page++)
             {
-                for (int page = 0; page < 40; page++)
+                Mission[] missions;
+                try { missions = port.GetMissions(page, world); }
+                catch (Exception e) { CrewDebugLog.Warn(Phase, "Reading " + port.GetPortName() + "'s board failed: " + e.Message); break; }
+                if (missions == null || missions.All(m => m == null)) break;
+                all.AddRange(missions);
+            }
+            return all;
+        }
+
+        private static bool _offersSought;
+        private static MethodInfo _eoVanilla, _eoBuild;
+
+        /// <summary>
+        /// A tab of the board as Economy Overhaul would draw it up now. Its pages come from a list kept since the mission
+        /// list was last opened, and show only the region the Captain has it filtered to. Null when the mod isn't
+        /// there, leaves this port to the game, or has changed: read the pages then.
+        /// </summary>
+        private static List<Mission> EconomyOverhaulOffers(Port port, bool world)
+        {
+            if (!_offersSought)
+            {
+                _offersSought = true;
+                var missions = AccessTools.TypeByName("EconomyOverhaul.Missions");
+                if (missions != null)
                 {
-                    Mission[] missions;
-                    try { missions = port.GetMissions(page, world); }
-                    catch (Exception e) { CrewDebugLog.Warn(Phase, "Reading " + port.GetPortName() + "'s board failed: " + e.Message); break; }
-                    if (missions == null || missions.All(m => m == null)) break;
-                    foreach (var m in missions)
-                        if (m?.destinationPort != null && seen.Add(m.destinationPort.portIndex))
-                            result.Add(Entry(m, source));
+                    _eoVanilla = AccessTools.Method(missions, "Vanilla", new[] { typeof(IslandMissionOffice) });
+                    _eoBuild = AccessTools.Method(missions, "Build", new[] { typeof(IslandMissionOffice), typeof(bool) });
+                    if (_eoVanilla == null || _eoBuild == null)
+                        CrewDebugLog.Warn(Phase, "Economy Overhaul's mission list has changed: boards are read as last opened, with its region filter.");
                 }
             }
-            return result;
+            if (_eoVanilla == null || _eoBuild == null) return null;
+            try
+            {
+                var office = port.GetComponent<IslandMissionOffice>();
+                if (!office || (bool)_eoVanilla.Invoke(null, new object[] { office })) return null;
+                return _eoBuild.Invoke(null, new object[] { office, world }) as List<Mission>;
+            }
+            catch (Exception e)
+            {
+                _eoBuild = null;
+                CrewDebugLog.Warn(Phase, "Reading Economy Overhaul's mission list failed: " + (e.InnerException ?? e).Message
+                    + ". Boards are read as last opened, with its region filter.");
+                return null;
+            }
         }
 
         /// <summary>What the board says of one mission's destination: computed as Scrambled Seas computes what it shows.</summary>
@@ -570,11 +634,10 @@ namespace SailwindVirtualCrew
             var lines = new List<string>();
             double off = Math.Round(sol.PlacementError / 5) * 5;
             if (off >= 5) lines.Add("Pencil: may all be off together by " + off.ToString("0") + " miles.");
-            bool mirror = sol.RotatedBy != null && !sol.HandednessKnown;
-            if (!sol.NorthKnown) lines.Add("Turned about our fix; north unknown.");
+            if (!sol.NorthKnown) lines.Add("Turned about our fix; north unknown" + (sol.MayBeMirrored ? ", may be mirrored." : "."));
             else if (sol.NorthByBearing || sol.NorthByFixes)
                 lines.Add("North by " + (sol.NorthByBearing ? "the lookout's bearings" : "our fixes")
-                    + (sol.TurnError >= 1 ? ", to " + Math.Ceiling(sol.TurnError).ToString("0") + "°" : "") + (mirror ? "; may be mirrored." : "."));
+                    + (sol.TurnError >= 1 ? ", to " + Math.Ceiling(sol.TurnError).ToString("0") + "°" : "") + (sol.MayBeMirrored ? "; may be mirrored." : "."));
             return lines.Count > 0 ? string.Join("\n", lines) : null;
         }
 
@@ -614,6 +677,31 @@ namespace SailwindVirtualCrew
             var sol = layer?.Solution;
             if (sol == null || !sol.Regions.ContainsKey(toKey) || !sol.Regions.ContainsKey(hereKey)) return null;
             return ChartSolver.GuessFrom(sol, layer.Input, hereKey, toKey);
+        }
+
+        /// <summary>
+        /// How far east and north (degrees) an island lies of another going by the boards' solution from
+        /// <paramref name="from"/>; its middle for one that could be anywhere in an area. False while that is still being
+        /// worked out, and when the boards don't say.
+        /// </summary>
+        internal static bool TryOffset(string from, string to, out double east, out double north)
+        {
+            east = north = 0;
+            if (Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return false;
+            var regions = Instance.Solved(from, false)?.Solution?.Regions;
+            if (regions == null || !TryMiddle(regions, from, out var a) || !TryMiddle(regions, to, out var b)) return false;
+            east = (b.X - a.X) / BoardLedger.ChartMilesPerDegree;
+            north = (b.Y - a.Y) / BoardLedger.ChartMilesPerDegree;
+            return true;
+        }
+
+        private static bool TryMiddle(Dictionary<string, RegionSummary> regions, string island, out RegionSummary middle)
+        {
+            if (!regions.TryGetValue(island, out middle) || middle == null) return false;
+            // Either of two places, as far from the reference: one will do.
+            if (middle.Kind == RegionKind.Twin && middle.A != null) middle = middle.A;
+            else if (middle.Kind == RegionKind.Unknown || middle.Kind == RegionKind.Off || middle.Kind == RegionKind.CantSolve) return false;
+            return true;
         }
 
         /// <summary>Lying at a port with something to solve: work out the view from here ahead of the Island Log.</summary>
@@ -758,6 +846,17 @@ namespace SailwindVirtualCrew
         {
             try { ScrambledSeasCharting.NoteCaptainRead(___currentMission); }
             catch (Exception e) { CrewDebugLog.Warn("ScrambledSeas", "Captain's notes failed: " + e.Message); }
+        }
+    }
+
+    /// <summary>The Captain opens a port's mission list: the navigator looks the board over again.</summary>
+    [HarmonyPatch(typeof(MissionListUI), "EnablePortMissionUI")]
+    internal static class MissionListOpenedPatch
+    {
+        private static void Postfix(PortDude dude)
+        {
+            try { if (dude) ScrambledSeasCharting.LookAgain(dude.GetPort()); }
+            catch (Exception e) { CrewDebugLog.Warn("ScrambledSeas", "Noting the open mission list failed: " + e.Message); }
         }
     }
 }

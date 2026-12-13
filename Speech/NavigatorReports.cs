@@ -7,8 +7,8 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// A navigator answering the Captain's look (docs/NavigatorMaps.md 2.1). When the look focus fires on a navigator
     /// they report the last fix (look.nav.fix, or stale / latitude-only / none), then the last chip log speed
-    /// (look.nav.log) when the log has been heaved on this vessel; if the Captain keeps looking, the
-    /// course made good since the day before (look.nav.cmg); and, while the Pilot holds for a First Officer
+    /// (look.nav.log) when the log has been heaved on this vessel; if the Captain keeps looking, the tide
+    /// (look.nav.tide.*, only with Simple Tides installed); the course made good since the day before (look.nav.cmg); and, while the Pilot holds for a First Officer
     /// destination, its bearing and distance from the last fix (look.nav.dest). Fixes come from the voyage track the
     /// navigators share; the words carry the navigator's precision (their reading error).
     /// </summary>
@@ -79,8 +79,17 @@ namespace SailwindVirtualCrew
             _hurry = false;
             _tier++;
             if (_tier == 2)
+            {
+                if (SimpleTidesBridge.TryNow(out var tide))
+                {
+                    SayTide(lookedAt, tide);
+                    return;
+                }
+                _tier++; // no tides: straight on to the course
+            }
+            if (_tier == 3)
                 SayCourse(lookedAt);
-            else if (_tier == 3 && Autopilot.Instance != null && Autopilot.Instance.HasDestination)
+            else if (_tier == 4 && Autopilot.Instance != null && Autopilot.Instance.HasDestination)
                 SayDestination(lookedAt);
             else
                 Reset();
@@ -88,7 +97,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Ordered from the command wheel: the whole report at once (the fix or reckoning, the chip log speed, the
-        /// course made good, and the destination while the pilot holds for one), yelled down to the Captain.
+        /// tide, the course made good, and the destination while the pilot holds for one), yelled down to the Captain.
         /// </summary>
         internal static string GiveFullReport(Crewman c)
         {
@@ -98,6 +107,8 @@ namespace SailwindVirtualCrew
             var mgr = VirtualCrewManager.Instance;
             if (mgr != null && mgr.TryGetLastChipLogReading(out _, out _))
                 SayLog(c, report);
+            if (SimpleTidesBridge.TryNow(out var tide))
+                SayTide(c, tide, report);
             SayCourse(c, report);
             if (Autopilot.Instance != null && Autopilot.Instance.HasDestination)
                 SayDestination(c, report);
@@ -181,6 +192,22 @@ namespace SailwindVirtualCrew
                 .Set("speed", NavigatorMapRules.SayKnots(knots))
                 .Set("age", NavigatorMapRules.SayAge(hoursAgo));
             return Say(c, "look.nav.log", ctx, report);
+        }
+
+        /// <summary>High or low water, or which way the tide runs between them (Simple Tides).</summary>
+        internal static string SayTide(Crewman c, TideState tide, YelledReport report = null) =>
+            Say(c, TideKey(tide), CrewChats.Situation(), report);
+
+        private static string TideKey(TideState tide)
+        {
+            switch (tide)
+            {
+                case TideState.High: return "look.nav.tide.high";
+                case TideState.Low: return "look.nav.tide.low";
+                case TideState.Rising: return "look.nav.tide.rising";
+                case TideState.Falling: return "look.nav.tide.falling";
+                default: return "look.nav.tide.none";
+            }
         }
 
         internal static string SayCourse(Crewman c, YelledReport report = null)

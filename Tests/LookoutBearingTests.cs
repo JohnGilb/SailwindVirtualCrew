@@ -14,6 +14,41 @@ namespace SailwindVirtualCrew.Tests
             originIsland = from, destinationIsland = to, originPort = -1, destinationPort = -1, originName = from, destinationName = to,
         };
 
+        private static BoardSightingSaveData Offer(int from, int to, int day, string source = "Board") =>
+            new BoardSightingSaveData { source = source, originPort = from, destinationPort = to, miles = 100, day = day };
+
+        [Test]
+        public void AFreshBoardIsCopiedOnlyWhereItGrew()
+        {
+            var ledger = new BoardLedger();
+            var board = new[] { Offer(1, 2, 4), Offer(1, 3, 4) };
+            Assert.That(ledger.ToCopy(board, 1, 4, 3).Count, Is.EqualTo(2), "never copied: all of it");
+            foreach (var e in board) ledger.Record(e);
+            Assert.That(ledger.ToCopy(board, 1, 5, 3), Is.Empty);
+
+            // Price reports came in: far ports are offered the next day.
+            var grown = new[] { Offer(1, 2, 5), Offer(1, 3, 5), Offer(1, 20, 5) };
+            Assert.That(ledger.ToCopy(grown, 1, 5, 3).Select(e => e.destinationPort), Is.EqualTo(new[] { 20 }));
+
+            // The Captain's own reading counts as held, even where it replaced the navigator's entry.
+            ledger.Record(Offer(1, 20, 5, "CaptainNotes"));
+            ledger.Record(Offer(1, 2, 5, "CaptainNotes"));
+            Assert.That(ledger.ToCopy(grown, 1, 5, 3), Is.Empty);
+
+            Assert.That(ledger.IsFresh(1, 6, 3), Is.True);
+            Assert.That(ledger.IsFresh(1, 7, 3), Is.False);
+            Assert.That(ledger.ToCopy(grown, 1, 7, 3).Count, Is.EqualTo(3), "stale: all of it again");
+        }
+
+        [Test]
+        public void TheCaptainsNotesAloneDontMakeABoardFresh()
+        {
+            var ledger = new BoardLedger();
+            ledger.Record(Offer(1, 2, 4, "CaptainNotes"));
+            Assert.That(ledger.IsFresh(1, 4, 3), Is.False);
+            Assert.That(ledger.ToCopy(new[] { Offer(1, 2, 4), Offer(1, 3, 4) }, 1, 4, 3).Count, Is.EqualTo(2));
+        }
+
         [Test]
         public void BearingsAreKeptByIslandNotPort()
         {

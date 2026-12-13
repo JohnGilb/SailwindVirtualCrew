@@ -62,11 +62,17 @@ namespace SailwindVirtualCrew
         /// <summary>The navigators' dead reckoning (docs/DeadReckoning.md), which follows the Captain like the track.</summary>
         internal readonly DeadReckoningService Reckoning = new DeadReckoningService();
 
+        /// <summary>The scroll cases the navigators gave out, and the charts in them.</summary>
+        internal readonly ScrollCaseService Cases;
+
+        internal NavigatorMapService() { Cases = new ScrollCaseService(this); }
+
         internal IReadOnlyList<NavigatorShipLogEntrySaveData> Track => _track;
         internal double LastPortHours => _lastPort?.gameHours ?? 0;
         internal string LastPortName => _lastPort?.portName;
         internal IReadOnlyDictionary<int, NavigatorMapSaveData> Maps => _maps;
         internal IEnumerable<NavigatorMapItem> Items => _items.Values.Where(i => i);
+        internal NavigatorMapItem ItemFor(int instanceId) => _items.TryGetValue(instanceId, out var item) && item ? item : null;
 
         // ------------------------------------------------------------------ save
 
@@ -77,6 +83,7 @@ namespace SailwindVirtualCrew
             data.navigatorMaps = _maps.Values.ToList();
             data.islandSurveys = _surveys.Count > 0 ? new Dictionary<string, string>(_surveys) : null;
             Reckoning.Capture(data);
+            Cases.Capture(data);
         }
 
         internal void Restore(VirtualCrewSaveData data)
@@ -115,6 +122,7 @@ namespace SailwindVirtualCrew
             foreach (var item in _items.Values.ToList())
                 if (item && _maps.TryGetValue(item.InstanceId, out var record))
                     item.Bind(record);
+            Cases.Restore(data);
             _sweepTimer = SweepInterval;
             _displayed.Clear();
             _restoredAt = Time.realtimeSinceStartup;
@@ -332,6 +340,7 @@ namespace SailwindVirtualCrew
         /// <summary>A map item registered with the save (loaded or bought): binds its record if it is a navigator map.</summary>
         internal void OnItemRegistered(ShipItem item)
         {
+            Cases.OnItemRegistered(item);
             if (!(item is ShipItemFoldable map))
                 return;
             int id = InstanceIdOf(map);
@@ -546,6 +555,7 @@ namespace SailwindVirtualCrew
                 return;
             // A depth chart's island survey under way: a step every frame.
             IslandSurveyCapture.Tick();
+            Cases.Tick();
             _tickTimer += Time.deltaTime;
             if (_tickTimer < TickInterval)
                 return;

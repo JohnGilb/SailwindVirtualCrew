@@ -269,6 +269,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public List<NavigatorShipLogEntrySaveData> navigatorVoyageTrack;
         [System.Runtime.Serialization.OptionalField] public NavigatorLastPortSaveData navigatorLastPort;
         [System.Runtime.Serialization.OptionalField] public List<NavigatorMapSaveData> navigatorMaps;
+        // The navigators' scroll cases and the charts in them (docs/NavigatorMaps.md 13); null in older saves.
+        [System.Runtime.Serialization.OptionalField] public List<ScrollCaseSaveData> scrollCases;
         // Island surveys for depth charts (docs/NavigatorMaps.md 12.3), by island key: base64 of IslandSurveyCodec's
         // format. Null in older saves.
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, string> islandSurveys;

@@ -18,6 +18,39 @@ namespace SailwindVirtualCrew.Tests
                 lastReadingHours = hours,
             };
 
+        [Test]
+        public void AChartGoesByItsNameElseItsKind()
+        {
+            var depth = new NavigatorMapSaveData
+            {
+                settings = new NavigatorMapSettings { kind = NavigatorMapKind.IslandDepth },
+                depth = new NavigatorDepthChartSaveData { islandName = "Gold Rock City" },
+            };
+            Assert.That(NavigatorMapRules.ChartName(new NavigatorMapSaveData()), Is.EqualTo("Navigation Chart"));
+            Assert.That(NavigatorMapRules.ChartName(depth), Is.EqualTo("Gold Rock City Depth Chart"));
+            Assert.That(NavigatorMapRules.ChartName(new NavigatorMapSaveData { name = "  Home   waters " }), Is.EqualTo("Home waters"));
+            Assert.That(NavigatorMapRules.ChartName(new NavigatorMapSaveData { name = "  " }), Is.EqualTo("Navigation Chart"));
+        }
+
+        [Test]
+        public void ChartsAreSortedByDistanceFromWhereTheShipIsKnownToBe()
+        {
+            KnownPlace At(double lat, double lon) => new KnownPlace { HasPosition = true, Latitude = lat, Longitude = lon };
+            Assert.That(ScrollCaseRules.Distance(At(30, 10), At(33, 14)), Is.EqualTo(5).Within(1e-9));
+            // Positions unknown: by the island each is known from, then by what the boards say of the two.
+            var ship = new KnownPlace { Island = "a", East = 1 };
+            Assert.That(ScrollCaseRules.Distance(ship, new KnownPlace { Island = "a" }), Is.EqualTo(1).Within(1e-9));
+            Assert.That(ScrollCaseRules.Distance(ship, new KnownPlace { Island = "b" }), Is.Null);
+            bool Between(string from, string to, out double east, out double north) { east = 4; north = 4; return to == "b"; }
+            Assert.That(ScrollCaseRules.Distance(ship, new KnownPlace { Island = "b" }, Between), Is.EqualTo(5).Within(1e-9));
+            Assert.That(ScrollCaseRules.Distance(ship, new KnownPlace { Island = "c" }, Between), Is.Null);
+            Assert.That(ScrollCaseRules.Distance(ship, At(0, 0)), Is.Null);
+
+            var charts = new[] { "unknown", "far", "near", "unknown too" };
+            var sorted = ScrollCaseRules.ClosestFirst(charts, c => c == "far" ? 9.0 : c == "near" ? 1.0 : (double?)null);
+            Assert.That(sorted, Is.EqualTo(new[] { "near", "far", "unknown", "unknown too" }));
+        }
+
         private static NavigatorMapSaveData Map(float lat, float lon, float span, NavigatorMapSettings settings = null) =>
             new NavigatorMapSaveData { centerLatitude = lat, centerLongitude = lon, spanDegrees = span, settings = settings ?? new NavigatorMapSettings() };
 

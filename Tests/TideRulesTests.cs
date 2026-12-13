@@ -1,0 +1,58 @@
+using System;
+using NUnit.Framework;
+using SailwindVirtualCrew.Core;
+
+namespace SailwindVirtualCrew.Tests
+{
+    /// <summary>The tide in the navigator's report (docs/NavigatorMaps.md 2.1).</summary>
+    [TestFixture]
+    public class TideRulesTests
+    {
+        /// <summary>The moon's angle <paramref name="hours"/> after high water, with two high tides a day.</summary>
+        private static double After(double hours) => hours * Math.PI / 6.0;
+
+        [TestCase(0, TideState.High)]
+        [TestCase(0.9, TideState.High)]
+        [TestCase(1.1, TideState.Falling)]
+        [TestCase(3, TideState.Falling)]
+        [TestCase(4.9, TideState.Falling)]
+        [TestCase(5.1, TideState.Low)]
+        [TestCase(6.9, TideState.Low)]
+        [TestCase(7.1, TideState.Rising)]
+        [TestCase(10.9, TideState.Rising)]
+        [TestCase(11.1, TideState.High)]
+        [TestCase(-3, TideState.Rising)]
+        [TestCase(27, TideState.Falling)]
+        public void ATideIsHighOrLowWithinAnHourOfTheTurn(double hoursAfterHigh, TideState expected)
+        {
+            Assert.That(TideRules.State(After(hoursAfterHigh), 0, 0, 1.8f), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void NoTideWorthTheNameIsNone()
+        {
+            Assert.That(TideRules.State(0, 0, 0, 0f), Is.EqualTo(TideState.None));
+            Assert.That(TideRules.State(0, 0, 0, 0.05f), Is.EqualTo(TideState.None));
+        }
+
+        /// <summary>Whatever the moon's phase, the state agrees with the water itself: rising, falling, or near a turn.</summary>
+        [TestCase(0.0)]
+        [TestCase(0.4)]
+        public void TheStateFollowsTheWater(double sun)
+        {
+            for (double phase = 0; phase < 2 * Math.PI; phase += 0.1)
+            {
+                Func<double, double> water = h => Math.Cos(After(h) - phase) + sun * Math.Cos(After(h));
+                double top = Math.Sqrt(1 + sun * sun + 2 * sun * Math.Cos(phase));
+                for (double h = 0; h < 12; h += 0.1)
+                {
+                    var state = TideRules.State(After(h) - phase, After(h), sun, 1.8f);
+                    string at = "phase " + phase + " hour " + h;
+                    if (state == TideState.High) Assert.That(water(h) / top, Is.GreaterThan(0.86), at);
+                    else if (state == TideState.Low) Assert.That(water(h) / top, Is.LessThan(-0.86), at);
+                    else Assert.That(water(h + 0.001) > water(h), Is.EqualTo(state == TideState.Rising), at);
+                }
+            }
+        }
+    }
+}

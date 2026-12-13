@@ -159,6 +159,39 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheMirrorIsWarnedOfOnlyWhenOneSideIsDrawn()
+        {
+            foreach (bool fixedToo in new[] { false, true })
+            {
+                // Two boards: each island shows both its sides, so the chart is its own mirror image.
+                var both = Input(true, false, "gr", "nv");
+                both.PreferredReference = "gr";
+                Bearing(both, "ac", "gr");
+                if (fixedToo) Fix(both, "gr", 43);
+                var sol = ChartSolver.Solve(both);
+                Assert.That(sol.NorthKnown && !sol.HandednessKnown && !sol.MayBeMirrored, Is.True);
+                double ux = sol.AxisUx, uy = sol.AxisUy;
+                foreach (var id in new[] { "ab", "oa" })
+                {
+                    var m = sol.Masks[id];
+                    var side = Enumerable.Range(0, m.Length).Where(i => m[i]).Select(i => ux * (sol.CellY(i) - sol.AxisY) - uy * (sol.CellX(i) - sol.AxisX)).ToList();
+                    Assert.That(side.Any(v => v > 12) && side.Any(v => v < -12), Is.True, id + " shows on both sides");
+                }
+
+                // A third board off their line: a side is picked, and the other isn't drawn.
+                var one = Input(true, false, "gr", "nv", "ac");
+                one.PreferredReference = "gr";
+                one.Links.Add(new SolverLink { From = "oa", To = "gr", Miles = 116, Tolerance = 0.5 });
+                one.Links.Add(new SolverLink { From = "oa", To = "ab", Miles = 202, Tolerance = 0.5 });
+                Bearing(one, "ac", "gr");
+                if (fixedToo) Fix(one, "gr", 43);
+                sol = ChartSolver.Solve(one);
+                Assert.That(sol.MirroredBy, Is.Not.Null);
+                Assert.That(sol.MayBeMirrored, Is.True);
+            }
+        }
+
+        [Test]
         public void FarClustersAreEachSetDownOnTheirOwnFixes()
         {
             // Fire Fish Town's waters, 1,951 miles off, hang on its own fix, not on a ring from Gold Rock City.

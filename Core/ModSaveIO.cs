@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew
             { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
-            { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys" } },
+            { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "vessels", new[] { "vessels" } },
             { "piloting", new[] { "piloting" } },
@@ -253,6 +253,7 @@ namespace SailwindVirtualCrew
             MooringLineTender.Restore(data.tendedMooringLines);
             ShoreLeave.RestoreSave(data.shoreLeave);
             ScrambledSeasCharting.Ledger.Restore(data.navigatorBoardLedger);
+            ScrambledSeasCharting.ForgetChecks();
             var windowPositions = _loadedWindowPositions = WindowKeys.Current(data.windowPositions);
             var windowVisibility = _loadedWindowVisibility = WindowKeys.Current(data.windowVisibility);
             if (windowPositions != null)

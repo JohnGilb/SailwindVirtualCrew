@@ -168,6 +168,7 @@ namespace SailwindVirtualCrew.Tests
                     new NavigatorMapSaveData
                     {
                         instanceId = 123456,
+                        name = "Home waters",
                         settings = new NavigatorMapSettings { names = NavigatorMapNames.AllLand, history = NavigatorMapHistory.SinceLastPort, grid = NavigatorMapGrid.QuarterDegree, coastlines = false },
                         centerLatitude = 31.1f, centerLongitude = -4.8f, spanDegrees = 1.5f,
                         islands = new List<NavigatorMapDrawnIsland> { new NavigatorMapDrawnIsland { key = "scene:1", label = "Gold Rock City", latitude = 31.1f, longitude = -4.85f, islandIndex = 1, outline = true } },
@@ -177,6 +178,7 @@ namespace SailwindVirtualCrew.Tests
                         sketchReference = "scene:1",
                     },
                 },
+                scrollCases = new List<ScrollCaseSaveData> { new ScrollCaseSaveData { instanceId = 7, charts = { 123456, 8 } } },
             };
             string json = ModSaveIO.ToJson(data);
             Assert.That(json, Does.Contain("\"navigatorMaps\":{"), "maps have a section of their own");
@@ -190,6 +192,8 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(map.islands.Single().label, Is.EqualTo("Gold Rock City"));
             Assert.That(map.trackHandledThroughDay, Is.EqualTo(3));
             Assert.That(map.sketchReference, Is.EqualTo("scene:1"));
+            Assert.That(map.name, Is.EqualTo("Home waters"));
+            Assert.That(back.scrollCases.Single().charts, Is.EqualTo(new[] { 123456, 8 }));
 
             // A save from before navigator maps has none of them: the track is built from the vessel logs on load.
             var old = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData()));

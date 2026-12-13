@@ -91,8 +91,14 @@ namespace SailwindVirtualCrew.Tests
                     new NavigatorMapSaveData { instanceId = 5, trackHandledThroughDay = 90, fixes = { new NavigatorMapDrawnFix { localDay = 90 } } },
                     new NavigatorMapSaveData { instanceId = 6 },
                 },
+                scrollCases = new List<ScrollCaseSaveData>
+                {
+                    new ScrollCaseSaveData { instanceId = 7, charts = { 5, 6 } },
+                    new ScrollCaseSaveData { instanceId = 8 },
+                },
             };
-            var after = Prepare(data, new CrewCarryOver.Request { navigatorData = true, itemIds = { 5 } });
+            var after = Prepare(data, new CrewCarryOver.Request { navigatorData = true, itemIds = { 5, 7 } });
+            Assert.That(after.scrollCases.Single().charts, Is.EqualTo(new[] { 5 }), "a case and the charts in it that came");
             Assert.That(after.landedIslands.Keys, Is.EqualTo(new[] { "scene:3" }));
             Assert.That(after.navigatorIslandMap.Keys, Is.EqualTo(new[] { "scene:3" }));
             Assert.That(after.navigatorIslandMap["scene:3"].Latitude, Is.EqualTo(1f));

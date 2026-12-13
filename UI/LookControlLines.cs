@@ -123,7 +123,7 @@ namespace SailwindVirtualCrew
         }
 
         // One line of the controls text, from its font (a TextMesh draws a font pixel as a tenth of a unit).
-        private static float GameStep(TextMesh controls)
+        internal static float GameStep(TextMesh controls)
         {
             var font = controls.font;
             float perSize = font && font.fontSize > 0 ? (float)font.lineHeight / font.fontSize : 19f / 16f;

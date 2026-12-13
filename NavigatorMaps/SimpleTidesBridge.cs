@@ -105,6 +105,39 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// What the tide is doing where the player is now, from the figures the mod moves the sea by (its GetTide); false
+        /// without the mod, or when they can't be read.
+        /// </summary>
+        internal static bool TryNow(out TideState state)
+        {
+            state = TideState.None;
+            if (!Installed || Sun.sun == null || Moon.instance == null)
+                return false;
+            try
+            {
+                double time = Sun.sun.localTime / Figure("periodPI");
+                double cycles = Figure("phaseMult");
+                // With solar tides off the mod leaves the total unscaled.
+                double sun = Figure("solarComp") < 1f ? Figure("solarInfluence") : 0.0;
+                state = TideRules.State(time - Moon.instance.currentPhase * cycles * Math.PI, time + cycles / 2.0 * Math.PI, sun, Figure("magnitude"));
+                return true;
+            }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn(Phase, "Couldn't read Simple Tides' tide: " + e.Message);
+                return false;
+            }
+        }
+
+        private static float Figure(string name)
+        {
+            var field = Tides.GetField(name, Statics);
+            if (field == null)
+                throw new MissingFieldException("SimpleTides.Tides", name);
+            return Convert.ToSingle(field.GetValue(null));
+        }
+
         /// <summary>The tides a survey's charts are drawn at now.</summary>
         internal static DepthChartTides For(IslandSurveyMeta meta)
         {

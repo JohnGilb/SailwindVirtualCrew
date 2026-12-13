@@ -109,6 +109,8 @@ TLDR:
 - Integrates with Scrambled Seas to read information from missions and build a guess of where ports may be.
 - Can collaborate with a lookout under certain conditions to get some more hints as to where islands are in relation to each other.
 - Can create depth charts of islands, showing hazards. Integrates with Simple Tides if you have it.
+- Charts can be named when they are made.
+- Can give you a scroll case (V): it holds 8 of their charts, sorted by how close they are to where the navigator thinks you are. Click it with a chart in hand to put the chart in. Nail it down, and clicking it takes out the closest chart.
 
 Tools:
 - Quadrant: Can only be used between 20:00-04:00 local time. Gets latitude.
@@ -117,7 +119,7 @@ Tools:
 - Chronocompass: Can be used between 08:00-16:00 local time. Gets longitude and latitude. Can be used more times per day.
 - Chip Log: Can be used anytime to get speed. Used for dead reckoning.
 
-- Has a report you can access via the right-click-hold wheel where they update you on recent fixes.
+- Has a report you can access via the right-click-hold wheel where they update you on recent fixes, and the tide if you have Simple Tides.
 
 #### Lookout
 

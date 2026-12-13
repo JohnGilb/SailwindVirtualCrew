@@ -330,6 +330,7 @@
     <Compile Include="NavigatorMaps\NavigatorMapItem.cs" />
     <Compile Include="NavigatorMaps\NavigatorMapRenderer.cs" />
     <Compile Include="NavigatorMaps\NavigatorMapService.cs" />
+    <Compile Include="NavigatorMaps\ScrollCases.cs" />
     <Compile Include="NavigatorMaps\NavigatorMapsHarness.cs" />
     <Compile Include="NavigatorMaps\IslandDepthChartRenderer.cs" />
     <Compile Include="NavigatorMaps\IslandSurveyCapture.cs" />
@@ -360,6 +361,7 @@
     <Compile Include="Patches\PlayerEmbarkPatches.cs" />
     <Compile Include="Patches\CommandWheelPatches.cs" />
     <Compile Include="Patches\NavigatorMapPatches.cs" />
+    <Compile Include="Patches\ScrollCasePatches.cs" />
     <Compile Include="Patches\MapLookTextPlacementPatch.cs" />
     <Compile Include="Patches\AnchorPatches.cs" />
     <Compile Include="Patches\ShipyardPatches.cs" />
