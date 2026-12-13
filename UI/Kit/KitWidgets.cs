@@ -20,6 +20,13 @@ namespace SailwindVirtualCrew.UI
 
         internal abstract void ApplyTheme();
 
+        /// <summary>
+        /// Keeps a control from staying selected once clicked. A selected one also answers the keyboard, so the game's
+        /// jump key (Space, Unity's Submit) would click it again and the movement keys would move a slider.
+        /// </summary>
+        internal static void MouseOnly(Selectable control) =>
+            control.navigation = new Navigation { mode = Navigation.Mode.None };
+
         /// <summary>Fixes the height (and optionally the width) the layout gives this widget.</summary>
         public KitElement Size(float height = -1f, float width = -1f, float flexibleWidth = -1f)
         {
@@ -159,6 +166,7 @@ namespace SailwindVirtualCrew.UI
             Button = Go.AddComponent<Button>();
             Button.targetGraphic = _image;
             Button.transition = Selectable.Transition.None;
+            MouseOnly(Button);
             _hover = Go.AddComponent<Hover>();
             _hover.Changed = OnHoverChanged;
             Go.AddComponent<SizeWatch>().Owner = this;
@@ -391,6 +399,7 @@ namespace SailwindVirtualCrew.UI
             hit.color = new Color(0f, 0f, 0f, 0f);
             _button = Go.AddComponent<Button>();
             _button.transition = Selectable.Transition.None;
+            MouseOnly(_button);
             _button.targetGraphic = hit;
 
             // The label sits in a layout group (the box is placed by hand), so a wrapped label makes the row taller.
@@ -510,6 +519,7 @@ namespace SailwindVirtualCrew.UI
             _slider.handleRect = handle;
             _slider.targetGraphic = _knob;
             _slider.transition = Selectable.Transition.None;
+            MouseOnly(_slider);
             _slider.minValue = min;
             _slider.maxValue = max;
             _slider.wholeNumbers = wholeNumbers;

@@ -21,6 +21,8 @@ namespace SailwindVirtualCrew
         private float _unreachableTeleportStartTime;
         private float _unreachableTeleportAtTime;
         private float _nextProgressLogTime;
+        private Vector3 _stallFrom;
+        private float _stallSince;
 
         internal ProxyLogicAgent(Transform proxyRoot, Vector3 startWorld, string objectName = "VC_LogicAgent_Test")
         {
@@ -101,6 +103,46 @@ namespace SailwindVirtualCrew
             return local;
         }
 
+        // How far inside the NavMesh's edge a destination is kept.
+        private const float EdgeInset = 0.06f;
+        // A path that ends further than this from the destination leads somewhere else, such as the deck below.
+        private const float WrongEndDistance = 0.5f;
+        // Moving less than StallDistance in StallSeconds, short of the destination, is a walk that will never finish.
+        private const float StallSeconds = 3f;
+        private const float StallDistance = 0.05f;
+
+        /// <summary>
+        /// Moves a point right on the NavMesh's edge slightly inside it. Work spots are projected onto the NavMesh, which
+        /// often leaves them a hair outside its edge, and the agent could then take the deck underneath as its destination.
+        /// </summary>
+        private static Vector3 InsideEdge(Vector3 world)
+        {
+            Vector3 inward = Vector3.zero;
+            bool atEdge = false;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 step = Quaternion.Euler(0f, 45f * i, 0f) * Vector3.forward * EdgeInset;
+                if (OnSurface(world + step, out _))
+                    inward += step;
+                else
+                    atEdge = true;
+            }
+
+            if (!atEdge || inward.sqrMagnitude < 1e-6f)
+                return world;
+
+            return OnSurface(world + inward.normalized * EdgeInset, out var inside) ? inside : world;
+        }
+
+        // Whether the NavMesh is directly above or below the point, on the same deck.
+        private static bool OnSurface(Vector3 point, out Vector3 surface)
+        {
+            bool found = NavMesh.SamplePosition(point, out var hit, 0.1f, NavMesh.AllAreas);
+            surface = hit.position;
+            float dx = surface.x - point.x, dz = surface.z - point.z;
+            return found && dx * dx + dz * dz < 0.005f * 0.005f;
+        }
+
         internal bool HasArrived => _hasDestination && _arrivalLogged;
         internal bool HasDestination => _hasDestination;
         internal bool HasActiveDestination => _hasDestination && !_arrivalLogged;
@@ -131,6 +173,9 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            destinationWorld = InsideEdge(destinationWorld);
+            _stallFrom = _root.transform.position;
+            _stallSince = Time.time;
             _lastDestinationLocal = destinationLocal;
             _lastDestinationWorld = destinationWorld;
             _hasDestination = true;
@@ -191,6 +236,13 @@ namespace SailwindVirtualCrew
                     ScheduleUnreachableTeleport("pathStatus=" + _agent.pathStatus + " hasPath=" + _agent.hasPath);
                     return;
                 }
+
+                if (_teleportIfUnreachable && _agent.hasPath
+                    && Vector3.Distance(_agent.pathEndPosition, _lastDestinationWorld) > WrongEndDistance)
+                {
+                    ScheduleUnreachableTeleport("path ends off target");
+                    return;
+                }
             }
 
             if (!_agent.pathPending && directDistance <= _agent.stoppingDistance + 0.12f)
@@ -199,6 +251,17 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Debug(Phase,
                     "Agent arrived; final local=" + Format(CurrentLocalPosition)
                     + " directDistance=" + directDistance.ToString("0.000"));
+                return;
+            }
+
+            if (_agent.pathPending || Vector3.Distance(_root.transform.position, _stallFrom) > StallDistance)
+            {
+                _stallFrom = _root.transform.position;
+                _stallSince = Time.time;
+            }
+            else if (_teleportIfUnreachable && Time.time - _stallSince > StallSeconds)
+            {
+                ScheduleUnreachableTeleport("stalled");
                 return;
             }
 

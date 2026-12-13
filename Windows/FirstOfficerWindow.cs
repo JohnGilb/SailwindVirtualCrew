@@ -79,10 +79,10 @@ namespace SailwindVirtualCrew
             _wear.Interactable = any;
             _wear.Value = manager.FirstOfficerDestinationWear;
             _maxHeel.Interactable = any;
-            float? left = manager.FirstOfficerAutoTrimSecondsLeft;
+            float? left = manager.FirstOfficerHeelWatchSecondsLeft;
             _autoTrimLeft.Visible = left.HasValue;
             if (left.HasValue)
-                _autoTrimLeft.Set("Minding the trim: " + Mathf.CeilToInt(left.Value) + " s left");
+                _autoTrimLeft.Set("Minding the heel: " + Mathf.CeilToInt(left.Value) + " s left");
             _maxHeel.Value = manager.FirstOfficerMaxHeelDegrees / FirstOfficerSettings.MaxHeelStep;
             _heelStatus.Visible = manager.FirstOfficerMaxHeelDegrees > 0f;
             if (_heelStatus.Visible)

@@ -420,6 +420,7 @@ namespace SailwindVirtualCrew.UI
             closeHit.color = new Color(0f, 0f, 0f, 0f);
             var closeButton = close.gameObject.AddComponent<Button>();
             closeButton.transition = Selectable.Transition.None;
+            KitElement.MouseOnly(closeButton);
             closeButton.onClick.AddListener(OnCloseClicked);
             var closeText = KitElement.NewText(close, 16, TextAnchor.MiddleCenter);
             closeText.text = "x";

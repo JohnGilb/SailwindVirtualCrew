@@ -217,6 +217,11 @@ namespace SailwindVirtualCrew
 
         private bool IsPositioningComplete()
         {
+            if (concretePositioning && !CrewNavigationCoordinator.Instance.IsTracking(this))
+                concretePositioning = false;
+            if (concretePositioning2 && !CrewNavigationCoordinator.Instance.IsTracking((this, 1)))
+                concretePositioning2 = false;
+
             bool firstComplete = concretePositioning
                 ? CrewNavigationCoordinator.Instance.IsPositioningComplete(this)
                 : Time.time >= positioningStartTime + PositioningTimeTotal;

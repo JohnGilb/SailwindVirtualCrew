@@ -61,8 +61,8 @@ namespace SailwindVirtualCrew
         /// <summary>A blamed sail is not set higher again until the wind is below this share of the wind it failed in.</summary>
         internal const float RaiseRetryWind = 0.9f;
         /// <summary>
-        /// Auto-trim tunes the Captain's trim, it doesn't replace it: from where each sail stood when auto-trim was
-        /// switched on, each sheet or lateen control moves at most this, however many plans follow. Halyards are free
+        /// Auto-trim tunes the Captain's trim, it doesn't replace it: from where each sail stood when the trim round
+        /// began, each sheet or lateen control moves at most this, however many plans follow. Halyards are free
         /// (reefing is how the heel limit is kept). A big trim mistake is left for the Captain.
         /// </summary>
         internal const float MaxLineMove = SailTrimSolver.MaxSheetMove;
@@ -114,7 +114,7 @@ namespace SailwindVirtualCrew
         private double seedMoment, seedHeel;
         private int seedCount, savedWindows = -1;
         private bool active;
-        // Where each sail's lines (identifier|line) stood when auto-trim was switched on.
+        // Where each sail's lines (identifier|line) stood when the trim round began.
         // When auto-trim was last switched on: a halyard the Captain works after this caps that sail's hoist.
         private float invokedAt;
         private readonly Dictionary<string, float> originLine = new Dictionary<string, float>();
@@ -145,7 +145,7 @@ namespace SailwindVirtualCrew
                 if (!mgr.Settings.FirstOfficer.MaxHeelEnabled) return "no heel limit set";
                 float now = Time.time;
                 if (!active)
-                    return raisedAt.Count > 0 ? "auto-trim over; still watching " + raisedAt.Count + " sail(s) set lately" : "not minding the sails";
+                    return raisedAt.Count > 0 ? "trim round over; still watching " + raisedAt.Count + " sail(s) set lately" : "not minding the sails";
                 if (now < pausedUntil) return "a heel standing order has the sails (" + Secs(pausedUntil - now) + ")";
                 string learn = estimator.Windows < MinRaiseWindows
                     ? " Learning how she heels: " + Secs((float)estimator.WindowElapsed(now)) + " of " + HeelBudgetEstimator.WindowSeconds.ToString("0", CultureInfo.InvariantCulture)
@@ -170,7 +170,10 @@ namespace SailwindVirtualCrew
         /// The heel limit binds and the plan is fresh: trims are the plan's, so the First Officer's max-forward trim
         /// round stands aside.
         /// </summary>
-        internal bool OwnsTrim => active && lastPlan != null && !lastPlan.Unconstrained && Time.time - lastBuiltAt < 3f * PlanIntervalSeconds;
+        internal bool OwnsTrim => active && LimitBoundLastPlan && Time.time - lastBuiltAt < 3f * PlanIntervalSeconds;
+
+        /// <summary>The heel limit bound in the last plan made, however long ago.</summary>
+        internal bool LimitBoundLastPlan => lastPlan != null && !lastPlan.Unconstrained;
 
         internal HeelTrimDirector(VirtualCrewManager manager)
         {
@@ -230,14 +233,23 @@ namespace SailwindVirtualCrew
         internal void BeginInvocation()
         {
             invokedAt = Time.time;
-            originLine.Clear();
             saidNoMoreSail = false;
+            BeginRound();
+        }
+
+        /// <summary>
+        /// Another auto-trim round: reach is measured afresh and it plans at once. Halyards the Captain has worked since
+        /// auto-trim was switched on stay capped.
+        /// </summary>
+        internal void BeginRound()
+        {
+            originLine.Clear();
             foreach (var sail in mgr.AllSails)
                 NoteOrigin(sail);
             nextPlanAt = 0f;
         }
 
-        // Records where a sail stands, unless it already has an origin (a sail first seen after auto-trim went on).
+        // Records where a sail stands, unless it already has an origin (a sail first seen after the round began).
         private void NoteOrigin(ICommonSailActions sail)
         {
             var real = sail?.getRealSail();
@@ -319,8 +331,9 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ per second
 
+        /// <param name="autoTrimAllowed">Auto-trim is on, not held, and the heel watch is open.</param>
         /// <param name="guardAllowed">Not held (fast time, sleep): sails the First Officer set lately are still taken
-        /// back if they put her over the limit, even once auto-trim has ended.</param>
+        /// back if they put her over the limit, even once the heel watch has ended.</param>
         internal void Tick(Crewman officer, bool autoTrimAllowed, bool guardAllowed)
         {
             var settings = mgr.Settings.FirstOfficer;
@@ -328,7 +341,8 @@ namespace SailwindVirtualCrew
             {
                 active = false;
                 builder = null;
-                Status = !settings.MaxHeelEnabled ? "off" : officer == null ? "no First Officer" : "auto-trim off or held";
+                Status = !settings.MaxHeelEnabled ? "off" : officer == null ? "no First Officer"
+                    : mgr.FirstOfficerAutoTrimEnabled && guardAllowed ? "resting until the next trim round" : "auto-trim off or held";
                 if (settings.MaxHeelEnabled && officer != null && guardAllowed && GameState.currentBoat != null && raisedAt.Count > 0)
                 {
                     SmoothHeel();

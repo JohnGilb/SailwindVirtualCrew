@@ -736,13 +736,6 @@ When I'm adjusting the sails, what should we consider?
 (changed=yes, heel=hard) {degrees}. We'll carry sail hard.
 (changed=yes, cha<=2) {degrees}. Fine.
 
-[fo.autotrim.done]
-# Auto-trim's tune-up is over (config Crew.AutoTrimWatchSeconds): the First Officer hands the trim back to the Captain.
-@cooldown 0s
-She's tuned as near as I'll take her, Captain. The trim's in your hands again.
-That's my touch on the sails, Captain. The rest is yours to judge.
-(cha<=2) Trim's yours now.
-
 [fo.autotrim.start]
 # The Captain switched auto-trim on: the First Officer looks the sails over.
 @cooldown 0s

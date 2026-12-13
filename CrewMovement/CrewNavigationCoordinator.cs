@@ -900,6 +900,12 @@ namespace SailwindVirtualCrew
                 && actor.IsPositioningComplete;
         }
 
+        /// <summary>
+        /// Whether a crewman is still walking for <paramref name="owner"/>. False once their movement was reset under
+        /// them (a refit, a change of boat): they will never arrive, so the owner falls back to simulated positioning.
+        /// </summary>
+        internal bool IsTracking(object owner) => owner != null && _actorsByOwner.ContainsKey(owner);
+
         internal float GetPositioningProgress(object owner)
         {
             if (owner == null || !_actorsByOwner.TryGetValue(owner, out var actor))

@@ -133,6 +133,8 @@ namespace SailwindVirtualCrew
                 }
                 if (Status == CrewTaskStatus.Positioning)
                 {
+                    if (concretePositioning && !CrewNavigationCoordinator.Instance.IsTracking(this))
+                        concretePositioning = false;
                     bool arrived = concretePositioning
                         ? CrewNavigationCoordinator.Instance.IsPositioningComplete(this)
                         : Time.time >= positioningStart + positioningTimeTotal;

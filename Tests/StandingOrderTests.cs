@@ -168,6 +168,56 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(_d.LastIssued, Is.EqualTo(StandingOrderWindState.None));
             Assert.That(_d.Tick(0f, 90f, null, null), Is.EqualTo(new[] { StandingOrderWindState.StbdBeam }));
         }
+
+        private StandingOrderWindState? Deploy(float unroll)
+        {
+            var issued = _d.TickDeploys(new[] { new KeyValuePair<object, float>("main", unroll) });
+            return issued.Count == 0 ? (StandingOrderWindState?)null : issued.Single().Value;
+        }
+
+        [Test]
+        public void ADeployingSailTakesTheHeadingsOrdersOnce()
+        {
+            Wind(0f, 90f);
+            Assert.That(Deploy(1f), Is.Null, "already set at the first reading");
+            Assert.That(Deploy(0f), Is.Null, "reefing");
+            Wind(0.1f, 140f);
+            Assert.That(Deploy(0.02f), Is.Null, "still reefed");
+            Assert.That(Deploy(0.1f), Is.EqualTo(StandingOrderWindState.StbdBroad));
+            Assert.That(Deploy(0.6f), Is.Null, "once");
+            Deploy(0f);
+            Wind(0.2f, 5f);
+            Assert.That(Deploy(0.5f), Is.EqualTo(StandingOrderWindState.StbdBroad), "dead ahead: the last heading issued");
+            _d.Reset();
+            Assert.That(Deploy(0.5f), Is.Null);
+        }
+
+        [Test]
+        public void ASailDeployedDuringAReturnDelayFollowsTheWindBack()
+        {
+            Wind(0f, 90f);
+            Wind(0.1f, 140f);
+            Deploy(0f);
+            Wind(0.2f, 90f);   // pending return to beam
+            Assert.That(Deploy(0.5f), Is.EqualTo(StandingOrderWindState.StbdBeam), "the heading she is on");
+            Wind(0.3f, 140f);  // the other sails still have broad's orders
+            Assert.That(Deploy(0.5f), Is.EqualTo(StandingOrderWindState.StbdBroad));
+            Assert.That(Deploy(0.5f), Is.Null);
+
+            Deploy(0f);
+            Wind(0.4f, 90f);
+            Deploy(0.5f);
+            Assert.That(Wind(1.5f, 90f), Is.EqualTo(new[] { StandingOrderWindState.StbdBeam }));
+            Assert.That(Deploy(0.5f), Is.Null, "issued to every set sail");
+        }
+
+        [Test]
+        public void OnlyOrdersThatSetTheSailDeployIt()
+        {
+            Assert.That(new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f }.DeploysSail, Is.True);
+            Assert.That(new StandingOrderTargets { HasHalyard = true, Halyard = 0f }.DeploysSail, Is.False);
+            Assert.That(new StandingOrderTargets { HasSimpleSheet = true, SimpleSheet = 1f }.DeploysSail, Is.False);
+        }
     }
 
     [TestFixture]
@@ -244,6 +294,26 @@ namespace SailwindVirtualCrew.Tests
             off.RequestTrimNow();
             off.RestartTrimInterval(8f);              // switched off again before it fired
             Assert.That(off.Advance(7f, 8.1f, true), Is.Empty);
+        }
+
+        [Test]
+        public void TheHeelWatchRunsOutAndCanBeOpenedAgain()
+        {
+            var w = new HeelWatch();
+            Assert.That(w.Tick(1f), Is.False, "closed: nothing to end");
+            w.Open(2f);
+            Assert.That(w.Tick(1f), Is.False);
+            Assert.That(w.SecondsLeft, Is.EqualTo(1f));
+            Assert.That(w.Tick(1f), Is.True, "ends once");
+            Assert.That(w.IsOpen, Is.False);
+            Assert.That(w.Tick(1f), Is.False);
+            w.Open(2f);
+            Assert.That(w.IsOpen, Is.True, "the next round opens another");
+
+            w.Open(0f);
+            Assert.That(w.Tick(1000f), Is.False, "no time limit");
+            Assert.That(w.IsOpen, Is.True);
+            Assert.That(w.SecondsLeft, Is.Null);
         }
 
         [Test]

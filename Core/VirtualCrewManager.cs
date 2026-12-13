@@ -1913,16 +1913,14 @@ namespace SailwindVirtualCrew
 
         public bool CanSetCrewShift(CrewShift shift) => Roster.CanSetShift(shift);
 
-        // Auto-trim is a tune-up (Plugin.AutoTrimWatchSeconds of real, normal-speed play from being switched on), not a
-        // sail-handling autopilot. Seconds left; -1 starts the window on the next tick (switched on, or loaded on).
-        private float _autoTrimSecondsLeft = -1f;
-        private float _autoTrimLastRealTime;
+        // After each auto-trim round the First Officer keeps the heel limit, when one is set, for
+        // Plugin.AutoTrimWatchSeconds of real, normal-speed play. Auto-trim itself stays on until the Captain turns it off.
+        private readonly Core.HeelWatch _heelWatch = new Core.HeelWatch();
+        private float _heelWatchLastRealTime;
 
-        /// <summary>Real seconds left of the First Officer's trim tune-up; null when auto-trim is off or has no limit.</summary>
-        public float? FirstOfficerAutoTrimSecondsLeft =>
-            FirstOfficerAutoTrimEnabled && AutoTrimWatchSeconds > 0f
-                ? (_autoTrimSecondsLeft < 0f ? AutoTrimWatchSeconds : Mathf.Max(0f, _autoTrimSecondsLeft))
-                : (float?)null;
+        /// <summary>Real seconds left of the First Officer's heel watch; null when none is open or it has no limit.</summary>
+        public float? FirstOfficerHeelWatchSecondsLeft =>
+            FirstOfficerAutoTrimEnabled && Settings.FirstOfficer.MaxHeelEnabled ? _heelWatch.SecondsLeft : null;
 
         private static float AutoTrimWatchSeconds =>
             AutoTrimLimitsOff ? 0f : Plugin.AutoTrimWatchSeconds != null ? Plugin.AutoTrimWatchSeconds.Value : 150f;
@@ -1942,7 +1940,10 @@ namespace SailwindVirtualCrew
             }
             Settings.FirstOfficer.AutoTrimEnabled = enabled;
             if (!enabled)
+            {
+                _heelWatch.Close();
                 _firstOfficerSchedule.RestartTrimInterval(GetCurrentGameHours());
+            }
         }
 
         public void SetFirstOfficerStandingOrdersEnabled(bool enabled)
@@ -1956,8 +1957,8 @@ namespace SailwindVirtualCrew
                                                 bool standingOrdersEnabled, int destinationWindPoints, bool destinationWear)
         {
             Settings.FirstOfficer.Restore(settingsVersion, autoTrimEnabled, standingOrdersEnabled);
-            _autoTrimSecondsLeft = -1f;
-            if (autoTrimEnabled)
+            _heelWatch.Close();
+            if (Settings.FirstOfficer.AutoTrimEnabled)
                 BeginAutoTrim();
             Settings.FirstOfficer.RestorePolicies(destinationWindPoints, destinationWear);
             ResetStandingOrdersRuntimeState();
@@ -1987,7 +1988,12 @@ namespace SailwindVirtualCrew
             float was = Settings.FirstOfficer.MaxHeelDegrees;
             Settings.FirstOfficer.SetMaxHeelDegrees(degrees);
             if (Settings.FirstOfficer.MaxHeelDegrees != was)
+            {
                 HeelTrim.OnPolicyChanged(was, Settings.FirstOfficer.MaxHeelDegrees);
+                // A new limit is kept at once, not from the next trim round.
+                if (FirstOfficerAutoTrimEnabled && Settings.FirstOfficer.MaxHeelEnabled)
+                    _heelWatch.Open(AutoTrimWatchSeconds);
+            }
         }
 
         public void RestoreFirstOfficerMaxHeel(float degrees)
@@ -2462,6 +2468,12 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            if (IsStandingOrderRequest(request) && IsAlreadyOrdered(request))
+            {
+                LogStandingOrderSuppressed(request, "already ordered");
+                return;
+            }
+
             if (!CanQueueLiveSailWork(request?.Sail))
             {
                 LogStandingOrderSuppressed(request, GetLiveSailWorkBlockedReason(request?.Sail));
@@ -2555,6 +2567,27 @@ namespace SailwindVirtualCrew
                 && (t.Status == Core.CrewTaskStatus.Positioning || t.Status == Core.CrewTaskStatus.Working)
                 && t.Claims.Any(c => c is GPButtonRopeWinch w && w && w.rope && ropes.Contains(w.rope)));
             return holder != null ? "waiting for " + holder.Label : null;
+        }
+
+        /// <summary>
+        /// The newest order on each of its ropes already asks for the same length, at no lower a priority: giving it
+        /// again (a sail's deploy repeats the order that set it) would only send the deckhands back to the start.
+        /// </summary>
+        private bool IsAlreadyOrdered(SailWorkTask request)
+        {
+            if (Tasks == null)
+                return false;
+            return request.Targets.All(target =>
+            {
+                if (target?.Winch == null || target.Winch.rope == null)
+                    return false;
+                var newest = Tasks.Tasks.OfType<SailWorkTask>()
+                    .Where(t => t.Status != Core.CrewTaskStatus.Finished && !t.Cancelling)
+                    .LastOrDefault(t => t.Targets.Any(x => x?.Winch != null && x.Winch.rope == target.Winch.rope));
+                return newest != null && newest.PriorityLevel >= request.PriorityLevel
+                    && newest.Targets.Any(x => x?.Winch != null && x.Winch.rope == target.Winch.rope && !x.RelativeDelta.HasValue
+                        && Mathf.Abs(x.TargetLength - target.TargetLength) <= WinchTarget.TargetTolerance);
+            });
         }
 
         private static bool IsNoOpSailWorkRequest(SailWorkTask request)
@@ -2663,6 +2696,15 @@ namespace SailwindVirtualCrew
                     CrewDebugLog.Debug("Sails", "Skipped " + request.Label + ": already at target");
                     return false;
                 }
+            }
+            // The same setting already ordered, at no lower a priority (a sail's deploy repeats the order that set it).
+            var newest = Tasks.Tasks.OfType<LateenSetTask>().LastOrDefault(t => t.Status != Core.CrewTaskStatus.Finished
+                && !t.Cancelling && t.Sail.getRealSail() == request.Sail.getRealSail() && t.What == request.What);
+            if (newest != null && newest.Priority >= request.Priority && Mathf.Abs(newest.Target - request.Target) <= 0.01f
+                && request.CommandPrefix != null && request.CommandPrefix.StartsWith("Standing Order", StringComparison.Ordinal))
+            {
+                CrewDebugLog.Debug("Sails", "Skipped " + request.Label + ": already ordered");
+                return false;
             }
             return SubmitOrder(request, request.Sail, request.CommandName, null, issuer);
         }
@@ -4345,7 +4387,7 @@ namespace SailwindVirtualCrew
             }
 
             RotateWatchCrew();
-            TickAutoTrimWatch(firstOfficer, currentGameHours);
+            TickHeelWatch();
 
             bool autoTrimAllowed = FirstOfficerAutoTrimEnabled && !IsFirstOfficerAutoTrimSuppressed();
             bool sailsQuiet = AreSailsQuiet();
@@ -4359,7 +4401,19 @@ namespace SailwindVirtualCrew
                     case FirstOfficerOrder.WakeNavigator: WakeNavigatorIfRested(); break;
                     case FirstOfficerOrder.ChipLogReading: CommandChipLogReading(); break;
                     case FirstOfficerOrder.TrimAllSails:
-                        if (HeelTrim.OwnsTrim)
+                        // The round after a heel watch ran out opens the next. If the limit bound last time, the sail
+                        // plan takes this round too: a max-forward trim would heel her more, only to be undone.
+                        bool planTrims = HeelTrim.OwnsTrim;
+                        if (Settings.FirstOfficer.MaxHeelEnabled && !_heelWatch.IsOpen)
+                        {
+                            planTrims = HeelTrim.LimitBoundLastPlan;
+                            _heelWatch.Open(AutoTrimWatchSeconds);
+                            HeelTrim.BeginRound();
+                            CrewDebugLog.Info("AutoTrim", "New trim round: keeping the heel limit.");
+                        }
+                        else if (Settings.FirstOfficer.MaxHeelEnabled && AutoTrimWatchSeconds <= 0f)
+                            HeelTrim.BeginRound();   // always watching: each round still measures its reach afresh
+                        if (planTrims)
                         {
                             // The heel limit binds: the sail plan sets every trim (a max-forward trim would heel her more).
                             CrewDebugLog.Debug("AutoTrim", "Trim all sails: left to the heel limit's sail plan.");
@@ -4374,41 +4428,38 @@ namespace SailwindVirtualCrew
             TickFirstOfficerStandingOrders(currentGameHours);
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.HeelTrim"))
-                HeelTrim.Tick(firstOfficer, autoTrimAllowed, !IsFirstOfficerAutoTrimSuppressed());
+                HeelTrim.Tick(firstOfficer, autoTrimAllowed && _heelWatch.IsOpen, !IsFirstOfficerAutoTrimSuppressed());
         }
 
-        // Auto-trim switched on (or loaded on): a trim round at once, a fresh window, and the heel limit's lines measured
-        // from where they stand now.
+        // Auto-trim switched on (or loaded on): a trim round at once, a fresh heel watch, and the heel limit's lines
+        // measured from where they stand now.
         private void BeginAutoTrim()
         {
-            _autoTrimSecondsLeft = -1f;
+            _heelWatch.Open(AutoTrimWatchSeconds);
             _firstOfficerSchedule.RequestTrimNow();
             HeelTrim?.BeginInvocation();
         }
 
-        // Auto-trim is not a sail-handling autopilot: after its window the First Officer hands the trim back. Only real
-        // seconds of normal-speed play count: not paused, sleeping, waiting or in fast time (auto-trim is held then).
-        private void TickAutoTrimWatch(Crewman officer, float gameHours)
+        // Only a heel limit needs watching: without one a trim round is a single look at the sails. Only real seconds of
+        // normal-speed play count: not paused, sleeping, waiting or in fast time (auto-trim is held then).
+        private void TickHeelWatch()
         {
-            if (!FirstOfficerAutoTrimEnabled || AutoTrimWatchSeconds <= 0f)
-                return;
             float now = Time.unscaledTime;
-            if (_autoTrimSecondsLeft < 0f)
+            float dt = Mathf.Clamp(now - _heelWatchLastRealTime, 0f, 2f);
+            _heelWatchLastRealTime = now;
+            if (!FirstOfficerAutoTrimEnabled || !Settings.FirstOfficer.MaxHeelEnabled)
             {
-                _autoTrimSecondsLeft = AutoTrimWatchSeconds;
-                _autoTrimLastRealTime = now;
-                CrewDebugLog.Info("AutoTrim", "Auto-trim on for " + AutoTrimWatchSeconds.ToString("0") + " s.");
+                _heelWatch.Close();
                 return;
             }
-            float dt = Mathf.Clamp(now - _autoTrimLastRealTime, 0f, 2f);
-            _autoTrimLastRealTime = now;
-            if (Time.timeScale > 0f && !IsFirstOfficerAutoTrimSuppressed())
-                _autoTrimSecondsLeft = Mathf.Max(0f, _autoTrimSecondsLeft - dt);
-            if (_autoTrimSecondsLeft > 0f)
+            // No time limit (the config's 0, or validation): always watching.
+            if (AutoTrimWatchSeconds <= 0f)
+            {
+                _heelWatch.Open(0f);
                 return;
-            SetFirstOfficerAutoTrimEnabled(false);
-            CrewDebugLog.Info("AutoTrim", "Auto-trim done: the trim is the Captain's again.");
-            ChatterSystem.TrySay(officer, "fo.autotrim.done", CrewChats.Situation(), 1.0, null, 0, force: true, loud: true);
+            }
+            if (Time.timeScale > 0f && !IsFirstOfficerAutoTrimSuppressed() && _heelWatch.Tick(dt))
+                CrewDebugLog.Info("AutoTrim", "Heel watch over; auto-trim stays on for the next round.");
         }
 
         /// <summary>
@@ -4480,6 +4531,46 @@ namespace SailwindVirtualCrew
             float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
             foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water))
                 IssueStandingOrdersForWindState(state);
+
+            // Loading runs every halyard out and back.
+            if (GameState.currentlyLoading || GameState.justStarted)
+                return;
+            foreach (var deployed in _standingOrderDirector.TickDeploys(allSails
+                         .Where(s => s.getRealSail() != null)
+                         .Select(s => new KeyValuePair<object, float>(s.getRealSail(), s.getRealSail().currentUnroll))))
+                IssueStandingOrdersForDeployedSail(
+                    allSails.First(s => ReferenceEquals(s.getRealSail(), deployed.Key)), deployed.Value);
+        }
+
+        // A sail has started to deploy: it takes the orders for the heading, which it was passed over for while reefed.
+        private void IssueStandingOrdersForDeployedSail(ICommonSailActions sail, StandingOrderWindState state)
+        {
+            if (!TryGetStandingOrderTargets(state, sail, out StandingOrderTargets targets))
+                return;
+
+            // Whoever is setting it has said how much; and raising it by hand must not have the crew furl it again.
+            if (targets.HasHalyard && (!targets.DeploysSail
+                || HasPendingOrderFor(SailDimension.Of(new[] { sail.getHalyardWinch() }))))
+            {
+                targets = targets.Clone();
+                targets.HasHalyard = false;
+            }
+            if (!targets.HasAny)
+                return;
+
+            CrewDebugLog.Debug("StandingOrders",
+                "Sail '" + sail.getSailName() + "' is deploying: " + WindAngleUtils.GetStateLabel(state)
+                + " targets=" + FormatStandingOrderTargets(targets));
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Standing, "Standing orders",
+                       WindAngleUtils.GetStateLabel(state) + " (sail deployed)"))
+                QueueStandingOrderTargets(sail, targets);
+        }
+
+        // Reefed, stowed or gone: standing orders pass it over unless they set it.
+        private static bool IsReefed(ICommonSailActions sail)
+        {
+            var real = sail.getRealSail();
+            return real == null || StandingOrderTargets.IsReefed(real.currentUnroll);
         }
 
         private void IssueStandingOrdersForWindState(StandingOrderWindState state)
@@ -4491,6 +4582,7 @@ namespace SailwindVirtualCrew
         private void IssueStandingOrdersForWindStateCore(StandingOrderWindState state)
         {
             int orderCount = 0;
+            ICommonSailActions firstOrdered = null;
             CrewDebugLog.Debug("StandingOrders",
                 "Issuing standing orders for " + WindAngleUtils.GetStateLabel(state) + ".");
 
@@ -4499,7 +4591,14 @@ namespace SailwindVirtualCrew
                 if (!TryGetStandingOrderTargets(state, sail, out StandingOrderTargets targets))
                     continue;
 
+                if (!targets.DeploysSail && IsReefed(sail))
+                {
+                    CrewDebugLog.Debug("StandingOrders", "Passing over '" + sail.getSailName() + "': reefed.");
+                    continue;
+                }
+
                 orderCount++;
+                firstOrdered = firstOrdered ?? sail;
                 CrewDebugLog.Debug("StandingOrders",
                     "Invoking " + WindAngleUtils.GetStateLabel(state)
                     + " for sail='" + sail.getSailName() + "' targets=" + FormatStandingOrderTargets(targets));
@@ -4513,9 +4612,9 @@ namespace SailwindVirtualCrew
 
             if (orderCount == 0)
                 CrewDebugLog.Debug("StandingOrders",
-                    "No saved standing orders for " + WindAngleUtils.GetStateLabel(state) + ".");
+                    "No standing orders to carry out for " + WindAngleUtils.GetStateLabel(state) + ".");
             else
-                RoleWatch.OnStandingOrder(state, allSails.FirstOrDefault(s => TryGetStandingOrderTargets(state, s, out _)));
+                RoleWatch.OnStandingOrder(state, firstOrdered);
         }
 
         private void QueueStandingOrderTargets(ICommonSailActions sail, StandingOrderTargets targets)

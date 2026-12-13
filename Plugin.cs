@@ -143,7 +143,7 @@ namespace SailwindVirtualCrew
                 "Crew",
                 "AutoTrimWatchSeconds",
                 150f,
-                new ConfigDescription("How long the First Officer minds the trim once auto-trim is switched on, in real seconds of normal-speed play (paused, sleeping, waiting and fast time don't count). Auto-trim is a tune-up, not a sail-handling autopilot: it trims once at once, keeps the heel limit for this long, and moves no sheet or lateen control more than a fifth from where it stood (halyards are free: reefing keeps the heel limit). Then the trim is the Captain's again until auto-trim is switched on anew. 0 = no limit.",
+                new ConfigDescription("With a Max heel set, how long the First Officer keeps the heel limit after each auto-trim round, in real seconds of normal-speed play (paused, sleeping, waiting and fast time don't count). In one round no sheet or lateen control moves more than a fifth from where it stood (halyards are free: reefing keeps the heel limit). Auto-trim stays on, and the next round (every two game hours) starts another watch. Without a Max heel a round is a single look at the sails and this isn't used. 0 = always keep the heel limit.",
                     new AcceptableValueRange<float>(0f, 600f)));
             HeaveInGap = Config.Bind(
                 "Crew",

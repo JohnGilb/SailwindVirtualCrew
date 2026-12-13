@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew.Core
     /// before waits an hour of game time, so a wind wavering on a boundary doesn't flip the sails back and forth.</item>
     /// </list>
     /// Triggers come first, so their (usually safety) orders claim the winches before a wind change's in the same tick.
+    /// A reefed sail takes no orders that don't set it, so one that starts to deploy is given its heading's orders then
+    /// (<see cref="TickDeploys"/>).
     /// </summary>
     public sealed class StandingOrderDirector
     {
@@ -26,6 +28,9 @@ namespace SailwindVirtualCrew.Core
         private readonly HashSet<StandingOrderWindState> _fired = new HashSet<StandingOrderWindState>();
         private StandingOrderWindState _lastIssued, _previousIssued, _pendingReturn, _lastObserved;
         private float _returnStartedHours = -1f;
+        // Whether each sail was reefed at the last reading, and those set on a heading other than the last one issued.
+        private Dictionary<object, bool> _reefed = new Dictionary<object, bool>();
+        private readonly HashSet<object> _deployedOffIssued = new HashSet<object>();
 
         /// <summary>Diagnostic lines (wind changes, triggers, delays).</summary>
         public event Action<string> Log;
@@ -39,6 +44,43 @@ namespace SailwindVirtualCrew.Core
             _returnStartedHours = -1f;
             _sustain.Clear();
             _fired.Clear();
+            _reefed.Clear();
+            _deployedOffIssued.Clear();
+        }
+
+        /// <summary>
+        /// One reading of how far each sail is set (0-1), after <see cref="Tick"/>. Returns the sails to give a wind
+        /// state's orders now: those that started to deploy since the last reading get the heading she is on (the last
+        /// issued one when dead ahead). If that was a heading still waiting out its return delay and the wind goes back
+        /// instead, the sail is given the issued heading's orders, like the others have. A sail's first reading only
+        /// sets its baseline.
+        /// </summary>
+        public List<KeyValuePair<object, StandingOrderWindState>> TickDeploys(IEnumerable<KeyValuePair<object, float>> unrolls)
+        {
+            var issue = new List<KeyValuePair<object, StandingOrderWindState>>();
+            var heading = _lastObserved != StandingOrderWindState.None ? _lastObserved : _lastIssued;
+            var readings = new Dictionary<object, bool>();
+            foreach (var reading in unrolls)
+            {
+                var sail = reading.Key;
+                bool reefed = StandingOrderTargets.IsReefed(reading.Value);
+                readings[sail] = reefed;
+                if (reefed)
+                {
+                    _deployedOffIssued.Remove(sail);
+                    continue;
+                }
+
+                bool deployed = _reefed.TryGetValue(sail, out bool wasReefed) && wasReefed;
+                if (deployed && heading != _lastIssued)
+                    _deployedOffIssued.Add(sail);
+                else if (!deployed && (heading != _lastIssued || !_deployedOffIssued.Remove(sail)))
+                    continue;
+                if (heading != StandingOrderWindState.None)
+                    issue.Add(new KeyValuePair<object, StandingOrderWindState>(sail, heading));
+            }
+            _reefed = readings;
+            return issue;
         }
 
         /// <summary>
@@ -113,6 +155,7 @@ namespace SailwindVirtualCrew.Core
             issue.Add(state);
             _previousIssued = _lastIssued;
             _lastIssued = state;
+            _deployedOffIssued.Clear(); // every set sail gets these
             _pendingReturn = StandingOrderWindState.None;
             _returnStartedHours = -1f;
         }

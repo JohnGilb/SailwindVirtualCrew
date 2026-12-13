@@ -74,6 +74,14 @@ namespace SailwindVirtualCrew
         public bool HasAny =>
             HasHalyard || HasSimpleSheet || HasPortSheet || HasStarboardSheet || HasTrim || HasPitch || HasEase;
 
+        /// <summary>A sail set less than this (0-1) is reefed: there is nothing out to trim.</summary>
+        public const float ReefedBelow = 0.05f;
+
+        public static bool IsReefed(float unroll) => unroll < ReefedBelow;
+
+        /// <summary>These orders set the sail, so they apply to a reefed one too.</summary>
+        public bool DeploysSail => HasHalyard && !IsReefed(Halyard);
+
         public static float Clamp01(float value) => value < 0f ? 0f : value > 1f ? 1f : value;
 
         public static StandingOrderTargets FromSaveData(StandingOrderSailSaveData data)
