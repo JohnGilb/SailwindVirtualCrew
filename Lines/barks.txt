@@ -637,6 +637,13 @@ Which region are we bound for, Captain?
 {region}. Which island?
 And which island in {region}, Captain?
 
+[fo.dest.ask.handback]
+# Only where the Captain's soundings show a trader or a shipyard to dock at. {destination}.
+@cooldown 0s
+When shall we return command to you, Captain?
+{destination} it is. And when do we hand her back to you, Captain?
+(cha<=2) And who brings her in? You or us?
+
 [fo.dest.cancel]
 @cooldown 0s
 We'll hold as we are, then.
@@ -678,6 +685,36 @@ Initial heading {direction}. {distance} miles, give or take.
 (beating=no, cha<=2) {heading}. Fine.
 (beating=yes) Aye, but that's into the wind; I'll get us close for now and hope for better weather. For now, {heading}.
 (beating=yes) Aye, but she won't point that high; I'll get us as close as she'll go and hope the wind backs. For now, {heading}.
+
+## ---------------------------------------------------------------- docking
+# The order to dock at the destination before handing command back. Everything here is yelled.
+#   {destination}  the island     goal: trader or shipyard
+[fo.dock.begin]
+# The pilot (else the First Officer), once the way in is planned and she is steered for the berth.
+@cooldown 0s
+I can see the harbour. Taking her in!
+That's {destination}. I've marked our way in, Captain!
+(goal=shipyard) Making for the shipyard, Captain!
+(goal=trader) I see a berth near the trader. Taking her in!
+
+[fo.dock.done]
+# Tied up and hove in.
+@cooldown 0s
+We're tied up at {destination}. She's yours, Captain!
+Lines fast, and alongside! Command is yours, Captain.
+
+[fo.dock.fail]
+# No way in, or the run in went wrong: the Captain has command.
+@cooldown 0s
+Can't figure out how to get into port, Captain! We need you to guide us in!
+We can't find a way into port, Captain! You'll have to guide us in!
+(cha<=2) This harbour's beyond us, Captain! Take over and guide us in!
+
+[fo.dock.captain]
+# The Captain took the wheel on the way in.
+@cooldown 0s
+Captain has the helm!
+She's yours, Captain!
 
 ## ---------------------------------------------------------------- policies
 # Looking at the First Officer and pressing the policies key (L): they ask which policy, then put its question.

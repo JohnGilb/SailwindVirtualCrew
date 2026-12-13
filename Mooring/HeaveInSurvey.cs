@@ -347,12 +347,18 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// A stand-in for the gap when no ray finds the dock (a cleat on a post, or a dock face the rays slip under):
-        /// how far the cleat lies out from the hull's side, toward the dock.
+        /// how far the cleat lies out from the hull's side, toward the dock. Null when the cleat is too far along the dock
+        /// from its line to say.
         /// </summary>
         internal float? CleatGap(PickupableBoatMooringRope rope)
         {
             Vector3 local = WorldBoat.InverseTransformPoint(FairleadWorld(rope));
             float along = Vector3.Dot(local - CenterLocal, AlongDockLocal);
+            float cleatAlong = Vector3.Dot(WorldBoat.InverseTransformPoint(CleatWorld(rope)) - CenterLocal, AlongDockLocal);
+            float halfSpan = Mathf.Abs(Vector3.Dot(ExtentsLocal, Abs(AlongDockLocal)));
+            // Moored end-on the hull is only its beam wide along the dock, and crossed lines reach well past that.
+            if (!EndOn && !MooringHeaveRules.CleatShowsGap(cleatAlong, along, halfSpan))
+                return null;
             if (!TryGunwale(along, out _, out var edge))
                 return null;
             Vector3 offset = CleatWorld(rope) - WorldBoat.TransformPoint(edge);

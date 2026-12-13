@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using HarmonyLib;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Docking;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>Where the Captain wants to lie: near the port's trader or at its shipyard.</summary>
+    internal enum DockingGoal
+    {
+        Trader,
+        Shipyard,
+    }
+
+    /// <summary>A way in to a berth, or why there is none.</summary>
+    internal sealed class DockingPlan
+    {
+        internal DockingRoute Route;
+        internal DockingRefusal Refusal;
+        /// <summary>For the log.</summary>
+        internal string Note;
+    }
+
+    /// <summary>
+    /// Reads the harbour as it is now for the docking planner (docs/AutoDocking.md, section 6): the island and the land round it,
+    /// the tide, the bollards, the other vessels lying there, and this ship. The Captain's own sounding is only the key: without
+    /// one the crew won't dock there, but they go by what they see. Reading is for the main thread; the planning itself runs on
+    /// a worker.
+    /// </summary>
+    internal static class DockingSurvey
+    {
+        private const string Phase = "Docking";
+        /// <summary>Water to spare for the waves at the docks, for a ship too deep to get in with the usual.</summary>
+        private const float ShallowDocks = 0.4f;
+        /// <summary>A hull whose size can't be read: as large as a large dhow.</summary>
+        private const float UnknownHalfLength = 15f, UnknownHalfWidth = 4.2f;
+        private const float PlanningSeconds = 2f;
+        /// <summary>The solid hull of a vessel is a little smaller than the one to be seen.</summary>
+        private const float HullOverhang = 1.2f, HullFlare = 0.5f;
+        /// <summary>The crew's latest reading of an island. It doesn't change under them; everything round it is read each time.</summary>
+        private static IslandSurvey _reading;
+        private static string _readingOf;
+        private static readonly FieldInfo OceanField = AccessTools.Field(typeof(RefsDirectory), "oceanRenderer");
+
+        internal static string PoiKind(DockingGoal goal) => goal == DockingGoal.Shipyard ? "shipyard_npc" : "port_trader";
+
+        /// <summary>Can the crew be asked to dock there? Only at an island the Captain has sounded that has the place.</summary>
+        internal static bool Offers(string islandKey, DockingGoal goal)
+        {
+            var survey = NavigatorMapService.Instance?.Survey(islandKey);
+            return survey != null && survey.TryPoi(PoiKind(goal), out _, out _);
+        }
+
+        /// <summary>
+        /// When the First Officer may hand command back on a passage there, in the order asked: near the destination (null), or
+        /// docked where the soundings show a place to dock. Only the first when there is none.
+        /// </summary>
+        internal static List<DockingGoal?> HandBacks(string islandKey)
+        {
+            var all = new List<DockingGoal?> { null };
+            foreach (var goal in new[] { DockingGoal.Trader, DockingGoal.Shipyard })
+                if (Offers(islandKey, goal)) all.Add(goal);
+            return all;
+        }
+
+        internal static string HandBackName(DockingGoal? goal) =>
+            goal == null ? "When we are near our destination."
+            : goal == DockingGoal.Trader ? "After docking near the Trader."
+            : "After docking at the Shipyard.";
+
+        internal static IslandHorizon FindIsland(string islandKey)
+        {
+            if (string.IsNullOrEmpty(islandKey)) return null;
+            var tracker = IslandDistanceTracker.instance;
+            var islands = tracker != null && tracker.islands != null
+                ? tracker.islands.Where(i => i != null)
+                : UnityEngine.Object.FindObjectsOfType<IslandHorizon>();
+            return islands.FirstOrDefault(i => LookoutVisibility.GetIslandKey(i) == islandKey);
+        }
+
+        /// <summary>
+        /// Is she near enough for the crew to look the island over? The order to dock is mostly given long before, with the
+        /// island far below the horizon: until this is true there is nothing to read and nothing to plan.
+        /// </summary>
+        internal static bool CloseEnough(string islandKey)
+        {
+            var island = FindIsland(islandKey);
+            return island && IslandSurveyCapture.Ready(island, out _);
+        }
+
+        /// <summary>
+        /// Plans the way in from where she is now. The crew first look the island over afresh, which takes a few seconds and
+        /// needs her close by; that reading serves for planning again. The task never throws; it is null (with
+        /// <paramref name="why"/>) when they can't start now.
+        /// </summary>
+        internal static Task<DockingPlan> Begin(string islandKey, DockingGoal goal, out string why)
+        {
+            if (!Offers(islandKey, goal))
+            {
+                why = "the Captain has no sounding that shows the " + goal;
+                return null;
+            }
+            if (_reading != null && _readingOf == islandKey)
+            {
+                why = null;
+                return Plan(islandKey, _reading, goal);
+            }
+            var done = new TaskCompletionSource<DockingPlan>();
+            bool started = IslandSurveyCapture.Begin(FindIsland(islandKey), reading =>
+            {
+                _reading = reading;
+                _readingOf = islandKey;
+                Plan(islandKey, reading, goal).ContinueWith(t => done.TrySetResult(t.Result));
+            }, problem => done.TrySetResult(Failed("couldn't look the island over: " + problem)), out why);
+            return started ? done.Task : null;
+        }
+
+        private static DockingPlan Failed(string note) => new DockingPlan { Refusal = DockingRefusal.NoRoute, Note = note };
+
+        private static Task<DockingPlan> Plan(string islandKey, IslandSurvey reading, DockingGoal goal)
+        {
+            HarbourInput input;
+            DockingShip ship;
+            Vector2 position;
+            float goalX, goalZ;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                if (!TryRead(islandKey, reading, out input, out ship, out position, out string why))
+                    return Task.FromResult(Failed(why));
+                if (!reading.TryPoi(PoiKind(goal), out goalX, out goalZ))
+                    return Task.FromResult(Failed("there is no " + goal));
+            }
+            catch (Exception e)
+            {
+                return Task.FromResult(Failed("couldn't read the harbour: " + e));
+            }
+            var wind = WindNow(ship);
+            // She sails on while the crew plan: from where she will be then, and no sharp turn if there is another way.
+            var context = CrewBoatContextResolver.Resolve();
+            float heading = context.TopBoat.eulerAngles.y;
+            if (context.Rigidbody) position += Flat(context.Rigidbody.velocity) * PlanningSeconds;
+            CrewDebugLog.Debug(Phase, "Planning for " + islandKey + " (" + goal + ") from " + position.x.ToString("0") + ", " + position.y.ToString("0")
+                + ": sea " + input.SeaLevel.ToString("0.00") + " m, ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
+                + " bollards, " + input.Vessels.Count + " other vessels, " + (input.Around == null ? "no" : "other") + " land near; read in "
+                + clock.ElapsedMilliseconds + " ms; hull " + ship.Bow.ToString("0.0") + " m ahead, " + ship.Stern.ToString("0.0")
+                + " m astern, half beam " + ship.HalfBeam.ToString("0.0") + " m, draft " + ship.Draft.ToString("0.00") + " m; wind from "
+                + wind.From.ToString("0") + " at " + wind.Speed.ToString("0.0") + " m/s, no closer than " + wind.Limit.ToString("0")
+                + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + ".");
+            return Task.Run(() =>
+            {
+                try
+                {
+                    var harbour = new DockingHarbour(input, ship);
+                    var route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out var refusal, out string note, heading);
+                    if (route == null && ShallowDocks < input.Trough)
+                    {
+                        // No way in with water to spare for the waves everywhere: allow less of it at the docks.
+                        input.TroughAtDocks = ShallowDocks;
+                        harbour = new DockingHarbour(input, ship);
+                        route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading);
+                        note += "; with only " + ShallowDocks.ToString("0.0") + " m to spare for waves at the docks";
+                    }
+                    return new DockingPlan { Route = route, Refusal = refusal, Note = note };
+                }
+                catch (Exception e)
+                {
+                    return Failed("planning failed: " + e);
+                }
+            });
+        }
+
+        /// <summary>The true wind now, under the Captain's policies.</summary>
+        internal static DockingWind WindNow(DockingShip ship)
+        {
+            var wind = Wind.currentWind;
+            wind.y = 0f;
+            float from = wind.sqrMagnitude > 0.001f ? Mathf.Repeat(Mathf.Atan2(-wind.x, -wind.z) * Mathf.Rad2Deg, 360f) : 0f;
+            var manager = VirtualCrewManager.Instance;
+            return DockingWind.Under(ship, from, wind.magnitude, manager.FirstOfficerDestinationWindPoints,
+                manager.PilotWindResponsePoints, manager.FirstOfficerDestinationWear);
+        }
+
+        /// <summary>The ship's position (x east, z north as y) is relative to the island, like everything in the harbour.</summary>
+        internal static bool TryRead(string islandKey, IslandSurvey survey, out HarbourInput input, out DockingShip ship, out Vector2 position, out string why)
+        {
+            input = null;
+            ship = null;
+            position = default(Vector2);
+            var island = FindIsland(islandKey);
+            if (!island) return Refuse(out why, "the island isn't there");
+            var context = CrewBoatContextResolver.Resolve();
+            if (context == null || !context.TopBoat) return Refuse(out why, "no vessel");
+            ship = ReadShip(context);
+            if (ship == null) return Refuse(out why, "her hull can't be measured");
+
+            var origin = island.transform.position;
+            position = Flat(context.TopBoat.position - origin);
+            var tides = SimpleTidesBridge.For(survey.Meta);
+            // Plan for low water: the tide may fall on the way in.
+            float sea = SeaNow() - SimpleTidesBridge.DefaultSeaLevel();
+            if (tides.On) sea = Mathf.Min(sea, DepthChartRules.Datum(DepthChartTide.Low, true, tides.Magnitude, tides.Offset));
+            input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered };
+
+            input.Around = NeighbouringGround.Read(island, survey, position, tides.GroundLowered);
+
+            foreach (var dock in MooringLocator.KnownDocks())
+            {
+                if (!dock || dock.GetComponentInParent<BoatMooringRopes>()) continue; // a vessel's own cleats
+                var p = Flat(dock.transform.position - origin);
+                if (Within(survey, p)) input.Bollards.Add(new[] { p.x, p.y });
+            }
+            foreach (var other in UnityEngine.Object.FindObjectsOfType<BoatMooringRopes>())
+            {
+                var body = other ? other.GetComponentInParent<Rigidbody>() : null;
+                if (!body || body.transform == context.TopBoat) continue;
+                var vessel = ReadVessel(body, origin);
+                if (Within(survey, new Vector2(vessel.X, vessel.Z))) input.Vessels.Add(vessel);
+            }
+            why = null;
+            return true;
+        }
+
+        private static bool Refuse(out string why, string reason)
+        {
+            why = reason;
+            return false;
+        }
+
+        private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
+
+        private static bool Within(IslandSurvey s, Vector2 p) =>
+            p.x >= s.X0 && p.y >= s.Z0 && p.x <= s.X0 + (s.Nx - 1) * s.Cell && p.y <= s.Z0 + (s.Nz - 1) * s.Cell;
+
+        private static float SeaNow()
+        {
+            var ocean = RefsDirectory.instance != null ? OceanField?.GetValue(RefsDirectory.instance) as Component : null;
+            return ocean ? ocean.transform.position.y : SimpleTidesBridge.DefaultSeaLevel();
+        }
+
+        /// <summary>This ship's hull and draft. How she sails is still taken from the large dhow.</summary>
+        private static DockingShip ReadShip(CrewBoatContext context)
+        {
+            if (!VesselHullOutline.TryCapture(out var hull) || hull.hullOutline == null || hull.hullOutline.Length < 6)
+                return null;
+            // The outline is measured from the boat model; she is steered by the top boat's position.
+            var top = context.TopBoat;
+            var shift = context.WorldBoat ? context.WorldBoat.position - top.position : Vector3.zero;
+            float ahead = Vector3.Dot(shift, top.forward), aside = Vector3.Dot(shift, top.right), bow = 0f, stern = 0f, beam = 0f;
+            for (int i = 0; i + 1 < hull.hullOutline.Length; i += 2)
+            {
+                beam = Mathf.Max(beam, Mathf.Abs(hull.hullOutline[i] + aside));
+                bow = Mathf.Max(bow, hull.hullOutline[i + 1] + ahead);
+                stern = Mathf.Max(stern, -hull.hullOutline[i + 1] - ahead);
+            }
+            var ship = new DockingShip { HalfBeam = beam, Bow = bow, Stern = stern, Draft = hull.draft };
+            Work(context, ship);
+            return ship;
+        }
+
+        /// <summary>How she sails, worked out from the vessel herself and what was seen of her under way. Failing that, as the large dhow.</summary>
+        private static void Work(CrewBoatContext context, DockingShip ship)
+        {
+            string why;
+            try
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var model = ShipReader.Read(context, out why);
+                if (model != null)
+                {
+                    SailWatch.Current?.Correct(context.Rigidbody, model);
+                    ShipFigures.Work(model, Wind.currentWind.magnitude, ship);
+                    CrewDebugLog.Info(Phase, "Her figures (" + clock.ElapsedMilliseconds + " ms): " + ship + "; sails against the formula: " + (SailWatch.Current?.Describe() ?? "not watched"));
+                    return;
+                }
+            }
+            catch (Exception e) { why = e.ToString(); }
+            CrewDebugLog.Warn(Phase, "Her figures can't be worked out, so the large dhow's stand in: " + why);
+        }
+
+        /// <summary>Another vessel's place and size, from her biggest solid collider: the hull.</summary>
+        private static MooredVessel ReadVessel(Rigidbody body, Vector3 origin)
+        {
+            var t = body.transform;
+            var vessel = new MooredVessel { HalfLength = UnknownHalfLength, HalfWidth = UnknownHalfWidth, Heading = t.eulerAngles.y };
+            var middle = t.position;
+            float biggest = 0f;
+            foreach (var col in body.GetComponentsInChildren<Collider>())
+            {
+                if (!col || col.isTrigger || !col.enabled || !TryExtents(col, t, out var centre, out var half)) continue;
+                float size = half.x * half.y * half.z;
+                if (size <= biggest) continue;
+                biggest = size;
+                middle = centre;
+                vessel.HalfLength = half.z + HullOverhang;
+                vessel.HalfWidth = half.x + HullFlare;
+            }
+            vessel.X = middle.x - origin.x;
+            vessel.Z = middle.z - origin.z;
+            return vessel;
+        }
+
+        // Half the collider's size along the vessel's own axes.
+        private static bool TryExtents(Collider col, Transform vessel, out Vector3 centre, out Vector3 half)
+        {
+            Bounds local;
+            switch (col)
+            {
+                case CapsuleCollider capsule:
+                {
+                    var size = Vector3.one * capsule.radius * 2f;
+                    size[capsule.direction] = Mathf.Max(capsule.height, capsule.radius * 2f);
+                    local = new Bounds(capsule.center, size);
+                    break;
+                }
+                case BoxCollider box: local = new Bounds(box.center, box.size); break;
+                case SphereCollider sphere: local = new Bounds(sphere.center, Vector3.one * sphere.radius * 2f); break;
+                case MeshCollider mesh when mesh.sharedMesh != null: local = mesh.sharedMesh.bounds; break;
+                default:
+                    centre = half = Vector3.zero;
+                    return false;
+            }
+            var t = col.transform;
+            centre = t.TransformPoint(local.center);
+            half = Vector3.zero;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                var edge = Vector3.zero;
+                edge[axis] = local.extents[axis];
+                edge = t.TransformVector(edge);
+                half += new Vector3(Mathf.Abs(Vector3.Dot(edge, vessel.right)), Mathf.Abs(Vector3.Dot(edge, vessel.up)), Mathf.Abs(Vector3.Dot(edge, vessel.forward)));
+            }
+            return true;
+        }
+    }
+}

@@ -160,6 +160,7 @@
     <Compile Include="Core\UnityGameClock.cs" />
     <Compile Include="Core\DeveloperMode.cs" />
     <Compile Include="Core\ModSaveIO.cs" />
+    <Compile Include="Core\CrewCarryOver.cs" />
     <Compile Include="Sails\VesselScanner.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
     <Compile Include="Core\ModIntegrations.cs" />
@@ -312,6 +313,11 @@
     <Compile Include="Requests\NavigateTask.cs" />
     <Compile Include="Requests\NavigatorMapTask.cs" />
     <Compile Include="Requests\CopyBoardTask.cs" />
+    <Compile Include="Docking\DockingOrder.cs" />
+    <Compile Include="Docking\DockingSurvey.cs" />
+    <Compile Include="Docking\NeighbouringGround.cs" />
+    <Compile Include="Docking\SailWatch.cs" />
+    <Compile Include="Docking\ShipReader.cs" />
     <Compile Include="NavigatorMaps\Coastlines.cs" />
     <Compile Include="NavigatorMaps\DeadReckoningService.cs" />
     <Compile Include="NavigatorMaps\IslandNaming.cs" />

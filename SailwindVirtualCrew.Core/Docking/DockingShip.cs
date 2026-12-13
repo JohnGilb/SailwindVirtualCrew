@@ -1,0 +1,117 @@
+using System;
+
+namespace SailwindVirtualCrew.Core.Docking
+{
+    /// <summary>
+    /// What the docking planner and the docking rules assume about a ship (docs/AutoDocking.md, section 2). Metres,
+    /// seconds and degrees. The defaults are the large dhow's, as measured; <see cref="ShipFigures"/> works them out for any ship.
+    /// </summary>
+    public sealed class DockingShip
+    {
+        /// <summary>The hull: half its width, and how far it reaches ahead and astern of her position.</summary>
+        public float HalfBeam = 2.65f, Bow = 11.9f, Stern = 14.3f;
+        /// <summary>Water to her deepest solid part, as loaded.</summary>
+        public float Draft = 1.8f;
+
+        /// <summary>Radius of the turns drawn on a route: wider than she needs, so she keeps to them with way to spare.</summary>
+        public float TurnRadius = 80f;
+        /// <summary>Radius of a tack.</summary>
+        public float TackRadius = 42f;
+        /// <summary>Her speed through a tack, and whether she gets through one at all.</summary>
+        public float TackSpeed = 1.9f;
+        public bool CanTack = true;
+        /// <summary>The closest she sails to the true wind.</summary>
+        public float CloseHauled = 50f;
+
+        /// <summary>
+        /// Way lost with the sails struck: each metre multiplies her speed v by exp(-k), where k = Drag + TurnDrag × (degrees
+        /// turned in that metre) + WindDrag × (wind / 8)² × cos(angle off the wind) / v².
+        /// </summary>
+        public float Drag = 0.0085f, TurnDrag = 0.0118f, WindDrag = 0.0045f;
+
+        /// <summary>Steady speed by wind speed (rows, <see cref="Winds"/>) and angle off the true wind (columns, <see cref="Angles"/>).</summary>
+        public float[][] Speeds = LargeDhow;
+
+        internal static readonly float[] Angles = { 0, 30, 40, 50, 60, 75, 90, 105, 120, 135, 150, 165, 180 };
+        internal static readonly float[] Winds = { 0, 4, 5, 8, 12, 16 };
+        // Measured at 4 to 12 m/s; guesses outside.
+        private static readonly float[][] LargeDhow =
+        {
+            new float[13],
+            new[] { 0, 0, .9f, 1.4f, 1.64f, 2.4f, 2.5f, 2.7f, 2.6f, 1.9f, 1.4f, 1.2f, 1.1f },
+            new[] { 0, 0, 2.2f, 3.2f, 3.4f, 3.5f, 3.5f, 3.3f, 3.0f, 2.6f, 2.3f, 2.1f, 1.9f },
+            new[] { 0, 0, 3.2f, 3.9f, 4.0f, 4.1f, 4.0f, 3.7f, 3.4f, 3.25f, 2.95f, 2.8f, 2.6f },
+            new[] { 0, 0, 3.5f, 4.2f, 4.35f, 4.35f, 4.45f, 4.2f, 3.8f, 3.6f, 3.5f, 3.4f, 3.3f },
+            new[] { 0, 0, 3.6f, 4.3f, 4.45f, 4.5f, 4.6f, 4.4f, 4.0f, 3.8f, 3.7f, 3.6f, 3.5f },
+        };
+
+        /// <summary>Her steady speed this many degrees off the true wind.</summary>
+        public float SteadySpeed(float offWind, float windSpeed)
+        {
+            int r = Cell(Winds, windSpeed, out float tr), c = Cell(Angles, Math.Abs(offWind), out float tc);
+            float low = Speeds[r][c] + (Speeds[r][c + 1] - Speeds[r][c]) * tc;
+            float high = Speeds[r + 1][c] + (Speeds[r + 1][c + 1] - Speeds[r + 1][c]) * tc;
+            return low + (high - low) * tr;
+        }
+
+        /// <summary>Her figures in short, for the log; speeds in 8 m/s of wind.</summary>
+        public override string ToString() => string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "turns {0:0} m, tacks {1:0} m at {2:0.0} m/s{3}, closest {4:0} deg, speed {5:0.0} close, {6:0.0} abeam, {7:0.0} quarter, {8:0.0} astern; coasting {9:0.0000} + {10:0.0000}/deg + wind {11:0.0000}",
+            TurnRadius, TackRadius, TackSpeed, CanTack ? "" : " (can't)", CloseHauled, SteadySpeed(CloseHauled, 8f), SteadySpeed(90f, 8f),
+            SteadySpeed(135f, 8f), SteadySpeed(180f, 8f), Drag, TurnDrag, WindDrag);
+
+        private static int Cell(float[] xs, float x, out float t)
+        {
+            int i = 0;
+            while (i < xs.Length - 2 && x > xs[i + 1]) i++;
+            t = Math.Max(0f, Math.Min(1f, (x - xs[i]) / (xs[i + 1] - xs[i])));
+            return i;
+        }
+
+        /// <summary>
+        /// The speed the planner reckons with, in this wind: what matters there is how one point of sailing compares with another,
+        /// so the fastest always counts as much. 0 closer to the wind than <paramref name="limit"/>, or where she makes no way.
+        /// </summary>
+        internal float PlanningSpeed(float offWind, float limit, float windSpeed)
+        {
+            if (offWind < limit - 0.01f) return 0f;
+            if (!ReferenceEquals(Speeds, LargeDhow))
+            {
+                float best = 0f;
+                foreach (float a in Angles) best = Math.Max(best, SteadySpeed(a, windSpeed));
+                float share = best > 0f ? SteadySpeed(offWind, windSpeed) / best : 0f;
+                return share < 0.15f ? 0f : 3.9f * share;
+            }
+            if (offWind < 90f) return 3.9f;
+            if (offWind < 120f) return 3.9f - 0.6f * (offWind - 90f) / 30f;
+            if (offWind < 150f) return 3.25f;
+            return 3.25f - 0.6f * (offWind - 150f) / 30f;
+        }
+    }
+
+    /// <summary>The wind and the Captain's standing limits on how she may be sailed in it.</summary>
+    public struct DockingWind
+    {
+        /// <summary>The bearing the true wind blows from, and its speed (m/s).</summary>
+        public float From, Speed;
+        /// <summary>No leg under sail lies closer to the true wind than this.</summary>
+        public float Limit;
+        /// <summary>May she turn through the wind? False when the Captain's policy is to wear.</summary>
+        public bool MayTack;
+
+        /// <summary>
+        /// The limits in force: the ship's own, the First Officer's Destination Navigation and Changing Tack policies and
+        /// the Pilot's Wind Response (0 points ignores the wind). The policies count points off the apparent wind, so the
+        /// stricter is taken as the true-wind angle of that course at her speed on it.
+        /// </summary>
+        public static DockingWind Under(DockingShip ship, float from, float speed, int destinationPoints, int windResponsePoints, bool wear)
+        {
+            float apparent = Math.Max(destinationPoints, windResponsePoints) * FirstOfficerSettings.DegreesPerPoint;
+            // Her speed depends on the angle and the angle on her speed: a few rounds settle it.
+            float limit = apparent;
+            for (int i = 0; i < 6; i++)
+                limit = DestinationSteering.TrueWindLimit(apparent, ship.SteadySpeed(limit, speed), speed);
+            return new DockingWind { From = from, Speed = speed, Limit = Math.Max(ship.CloseHauled, limit), MayTack = !wear && ship.CanTack };
+        }
+    }
+}

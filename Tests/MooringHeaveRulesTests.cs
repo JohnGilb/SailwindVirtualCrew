@@ -108,6 +108,14 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ACleatFarAheadSaysNothingAboutTheGap()
+        {
+            // The large dhow tied up short of the quay at Fort Aestrin: her cleats were 25-30 m ahead, level with her side.
+            Assert.That(MooringHeaveRules.CleatShowsGap(cleatAlong: 18.3f, fairleadAlong: -6.6f, halfSpan: 19.8f), Is.False);
+            Assert.That(MooringHeaveRules.CleatShowsGap(cleatAlong: 9f, fairleadAlong: 4.5f, halfSpan: 19.8f), Is.True);
+        }
+
+        [Test]
         public void NoLineLeadingAlongTheDockMeansNoWarp()
         {
             Assert.That(MooringHeaveRules.WarpDirection(new List<(float, float)> { (0.1f, 10f), (-0.2f, 8f) }), Is.EqualTo(0));

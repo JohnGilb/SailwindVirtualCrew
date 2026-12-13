@@ -144,6 +144,8 @@ namespace SailwindVirtualCrew
         public float destinationLongitude;
         // The destination was standing with nobody at the helm; the next pilot posted engages for it.
         public bool destinationAwaitingPilot;
+        // Dock at the destination before handing command back: "Trader" or "Shipyard" (DockingGoal); null if not.
+        public string docking;
         // Crewman.Id of the pilot on the helm when saved; null if none (or a save from before this field).
         public string pilotCrewId;
         // Wind Response: the heading order has stood clear of the policy's limit, so the pilot keeps her off the wind

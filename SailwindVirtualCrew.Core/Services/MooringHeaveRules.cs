@@ -323,6 +323,14 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>
+        /// Whether a cleat's offset toward the dock can stand in for the gap at its line's end of the hull: only when the
+        /// cleat lies about abeam of it. One well ahead or astern can be level with the hull's side while she lies clear of
+        /// the dock altogether.
+        /// </summary>
+        public static bool CleatShowsGap(float cleatAlong, float fairleadAlong, float halfSpan) =>
+            Math.Abs(cleatAlong - fairleadAlong) <= halfSpan / 2;
+
+        /// <summary>
         /// The value to give the game's <c>ChangeRopeLength</c> to go from one length to another: it adds
         /// change * |change| to the squared length.
         /// </summary>

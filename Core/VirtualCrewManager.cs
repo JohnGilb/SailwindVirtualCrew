@@ -4389,7 +4389,7 @@ namespace SailwindVirtualCrew
             RotateWatchCrew();
             TickHeelWatch();
 
-            bool autoTrimAllowed = FirstOfficerAutoTrimEnabled && !IsFirstOfficerAutoTrimSuppressed();
+            bool autoTrimAllowed = (FirstOfficerAutoTrimEnabled || (DockingOrder.Current?.WantsTrim ?? false)) && !IsFirstOfficerAutoTrimSuppressed();
             bool sailsQuiet = AreSailsQuiet();
             foreach (var order in _firstOfficerSchedule.Advance(currentLocalTime, currentGameHours, autoTrimAllowed, sailsQuiet))
             {
@@ -4513,6 +4513,7 @@ namespace SailwindVirtualCrew
         private static bool IsFirstOfficerAutoTrimSuppressed()
         {
             return PlayerWaitingState.IsActive
+                || (DockingOrder.Current?.SailsStruck ?? false)
                 || GameState.sleeping
                 || Time.timeScale > 1.1f;
         }

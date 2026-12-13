@@ -43,6 +43,8 @@ namespace SailwindVirtualCrew
 
         // Services that used to live inside windows (architecture step 2). They run with or without windows.
         internal Autopilot Autopilot { get; } = new Autopilot();
+        internal DockingOrder Docking { get; } = new DockingOrder();
+        internal SailWatch SailWatch { get; } = new SailWatch();
         internal NavigatorTools NavigatorTools { get; } = new NavigatorTools();
         internal LookoutReport LookoutReport { get; } = new LookoutReport();
         internal NavigatorMapService NavigatorMaps { get; } = new NavigatorMapService();
@@ -107,6 +109,9 @@ namespace SailwindVirtualCrew
             Add("AutoResupply.Tick", AutoResupply.Tick);
             Add("LateenTrimPlanner.Tick", LateenTrimPlanner.Tick);
             Add("Autopilot.Tick", Autopilot.Tick);
+            // After the autopilot: the pilot's and the Captain's hands on the helm are known for this frame.
+            Add("DockingOrder.Tick", Docking.Tick);
+            Add("SailWatch.Tick", SailWatch.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
             Add("LookoutReport.Tick", LookoutReport.Tick);
             Add("NavigatorMaps.Tick", NavigatorMaps.Tick);

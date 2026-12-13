@@ -19,10 +19,13 @@ namespace SailwindVirtualCrew
         private readonly List<Core.ChartIsland> _builtIslands = new List<Core.ChartIsland>();
         private readonly List<KitButton> _islandButtons = new List<KitButton>();
 
+        /// <summary>The island picked, while the Captain says when command is to come back.</summary>
+        private Core.ChartIsland _picked;
+
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
         // Rebuilt when the order becomes possible or impossible; Refresh rebuilds when the plotted islands change.
-        protected override int StructureVersion => Manager.CanSetFirstOfficerDestination ? 1 : 0;
+        protected override int StructureVersion => (Manager.CanSetFirstOfficerDestination ? 1 : 0) + (_picked != null ? 2 : 0);
 
         protected override void Build(KitPanel body)
         {
@@ -37,6 +40,17 @@ namespace SailwindVirtualCrew
             if (!manager.CanSetFirstOfficerDestination)
             {
                 body.Label("Requires a First Officer, a Navigator, and a Pilot.");
+            }
+            else if (_picked != null)
+            {
+                var island = _picked;
+                body.Label(island.DisplayName + ": when shall we return command to you, Captain?");
+                foreach (var goal in DockingSurvey.HandBacks(island.Key))
+                {
+                    var dock = goal;
+                    body.Button(DockingSurvey.HandBackName(dock), () => SendDestination(Manager, Autopilot.Instance, island, dock));
+                }
+                body.Button("Back", () => _picked = null);
             }
             else
             {
@@ -61,12 +75,16 @@ namespace SailwindVirtualCrew
                     foreach (var island in _builtIslands)
                     {
                         var target = island;
-                        _islandButtons.Add(body.Button("", () => SendDestination(Manager, Autopilot.Instance, target)));
+                        _islandButtons.Add(body.Button("", () => Pick(target)));
                     }
                 }
             }
 
-            body.Button("Close", () => SetVisible(false));
+            body.Button("Close", () =>
+            {
+                _picked = null;
+                SetVisible(false);
+            });
         }
 
         protected override void Refresh()
@@ -86,7 +104,10 @@ namespace SailwindVirtualCrew
             bool hasDestination = pilotingWindow != null && pilotingWindow.HasDestination;
             _currentRow.Visible = hasDestination;
             if (hasDestination)
-                _current.Set("Current: " + pilotingWindow.DestinationName);
+            {
+                string docking = DockingOrder.Current?.Describe();
+                _current.Set("Current: " + pilotingWindow.DestinationName + (docking == null ? "" : ", " + docking));
+            }
 
             bool hasFix = manager.TryGetNavigatorPosition(out float fixLatitude, out float fixLongitude, out bool reckoned);
             _fix.Set(hasFix
@@ -115,9 +136,19 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        private void SendDestination(VirtualCrewManager manager, Autopilot pilotingWindow,
-                                     Core.ChartIsland island)
+        // Where the Captain's soundings show a place to dock, they are asked when command is to come back.
+        private void Pick(Core.ChartIsland island)
         {
+            if (DockingSurvey.HandBacks(island.Key).Count < 2)
+                SendDestination(Manager, Autopilot.Instance, island, null);
+            else
+                _picked = island;
+        }
+
+        private void SendDestination(VirtualCrewManager manager, Autopilot pilotingWindow,
+                                     Core.ChartIsland island, DockingGoal? dock)
+        {
+            _picked = null;
             if (pilotingWindow == null)
                 return;
 
@@ -125,7 +156,7 @@ namespace SailwindVirtualCrew
             if (manager.ActivePilotTask == null)
                 CrewCommands.PostPilot(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), manager.FreshestCrewman(ShipRole.Pilot));
 
-            if (CrewCommands.SetDestination(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), island.Key, island.DisplayName, island.Latitude, island.Longitude))
+            if (CrewCommands.SetDestination(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), island.Key, island.DisplayName, island.Latitude, island.Longitude, dock))
             {
                 CrewDebugLog.Debug("Piloting", "First Officer set destination '" + island.DisplayName + "'.");
                 SetVisible(false);

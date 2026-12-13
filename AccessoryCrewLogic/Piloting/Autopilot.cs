@@ -29,6 +29,7 @@ namespace SailwindVirtualCrew
                 destinationLatitude = destinationLatitude,
                 destinationLongitude = destinationLongitude,
                 destinationAwaitingPilot = holdDestination && destinationAwaitingPilot,
+                docking = holdDestination ? DockingOrder.Current?.Saved : null,
                 pilotCrewId = VirtualCrewManager.Instance.ActivePilotTask?.AssignedCrewman?.Id,
                 windResponseArmed = windResponseArmed
             };
@@ -39,6 +40,8 @@ namespace SailwindVirtualCrew
             restoredPilotPending = false;
             restoredPilotCrewId = null;
 
+            _dockingHeading = null;
+            DockingOrder.Current?.Restore(data?.destinationKey, data?.destinationName, data != null && data.holdDestination ? data.docking : null);
             if (data == null || !data.hasPlayerSelection)
             {
                 ResetPilotingOrder();
@@ -920,6 +923,7 @@ namespace SailwindVirtualCrew
             destinationLatitude  = latitude;
             destinationLongitude = longitude;
             holdDestination      = true;
+            _dockingHeading      = null;
             destinationBeating   = false;
             ClearWindResponse();
             _tackCommitUntil     = float.NegativeInfinity;
@@ -936,6 +940,7 @@ namespace SailwindVirtualCrew
         public void ClearDestination()
         {
             holdDestination = false;
+            _dockingHeading = null;
             destinationAwaitingPilot = false;
             destinationBeating = false;
             destinationWearing = false;
@@ -943,9 +948,42 @@ namespace SailwindVirtualCrew
             destinationSighted = false;
         }
 
+        // The hull's compass heading ordered by the docking rules, while she is being sailed in to a berth at the destination.
+        private float? _dockingHeading;
+
+        /// <summary>
+        /// Docking at the destination: steer this compass heading instead of making for the island, until the next one or the
+        /// destination is cleared. The pilot sees the marks they steer by, so their compass error doesn't come into it, and the
+        /// rules already keep her off the wind.
+        /// </summary>
+        internal void SteerDocking(float hullHeading)
+        {
+            if (!holdDestination) return;
+            bool first = !_dockingHeading.HasValue;
+            _dockingHeading = hullHeading;
+            UpdateDestinationTarget(updateOnly: !first);
+        }
+
+        private void AimDocking(bool updateOnly)
+        {
+            pilotHeadingError = 0f;
+            destinationBeating = destinationWearing = false;
+            nextDestinationEvalTime = Time.time + DestinationEvalIntervalSeconds;
+            if (!TryHullForwardToHelmHeading(Quaternion.Euler(0f, _dockingHeading.Value, 0f) * Vector3.forward, out float heading)) return;
+            playerSelectedHeading = heading;
+            if (updateOnly) controller.UpdateTarget(heading);
+            else controller.SetTarget(heading);
+        }
+
         // Leaves the next evaluation time alone when there's no fix or heading, so it retries next frame.
         internal void UpdateDestinationTarget(bool updateOnly)
         {
+            if (_dockingHeading.HasValue)
+            {
+                AimDocking(updateOnly);
+                return;
+            }
+
             var manager = VirtualCrewManager.Instance;
             Vector3 toDestination;
             Transform worldBoat = CrewBoatContextResolver.GetActiveWorldBoat();
@@ -978,7 +1016,12 @@ namespace SailwindVirtualCrew
                 toDestination = new Vector3(destinationLongitude - fixLongitude, 0f, destinationLatitude - fixLatitude);
             }
 
-            if (toDestination.magnitude <= DestinationArrivalDegrees)
+            // Under orders to dock there, the crew take over instead; until their plan is ready she stands on.
+            if (toDestination.magnitude <= DestinationArrivalDegrees && DockingOrder.Current != null && DockingOrder.Current.TakesOver(destinationKey))
+            {
+                if (!holdDestination) return;
+            }
+            else if (toDestination.magnitude <= DestinationArrivalDegrees)
             {
                 // Arrived: hold the last course and leave the approach to the player.
                 CrewDebugLog.Debug("Piloting", "Arrived near destination '" + destinationName + "' ("

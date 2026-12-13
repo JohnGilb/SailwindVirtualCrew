@@ -404,12 +404,19 @@ namespace SailwindVirtualCrew
             }
         }
 
-        internal static bool SetDestination(CommandSource source, string key, string name, float latitude, float longitude)
+        /// <summary>Make for an island; with <paramref name="dock"/>, dock there before handing command back.</summary>
+        internal static bool SetDestination(CommandSource source, string key, string name, float latitude, float longitude, DockingGoal? dock = null)
         {
-            using (var cmd = Begin(source, "autopilot.destination", name))
+            using (var cmd = Begin(source, "autopilot.destination", name + (dock == null ? "" : ", docking: " + dock)))
             {
+                // First, since she may be as near already as the autopilot goes by itself.
+                var docking = CrewRuntime.Current?.Docking;
+                docking?.Give(key, name, dock);
                 if (!Ap.SetDestination(key, name, latitude, longitude))
+                {
+                    docking?.Give(null, null, null);
                     return cmd.Reject("could not plot a course to " + name);
+                }
                 Ap.PublishOrderIfChanged();
                 return true;
             }

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -97,8 +98,17 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     {
         private const int Candle = 130, CandleBox = 131;
 
-        public override string Description => "Visible slots match the game's crate window for every crate prefab; scavenging claims no more than those slots, and between equal crates takes the quartermaster's.";
+        public override string Description => "Visible slots match the game's crate window for every crate prefab, and for one another mod resizes; scavenging claims no more than those slots, and between equal crates takes the quartermaster's.";
         public override float TimeoutSec => 120f;
+
+        // As Kemy's Furniture sizes its 4 by 4 sea chest, whose mesh the game doesn't know.
+        private static CrateInventory _resized;
+
+        private static void Resize(CrateInventoryUI __instance, ref Vector2 __result)
+        {
+            if (_resized && __instance.currentCrate == _resized)
+                __result = new Vector2(4f, 4f);
+        }
 
         public override IEnumerator Run(ScenarioContext s)
         {
@@ -124,6 +134,29 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             ui.currentCrate = was;
             s.Note("crateKinds", kinds);
             s.Check(kinds > 0 && wrong.Count == 0, "visible slots match the game (" + string.Join("; ", wrong.ToArray()) + ")");
+
+            s.Step("a crate another mod resizes");
+            var chest = new GameObject("VC resized chest probe");
+            chest.SetActive(false);
+            chest.AddComponent<MeshFilter>().sharedMesh = new Mesh();
+            _resized = chest.AddComponent<CrateInventory>();
+            var harmony = new HarmonyLib.Harmony("vc.harness.crate_slots");
+            try
+            {
+                s.Check((int)TaskKit.Internal("CrateSlots", "Visible", _resized) == 30, "a mesh the game doesn't know has 30 slots");
+                harmony.Patch(AccessTools.Method(typeof(CrateInventoryUI), "GetCrateDimensions"),
+                    postfix: new HarmonyMethod(AccessTools.Method(typeof(CrateSlotsScenario), nameof(Resize))));
+                int visible = (int)TaskKit.Internal("CrateSlots", "Visible", _resized);
+                s.Check(visible == 16, "resized to 4 by 4 it has 16 (" + visible + ")");
+                s.Check(ui.currentCrate == was, "the crate window is left on the crate it was on");
+            }
+            finally
+            {
+                harmony.UnpatchSelf();
+                _resized = null;
+                Object.Destroy(chest.GetComponent<MeshFilter>().sharedMesh);
+                Object.Destroy(chest);
+            }
 
             s.Step("claims");
             yield return SuppliesKit.Spawn(s, CandleBox);

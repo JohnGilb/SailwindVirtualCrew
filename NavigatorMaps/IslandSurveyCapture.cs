@@ -137,7 +137,8 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        private static bool Ready(IslandHorizon island, out string why)
+        /// <summary>Is the island loaded and near enough to stand as high out of the sea as it does close to?</summary>
+        internal static bool Ready(IslandHorizon island, out string why)
         {
             why = null;
             if (island.currentDistance > island.fullyEmergedDistance * 0.95f) { why = "the island isn't fully up (" + island.currentDistance.ToString("0") + " m away)"; return false; }
@@ -240,7 +241,7 @@ namespace SailwindVirtualCrew
         }
 
         // The coastline bake's rock rule (Coastlines.IsRockMesh): visible, rising from the sea to 10 m above it, 40 m or more across.
-        private static bool IsRock(Collider col)
+        internal static bool IsRock(Collider col)
         {
             if (!col.gameObject.activeInHierarchy || col.isTrigger || !col.enabled) return false;
             int boatLayer = LayerMask.NameToLayer("BoatCapsule");

@@ -1,0 +1,453 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Docking;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// The Captain's order to dock at the destination and only then hand command back (docs/AutoDocking.md, section 6). It is
+    /// given with the destination, mostly far out at sea, and stands behind it until the island is close enough to be looked
+    /// over. Then the crew plan a way in, the pilot sails it, the deckhands strike sail, throw the lines and heave her in. When
+    /// they can't, they call for the Captain. Taking the wheel, or giving the pilot any other order, withdraws it.
+    /// </summary>
+    internal sealed class DockingOrder
+    {
+        private const string Phase = "Docking";
+        private const float LookEvery = 2f, SteerEvery = 0.5f, TrackEvery = 5f;
+        /// <summary>Tries at looking the island over before giving up, and at planning anew when a run in goes wrong.</summary>
+        private const int MostLooks = 10, MostRuns = 3;
+        /// <summary>The wind has shifted for good when it has been this far from the plan's for this long.</summary>
+        private const float ShiftDegrees = 20f, ShiftSpeed = 4f, ShiftSeconds = 10f;
+        /// <summary>No new plan on a wind shift nearer the berth than this, nor sooner after the last.</summary>
+        private const float ReplanWithin = 350f, ReplanEvery = 30f;
+        private const float WithoutPilotSeconds = 30f;
+        private const float SlackLinesSeconds = 30f, LinesSeconds = 90f, SettledSeconds = 10f, SettledSpeed = 0.35f;
+
+        internal enum Stage
+        {
+            None,
+            /// <summary>On passage: the island is still too far off.</summary>
+            Underway,
+            /// <summary>Looking the island over and planning.</summary>
+            Looking,
+            Sailing,
+            /// <summary>The lines are being thrown.</summary>
+            Lines,
+            HeavingIn,
+        }
+
+        internal static DockingOrder Current => CrewRuntime.Current?.Docking;
+
+        internal Stage Now { get; private set; }
+        internal DockingGoal Goal { get; private set; }
+        /// <summary>Her sails are struck for the berth: nobody is to set or trim them.</summary>
+        internal bool SailsStruck => Now >= Stage.Sailing && _helm != null && _helm.Struck;
+        /// <summary>She is being sailed in, so her sails are trimmed even if the First Officer's auto-trim is off.</summary>
+        internal bool WantsTrim => Now == Stage.Sailing && !SailsStruck;
+
+        private string _key, _name;
+        private Task<DockingPlan> _plan;
+        private DockingHelm _helm;
+        private DockingRoute _route;
+        private Transform _island, _ship;
+        private Rigidbody _body;
+        private int _looks, _runs;
+        private float _nextLook, _clock, _nextSteer, _nextTrack, _unmanned, _shifted, _plannedAt, _linesAt, _settled;
+        private bool _linesAgain;
+
+        // ------------------------------------------------------------------ the order
+
+        /// <summary>Docks at the destination just set. With no goal, hands command back near it as ever.</summary>
+        internal void Give(string islandKey, string name, DockingGoal? goal)
+        {
+            End("a new destination was ordered");
+            if (goal == null) return;
+            _key = islandKey;
+            _name = name;
+            Goal = goal.Value;
+            _looks = _runs = 0;
+            _nextLook = 0f;
+            Now = Stage.Underway;
+            CrewDebugLog.Info(Phase, "Ordered to dock at " + name + " (" + Goal + ").");
+        }
+
+        /// <summary>What a save keeps: the goal, while the destination still stands. The way in is planned anew after loading.</summary>
+        internal string Saved => Now >= Stage.Underway && Now <= Stage.Sailing ? Goal.ToString() : null;
+
+        internal void Restore(string islandKey, string name, string saved)
+        {
+            if (Enum.TryParse(saved, out DockingGoal goal)) Give(islandKey, name, goal);
+            else End("a game was loaded");
+        }
+
+        /// <summary>For the windows: "then dock near the trader", or null.</summary>
+        internal string Describe() =>
+            Now == Stage.None ? null
+            : Now == Stage.Underway ? "then dock " + Place
+            : "docking " + Place;
+
+        private string Place => Goal == DockingGoal.Shipyard ? "at the shipyard" : "near the trader";
+
+        private void End(string why)
+        {
+            if (Now == Stage.None) return;
+            CrewDebugLog.Info(Phase, "Docking at " + _name + " ended (" + Now + "): " + why + ".");
+            // A destination changed on passage is no docking to report.
+            if (Now != Stage.Underway || _record != null || why.StartsWith("failed"))
+            {
+                Record("ended while " + Now + ": " + why);
+                CloseRecord();
+            }
+            Now = Stage.None;
+            _plan = null;
+            _helm = null;
+            _route = null;
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        internal void Tick()
+        {
+            if (Now == Stage.None || Time.timeScale <= 0f || !GameState.playing) return;
+            var ap = Autopilot.Instance;
+            if (ap == null) return;
+            if (Now <= Stage.Sailing && (!ap.HasDestination || ap.destinationKey != _key))
+            {
+                End("the Captain ordered otherwise");
+                return;
+            }
+            switch (Now)
+            {
+                case Stage.Underway: TickUnderway(ap); break;
+                case Stage.Looking: TickLooking(ap); break;
+                case Stage.Sailing: TickSailing(ap); break;
+                case Stage.Lines: TickLines(); break;
+                case Stage.HeavingIn:
+                    if (HeaveInOperation.Current == null) Done();
+                    break;
+            }
+        }
+
+        private void TickUnderway(Autopilot ap)
+        {
+            if (!ap.autopilotEngaged || Time.time < _nextLook) return;
+            _nextLook = Time.time + LookEvery;
+            if (!DockingSurvey.CloseEnough(_key) || TiedUp()) return;
+            _plan = DockingSurvey.Begin(_key, Goal, out string why);
+            if (_plan != null)
+            {
+                Now = Stage.Looking;
+                return;
+            }
+            CrewDebugLog.Debug(Phase, "Can't look " + _name + " over yet: " + why);
+            if (++_looks >= MostLooks) Fail("can't look the island over: " + why);
+        }
+
+        private static bool TiedUp()
+        {
+            var top = CrewBoatContextResolver.GetActiveTopBoat();
+            var lines = top ? top.GetComponent<BoatMooringRopes>() : null;
+            return lines && lines.ropes != null && lines.ropes.Any(r => r && r.IsMoored());
+        }
+
+        /// <summary>
+        /// The autopilot has come as near as it goes by itself. True when docking goes on from here (or has just failed), so
+        /// command isn't handed back in the usual way.
+        /// </summary>
+        internal bool TakesOver(string islandKey)
+        {
+            if (Now == Stage.None || islandKey != _key) return false;
+            // By the reckoning she is there, but the island isn't.
+            if (Now == Stage.Underway && !DockingSurvey.CloseEnough(_key)) Fail("the island isn't where it was reckoned to be");
+            return true;
+        }
+
+        private void TickLooking(Autopilot ap)
+        {
+            if (!_plan.IsCompleted) return;
+            var plan = _plan.Result;
+            _plan = null;
+            if (plan.Route == null)
+            {
+                Fail(plan.Refusal + " (" + plan.Note + ")");
+                return;
+            }
+            var context = CrewBoatContextResolver.Resolve();
+            var island = DockingSurvey.FindIsland(_key);
+            if (context == null || !context.TopBoat || !context.Rigidbody || !island)
+            {
+                Fail("the ship or the island is gone");
+                return;
+            }
+            _ship = context.TopBoat;
+            _body = context.Rigidbody;
+            _island = island.transform;
+            bool first = _runs++ == 0;
+            Begin(plan);
+            Now = Stage.Sailing;
+            if (first)
+                Call("fo.dock.begin", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
+                    "The crew are taking her in to dock at " + _name + ".", ShipRole.Pilot, ShipRole.ChiefOfficer);
+        }
+
+        private void Begin(DockingPlan plan)
+        {
+            _route = plan.Route;
+            _helm = new DockingHelm(_route);
+            _clock = _nextSteer = _nextTrack = _unmanned = _shifted = 0f;
+            _plannedAt = Time.time;
+            var berth = _route.Berth;
+            string text = "Route " + F(_route.Length, "0") + " m, " + _route.Tacks + " tacks, least clearance " + F(_route.LeastClearance, "0.0")
+                + " m; berth at " + F(berth.LieX, "0") + ", " + F(berth.LieZ, "0") + " heading " + F(berth.LieHeading, "0") + ", arriving on "
+                + F(berth.ArriveHeading, "0") + ", " + (berth.Starboard ? "starboard" : "port") + " side to; wind from " + F(_route.Wind.From, "0")
+                + " at " + F(_route.Wind.Speed, "0.0") + " m/s (" + plan.Note + ").";
+            CrewDebugLog.Info(Phase, text);
+            OpenRecord();
+            Record(text);
+            Record("points: " + string.Join(" ", _route.Points.Select(p => F(p.X, "0") + "," + F(p.Z, "0") + (p.Tack ? "t" : "")).ToArray()));
+        }
+
+        private void TickSailing(Autopilot ap)
+        {
+            if (!_ship || !_body || !_island)
+            {
+                Fail("the ship or the island is gone");
+                return;
+            }
+            // No pilot: the route waits a little for the next one. A pilot who isn't steering has been relieved by the Captain.
+            if (VirtualCrewManager.Instance.ActivePilotTask == null)
+            {
+                _unmanned += Time.deltaTime;
+                if (_unmanned > WithoutPilotSeconds) Fail("nobody at the helm");
+                return;
+            }
+            if (!ap.autopilotEngaged)
+            {
+                // A new pilot engages within moments of being posted.
+                _unmanned += Time.deltaTime;
+                if (_unmanned < 1f) return;
+                End("the Captain has the helm");
+                ap.ClearDestination();
+                Call("fo.dock.captain", null, null, ShipRole.ChiefOfficer, ShipRole.Pilot);
+                return;
+            }
+            _unmanned = 0f;
+
+            _clock += Time.deltaTime;
+            Step(ap);
+            if (_helm.StrikeNow) StrikeSail();
+            if (_helm.LinesNow && ThrowLines())
+            {
+                _linesAt = _clock;
+                _settled = 0f;
+                _linesAgain = false;
+                Now = Stage.Lines;
+                // She holds this heading from here, and the pilot has no destination any more.
+                ap.ClearDestination();
+                return;
+            }
+            if (_helm.Failure != DockingFailure.None)
+            {
+                RecordHelm();
+                if (_helm.Struck || _runs >= MostRuns)
+                {
+                    Fail(_helm.Failure + ", " + F(_helm.Remaining, "0") + " m short");
+                    return;
+                }
+                CrewDebugLog.Info(Phase, "The run in went wrong (" + _helm.Failure + "); planning it again.");
+                _helm = null;
+                Now = Stage.Underway;
+                _nextLook = 0f;
+                return;
+            }
+            FollowTheWind();
+        }
+
+        private void Step(Autopilot ap)
+        {
+            var at = _ship.position - _island.position;
+            float yaw = _ship.eulerAngles.y, speed = Vector3.Dot(_body.velocity, _ship.forward);
+            _helm.Step(_clock, at.x, at.z, yaw, speed);
+            if (_clock >= _nextSteer)
+            {
+                _nextSteer = _clock + SteerEvery;
+                ap.SteerDocking(_helm.Order);
+            }
+            if (_clock >= _nextTrack)
+            {
+                _nextTrack = _clock + TrackEvery;
+                Record(F(_clock, "0") + " s: " + F(at.x, "0") + "," + F(at.z, "0") + " hdg " + F(yaw, "0") + " order " + F(Mathf.Repeat(_helm.Order, 360f), "0")
+                    + " speed " + F(speed, "0.0") + " to go " + F(_helm.Remaining, "0") + " off " + F(_helm.OffRoute, "0"));
+            }
+        }
+
+        /// <summary>Keeps the rules up with the wind, and plans anew when it has shifted for good.</summary>
+        private void FollowTheWind()
+        {
+            if (_plan != null)
+            {
+                if (!_plan.IsCompleted) return;
+                var plan = _plan.Result;
+                _plan = null;
+                // Too late, or no better way: the old one stands.
+                if (plan.Route == null || _helm.Struck || _helm.Tacking)
+                    Record("kept the old route: " + (plan.Route == null ? plan.Note : "too late for the new one"));
+                else
+                    Begin(plan);
+                return;
+            }
+            // (The route's own wind says "no tacking" wherever it needs none, so it is the tacks that count, not the policy.)
+            var wind = DockingSurvey.WindNow(_route.Ship);
+            _helm.SetWind(wind);
+            bool shifted = Math.Abs(DockingHelm.Delta(_route.Wind.From, wind.From)) > ShiftDegrees || Math.Abs(wind.Speed - _route.Wind.Speed) > ShiftSpeed
+                || !wind.MayTack && _route.Tacks > 0 || wind.Limit > _route.Wind.Limit + 5f;
+            _shifted = shifted ? _shifted + Time.deltaTime : 0f;
+            if (_shifted < ShiftSeconds || _helm.Struck || _helm.Tacking || _helm.Remaining < ReplanWithin || Time.time - _plannedAt < ReplanEvery) return;
+            _plannedAt = Time.time;
+            CrewDebugLog.Info(Phase, "The wind is now from " + F(wind.From, "0") + " at " + F(wind.Speed, "0.0") + " m/s; planning again.");
+            _plan = DockingSurvey.Begin(_key, Goal, out _);
+        }
+
+        // ------------------------------------------------------------------ the deck
+
+        private static CommandSource Source => CommandSource.Crew("First Officer");
+
+        private static void StrikeSail()
+        {
+            var manager = VirtualCrewManager.Instance;
+            foreach (var sail in manager.AllSails.ToList())
+            {
+                if (sail is StowedSail || sail.getRealSail() == null || sail.getHalyardWinch() == null) continue;
+                manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0f)));
+            }
+        }
+
+        private MooringSide Side => _route.Berth.Starboard ? MooringSide.Starboard : MooringSide.Port;
+
+        private bool ThrowLines()
+        {
+            // The same command casts off when a line is fast already.
+            if (VirtualCrewManager.Instance.CanAddUnmooringRequest(Side) || !CrewCommands.Moor(Source, Side)) return false;
+            _helm.LinesOrdered(_ship.eulerAngles.y, Vector3.Dot(_body.velocity, _ship.forward));
+            return true;
+        }
+
+        private void TickLines()
+        {
+            if (!_ship || !_body)
+            {
+                End("the ship is gone");
+                return;
+            }
+            _clock += Time.deltaTime;
+            var ropes = _ship.GetComponent<BoatMooringRopes>();
+            int fast = ropes && ropes.ropes != null ? ropes.ropes.Count(r => r && r.IsMoored()) : 0;
+            var velocity = _body.velocity;
+            velocity.y = 0f;
+            float waited = _clock - _linesAt;
+            _settled = fast >= 2 && velocity.magnitude < SettledSpeed ? _settled + Time.deltaTime : 0f;
+            if (fast < 2 && waited > SlackLinesSeconds && !_linesAgain)
+            {
+                _linesAgain = true;
+                VirtualCrewManager.Instance.AddMooringRequests(Side);
+            }
+            if (_settled < SettledSeconds && waited < LinesSeconds) return;
+            RecordHelm();
+            if (fast == 0)
+            {
+                Fail("no line fast after " + F(waited, "0") + " s");
+                return;
+            }
+            Record(fast + " lines fast after " + F(waited, "0") + " s");
+            CrewCommands.DisengageAutopilot(Source);
+            Now = Stage.HeavingIn;
+            CrewCommands.HeaveIn(Source);
+        }
+
+        // ------------------------------------------------------------------ how it ends
+
+        private void Done()
+        {
+            Call("fo.dock.done", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
+                "Docked at " + _name + ". You have command, Captain.", ShipRole.ChiefOfficer, ShipRole.Pilot);
+            End("docked");
+        }
+
+        /// <summary>The crew can't: the First Officer, else the Pilot, shouts for the Captain, and the pilot holds the last course.</summary>
+        private void Fail(string why)
+        {
+            CrewDebugLog.Info(Phase, "Can't dock at " + _name + ": " + why);
+            Call("fo.dock.fail", new LineContext().Set("destination", _name),
+                "The crew can't figure out how to get into port. Guide them in, Captain!", ShipRole.ChiefOfficer, ShipRole.Pilot);
+            Autopilot.Instance?.ClearDestination();
+            End("failed, " + why);
+        }
+
+        /// <summary>Yelled, so it is heard and shown wherever the Captain is; with nobody to say it, or the Captain busy, a notice.</summary>
+        private static void Call(string key, LineContext ctx, string notice, params ShipRole[] roles)
+        {
+            var crew = VirtualCrewManager.Instance.Crew;
+            foreach (var role in roles)
+                foreach (var c in crew.Where(c => c.Role == role).ToList())
+                {
+                    if (!ChatterSystem.CanTalk(c)) continue;
+                    string said = ChatterSystem.TrySay(c, key, ctx ?? new LineContext(), 1.0, null, 0, force: true, loud: true);
+                    CrewDebugLog.Info(Phase, key + " " + c.Name + " (" + role + "): " + said);
+                    if (said.StartsWith("said")) return;
+                }
+            if (notice == null) return;
+            CrewDebugLog.Info(Phase, key + " notice: " + notice);
+            CrewAnnounce.Banner(notice);
+        }
+
+        // ------------------------------------------------------------------ for Report Issue
+
+        private const int MostRecords = 5;
+        private static readonly List<string> Records = new List<string>();
+        private StringBuilder _record;
+
+        /// <summary>The last few dockings (routes, tracks, outcomes), the one under way included; null when there were none.</summary>
+        internal static string Report()
+        {
+            var all = new List<string>(Records);
+            if (Current?._record != null) all.Add(Current._record + "(under way)");
+            return all.Count == 0 ? null : string.Join("\n\n", all.ToArray());
+        }
+
+        private void OpenRecord()
+        {
+            if (_record == null) _record = new StringBuilder("Docking at " + _name + " (" + _key + ", " + Goal + "), mooring on "
+                + (VirtualCrewManager.Instance.CurrentVesselKey ?? "?") + "\n");
+        }
+
+        private void Record(string line)
+        {
+            OpenRecord();
+            _record.Append(line).Append('\n');
+        }
+
+        private void RecordHelm()
+        {
+            foreach (string line in _helm.Log)
+            {
+                CrewDebugLog.Info(Phase, line);
+                Record(line);
+            }
+        }
+
+        private void CloseRecord()
+        {
+            Records.Add(_record.ToString());
+            if (Records.Count > MostRecords) Records.RemoveAt(0);
+            _record = null;
+        }
+
+        private static string F(float v, string format) => v.ToString(format, CultureInfo.InvariantCulture);
+    }
+}

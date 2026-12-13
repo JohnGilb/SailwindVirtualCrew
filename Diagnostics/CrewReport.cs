@@ -162,6 +162,9 @@ namespace SailwindVirtualCrew
                         contents.Texts.Add(Pair("vessel-blueprint.json", blueprint.Json));
                         contents.Texts.Add(Pair("vessel-preview.obj", blueprint.Obj));
                     }
+                    string docking = DockingOrder.Report();
+                    if (docking != null)
+                        contents.Texts.Add(Pair("docking.txt", docking));
                     if (core != null)
                         contents.Texts.Add(Pair("trace.jsonl", TraceJson.Lines(core.Trace.Since(0))));
 

@@ -12,7 +12,8 @@ namespace SailwindVirtualCrew
     /// Setting a destination through the First Officer, in person (the conversation of <see cref="NavigatorMapDialog"/>).
     /// Looking at a First Officer offers the key ("set a destination"). The First Officer asks which region, then
     /// which island, from the islands the navigator has charted (and that can be steered for now: a full fix aboard,
-    /// or the island in the lookout's sight). Once an island is picked the First Officer calls the pilot and the
+    /// or the island in the lookout's sight). Where the Captain's soundings show a place to dock, they also ask when to hand
+    /// command back: near the island, or only once docked there. Then the First Officer calls the pilot and the
     /// navigator by name, the navigator gives the initial heading, and the pilot acknowledges it.
     /// </summary>
     internal sealed class FirstOfficerDestinationDialog : MonoBehaviour, IConversationView
@@ -40,6 +41,8 @@ namespace SailwindVirtualCrew
         private List<Choice> _choices = new List<Choice>();
         private List<ChartRegion> _regions = new List<ChartRegion>();
         private ChartRegion? _region;
+        /// <summary>The island picked, while the First Officer asks when to hand command back.</summary>
+        private ChartIsland _island;
         private int _choice;
         private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(Phase);
         private ConversationWindow _window;
@@ -130,6 +133,7 @@ namespace SailwindVirtualCrew
 
             _officer = officer;
             _region = null;
+            _island = null;
             _choice = 0;
             _controls.Take();
             Changed();
@@ -144,6 +148,7 @@ namespace SailwindVirtualCrew
             _controls.GiveBack();
             _officer = null;
             _region = null;
+            _island = null;
             _choices = new List<Choice>();
             _regions = new List<ChartRegion>();
             _buttons = null;
@@ -166,11 +171,14 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private string Question => _region == null ? "Which region, Captain?" : "Which island?";
+        private string Question => _region == null ? "Which region, Captain?"
+            : _island == null ? "Which island?"
+            : "When shall we return command to you, Captain?";
 
         private List<string> Options => _region == null
             ? _regions.Select(ChartRegions.Name).ToList()
-            : Islands(_region.Value).Select(ch => ch.Island.DisplayName).ToList();
+            : _island == null ? Islands(_region.Value).Select(ch => ch.Island.DisplayName).ToList()
+            : DockingSurvey.HandBacks(_island.Key).Select(DockingSurvey.HandBackName).ToList();
 
         private List<Choice> Islands(ChartRegion region) =>
             _choices.Where(ch => ch.Region == region).OrderBy(ch => ch.Island.DisplayName).ToList();
@@ -198,11 +206,32 @@ namespace SailwindVirtualCrew
                 Say(_officer, "fo.dest.ask.island", CrewChats.Situation().Set("region", ChartRegions.Name(_region.Value)));
                 return;
             }
+            if (_island != null)
+            {
+                var goals = DockingSurvey.HandBacks(_island.Key);
+                if (choice < 0 || choice >= goals.Count) return;
+                Send(_island, goals[choice]);
+                return;
+            }
             var islands = Islands(_region.Value);
             if (choice < 0 || choice >= islands.Count) return;
+            var island = islands[choice].Island;
+            if (DockingSurvey.HandBacks(island.Key).Count < 2)
+            {
+                Send(island, null);
+                return;
+            }
+            _island = island;
+            _choice = 0;
+            Changed();
+            Say(_officer, "fo.dest.ask.handback", CrewChats.Situation().Set("destination", island.DisplayName));
+        }
+
+        private void Send(ChartIsland island, DockingGoal? dock)
+        {
             var officer = _officer;
             Close();
-            Order(officer, islands[choice].Island);
+            Order(officer, island, dock);
         }
 
         private void Back()
@@ -210,6 +239,13 @@ namespace SailwindVirtualCrew
             if (_region == null)
             {
                 Cancel();
+                return;
+            }
+            if (_island != null)
+            {
+                _choice = Math.Max(0, Islands(_region.Value).FindIndex(ch => ch.Island == _island));
+                _island = null;
+                Changed();
                 return;
             }
             _choice = Math.Max(0, _regions.IndexOf(_region.Value));
@@ -224,7 +260,7 @@ namespace SailwindVirtualCrew
         /// the First Officer calls the pilot and navigator and the navigator gives the heading; only then is the
         /// destination set (so the pilot turns when told) and the pilot acknowledges the heading they take.
         /// </summary>
-        private string Order(Crewman officer, ChartIsland island)
+        private string Order(Crewman officer, ChartIsland island, DockingGoal? dock)
         {
             var mgr = VirtualCrewManager.Instance;
             var source = CommandSource.Player("First Officer");
@@ -248,14 +284,14 @@ namespace SailwindVirtualCrew
             float at = Speak(officer, "fo.dest.order", ctx, 0f, said);
             if (navigatorAnswers)
                 at = Speak(navigator, "fo.dest.heading", ctx, at + TurnPause, said);
-            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island, ctx));
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island, dock, ctx));
             string text = "order: " + string.Join(" | ", said.ToArray());
             CrewDebugLog.Debug(Phase, text);
             return text;
         }
 
         /// <summary>Once the heading has been given: the destination is set and the pilot acknowledges it.</summary>
-        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, ChartIsland island, LineContext ctx)
+        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, ChartIsland island, DockingGoal? dock, LineContext ctx)
         {
             yield return new WaitForSecondsRealtime(seconds);
             var mgr = VirtualCrewManager.Instance;
@@ -264,7 +300,7 @@ namespace SailwindVirtualCrew
             var source = CommandSource.Player("First Officer");
             Ordered = island.DisplayName;
             _orderedAt = Time.unscaledTime;
-            if (!CrewCommands.SetDestination(source, island.Key, island.DisplayName, island.Latitude, island.Longitude))
+            if (!CrewCommands.SetDestination(source, island.Key, island.DisplayName, island.Latitude, island.Longitude, dock))
             {
                 Ordered = null;
                 Say(officer, "fo.dest.noposition", CrewChats.Situation());
@@ -374,7 +410,8 @@ namespace SailwindVirtualCrew
         internal static string State() =>
             _instance == null ? "no dialog" :
             _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
-            (_instance._region == null ? "region" : "island in " + ChartRegions.Name(_instance._region.Value))
+            (_instance._region == null ? "region" : _instance._island != null ? "hand back at " + _instance._island.DisplayName
+                : "island in " + ChartRegions.Name(_instance._region.Value))
                 + " (choice " + _instance._choice + "): " + string.Join(", ", _instance.Options.ToArray());
 
         /// <summary>Harness: open the questions with the First Officer, as the key does.</summary>
