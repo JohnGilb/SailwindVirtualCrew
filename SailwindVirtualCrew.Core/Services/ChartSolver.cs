@@ -20,6 +20,16 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Heading sector from <see cref="From"/> to <see cref="To"/> (0 north), of <see cref="Sectors"/>.</summary>
         public int? Sector;
         public int Sectors = 16;
+        /// <summary>
+        /// A bearing worked out from two fixes (degrees, 0 north) and how far off it may be, instead of a sector
+        /// (<see cref="ChartSolver"/> adds these itself).
+        /// </summary>
+        public double? Heading;
+        public double HeadingHalf;
+
+        public bool HasBearing => Sector.HasValue || Heading.HasValue;
+        public double BearingCentre => Heading ?? Sector.Value * 360.0 / Math.Max(1, Sectors);
+        public double BearingHalf => Heading.HasValue ? HeadingHalf : 180.0 / Math.Max(1, Sectors);
     }
 
     /// <summary>An island's absolute fix: a box ±<see cref="Half"/> chart miles about (X east, Y north) of the sheet.</summary>
@@ -75,6 +85,14 @@ namespace SailwindVirtualCrew.Core
         public bool NorthByBearing;
         /// <summary>The lookout's bearings fit one mirror image of the sketch and not the other.</summary>
         public bool HandednessByBearing;
+        /// <summary>The shape was turned by two or more of our fixes, with no bearing to turn it by.</summary>
+        public bool NorthByFixes;
+        /// <summary>How far (degrees) the turn may be off, when the shape was turned by bearings or fixes; 0 when nothing was turned.</summary>
+        public double TurnError;
+        /// <summary>How far (chart miles, each way) the fixes may have the whole shape off, all of it together (absolute only).</summary>
+        public double PlacementError;
+        /// <summary>The shapes the fixes placed (absolute solutions without coordinate boxes); null otherwise.</summary>
+        internal List<ChartSolver.PlacedGroup> Groups;
         public bool NorthKnown, HandednessKnown, HeadingsKnown;
         /// <summary>The mirror line (point and direction), when north is known and handedness isn't.</summary>
         public double AxisX, AxisY, AxisUx, AxisUy;
@@ -90,19 +108,31 @@ namespace SailwindVirtualCrew.Core
 
     /// <summary>
     /// Where islands known only from trader boards could be (docs/ScrambledSeasCharting.md 6): constraint propagation
-    /// on a grid of cells. Each island starts as anywhere on the sheet; fixes, coordinate boxes, rings and heading
+    /// on a grid of cells. Each island starts as anywhere on the sheet; coordinate boxes, rings and heading
     /// sweeps prune it, pairwise, until nothing changes. Gauge conventions pin what nothing absolute does: the
     /// reference at the centre, a second board port due east, the first island that could lie either side of that
-    /// line on its north side. Pure code, no Unity.
+    /// line on its north side. Fixes don't prune: the shape is solved without them and then set down on them
+    /// (ChartPlacement.cs), so a fix's error moves the whole shape instead of smearing every island. Pure code, no Unity.
     /// </summary>
-    public static class ChartSolver
+    public static partial class ChartSolver
     {
         public const double CompactMiles = 30;
         private const int MaxPasses = 8;
-        /// <summary>How far past its point (degrees) a turned sketch may leave a bearing and still fit it.</summary>
+        /// <summary>How far past its own half-width (degrees) a turned sketch may leave a bearing and still fit it.</summary>
         private const double BearingSlack = 12;
 
-        public static ChartSolution Solve(ChartSolverInput input) => Solve(input, false, null);
+        public static ChartSolution Solve(ChartSolverInput input) =>
+            input.Fixes.Count > 0 && input.Boxes.Count == 0 ? SolvePlaced(input) : Solve(input, false, null);
+
+        /// <summary>Where a solve starts from instead of "anywhere": the gauge is settled already, and the bearings hold.</summary>
+        private sealed class Start
+        {
+            public Dictionary<string, bool[]> Masks = new Dictionary<string, bool[]>();
+            /// <summary>Islands that don't trim others.</summary>
+            public HashSet<string> Passive = new HashSet<string>();
+            /// <summary>Islands that others don't trim.</summary>
+            public HashSet<string> Frozen = new HashSet<string>();
+        }
 
         /// <summary>
         /// A finer look at part of a solved sheet: the window (chart miles about the same centre) in cells of
@@ -118,7 +148,7 @@ namespace SailwindVirtualCrew.Core
                 Links = input.Links, Fixes = input.Fixes, Boxes = input.Boxes, X0 = x0, X1 = x1, Y0 = y0, Y1 = y1, Cell = cell,
                 PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
             };
-            var sol = Solve(window, true, coarse);
+            var sol = coarse.Groups != null ? Assemble(window, coarse.Groups, coarse) : Solve(window, true, SeededStart(coarse, window, null));
             sol.Absolute = coarse.Absolute;
             sol.FixCount = coarse.FixCount;
             sol.Reference = coarse.Reference;
@@ -126,6 +156,9 @@ namespace SailwindVirtualCrew.Core
             sol.MirroredBy = coarse.MirroredBy;
             sol.NorthByBearing = coarse.NorthByBearing;
             sol.HandednessByBearing = coarse.HandednessByBearing;
+            sol.NorthByFixes = coarse.NorthByFixes;
+            sol.TurnError = coarse.TurnError;
+            sol.PlacementError = coarse.PlacementError;
             sol.NorthKnown = coarse.NorthKnown;
             sol.HandednessKnown = coarse.HandednessKnown;
             sol.HeadingsKnown = coarse.HeadingsKnown;
@@ -133,36 +166,53 @@ namespace SailwindVirtualCrew.Core
             sol.AxisX = coarse.AxisX; sol.AxisY = coarse.AxisY; sol.AxisUx = coarse.AxisUx; sol.AxisUy = coarse.AxisUy;
             sol.CantSolve = coarse.CantSolve.ToList();
             foreach (var id in sol.CantSolve)
-                sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve };
+                if (!input.Fixes.ContainsKey(id))
+                    sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve };
             return sol;
+        }
+
+        /// <summary>A start for a finer window from the zones of a coarse solution; islands in <paramref name="skip"/> are left out.</summary>
+        private static Start SeededStart(ChartSolution coarse, ChartSolverInput window, ICollection<string> skip)
+        {
+            Grid(window, out int nx, out int ny, out var cx, out var cy);
+            var start = new Start();
+            foreach (var kv in coarse.Masks)
+            {
+                if (kv.Value == null || (skip != null && skip.Contains(kv.Key))) continue;
+                start.Masks[kv.Key] = Seeded(coarse, kv.Value, window, nx, ny, cx, cy, out bool inside);
+                // Islands whose coarse zone reaches outside the window don't trim others (their say is in the seed).
+                if (!inside) start.Passive.Add(kv.Key);
+            }
+            return start;
+        }
+
+        private static void Grid(ChartSolverInput input, out int nx, out int ny, out double[] cx, out double[] cy)
+        {
+            double C = input.Cell;
+            nx = Math.Max(1, (int)Math.Round((input.X1 - input.X0) / C));
+            ny = Math.Max(1, (int)Math.Round((input.Y1 - input.Y0) / C));
+            cx = new double[nx * ny];
+            cy = new double[nx * ny];
+            for (int i = 0; i < cx.Length; i++) { cx[i] = input.X0 + (i % nx + 0.5) * C; cy[i] = input.Y0 + (i / nx + 0.5) * C; }
         }
 
         private sealed class Sample { public double X, Y, Tol; }
 
-        private static ChartSolution Solve(ChartSolverInput input, bool plain, ChartSolution seed)
+        private static ChartSolution Solve(ChartSolverInput input, bool plain, Start start)
         {
             double C = input.Cell;
-            int nx = Math.Max(1, (int)Math.Round((input.X1 - input.X0) / C)), ny = Math.Max(1, (int)Math.Round((input.Y1 - input.Y0) / C));
+            Grid(input, out int nx, out int ny, out var cx, out var cy);
             int n = nx * ny;
             var sol = new ChartSolution { NX = nx, NY = ny, X0 = input.X0, Y0 = input.Y0, Cell = C };
-            var cx = new double[n];
-            var cy = new double[n];
-            for (int i = 0; i < n; i++) { cx[i] = input.X0 + (i % nx + 0.5) * C; cy[i] = input.Y0 + (i / nx + 0.5) * C; }
 
             var ids = new HashSet<string>();
             foreach (var l in input.Links) { ids.Add(l.From); ids.Add(l.To); }
             foreach (var f in input.Fixes.Keys) ids.Add(f);
             foreach (var b in input.Boxes.Keys) ids.Add(b);
             var R = new Dictionary<string, bool[]>();
-            // Refining a window: islands whose coarse zone reaches outside it don't trim others (their say is in the seed).
-            var passive = new HashSet<string>();
-            if (seed != null)
-                foreach (var id in ids)
-                    if (seed.Masks.TryGetValue(id, out var m) && m != null)
-                    {
-                        R[id] = Seeded(seed, m, input, nx, ny, cx, cy, out bool inside);
-                        if (!inside) passive.Add(id);
-                    }
+            if (start != null)
+                foreach (var kv in start.Masks)
+                    if (ids.Contains(kv.Key)) R[kv.Key] = (bool[])kv.Value.Clone();
 
             bool[] Get(string id)
             {
@@ -185,15 +235,15 @@ namespace SailwindVirtualCrew.Core
             // Headings on every link (Scrambled Seas heading boards) fix north and handedness between them. A few headings
             // among distance links (a lookout's bearings from port) only turn the shape roughly to north: the gauge
             // conventions still hold the shape, with a bearing standing in for "due east".
-            var headLinks = input.Links.Where(l => l.Sector.HasValue).ToList();
+            var headLinks = input.Links.Where(l => l.HasBearing).ToList();
             bool head = headLinks.Count > 0 && headLinks.Count == input.Links.Count;
             bool sparse = headLinks.Count > 0 && !head;
-            bool pinOnly = fixN == 1 && !coords;
+            // Fixes get here only alongside coordinate boxes; otherwise the shape is set down on them (SolvePlaced).
             foreach (var kv in input.Fixes)
             {
                 var f = kv.Value;
-                if (pinOnly) { double r = C * 0.75; Restrict(kv.Key, (x, y) => Hyp(x - f.X, y - f.Y) <= r); }
-                else { double r = Math.Max(f.Half, C) + C * 0.5; Restrict(kv.Key, (x, y) => Math.Abs(x - f.X) <= r && Math.Abs(y - f.Y) <= r); }
+                double r = Math.Max(f.Half, C) + C * 0.5;
+                Restrict(kv.Key, (x, y) => Math.Abs(x - f.X) <= r && Math.Abs(y - f.Y) <= r);
             }
             foreach (var kv in input.Boxes)
             {
@@ -203,10 +253,10 @@ namespace SailwindVirtualCrew.Core
             bool absolute = fixN > 0 || coords;
             var origins = input.Links.Select(l => l.From).Distinct().ToList();
             string reference = null;
-            if (seed != null) { }
+            if (start != null) { }
             else if (!absolute && origins.Count > 0)
             {
-                reference = input.PreferredReference != null && ids.Contains(input.PreferredReference) && origins.Contains(input.PreferredReference)
+                reference = input.PreferredReference != null && input.Links.Any(l => l.From == input.PreferredReference || l.To == input.PreferredReference)
                     ? input.PreferredReference : origins[0];
                 Restrict(reference, (x, y) => Math.Abs(x) < C * 0.6 && Math.Abs(y) < C * 0.6);
             }
@@ -230,19 +280,18 @@ namespace SailwindVirtualCrew.Core
             }
 
             // Sparse bearings wait until the sketch has been solved and turned to them (below).
-            bool useSectors = seed != null || !sparse || coords || fixN >= 2;
+            bool useSectors = start != null || !sparse || coords;
 
             bool Ok(SolverLink l, double px, double py, double ptol, double qx, double qy)
             {
                 double dx = qx - px, dy = qy - py, D = Hyp(dx, dy);
                 if (l.Miles.HasValue && Math.Abs(D - l.Miles.Value) > ptol + l.Tolerance) return false;
                 if (l.MaxMiles.HasValue && D > l.MaxMiles.Value + ptol + l.Tolerance) return false;
-                if (l.Sector.HasValue && useSectors)
+                if (l.HasBearing && useSectors)
                 {
                     if (D < ptol) return true;
-                    double width = 360.0 / Math.Max(1, l.Sectors);
                     double at = Math.Atan(ptol / D) * 180 / Math.PI;
-                    if (AngleDiff(Bearing(dx, dy), l.Sector.Value * width) > width / 2 + at) return false;
+                    if (AngleDiff(Bearing(dx, dy), l.BearingCentre) > l.BearingHalf + at) return false;
                 }
                 return true;
             }
@@ -257,7 +306,7 @@ namespace SailwindVirtualCrew.Core
                         for (int dir = 0; dir < 2; dir++)
                         {
                             string tgt = dir == 1 ? l.From : l.To, src = dir == 1 ? l.To : l.From;
-                            if (passive.Contains(src)) continue;
+                            if (start != null && (start.Passive.Contains(src) || start.Frozen.Contains(tgt))) continue;
                             var sm = Samples(src);
                             if (sm == null) continue;
                             var r = Get(tgt);
@@ -278,14 +327,13 @@ namespace SailwindVirtualCrew.Core
             }
 
             Propagate();
-            bool rotFree = !head && !coords && fixN < 2;
-            bool mirFree = !head && !coords && fixN < 3;
-            if (reference != null && R.ContainsKey(reference))
+            bool free = !head && !coords;
+            if (start == null && reference != null && R.ContainsKey(reference))
             {
                 var rp = Centroid(R[reference], cx, cy);
                 bool haveAxis = false;
                 double ax = rp.Key, ay = rp.Value, ux = 1, uy = 0;
-                if (rotFree && origins.Count > 1)
+                if (free && origins.Count > 1)
                 {
                     // A port the reference's distance links reach (a bearing alone can't hold the shape's turn).
                     string b = origins.FirstOrDefault(o => o != reference && input.Links.Any(l => l.Miles.HasValue
@@ -298,18 +346,8 @@ namespace SailwindVirtualCrew.Core
                         haveAxis = true;
                     }
                 }
-                else if (fixN == 2 && mirFree)
-                {
-                    var f = input.Fixes.Values.ToList();
-                    double L = Hyp(f[1].X - f[0].X, f[1].Y - f[0].Y);
-                    if (L > 1e-6)
-                    {
-                        ax = f[0].X; ay = f[0].Y; ux = (f[1].X - f[0].X) / L; uy = (f[1].Y - f[0].Y) / L;
-                        haveAxis = true;
-                    }
-                }
-                double? turn = null;
-                if (mirFree && haveAxis)
+                double? turn = null, mirrorTurn = null;
+                if (free && haveAxis)
                 {
                     double px = ax, py = ay, qx = ux, qy = uy;
                     bool North(double x, double y) => qx * (y - py) - qy * (x - px) > 0;
@@ -320,17 +358,15 @@ namespace SailwindVirtualCrew.Core
                     bool Sides(string o)
                     {
                         var before = R.ToDictionary(kv => kv.Key, kv => (bool[])kv.Value.Clone());
-                        double width = 360.0 / Math.Max(1, headLinks.Max(l => l.Sectors));
-                        double fit = width / 2 + BearingSlack;
                         Restrict(o, North);
                         Propagate();
-                        var turnA = BearingTurn(headLinks, R, cx, cy, out double worstA);
+                        var turnA = BearingTurn(headLinks, R, cx, cy, out double worstA, out _);
                         var north = R;
                         R = before;
                         Restrict(o, (x, y) => !North(x, y));
                         Propagate();
-                        var turnB = BearingTurn(headLinks, R, cx, cy, out double worstB);
-                        bool okA = turnA.HasValue && worstA <= fit, okB = turnB.HasValue && worstB <= fit;
+                        var turnB = BearingTurn(headLinks, R, cx, cy, out double worstB, out _);
+                        bool okA = turnA.HasValue && worstA <= BearingSlack, okB = turnB.HasValue && worstB <= BearingSlack;
                         if (okA != okB)
                         {
                             if (okA) R = north;
@@ -339,36 +375,17 @@ namespace SailwindVirtualCrew.Core
                         }
                         R = north;
                         turn = turnA;
+                        mirrorTurn = turnB;
                         return false;
                     }
 
                     // The convention: the first board port that could lie either side of the line goes on its north side.
-                    string twin = origins.FirstOrDefault(o => o != reference && R.ContainsKey(o) && Clusters(R[o], nx, ny).Count == 2);
+                    string twin = origins.Concat(headLinks.Where(l => l.Heading.HasValue).Select(l => l.To)).FirstOrDefault(o => o != reference && R.ContainsKey(o) && Clusters(R[o], nx, ny).Count == 2);
                     if (twin != null)
                     {
                         sol.MirroredBy = twin;
-                        if (rotFree && sparse)
+                        if (sparse)
                             sol.HandednessByBearing = Sides(twin);
-                        else if (sparse)
-                        {
-                            // Fixed to north already, the bearings hold as they stand: keep the side on which every
-                            // island still has somewhere to be (the mirror sends a bearing to the opposite point).
-                            var before = R.ToDictionary(kv => kv.Key, kv => (bool[])kv.Value.Clone());
-                            Restrict(twin, North);
-                            Propagate();
-                            bool northFits = R.Values.All(r => r.Any(v => v));
-                            if (!northFits)
-                            {
-                                var north = R;
-                                R = before;
-                                Restrict(twin, (x, y) => !North(x, y));
-                                Propagate();
-                                if (R.Values.All(r => r.Any(v => v)))
-                                    sol.HandednessByBearing = true;
-                                else
-                                    R = north;
-                            }
-                        }
                         else
                         {
                             Restrict(twin, North);
@@ -376,20 +393,27 @@ namespace SailwindVirtualCrew.Core
                         }
                     }
                 }
-                if (rotFree && sparse && haveAxis)
+                if (free && sparse && haveAxis)
                 {
                     // The sketch is solved; turn it, rigidly about the reference, so the bearings point true, then let
                     // the bearings trim it (and place islands only a bearing knows of).
                     if (!turn.HasValue)
-                        turn = BearingTurn(headLinks, R, cx, cy, out _);
+                        turn = BearingTurn(headLinks, R, cx, cy, out _, out _);
                     if (turn.HasValue)
                     {
+                        BearingTurn(headLinks, R, cx, cy, out _, out double turnError);
                         double t = turn.Value * Math.PI / 180, cos = Math.Cos(t), sin = Math.Sin(t);
                         foreach (var id in R.Keys.ToList())
                             if (id != reference) R[id] = Turned(R[id], rp.Key, rp.Value, cos, sin, input.X0, input.Y0, C, nx, ny, cx, cy);
-                        double ux2 = ux * cos + uy * sin, uy2 = -ux * sin + uy * cos;
+                        // The mirror image, turned to the same bearings by its own turn, lies across the line halfway
+                        // between the two turns of this one.
+                        double lean = mirrorTurn.HasValue ? (((mirrorTurn.Value - turn.Value) % 360 + 540) % 360 - 180) / 2 : 0;
+                        double at = (turn.Value + lean) * Math.PI / 180, ac = Math.Cos(at), asn = Math.Sin(at);
+                        double ux2 = ux * ac + uy * asn, uy2 = -ux * asn + uy * ac;
                         ux = ux2; uy = uy2;
-                        sol.NorthByBearing = true;
+                        sol.TurnError = turnError;
+                        sol.NorthByBearing = headLinks.Any(l => l.Sector.HasValue);
+                        sol.NorthByFixes = !sol.NorthByBearing;
                     }
                     useSectors = true;
                     Propagate();
@@ -401,7 +425,8 @@ namespace SailwindVirtualCrew.Core
                 // No sketch to turn (one board's rings, which any turn leaves alone): the bearings apply as they stand.
                 useSectors = true;
                 Propagate();
-                sol.NorthByBearing = true;
+                sol.NorthByBearing = headLinks.Any(l => l.Sector.HasValue);
+                sol.NorthByFixes = !sol.NorthByBearing;
             }
 
             foreach (var id in ids)
@@ -413,11 +438,11 @@ namespace SailwindVirtualCrew.Core
 
             if (!plain)
             {
-                var emptied = ids.Where(id => sol.Regions[id].Kind == RegionKind.Off
+                var emptied = ids.Where(id => (start == null || !start.Frozen.Contains(id)) && sol.Regions[id].Kind == RegionKind.Off
                     || (sol.Regions[id].Kind == RegionKind.Fixed && (!R.ContainsKey(id) || !R[id].Any(v => v)))).ToList();
-                if (emptied.Count > 0 && fixN > 0)
+                if (emptied.Count > 0 && (fixN > 0 || start != null))
                 {
-                    var free = Solve(new ChartSolverInput
+                    var loose = Solve(new ChartSolverInput
                     {
                         Links = input.Links, Boxes = input.Boxes, X0 = input.X0, X1 = input.X1, Y0 = input.Y0, Y1 = input.Y1,
                         Cell = input.Cell, PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
@@ -425,7 +450,7 @@ namespace SailwindVirtualCrew.Core
                     foreach (var id in emptied)
                     {
                         bool fixedOne = input.Fixes.ContainsKey(id);
-                        if (fixedOne || (free.Regions.TryGetValue(id, out var fr) && fr.Kind != RegionKind.Off))
+                        if (fixedOne || (loose.Regions.TryGetValue(id, out var fr) && fr.Kind != RegionKind.Off))
                         {
                             sol.CantSolve.Add(id);
                             if (!fixedOne) sol.Regions[id] = new RegionSummary { Kind = RegionKind.CantSolve };
@@ -435,6 +460,7 @@ namespace SailwindVirtualCrew.Core
                 foreach (var id in ids)
                 {
                     var s = sol.Regions[id];
+                    if (start != null && start.Frozen.Contains(id)) continue;
                     if (s.Kind == RegionKind.Area && s.Cells.Count > n * input.AnywhereFraction && !sol.CantSolve.Contains(id))
                     {
                         sol.CantSolve.Add(id);
@@ -447,8 +473,8 @@ namespace SailwindVirtualCrew.Core
             sol.FixCount = fixN;
             sol.Reference = reference;
             sol.HeadingsKnown = head;
-            sol.NorthKnown = head || coords || fixN >= 2 || sol.NorthByBearing;
-            sol.HandednessKnown = head || coords || fixN >= 3 || sol.HandednessByBearing;
+            sol.NorthKnown = head || coords || sol.NorthByBearing || sol.NorthByFixes;
+            sol.HandednessKnown = head || coords || sol.HandednessByBearing;
             return sol;
         }
 
@@ -484,15 +510,19 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// How far (degrees, clockwise) to turn a sketch so its bearings point true: the weighted circular mean, over the
         /// bearings whose two islands both have places, of the sector's centre less the sketch's direction between their
-        /// centres (weighted by that distance, since a far pair says more). Null when no bearing can be read. A bearing
-        /// is read only when both its islands are placed tighter than the distance between them (not one known only by
-        /// the bearing itself, whose zone spreads all round the other). <paramref name="worst"/> is how far, after the turn, the worst bearing is off its
-        /// sector's centre.
+        /// centres (weighted by that distance, since a far pair says more, and by how fine the bearing is). Null when no
+        /// bearing can be read. A bearing is read only when both its islands are placed tighter than the distance between
+        /// them (not one known only by the bearing itself, whose zone spreads all round the other). A line from fix
+        /// to fix is the less sure the looser the shape holds its ends: the middle of a zone isn't where the fix has the
+        /// island (a bearing has already trimmed the zones it joins, so it isn't loosened).
+        /// <paramref name="worst"/> is how far, after the turn, the worst bearing is off its own half-width (0 or less:
+        /// within it), and <paramref name="bound"/> how far the mean itself may be off.
         /// </summary>
-        private static double? BearingTurn(List<SolverLink> bearings, Dictionary<string, bool[]> R, double[] cx, double[] cy, out double worst)
+        private static double? BearingTurn(List<SolverLink> bearings, Dictionary<string, bool[]> R, double[] cx, double[] cy, out double worst, out double bound)
         {
-            worst = 0;
-            double sx = 0, sy = 0;
+            worst = double.NegativeInfinity;
+            bound = 0;
+            double sx = 0, sy = 0, sw = 0;
             var read = new List<KeyValuePair<double, double>>();
             foreach (var l in bearings)
             {
@@ -500,18 +530,23 @@ namespace SailwindVirtualCrew.Core
                 var pa = Centroid(a, cx, cy);
                 var pb = Centroid(b, cx, cy);
                 double dx = pb.Key - pa.Key, dy = pb.Value - pa.Value, d = Hyp(dx, dy);
-                if (d < 1e-6 || Spread(a, pa, cx, cy) > d || Spread(b, pb, cx, cy) > d) continue;
-                double want = l.Sector.Value * 360.0 / Math.Max(1, l.Sectors);
-                double off = want - Bearing(dx, dy);
-                read.Add(new KeyValuePair<double, double>(off, d));
+                double ra = Spread(a, pa, cx, cy), rb = Spread(b, pb, cx, cy);
+                if (d < 1e-6 || ra > d || rb > d) continue;
+                double half = Math.Max(1, l.BearingHalf);
+                if (l.Heading.HasValue) half += Math.Atan(Hyp(ra, rb) / d) * 180 / Math.PI;
+                double off = l.BearingCentre - Bearing(dx, dy), w = d / half;
+                read.Add(new KeyValuePair<double, double>(off, half));
                 double turn = off * Math.PI / 180;
-                sx += d * Math.Sin(turn);
-                sy += d * Math.Cos(turn);
+                sx += w * Math.Sin(turn);
+                sy += w * Math.Cos(turn);
+                sw += w;
+                bound += w * half;
             }
             if (sx == 0 && sy == 0) return null;
+            bound /= sw;
             double t = Math.Atan2(sx, sy) * 180 / Math.PI;
             foreach (var r in read)
-                worst = Math.Max(worst, AngleDiff(r.Key, t));
+                worst = Math.Max(worst, AngleDiff(r.Key, t) - r.Value);
             return t;
         }
 

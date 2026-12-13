@@ -554,14 +554,28 @@ namespace SailwindVirtualCrew
                 var sol = ChartSolver.Solve(input);
                 layer.Solution = sol;
                 layer.Placed = sol.Absolute;
-                layer.Note = !sol.Absolute ? "Pencil: boards not yet tied to a fix."
-                    : !sol.NorthKnown ? "Pencil: turned about our fix; north unknown."
-                    : sol.NorthByBearing ? (sol.HandednessKnown ? "Pencil: set true by the lookout's bearings." : "Pencil: north by the lookout's bearing; may be mirrored.")
-                    : !sol.HandednessKnown ? "Pencil: may be mirrored across our fixes."
-                    : null;
+                layer.Note = Note(sol);
                 layer.SolveMilliseconds = (int)(DateTime.UtcNow - t0).TotalMilliseconds;
                 return layer;
             });
+        }
+
+        /// <summary>
+        /// The cartouche's note on the pencil: how far our fixes may have all of it off (one error, shared, so it isn't
+        /// drawn into each zone), and what turns it to north and how surely.
+        /// </summary>
+        private static string Note(ChartSolution sol)
+        {
+            if (!sol.Absolute) return "Pencil: boards not yet tied to a fix.";
+            var lines = new List<string>();
+            double off = Math.Round(sol.PlacementError / 5) * 5;
+            if (off >= 5) lines.Add("Pencil: may all be off together by " + off.ToString("0") + " miles.");
+            bool mirror = sol.RotatedBy != null && !sol.HandednessKnown;
+            if (!sol.NorthKnown) lines.Add("Turned about our fix; north unknown.");
+            else if (sol.NorthByBearing || sol.NorthByFixes)
+                lines.Add("North by " + (sol.NorthByBearing ? "the lookout's bearings" : "our fixes")
+                    + (sol.TurnError >= 1 ? ", to " + Math.Ceiling(sol.TurnError).ToString("0") + "°" : "") + (mirror ? "; may be mirrored." : "."));
+            return lines.Count > 0 ? string.Join("\n", lines) : null;
         }
 
         /// <summary>Takes in the solutions worked out since last frame (main thread): keep them, and let the charts redraw.</summary>

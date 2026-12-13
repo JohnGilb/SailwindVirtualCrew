@@ -39,6 +39,8 @@ namespace SailwindVirtualCrew
         // starts where the haul there ended (a 3 m start radius missed it and sent the crewman flying straight home).
         private const float StartSampleRadius = 5f;
         private const float EndSampleRadius = 5f;
+        // TryNearest searches this much further each time it finds nothing.
+        private const float SampleRadiusStep = 0.5f;
         // A path that stops this close to where it was meant to go counts; the last stretch is walked straight.
         private const float ReachedDistance = 2.5f;
         // Walks are cut into pieces this long, each set on the ground, so the walk follows the terrain.
@@ -219,12 +221,12 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (!NavMesh.SamplePosition(from, out var startHit, StartSampleRadius, NavMesh.AllAreas))
+            if (!TryNearest(from, StartSampleRadius, out var startHit))
             {
                 detail = "start is off the NavMesh";
                 return false;
             }
-            if (!NavMesh.SamplePosition(to, out var endHit, EndSampleRadius, NavMesh.AllAreas))
+            if (!TryNearest(to, EndSampleRadius, out var endHit))
             {
                 detail = "end is off the NavMesh";
                 return false;
@@ -284,7 +286,7 @@ namespace SailwindVirtualCrew
         {
             landing = Vector3.zero;
             NavMeshHit targetHit = default;
-            if (!IsReady || (target.HasValue && !NavMesh.SamplePosition(target.Value, out targetHit, EndSampleRadius, NavMesh.AllAreas)))
+            if (!IsReady || (target.HasValue && !TryNearest(target.Value, EndSampleRadius, out targetHit)))
                 return false;
             Vector3 targetWorld = target ?? boatWorld;
 
@@ -323,11 +325,25 @@ namespace SailwindVirtualCrew
             return best < float.MaxValue;
         }
 
+        // The nearest point on the NavMesh, searching outwards. One wide NavMesh.SamplePosition doesn't always return the
+        // nearest: at Gold Rock City, 5 m around the trader (indoors) found the roof 2.6 m up, not the floor underfoot,
+        // and the roof has no way down.
+        private static bool TryNearest(Vector3 point, float maxRadius, out NavMeshHit hit)
+        {
+            for (float radius = Mathf.Min(SampleRadiusStep, maxRadius); ; radius = Mathf.Min(radius + SampleRadiusStep, maxRadius))
+            {
+                if (NavMesh.SamplePosition(point, out hit, radius, NavMesh.AllAreas))
+                    return true;
+                if (radius >= maxRadius)
+                    return false;
+            }
+        }
+
         /// <summary>The nearest point on the NavMesh within <paramref name="radius"/> of <paramref name="point"/>.</summary>
         internal static bool TrySnap(Vector3 point, float radius, out Vector3 snapped)
         {
             snapped = point;
-            if (!IsReady || !NavMesh.SamplePosition(point, out var hit, radius, NavMesh.AllAreas))
+            if (!IsReady || !TryNearest(point, radius, out var hit))
                 return false;
             snapped = hit.position;
             return true;
@@ -338,8 +354,8 @@ namespace SailwindVirtualCrew
         {
             length = 0f;
             if (!IsReady
-                || !NavMesh.SamplePosition(from, out var a, StartSampleRadius, NavMesh.AllAreas)
-                || !NavMesh.SamplePosition(to, out var b, EndSampleRadius, NavMesh.AllAreas))
+                || !TryNearest(from, StartSampleRadius, out var a)
+                || !TryNearest(to, EndSampleRadius, out var b))
                 return false;
             var path = new NavMeshPath();
             if (!NavMesh.CalculatePath(a.position, b.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)

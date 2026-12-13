@@ -698,7 +698,8 @@ namespace SailwindVirtualCrew
                 _labels.Add(new Label { Text = refName, Size = 26, Anchor = at, Box = box, Color = Ink, OwnStart = own, OwnEnd = _occupied.Count });
                 inked.Add(sol.Reference);
             }
-            int phase = 0;
+            // Each shaded island on the chart has a hatching of its own, so a zone can be matched to its name.
+            int hatch = 0;
             foreach (var kv in sol.Regions.OrderBy(k => k.Key, StringComparer.Ordinal))
             {
                 string key = kv.Key;
@@ -732,7 +733,7 @@ namespace SailwindVirtualCrew
                     }
                     case RegionKind.Area:
                         if (sol.Masks.TryGetValue(key, out var mask) && mask != null)
-                            PencilZone(sol, mask, r, name, mpx, pxPerMile, centre, frame, phase++);
+                            if (PencilZone(sol, mask, r, name, mpx, pxPerMile, centre, frame, hatch)) hatch++;
                         break;
                 }
             }
@@ -767,9 +768,12 @@ namespace SailwindVirtualCrew
             _labels.Add(new Label { Text = name, Size = 22, Anchor = at, Box = box, Color = Graphite, OwnStart = own, OwnEnd = _occupied.Count });
         }
 
-        /// <summary>A zone: single-direction hatching clipped to the region's cells, a marching-squares outline, the name at its heart.</summary>
-        private static void PencilZone(ChartSolution sol, bool[] mask, RegionSummary r, string name, Func<double, double, Vector2> mpx,
-            float pxPerMile, Vector2 centre, Rect frame, int phase)
+        /// <summary>
+        /// A zone: single-direction hatching (<see cref="ChartHatch"/>) clipped to the region's cells, a marching-squares
+        /// outline, the name at its heart. False when none of it is on the chart.
+        /// </summary>
+        private static bool PencilZone(ChartSolution sol, bool[] mask, RegionSummary r, string name, Func<double, double, Vector2> mpx,
+            float pxPerMile, Vector2 centre, Rect frame, int hatch)
         {
             Func<int, int, bool> at = (i, j) => i >= 0 && j >= 0 && i < sol.NX && j < sol.NY && mask[j * sol.NX + i];
             Func<Vector2, bool> inside = p =>
@@ -781,32 +785,40 @@ namespace SailwindVirtualCrew
 
             // The zone's extent in pixels, clipped to the frame.
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            bool seen = false;
             for (int k = 0; k < mask.Length; k++)
             {
                 if (!mask[k]) continue;
                 var p = mpx(sol.CellX(k), sol.CellY(k));
+                seen |= frame.Contains(p);
                 minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
                 minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
             }
             float pad = (float)sol.Cell * pxPerMile;
             var ext = UnityEngine.Rect.MinMaxRect(Mathf.Max(frame.xMin, minX - pad), Mathf.Max(frame.yMin, minY - pad),
                 Mathf.Min(frame.xMax, maxX + pad), Mathf.Min(frame.yMax, maxY + pad));
-            if (ext.width <= 0f || ext.height <= 0f)
-                return;
+            if (!seen || ext.width <= 0f || ext.height <= 0f)
+                return false;
 
-            // Hatching at 45 degrees: lines x - y = c, each island at its own phase so overlaps read denser.
-            float cMin = ext.xMin - ext.yMax, cMax = ext.xMax - ext.yMin;
-            float offset = (phase * HatchSpacing / 3f) % HatchSpacing;
+            // Hatching: lines along dir, each a whole number of spaces along normal from the chart's corner.
+            float angle = (float)ChartHatch.Angle(hatch) * Mathf.Deg2Rad, spacing = ChartHatch.Spacing(hatch, HatchSpacing);
+            Vector2 dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), normal = new Vector2(-dir.y, dir.x);
+            Vector2 mid = ext.center;
+            float across = Mathf.Abs(normal.x) * ext.width * 0.5f + Mathf.Abs(normal.y) * ext.height * 0.5f;
+            float middle = Vector2.Dot(mid, normal);
             const float step = 2f;
-            for (float cc = Mathf.Floor(cMin / HatchSpacing) * HatchSpacing + offset; cc <= cMax; cc += HatchSpacing)
+            for (float cc = Mathf.Ceil((middle - across) / spacing) * spacing; cc <= middle + across; cc += spacing)
             {
-                // Along the line, x from the extent's left to right (y = x - cc).
-                float x0 = Mathf.Max(ext.xMin, ext.yMin + cc), x1 = Mathf.Min(ext.xMax, ext.yMax + cc);
+                // The stretch of the line within the extent.
+                Vector2 foot = mid + normal * (cc - middle);
+                float t0 = float.MinValue, t1 = float.MaxValue;
+                if (!ClipTo(ext.xMin - foot.x, ext.xMax - foot.x, dir.x, ref t0, ref t1) || !ClipTo(ext.yMin - foot.y, ext.yMax - foot.y, dir.y, ref t0, ref t1))
+                    continue;
                 bool inRun = false;
                 Vector2 runStart = Vector2.zero, last = Vector2.zero;
-                for (float x = x0; x <= x1 + 0.01f; x += step)
+                for (float t = t0; t <= t1 + 0.01f; t += step)
                 {
-                    var p = new Vector2(x, x - cc);
+                    var p = foot + dir * t;
                     bool inn = inside(p);
                     if (inn && !inRun) { runStart = p; inRun = true; }
                     else if (!inn && inRun) { Line(runStart, last, 1.1f, GraphiteHatch); inRun = false; }
@@ -842,8 +854,23 @@ namespace SailwindVirtualCrew
                     }
                 }
 
-            // The name at the centre of mass when that lies in the zone, else at the zone cell nearest it.
+            // The name at the centre of mass when that lies in the zone, else at the zone cell nearest it. A zone whose
+            // centre is off the chart is named at the middle of what shows, so no hatching goes unnamed.
             var com = mpx(r.X, r.Y);
+            if (!frame.Contains(com))
+            {
+                Vector2 sum = Vector2.zero;
+                int shown = 0;
+                for (int k = 0; k < mask.Length; k++)
+                {
+                    if (!mask[k]) continue;
+                    var p = mpx(sol.CellX(k), sol.CellY(k));
+                    if (!frame.Contains(p)) continue;
+                    sum += p;
+                    shown++;
+                }
+                com = sum / shown;
+            }
             Vector2 anchor = com;
             if (!inside(com))
             {
@@ -857,7 +884,7 @@ namespace SailwindVirtualCrew
                     if (d < best) { best = d; anchor = p; }
                 }
                 if (best == float.MaxValue)
-                    return;
+                    return true;
             }
             // Fallbacks: the zone's top, bottom, left and right ends on the chart (an arc's tips).
             Vector2? top = null, bottom = null, left = null, right = null;
@@ -875,6 +902,18 @@ namespace SailwindVirtualCrew
                 .Select(v => new Rect(v.Value.x - 4f, v.Value.y - 4f, 8f, 8f)).ToArray();
             var box = new Rect(anchor.x - 4f, anchor.y - 4f, 8f, 8f);
             _labels.Add(new Label { Text = name, Size = 22, Anchor = anchor, Box = box, Color = Graphite, OwnStart = _occupied.Count, OwnEnd = _occupied.Count, Alternates = alternates });
+            return true;
+        }
+
+        /// <summary>Narrows t0..t1 to where t * d lies within lo..hi; false when nowhere does.</summary>
+        private static bool ClipTo(float lo, float hi, float d, ref float t0, ref float t1)
+        {
+            if (Mathf.Abs(d) < 1e-5f)
+                return lo <= 0f && hi >= 0f;
+            float a = lo / d, b = hi / d;
+            t0 = Mathf.Max(t0, Mathf.Min(a, b));
+            t1 = Mathf.Min(t1, Mathf.Max(a, b));
+            return t0 <= t1;
         }
 
         private static void Edge(Vector2 a, Vector2 b, Rect frame)

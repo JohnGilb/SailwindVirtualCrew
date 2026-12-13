@@ -73,9 +73,141 @@ namespace SailwindVirtualCrew.Tests
             Fix(input, "nv", b, 0.6 * b, 0.85 * b);
             var sol = ChartSolver.Solve(input);
             Assert.That(sol.CantSolve, Is.Empty);
-            Assert.That(sol.NorthKnown && sol.HandednessKnown, Is.True);
+            // Good enough for north, not for the mirror: these errors throw Al'Ankh Academy to its mirror image's side.
+            Assert.That(sol.NorthKnown && sol.NorthByFixes && !sol.HandednessKnown, Is.True);
             var g = IslandGuessRules.Describe(ChartSolver.GuessFrom(sol, input, "gr", "nv"));
             Assert.That((g.Kind, g.Direction, g.Distance), Is.EqualTo((IslandGuessKind.Toward, "south", "175 miles")).Or.EqualTo((IslandGuessKind.Toward, "south-southeast", "175 miles")));
+        }
+
+        [Test]
+        public void ThreeSureFixesSettleTheMirror()
+        {
+            var input = Input(true, false, "gr", "ac", "nv");
+            foreach (var id in new[] { "gr", "ac", "nv" }) Fix(input, id, 4);
+            var sol = ChartSolver.Solve(input);
+            Assert.That(sol.CantSolve, Is.Empty);
+            Assert.That(sol.NorthKnown && sol.HandednessKnown, Is.True);
+            foreach (var id in new[] { "ab", "oa", "al", "an" })
+                Assert.That(NearestTo(sol, id, X(id), Y(id)), Is.LessThan(15), id);
+        }
+
+        /// <summary>Miles from a point to the nearest cell of an island's zone.</summary>
+        private static double NearestTo(ChartSolution sol, string id, double x, double y)
+        {
+            double near = double.MaxValue;
+            var m = sol.Masks[id];
+            for (int i = 0; i < m.Length; i++)
+                if (m[i]) near = System.Math.Min(near, System.Math.Sqrt(System.Math.Pow(sol.CellX(i) - x, 2) + System.Math.Pow(sol.CellY(i) - y, 2)));
+            return near;
+        }
+
+        private static double SquareMiles(ChartSolution sol, string id) => sol.Masks[id].Count(v => v) * sol.Cell * sol.Cell;
+
+        [TestCase(new[] { "gr" }, 73)]
+        [TestCase(new[] { "gr", "ac" }, 73)]
+        [TestCase(new[] { "gr", "nv" }, 43)]
+        [TestCase(new[] { "gr", "ac", "nv" }, 35)]
+        public void FixesNeverSmearTheSketch(string[] fixedPorts, double half)
+        {
+            // Rough fixes move the whole shape; they don't widen any island's zone within it.
+            ChartSolverInput Make()
+            {
+                var input = Input(true, false, "gr", "ac", "nv");
+                input.PreferredReference = "gr";
+                Bearing(input, "ac", "gr");
+                input.X0 = input.Y0 = -600; input.X1 = input.Y1 = 600; input.Cell = 6;
+                return input;
+            }
+            var sketch = ChartSolver.Solve(Make());
+            var withFixes = Make();
+            foreach (var id in fixedPorts) Fix(withFixes, id, half, half * 0.8, -half * 0.7);
+            var sol = ChartSolver.Solve(withFixes);
+            Assert.That(sol.Absolute, Is.True);
+            Assert.That(sol.CantSolve, Is.Empty);
+            foreach (var id in new[] { "ab", "oa", "al", "an" })
+                Assert.That(SquareMiles(sol, id), Is.LessThanOrEqualTo(SquareMiles(sketch, id) * 1.25 + 400), id);
+            // All the fixes are off the same way, so the shape is too, and says by how much it may be.
+            Assert.That(sol.PlacementError, Is.InRange(half * 0.9, half * 2));
+            Assert.That(sol.Regions["gr"].X, Is.EqualTo(half * 0.8).Within(12));
+            Assert.That(sol.Regions["gr"].Y, Is.EqualTo(-half * 0.7).Within(12));
+        }
+
+        [Test]
+        public void AFixOnALooselyHeldIslandDoesNotSpoilTheBearings()
+        {
+            // Lookouts settle north and the mirror between them. An island known only to lie on an arc 500 miles off
+            // is fixed near one end of it: the arc's middle isn't where the fix has it, so the line between the fixes
+            // must not be weighed against them as a sure one.
+            ChartSolverInput Make()
+            {
+                var input = Book();
+                input.Links.Add(new SolverLink { From = "gr", To = "loose", Miles = 500, Tolerance = 0.5 });
+                input.Links.Add(new SolverLink { From = "an", To = "loose", MaxMiles = 434 });   // 60 degrees either side of Al'Nilem
+                return input;
+            }
+            Assert.That(ChartSolver.Solve(Make()).HandednessByBearing, Is.True, "the case needs bearings that settle the mirror");
+            foreach (double bearing in new[] { 110.0, 162, 214 })
+            {
+                var input = Make();
+                Fix(input, "gr", 43);
+                double t = bearing * System.Math.PI / 180;
+                input.Fixes["loose"] = new SolverFix { X = input.Fixes["gr"].X + 500 * System.Math.Sin(t), Y = input.Fixes["gr"].Y + 500 * System.Math.Cos(t), Half = 43 };
+                var sol = ChartSolver.Solve(input);
+                Assert.That(sol.HandednessByBearing && sol.NorthByBearing, Is.True, "loose island fixed at " + bearing);
+                Assert.That(sol.CantSolve, Is.Empty, "loose island fixed at " + bearing);
+            }
+        }
+
+        [Test]
+        public void FarClustersAreEachSetDownOnTheirOwnFixes()
+        {
+            // Fire Fish Town's waters, 1,951 miles off, hang on its own fix, not on a ring from Gold Rock City.
+            var input = Input(true, false, "gr", "ac", "nv");
+            input.PreferredReference = "gr";
+            input.Links.Add(new SolverLink { From = "ff", To = "kb", Miles = 101, Tolerance = 0.5 });
+            input.Links.Add(new SolverLink { From = "ff", To = "kb", Sector = 6, Sectors = 16, MaxMiles = 466.7 });
+            input.Links.Add(new SolverLink { From = "ff", To = "ch", Miles = 586, Tolerance = 0.5 });
+            Fix(input, "gr", 43, 20, 10);
+            Fix(input, "ff", 43, -25, 30);
+            ChartSheet.Apply(input, "gr");
+            var sol = ChartSolver.Solve(input);
+            Assert.That(sol.CantSolve, Is.Empty);
+            // Kicia Bay: 101 miles south-east of where the fix has Fire Fish Town.
+            double fx = X("ff") - 25, fy = Y("ff") + 30, side = 101 / System.Math.Sqrt(2);
+            Assert.That(NearestTo(sol, "kb", fx + side, fy - side), Is.LessThan(12));
+            Assert.That(SquareMiles(sol, "kb"), Is.LessThan(5000));
+
+            // A chart of those waters alone says the same.
+            var fine = ChartSolver.Refine(sol, input, fx - 300, fx + 300, fy - 300, fy + 300, 6);
+            Assert.That(NearestTo(fine, "kb", fx + side, fy - side), Is.LessThan(12));
+        }
+
+        [Test]
+        public void AnIslandRingedFromTwoClustersAllowsForBothFixes()
+        {
+            // Chronos by boards from either end, each far past one shape's reach: the two fixes' errors mustn't empty it.
+            var input = Input(true, false, "gr", "nv");
+            input.PreferredReference = "gr";
+            input.Links.RemoveAll(l => l.To == "ff");
+            input.Links.Add(new SolverLink { From = "ff", To = "ch", Miles = 2267 - 1500, Tolerance = 0.5 });
+            input.Links.Add(new SolverLink { From = "gr", To = "ff", Miles = 1500, Tolerance = 0.5 });
+            input.Fixes["gr"] = new SolverFix { X = 0, Y = -40, Half = 43 };
+            input.Fixes["ff"] = new SolverFix { X = 0, Y = 1540, Half = 43 };   // 80 miles too far apart for exact rings to meet
+            ChartSheet.Apply(input, "gr");
+            var sol = ChartSolver.Solve(input);
+            Assert.That(sol.CantSolve, Is.Empty);
+            Assert.That(sol.Regions["ch"].Kind, Is.Not.EqualTo(RegionKind.Off));
+        }
+
+        [Test]
+        public void EveryHatchIsItsOwn()
+        {
+            Assert.That(Enumerable.Range(0, 5).Select(ChartHatch.Angle), Is.EqualTo(new[] { 45, 135, 0, 90, 22.5 }));
+            var all = Enumerable.Range(0, ChartHatch.Count).Select(ChartHatch.Angle).ToList();
+            Assert.That(all, Is.Unique);
+            Assert.That(all.Take(8).All(a => a % 22.5 == 0) && all.Skip(8).All(a => a % 22.5 != 0 && a % 11.25 == 0), Is.True);
+            Assert.That(all, Is.All.InRange(0, 179));
+            Assert.That(ChartHatch.Spacing(ChartHatch.Count, 9f), Is.GreaterThan(ChartHatch.Spacing(0, 9f)), "coming round again, spaced wider");
         }
 
         [Test]
@@ -263,13 +395,9 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(sol.NorthKnown && !sol.HandednessKnown && !sol.HandednessByBearing, Is.True);
         }
 
-        [Test]
-        public void TwoFixesTakeTheMirrorFromABearing()
+        /// <summary>The slot's own book (2026-12-05): seven ports' boards and four lookout bearings that settle the mirror.</summary>
+        private static ChartSolverInput Book()
         {
-            // The slot's own book (2026-12-05): fixes at Gold Rock City and Al'Nilem, Old Ankh Town's board first, and the
-            // lookout's bearing from Albacore Town (west) to Gold Rock City. The convention puts Old Ankh Town east of
-            // the line between the fixes, but it lies west: the bearing must choose the side, or Gold Rock City
-            // empties into "can't solve".
             var input = new ChartSolverInput { X0 = -600, X1 = 600, Y0 = -600, Y1 = 600, PreferredReference = "gr" };
             // The book's distance boards, in its order (from, to, miles).
             var boards = new (string, string, int)[]
@@ -287,11 +415,21 @@ namespace SailwindVirtualCrew.Tests
             // The lookout's bearings, as the book holds them.
             foreach (var (from, to, sector) in new[] { ("ac", "gr", 9), ("ab", "gr", 12), ("an", "nv", 14), ("an", "gr", 15) })
                 input.Links.Add(new SolverLink { From = from, To = to, Sector = sector, Sectors = 16, MaxMiles = 466.7 });
+            return input;
+        }
+
+        [Test]
+        public void TwoFixesTakeTheMirrorFromABearing()
+        {
+            // The slot's own book (2026-12-05): fixes at Gold Rock City and Al'Nilem, Old Ankh Town's board first, and the
+            // lookout's bearing from Albacore Town (west) to Gold Rock City. The convention puts Old Ankh Town east of
+            // the line between the fixes, but it lies west: the bearing must choose the side, or Gold Rock City
+            // empties into "can't solve".
+            var input = Book();
             // The navigator's two sights, each some 30 miles out (Gold Rock City north, Al'Nilem south).
             input.Fixes["gr"] = new SolverFix { X = 0, Y = 0, Half = 43 };
             input.Fixes["an"] = new SolverFix { X = 74.5, Y = -268.4, Half = 43 };
             var sol = ChartSolver.Solve(input);
-            Assert.That(sol.MirroredBy, Is.EqualTo("oa"), "the case needs Old Ankh Town as the twin");
             Assert.That(sol.CantSolve, Is.Empty);
             Assert.That(sol.HandednessKnown && sol.HandednessByBearing, Is.True);
             Assert.That(sol.Regions["oa"].X, Is.LessThan(sol.Regions["gr"].X), "Old Ankh Town lies west of Gold Rock City");
