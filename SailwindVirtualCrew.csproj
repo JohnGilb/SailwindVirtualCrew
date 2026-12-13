@@ -370,6 +370,7 @@
     <Compile Include="Patches\SupercargoTradePatches.cs" />
     <Compile Include="Patches\WaitingWaterIntakePatches.cs" />
     <Compile Include="Patches\WaitingItemProtectionPatches.cs" />
+    <Compile Include="Patches\WaitingMenuPausePatch.cs" />
     <Compile Include="Patches\WalkColliderFixPatches.cs" />
     <Compile Include="Patches\RudderOptionSwitchPatches.cs" />
     <Compile Include="Windows\PilotingWindow.cs" />
@@ -396,6 +397,7 @@
     <Compile Include="Sails\LateenTrimSolver.cs" />
     <Compile Include="Sails\SailPlanBuilder.cs" />
     <Compile Include="Sails\HeelTrimDirector.cs" />
+    <Compile Include="Sails\TackDirector.cs" />
     <Compile Include="Sails\SailPlanDiagnostics.cs" />
     <Compile Include="Sails\SailShadowMap.cs" />
     <Compile Include="Requests\LateenTrimTask.cs" />

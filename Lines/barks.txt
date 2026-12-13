@@ -603,6 +603,14 @@ Buy oil at the next port, or we sail dark.
 (order=water) Bilge has {order_name}. To your stations!
 Standing orders, lads! {order_name}!
 
+[bark.fo.ready_about]
+# Before a tack with Pre-Tack standing orders: the deckhands set the sails, then the pilot puts the helm over.
+@chance 80%
+Ready about! Set her for the tack!
+Stand by to tack! To your lines!
+Make ready to come about!
+(cha<=2) Ready about! Look lively!
+
 [bark.fo.trim]
 # The first officer's auto-trim pass (rare).
 @chance 25%
@@ -1050,7 +1058,7 @@ Bearing away, mind the boom!
 Can't point any higher. Bearing off.
 
 [bark.helm.wear]
-# Changing tack for a destination under the First Officer's Wear policy: the pilot runs off downwind to come round
+# Changing tack for a destination or a heading, under the First Officer's Wear policy or ordered to wear: the pilot runs off downwind to come round
 # the long way, stern through the wind.
 Wearing ship! Bearing away to come round.
 Stand by to wear! Running off before the wind.

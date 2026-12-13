@@ -76,6 +76,14 @@ namespace SailwindVirtualCrew.Core
         ShoreLeave,
         /// <summary>Shore leave ends: everyone back aboard.</summary>
         AllHandsReturn,
+        /// <summary>Take the Captain's heading bow through the wind, whatever the Changing Tack policy.</summary>
+        TackToHeading,
+        /// <summary>Take it the long way round, stern through the wind, whatever the policy.</summary>
+        WearToHeading,
+        /// <summary>Opens the wheel of crew reports (<see cref="WheelOption.Children"/>).</summary>
+        Reports,
+        /// <summary>On a secondary wheel: back to the wheel it came from.</summary>
+        Back,
     }
 
     /// <summary>Where an option asks to sit on a wheel that is arranged (<see cref="CommandWheel.Arrange"/>).</summary>
@@ -142,6 +150,13 @@ namespace SailwindVirtualCrew.Core
         public bool NavigatorAwake;
         /// <summary>The player is looking down at open water (nothing solid between them and the waves).</summary>
         public bool LookingAtSea;
+        /// <summary>
+        /// The short way to the heading looked at takes the bow through the wind (and she is free to turn): Tack and
+        /// Wear are offered over Take My Heading.
+        /// </summary>
+        public bool HeadingAcrossWind;
+        /// <summary>The heading looked at, for the captions ("south-west").</summary>
+        public string HeadingName;
         /// <summary>Shore leave: offered, under way (orders that need crew aboard are not offered then), or neither.</summary>
         public WheelShoreLeave ShoreLeave;
     }
@@ -177,6 +192,13 @@ namespace SailwindVirtualCrew.Core
         /// neighbouring slices in one group is drawn inside one shared border.
         /// </summary>
         public string Group;
+        /// <summary>Variants of this order on smaller slices outside its own, anticlockwise end first; null for none.</summary>
+        public List<WheelOption> Outer;
+        /// <summary>The orders on the secondary wheel this slice opens; null when it gives an order itself.</summary>
+        public List<WheelOption> Children;
+
+        /// <summary>Worked by holding the cursor on it: releasing the button there gives no order.</summary>
+        public bool Hold => Children != null || Action == WheelAction.Back;
     }
 
     /// <summary>
@@ -273,8 +295,9 @@ namespace SailwindVirtualCrew.Core
         /// anchor on the left when no line can be tied or cast off; Furl All Sail at the bottom when any sail is set;
         /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
         /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
-        /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room; Lookout Report, with a lookout on watch, Pilot Report, with a pilot at the helm, and Navigator Report, with a
-        /// navigator awake, each wherever there is room;
+        /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room;
+        /// Reports, on the right, opening a wheel of the Lookout's (on watch), Pilot's (at the helm) and Navigator's (awake),
+        /// or the report itself when there is only one (<see cref="Available"/>);
         /// looking down at the sea, "I'm going for a swim" wherever there is room (it needs no crew role: it tells the
         /// crew not to fish the Captain out); Shore Leave, when the crew can go ashore, wherever there is room, or All
         /// Hands Return on top while they are ashore (then only mooring, the anchor and the swim are offered besides).
@@ -291,6 +314,7 @@ namespace SailwindVirtualCrew.Core
                 {
                     Id = "heading", Top = "TAKE MY", Sub = "HEADING", EvenLines = true, Order = "Take my heading",
                     Requires = WheelRequirement.Pilot, Action = WheelAction.TakeMyHeading, Place = WheelPlace.Top,
+                    Outer = state.HeadingAcrossWind ? AcrossWind(state.HeadingName) : null,
                 });
             if (state.PortMooring != WheelMooring.None)
                 list.Add(Mooring(state.PortMooring, starboard: false));
@@ -336,23 +360,30 @@ namespace SailwindVirtualCrew.Core
                     Id = "scavenge_island", Top = "SCAVENGE", Sub = "ISLAND", EvenLines = true, Order = "Scavenge island",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.ScavengeIsland,
                 });
+            var reports = new List<WheelOption>();
             if (state.LookoutOnWatch && !ashore)
-                list.Add(new WheelOption
+                reports.Add(new WheelOption
                 {
                     Id = "lookout_report", Top = "LOOKOUT", Sub = "REPORT", EvenLines = true, Order = "Lookout report",
                     Action = WheelAction.LookoutReport,
                 });
             if (state.PilotOnDuty && !ashore)
-                list.Add(new WheelOption
+                reports.Add(new WheelOption
                 {
                     Id = "pilot_report", Top = "PILOT", Sub = "REPORT", EvenLines = true, Order = "Pilot report",
                     Action = WheelAction.PilotReport,
                 });
             if (state.NavigatorAwake && !ashore)
-                list.Add(new WheelOption
+                reports.Add(new WheelOption
                 {
                     Id = "navigator_report", Top = "NAVIGATOR", Sub = "REPORT", EvenLines = true, Order = "Navigator report",
                     Action = WheelAction.NavigatorReport,
+                });
+            if (reports.Count > 0)
+                list.Add(new WheelOption
+                {
+                    Id = "reports", Top = "REPORTS", Sub = "", Order = "Reports: hold here to open",
+                    Action = WheelAction.Reports, Place = WheelPlace.Right, Children = reports,
                 });
             if (state.LookingAtSea)
                 list.Add(new WheelOption
@@ -374,6 +405,29 @@ namespace SailwindVirtualCrew.Core
                 });
             return list;
         }
+
+        /// <summary>Tack (on the left) and Wear, for a heading across the wind.</summary>
+        private static List<WheelOption> AcrossWind(string heading)
+        {
+            string onto = string.IsNullOrEmpty(heading) ? "" : " round to the " + heading;
+            return new List<WheelOption>
+            {
+                new WheelOption
+                {
+                    Id = "tack", Top = "TACK", Sub = "", Order = "Tack" + onto,
+                    Requires = WheelRequirement.Pilot, Action = WheelAction.TackToHeading,
+                },
+                new WheelOption
+                {
+                    Id = "wear", Top = "WEAR", Sub = "", Order = "Wear" + onto,
+                    Requires = WheelRequirement.Pilot, Action = WheelAction.WearToHeading,
+                },
+            };
+        }
+
+        /// <summary>The slice of a secondary wheel that returns to the wheel it came from.</summary>
+        public static WheelOption BackOption() =>
+            new WheelOption { Id = "back", Top = "BACK", Sub = "", Order = "Back", Action = WheelAction.Back };
 
         private static WheelOption Mooring(WheelMooring what, bool starboard)
         {
@@ -484,13 +538,31 @@ namespace SailwindVirtualCrew.Core
             return result;
         }
 
-        /// <summary>The options whose requirement is met, in order. The rest of the wheel spreads evenly over them.</summary>
+        /// <summary>
+        /// The options whose requirement is met, in order. The rest of the wheel spreads evenly over them. The same goes for
+        /// outer slices and secondary wheels; a secondary wheel of one order gives way to the order itself, and an empty one
+        /// is not offered.
+        /// </summary>
         public static List<WheelOption> Available(IEnumerable<WheelOption> options, Func<WheelRequirement, bool> met)
         {
             var result = new List<WheelOption>();
             foreach (var option in options)
-                if (option.Requires == WheelRequirement.None || met(option.Requires))
-                    result.Add(option);
+            {
+                if (option.Requires != WheelRequirement.None && !met(option.Requires))
+                    continue;
+                if (option.Outer != null)
+                    option.Outer = Available(option.Outer, met);
+                if (option.Children != null)
+                {
+                    option.Children = Available(option.Children, met);
+                    if (option.Children.Count < 2)
+                    {
+                        result.AddRange(option.Children);
+                        continue;
+                    }
+                }
+                result.Add(option);
+            }
             return result;
         }
 
@@ -680,6 +752,46 @@ namespace SailwindVirtualCrew.Core
 
         // ------------------------------------------------------------------ geometry
 
+        // In canvas units, on a screen 1080 tall.
+        /// <summary>The centre of every wheel (Cancel).</summary>
+        public const float InnerRadius = 74f;
+        private const float BaseOuterRadius = 270f;
+        /// <summary>A wheel of more slices than this is drawn larger (a Breathing Lateens lateen has sixteen).</summary>
+        private const int LargeWheelSlices = 12;
+        private const float LargeWheelScale = 1.3f;
+        /// <summary>Outer slices cover the slice they belong to, up to this much of the circle.</summary>
+        public const float MaxOuterSpanDegrees = 72f;
+
+        /// <summary>The rim of a main wheel of <paramref name="count"/> slices.</summary>
+        public static float OuterRadius(int count) => BaseOuterRadius * (count > LargeWheelSlices ? LargeWheelScale : 1f);
+
+        /// <summary>The direction of a point right and up of a centre: clockwise from the top, 0 to 360.</summary>
+        public static float Degrees(float dx, float dy)
+        {
+            double degrees = Math.Atan2(dx, dy) * 180.0 / Math.PI;
+            return (float)(degrees < 0.0 ? degrees + 360.0 : degrees);
+        }
+
+        /// <summary>The whole span of the outer slices over one slice of a wheel of <paramref name="count"/>.</summary>
+        public static float OuterSpanDegrees(int count) => Math.Min(SliceDegrees(count), MaxOuterSpanDegrees);
+
+        /// <summary>
+        /// Which of <paramref name="outerCount"/> outer slices, over the slice centred at <paramref name="centreDegrees"/>,
+        /// lies in the cursor's direction, anticlockwise end first; -1 for none. The caller checks it is past the rim.
+        /// </summary>
+        public static int PickOuter(float dx, float dy, float centreDegrees, int count, int outerCount)
+        {
+            if (outerCount <= 0)
+                return -1;
+            float span = OuterSpanDegrees(count);
+            double off = (Degrees(dx, dy) - centreDegrees) % 360.0;
+            if (off > 180.0) off -= 360.0;
+            else if (off < -180.0) off += 360.0;
+            if (Math.Abs(off) > span / 2f)
+                return -1;
+            return Math.Min(outerCount - 1, (int)((off + span / 2f) / span * outerCount));
+        }
+
         /// <summary>Degrees of wheel each of <paramref name="count"/> slices takes.</summary>
         public static float SliceDegrees(int count) => count <= 0 ? 0f : 360f / count;
 
@@ -689,13 +801,14 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// The slice under the cursor, or <see cref="Cancel"/>. <paramref name="dx"/> is to the right of the wheel's
         /// centre and <paramref name="dy"/> above it. Inside <paramref name="cancelRadius"/> is Cancel; outside it
-        /// only the angle counts, so the cursor can run to the screen's edge.
+        /// only the angle counts, so the cursor can run to the screen's edge. The first slice is centred
+        /// <paramref name="startDegrees"/> clockwise from the top.
         /// </summary>
-        public static int Pick(float dx, float dy, int count, float cancelRadius)
+        public static int Pick(float dx, float dy, int count, float cancelRadius, float startDegrees = 0f)
         {
             if (count <= 0 || dx * dx + dy * dy < cancelRadius * cancelRadius)
                 return Cancel;
-            double degrees = Math.Atan2(dx, dy) * 180.0 / Math.PI; // 0 up, clockwise positive
+            double degrees = (Degrees(dx, dy) - startDegrees) % 360.0;
             if (degrees < 0) degrees += 360.0;
             int index = (int)Math.Round(degrees / SliceDegrees(count)) % count;
             return index;

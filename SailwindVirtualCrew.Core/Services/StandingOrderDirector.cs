@@ -86,9 +86,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// One reading. <paramref name="apparentWindAngle"/>, <paramref name="heelDegrees"/> and
         /// <paramref name="waterPercent"/> are null when they could not be read. Returns the states whose orders to
-        /// issue now, in order.
+        /// issue now, in order. With <paramref name="holdWind"/> (she is changing tack) only the triggers are issued; the
+        /// wind is still noted, and <see cref="Settle"/> takes up from there.
         /// </summary>
-        public List<StandingOrderWindState> Tick(float gameHours, float? apparentWindAngle, float? heelDegrees, float? waterPercent)
+        public List<StandingOrderWindState> Tick(float gameHours, float? apparentWindAngle, float? heelDegrees, float? waterPercent,
+                                                 bool holdWind = false)
         {
             var issue = new List<StandingOrderWindState>();
 
@@ -116,7 +118,7 @@ namespace SailwindVirtualCrew.Core
                 _lastObserved = state;
             }
 
-            if (state == StandingOrderWindState.None)
+            if (holdWind || state == StandingOrderWindState.None)
                 return issue;
 
             if (_lastIssued == StandingOrderWindState.None)
@@ -148,6 +150,20 @@ namespace SailwindVirtualCrew.Core
 
             Issue(state, issue);
             return issue;
+        }
+
+        /// <summary>
+        /// Counts <paramref name="state"/>'s orders as issued: a tack is over and the caller issues them now, even if they were
+        /// the last ones issued, or her sails are struck and they aren't wanted at all. The state before is forgotten, so tacking back doesn't wait out <see cref="ReturnDelayHours"/>.
+        /// </summary>
+        public void Settle(StandingOrderWindState state)
+        {
+            if (state == StandingOrderWindState.None)
+                return;
+            _lastIssued = _lastObserved = state;
+            _previousIssued = _pendingReturn = StandingOrderWindState.None;
+            _returnStartedHours = -1f;
+            _deployedOffIssued.Clear(); // every set sail gets these
         }
 
         private void Issue(StandingOrderWindState state, List<StandingOrderWindState> issue)

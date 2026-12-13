@@ -13,11 +13,13 @@ namespace SailwindVirtualCrew.UI
     /// right-click) for half a second and a wheel of orders opens
     /// for what the player is looking at: the looked-at sail's halyard and sheets, or, looking at nothing in
     /// particular, "Take my heading" for the pilot. The cursor is freed and the camera holds still while the wheel is
-    /// open; releasing the button on an order gives it, releasing on the centre or pressing Escape gives none.
+    /// open; releasing the button on an order gives it, releasing on the centre or pressing Escape gives none. Holding
+    /// the cursor on Reports opens a second wheel of the crew's reports.
     ///
     /// Bound to right-click, the button keeps its game meanings: the wheel does not start with an item in hand, with a button, item or
     /// winch under the crosshair (the game's own right-click), or looking at a crewman (right-click hails them).
-    /// Contents and geometry are <see cref="CommandWheel"/>; drawing is <see cref="CommandWheelOverlay"/>.
+    /// Contents and geometry are <see cref="CommandWheel"/>; what the cursor picks is <see cref="CommandWheelSession"/>;
+    /// drawing is <see cref="CommandWheelOverlay"/>.
     /// </summary>
     internal static class CommandWheelController
     {
@@ -42,7 +44,12 @@ namespace SailwindVirtualCrew.UI
         private static float _pressedAt;
         private static ICommonSailActions _sail;
         private static List<WheelOption> _options = new List<WheelOption>();
-        private static int _highlight;
+        private static CommandWheelSession _session;
+        /// <summary>The option captioned now, or null for Cancel; <see cref="_captioned"/> false: none yet.</summary>
+        private static WheelOption _captionFor;
+        private static bool _captioned;
+        /// <summary>Helm heading looked at when the wheel opened: what Take My Heading, Tack and Wear were offered for.</summary>
+        private static float? _lookHeading;
         private static bool _freedCursor;
         private static int _escapeFrame = -1;
         private static CommandWheelOverlay _overlay;
@@ -52,9 +59,18 @@ namespace SailwindVirtualCrew.UI
         /// <summary>Escape closes the wheel and must not also open the pause menu (StartMenu.LateUpdate).</summary>
         internal static bool SwallowEscape => _phase == Phase.Open || _escapeFrame == Time.frameCount;
 
-        /// <summary>Harness: the open wheel's option ids, clockwise from the top, and the sail it is for.</summary>
+        /// <summary>
+        /// Harness: the option ids of the wheel in use, clockwise from its first slice, each with its outer slices
+        /// ("heading(tack|wear)"), and the sail it is for.
+        /// </summary>
         internal static string Describe() =>
-            _phase + (_sail != null ? " sail=" + _sail.getSailName() : "") + " [" + string.Join(",", _options.Select(o => o.Id).ToArray()) + "]";
+            _phase + (_sail != null ? " sail=" + _sail.getSailName() : "") + " ["
+            + string.Join(",", (_session?.Current.Options ?? _options).Select(o =>
+                o.Id + (o.Outer != null && o.Outer.Count > 0 ? "(" + string.Join("|", o.Outer.Select(x => x.Id).ToArray()) + ")" : "")).ToArray()) + "]";
+
+        /// <summary>Harness: stands in for the mouse (canvas units from the middle of the screen, right and up) and the held button.</summary>
+        internal static Vector2? HarnessCursor;
+        internal static bool? HarnessHeld;
 
         internal static void Tick()
         {
@@ -144,6 +160,8 @@ namespace SailwindVirtualCrew.UI
         /// <summary>Held: the main key alone, so letting go of a modifier first doesn't give the order early.</summary>
         private static bool KeyHeld()
         {
+            if (HarnessHeld.HasValue)
+                return HarnessHeld.Value;
             if (UsesActivate)
                 return GameInput.GetKey(InputName.Activate);
             var key = Plugin.CommandWheelKey.Value;
@@ -190,15 +208,15 @@ namespace SailwindVirtualCrew.UI
             _freedCursor = true;
             if (_overlay == null)
                 _overlay = new CommandWheelOverlay();
-            _overlay.Show(title, _options, currentIds);
-            _highlight = int.MinValue;
+            _session = new CommandWheelSession(_options);
+            _overlay.Show(title, _session.Current, currentIds);
+            _captioned = false;
             _phase = Phase.Open;
             CrewDebugLog.Debug("CommandWheel", "opened " + Describe());
         }
 
         private static void TickOpen()
         {
-            _overlay?.Animate();
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 _escapeFrame = Time.frameCount;
@@ -212,26 +230,47 @@ namespace SailwindVirtualCrew.UI
                 return;
             }
 
-            float scale = _overlay != null ? _overlay.ScaleFactor : 1f;
-            Vector3 mouse = Input.mousePosition;
-            float dx = (mouse.x - Screen.width * 0.5f) / scale;
-            float dy = (mouse.y - Screen.height * 0.5f) / scale;
-            int pick = CommandWheel.Pick(dx, dy, _options.Count, CommandWheelOverlay.InnerRadius);
-            if (pick != _highlight)
+            Vector2 at = CursorOnCanvas();
+            switch (_session.Move(at.x, at.y, Time.unscaledDeltaTime))
             {
-                _highlight = pick;
-                _overlay?.SetHighlight(pick);
-                _overlay?.SetCaption(pick >= 0 ? _options[pick].Order : _options.Count == 0 ? "No orders available" : "Cancel");
+                case WheelChange.Opened:
+                    _overlay?.Push(_session.Current);
+                    _captioned = false;
+                    CrewDebugLog.Debug("CommandWheel", "opened " + Describe());
+                    break;
+                case WheelChange.WentBack:
+                    _overlay?.Pop();
+                    _captioned = false;
+                    break;
+            }
+            _overlay?.Animate();
+            _overlay?.SetHighlight(_session.Slice, _session.Outer);
+            var pointed = _session.Pointed;
+            if (!_captioned || pointed != _captionFor)
+            {
+                _captioned = true;
+                _captionFor = pointed;
+                _overlay?.SetCaption(pointed != null ? pointed.Order : _options.Count == 0 ? "No orders available" : "Cancel");
             }
 
             if (!KeyHeld())
             {
-                WheelOption chosen = pick >= 0 && pick < _options.Count ? _options[pick] : null;
+                WheelOption chosen = _session.Choice;
                 var sail = _sail;
                 Close();
                 if (chosen != null)
                     Execute(chosen, sail);
             }
+        }
+
+        /// <summary>The cursor from the middle of the screen, right and up, in canvas units.</summary>
+        private static Vector2 CursorOnCanvas()
+        {
+            if (HarnessCursor.HasValue)
+                return HarnessCursor.Value;
+            float scale = _overlay != null ? _overlay.ScaleFactor : 1f;
+            Vector3 mouse = Input.mousePosition;
+            return new Vector2((mouse.x - Screen.width * 0.5f) / scale, (mouse.y - Screen.height * 0.5f) / scale);
         }
 
         private static void Close()
@@ -252,6 +291,8 @@ namespace SailwindVirtualCrew.UI
             _phase = Phase.Idle;
             _sail = null;
             _options = new List<WheelOption>();
+            _session = null;
+            _captionFor = null;
         }
 
         // ------------------------------------------------------------------ the target
@@ -543,9 +584,10 @@ namespace SailwindVirtualCrew.UI
             var source = CommandSource.Player(Via);
             using (DiagnosticRecorder.BeginOrder(OrderSource.Player, Via, label))
             {
-                if (option.Action == WheelAction.TakeMyHeading)
+                if (option.Action == WheelAction.TakeMyHeading || option.Action == WheelAction.TackToHeading || option.Action == WheelAction.WearToHeading)
                 {
-                    TakeMyHeading(mgr, source);
+                    TakeMyHeading(mgr, source, option.Action == WheelAction.TackToHeading ? HeadingManoeuvre.Tack
+                        : option.Action == WheelAction.WearToHeading ? HeadingManoeuvre.Wear : HeadingManoeuvre.None);
                     return;
                 }
                 if (ExecuteShipOrder(mgr, option, source, label))
@@ -693,6 +735,7 @@ namespace SailwindVirtualCrew.UI
         private static OpenViewState ReadOpenViewState(VirtualCrewManager mgr)
         {
             var state = new OpenViewState();
+            _lookHeading = null;
             if (mgr == null)
                 return state;
 
@@ -722,6 +765,16 @@ namespace SailwindVirtualCrew.UI
             var navigator = mgr.Navigator;
             state.NavigatorAwake = navigator != null && !(navigator.CurrentTask is SleepTask);
             state.LookingAtSea = IsLookingAtSea();
+            // The camera's facing is a true world direction; the helm measures from the world boat's model forward,
+            // which on most hulls is 90 degrees off the bow. Convert as the wind-angle hold does.
+            var ap = Autopilot.Instance;
+            var cam = Camera.main;
+            if (cam != null && ap != null && ap.TryHullForwardToHelmHeading(cam.transform.forward, out float heading))
+            {
+                _lookHeading = heading;
+                state.HeadingAcrossWind = portTied + starboardTied == 0 && state.Anchor != WheelAnchor.Raise && ap.WouldTurnThroughTheWind(heading);
+                state.HeadingName = CompassWords.Point16(Bearing(cam.transform.forward));
+            }
             state.ShoreLeave = ShoreLeave.Active || ShoreLeave.ResumePending ? WheelShoreLeave.Recall
                 : ShoreLeave.CanGive() ? WheelShoreLeave.Give : WheelShoreLeave.None;
             return state;
@@ -808,18 +861,20 @@ namespace SailwindVirtualCrew.UI
             mgr.AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + option.Short, new WinchTarget(starboard, option.StarboardTarget)));
         }
 
-        /// <summary>The pilot steers the ship onto the way the player is facing, posting the freshest pilot if none is at the helm.</summary>
-        private static void TakeMyHeading(VirtualCrewManager mgr, CommandSource source)
+        private static float Bearing(Vector3 forward) => Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+
+        /// <summary>
+        /// The pilot steers the ship onto the way the player was facing when the wheel opened, posting the freshest pilot if
+        /// none is at the helm; <paramref name="manoeuvre"/> says which way round, else the Changing Tack policy does.
+        /// </summary>
+        private static void TakeMyHeading(VirtualCrewManager mgr, CommandSource source, HeadingManoeuvre manoeuvre)
         {
-            var cam = Camera.main;
             var ap = Autopilot.Instance;
-            // The camera's facing is a true world direction; the helm measures from the world boat's model forward,
-            // which on most hulls is 90 degrees off the bow. Convert as the wind-angle hold does.
-            if (cam == null || ap == null || !ap.TryHullForwardToHelmHeading(cam.transform.forward, out float heading))
+            if (ap == null || !_lookHeading.HasValue)
                 return;
             if (mgr.ActivePilotTask == null && !CrewCommands.PostPilot(source, mgr.FreshestCrewman(ShipRole.Pilot)))
                 return;
-            CrewCommands.SetHeading(source, heading);
+            CrewCommands.BringRoundTo(source, _lookHeading.Value, manoeuvre);
             if (!ap.autopilotEngaged)
             {
                 if (ap.steeringWheel == null)

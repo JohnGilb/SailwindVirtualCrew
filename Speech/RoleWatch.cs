@@ -123,6 +123,13 @@ namespace SailwindVirtualCrew
             ChatterSystem.TrySay(fo, "bark.fo.standing_order", ctx, 0.6, "fo.standing_order", 300);
         });
 
+        /// <summary>Sails are being set for a tack before the helm goes over.</summary>
+        internal static void OnReadyAbout() => CrewReactions.Queue(() =>
+        {
+            var fo = VirtualCrewManager.Instance?.FirstOfficer;
+            if (fo != null) ChatterSystem.TrySay(fo, "bark.fo.ready_about", new LineContext(), 0.8, "fo.ready_about", 120);
+        });
+
         /// <summary>The first officer's auto-trim pass (every two game hours): rarely remarked on.</summary>
         internal static void OnAutoTrim() => CrewReactions.Queue(() =>
         {

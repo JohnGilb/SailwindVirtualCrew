@@ -273,11 +273,13 @@ namespace SailwindVirtualCrew
         {
             var at = _ship.position - _island.position;
             float yaw = _ship.eulerAngles.y, speed = Vector3.Dot(_body.velocity, _ship.forward);
+            bool wasTacking = _helm.Tacking;
             _helm.Step(_clock, at.x, at.z, yaw, speed);
-            if (_clock >= _nextSteer)
+            if (_clock >= _nextSteer || _helm.Tacking != wasTacking)
             {
                 _nextSteer = _clock + SteerEvery;
                 ap.SteerDocking(_helm.Order);
+                WorkSailsForTack(speed);
             }
             if (_clock >= _nextTrack)
             {
@@ -285,6 +287,23 @@ namespace SailwindVirtualCrew
                 Record(F(_clock, "0") + " s: " + F(at.x, "0") + "," + F(at.z, "0") + " hdg " + F(yaw, "0") + " order " + F(Mathf.Repeat(_helm.Order, 360f), "0")
                     + " speed " + F(speed, "0.0") + " to go " + F(_helm.Remaining, "0") + " off " + F(_helm.OffRoute, "0"));
             }
+        }
+
+        /// <summary>
+        /// The Captain's Pre-Tack and Post-Tack orders for the route's tacks (docs/TackStandingOrders.md). The spot is fixed,
+        /// so Pre-Tack is ordered on the way there, early enough to be done in time, and the helm doesn't wait for it.
+        /// </summary>
+        private void WorkSailsForTack(float speed)
+        {
+            var tack = VirtualCrewManager.Instance.Tack;
+            if (_helm.Tacking)
+                tack.HelmOver();
+            else if (tack.PreparingAhead)
+            {
+                if (float.IsPositiveInfinity(_helm.ToTack)) tack.Withdraw("no tack on the route any more");
+            }
+            else if (!tack.Active && _helm.ToTack < Mathf.Max(0f, speed) * tack.LeadSeconds)
+                tack.PrepareAhead(_helm.TackSide);
         }
 
         /// <summary>Keeps the rules up with the wind, and plans anew when it has shifted for good.</summary>
@@ -321,6 +340,8 @@ namespace SailwindVirtualCrew
         private static void StrikeSail()
         {
             var manager = VirtualCrewManager.Instance;
+            // Whatever is left of a tack must not set sail again.
+            manager.Tack.Abandon("striking sail to dock");
             foreach (var sail in manager.AllSails.ToList())
             {
                 if (sail is StowedSail || sail.getRealSail() == null || sail.getHalyardWinch() == null) continue;

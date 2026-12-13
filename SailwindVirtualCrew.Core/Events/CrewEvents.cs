@@ -112,6 +112,7 @@ namespace SailwindVirtualCrew.Core
         public double Value;        // compass heading, or apparent wind angle off the bow (negative: port), in degrees
         public string Destination;  // destination name in "destination" mode
         public bool Engaged;
+        public string Manoeuvre;    // "tack" or "wear" while she is being brought round to the order that way, else null
         public string Cause;        // why it let go, when not engaged: "player_wheel" (the Captain took the wheel), "shipyard" (the boat went into a shipyard), else null
         public override string ToString() =>
             Mode == "destination" ? "autopilot -> " + Destination + (Engaged ? " (engaged)" : "")

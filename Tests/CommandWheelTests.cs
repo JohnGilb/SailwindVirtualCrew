@@ -112,9 +112,11 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(CommandWheel.Pick(-300, 0, 1, 80), Is.EqualTo(0));
         }
 
-        private static string[] OpenWheel(OpenViewState state, bool pilot = true, bool deckhand = true) =>
-            Ids(CommandWheel.Arrange(CommandWheel.Available(CommandWheel.OpenViewOptions(state),
-                r => r == WheelRequirement.Pilot ? pilot : r == WheelRequirement.Deckhand ? deckhand : true)));
+        private static System.Collections.Generic.List<WheelOption> OpenOptions(OpenViewState state, bool pilot = true, bool deckhand = true) =>
+            CommandWheel.Arrange(CommandWheel.Available(CommandWheel.OpenViewOptions(state),
+                r => r == WheelRequirement.Pilot ? pilot : r == WheelRequirement.Deckhand ? deckhand : true));
+
+        private static string[] OpenWheel(OpenViewState state, bool pilot = true, bool deckhand = true) => Ids(OpenOptions(state, pilot, deckhand));
 
         [Test]
         public void MooringSitsOnItsOwnSideAndFurlAtTheBottom()
@@ -170,10 +172,133 @@ namespace SailwindVirtualCrew.Tests
             var none = OpenWheel(new OpenViewState());
             Assert.That(none, Has.No.Member("pilot_report").And.No.Member("navigator_report"));
             var ids = OpenWheel(new OpenViewState { PilotOnDuty = true, NavigatorAwake = true, AnySailSet = true });
-            Assert.That(ids, Has.Member("pilot_report").And.Member("navigator_report"));
+            Assert.That(ids, Has.Member("reports").And.No.Member("pilot_report").And.No.Member("navigator_report"), "two share a wheel of their own");
             Assert.That(ids[0], Is.EqualTo("heading"), "Take My Heading keeps the top");
+            Assert.That(OpenWheel(new OpenViewState { PilotOnDuty = true, AnySailSet = true }),
+                Has.Member("pilot_report").And.No.Member("reports"), "a single report needs no wheel");
             Assert.That(OpenWheel(new OpenViewState { PilotOnDuty = true, NavigatorAwake = true, ShoreLeave = WheelShoreLeave.Recall }),
-                Has.No.Member("pilot_report").And.No.Member("navigator_report"), "not while the crew are ashore");
+                Has.No.Member("reports").And.No.Member("pilot_report"), "not while the crew are ashore");
+        }
+
+        private static readonly string[] AllReports = { "lookout_report", "pilot_report", "navigator_report" };
+
+        // At sea: heading, reports, furl, anchor, a quarter each.
+        private static CommandWheelSession AtSea(bool acrossWind = false) => new CommandWheelSession(OpenOptions(new OpenViewState
+        {
+            LookoutOnWatch = true, PilotOnDuty = true, NavigatorAwake = true, AnySailSet = true, Anchor = WheelAnchor.Drop, HeadingAcrossWind = acrossWind,
+        }));
+
+        // Holds the cursor still for a while, a twentieth of a second at a time, or until a wheel opens or closes.
+        private static WheelChange Hold(CommandWheelSession s, float x, float y, float seconds)
+        {
+            for (float t = 0f; t < seconds - 0.001f; t += 0.05f)
+            {
+                var change = s.Move(x, y, 0.05f);
+                if (change != WheelChange.None)
+                    return change;
+            }
+            return WheelChange.None;
+        }
+
+        [Test]
+        public void ReportsSitOnTheRightAndListTheCrewOnHand()
+        {
+            var options = AtSea().Current.Options;
+            Assert.That(Ids(options), Is.EqualTo(new[] { "heading", "reports", "furl_all", "anchor_drop" }));
+            Assert.That(Ids(options[1].Children), Is.EqualTo(AllReports));
+        }
+
+        [Test]
+        public void HoldingOnReportsOpensAWheelAtTheCursorWithBackTowardsTheFirst()
+        {
+            var s = AtSea();
+            Assert.That(Hold(s, 180f, 40f, 0.7f), Is.EqualTo(WheelChange.None), "not yet");
+            Assert.That(s.Current.Fill[1], Is.EqualTo(0.933f).Within(0.01f));
+            Assert.That(s.Choice, Is.Null, "letting go on Reports gives no order");
+            Assert.That(Hold(s, 180f, 40f, 0.1f), Is.EqualTo(WheelChange.Opened));
+            var second = s.Current;
+            Assert.That((second.CentreX, second.CentreY), Is.EqualTo((180f, 40f)));
+            Assert.That(Ids(second.Options), Is.EqualTo(new[] { "back" }.Concat(AllReports)));
+            Assert.That(s.Slice, Is.EqualTo(CommandWheel.Cancel), "the cursor starts on Cancel");
+            Assert.That(second.StartDegrees, Is.EqualTo(CommandWheel.Degrees(-180f, -40f)));
+            // Clockwise from Back, which is to the left: up, right, down.
+            s.Move(180f, 160f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("lookout_report"));
+            s.Move(300f, 40f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("pilot_report"));
+            s.Move(180f, -80f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("navigator_report"));
+            s.Move(0f, 0f, 0.01f);
+            Assert.That(s.Pointed.Id, Is.EqualTo("back"), "the first wheel's centre is on Back");
+            Assert.That(s.Choice, Is.Null, "letting go on Back gives no order");
+        }
+
+        [Test]
+        public void BackReturnsAndReportsWaitsForTheCursorToLeave()
+        {
+            var s = AtSea();
+            Hold(s, 200f, 0f, 1f);
+            Assert.That(Hold(s, 110f, 0f, 1f), Is.EqualTo(WheelChange.WentBack));
+            Assert.That(s.Levels.Count, Is.EqualTo(1));
+            Assert.That(s.Pointed.Id, Is.EqualTo("reports"), "the cursor is still over it");
+            Assert.That(Hold(s, 110f, 0f, 3f), Is.EqualTo(WheelChange.None), "so it doesn't open again");
+            s.Move(0f, 150f, 0.05f);
+            Assert.That(s.Choice.Id, Is.EqualTo("heading"));
+            Assert.That(Hold(s, 150f, 0f, 1f), Is.EqualTo(WheelChange.Opened), "left and come back, it does");
+        }
+
+        [Test]
+        public void ASliceFillsOnlyInsideTheRimAndDrainsWhenLeft()
+        {
+            var s = AtSea();
+            Assert.That(Hold(s, 400f, 0f, 2f), Is.EqualTo(WheelChange.None), "past the rim it doesn't fill");
+            Hold(s, 200f, 0f, 0.5f);
+            float filled = s.Current.Fill[1];
+            s.Move(0f, 150f, 0.05f);
+            Assert.That(s.Current.Fill[1], Is.LessThan(filled).And.GreaterThan(0f), "it empties, not all at once");
+            Hold(s, 0f, 150f, 0.3f);
+            Assert.That(s.Current.Fill[1], Is.Zero);
+            Assert.That(s.Move(200f, 0f, 5f), Is.EqualTo(WheelChange.None), "one long frame doesn't open it");
+        }
+
+        [Test]
+        public void ASecondWheelFitsTheScreenFromAnywhereOnTheFirst()
+        {
+            float reach = CommandWheel.OuterRadius(6) + CommandWheel.OuterRadius(4) * CommandWheelSession.SecondaryScale;
+            Assert.That(reach, Is.LessThan(540f));
+        }
+
+        [Test]
+        public void TackAndWearLieOutsideTakeMyHeadingAcrossTheWind()
+        {
+            var s = AtSea(acrossWind: true);
+            s.Move(-30f, 200f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("heading"), "inside the rim");
+            s.Move(-30f, 320f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("tack"));
+            s.Move(30f, 320f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("wear"));
+            s.Move(30f, 900f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("wear"), "to the edge of the screen");
+            // The slice is 90 degrees wide, its outer slices 72.
+            s.Move(300f, 340f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("heading"), "beside them the slice itself");
+            s.Move(-320f, 0f, 0.01f);
+            Assert.That(s.Choice.Id, Is.EqualTo("anchor_drop"));
+
+            var plain = AtSea();
+            plain.Move(-30f, 320f, 0.01f);
+            Assert.That(plain.Choice.Id, Is.EqualTo("heading"), "not offered, the slice runs to the edge as ever");
+            Assert.That(OpenWheel(new OpenViewState { HeadingAcrossWind = true }, pilot: false), Is.Empty);
+        }
+
+        [Test]
+        public void ARotatedWheelPicksFromItsFirstSlice()
+        {
+            Assert.That(CommandWheel.Pick(-200, 0, 4, 74, 270f), Is.EqualTo(0));
+            Assert.That(CommandWheel.Pick(0, 200, 4, 74, 270f), Is.EqualTo(1));
+            Assert.That(CommandWheel.Pick(0, -200, 4, 74, 270f), Is.EqualTo(3));
+            Assert.That(CommandWheel.Pick(-10, 200, 4, 74, 350f), Is.EqualTo(0));
         }
 
         [Test]

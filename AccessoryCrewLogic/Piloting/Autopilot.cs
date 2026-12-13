@@ -31,7 +31,9 @@ namespace SailwindVirtualCrew
                 destinationAwaitingPilot = holdDestination && destinationAwaitingPilot,
                 docking = holdDestination ? DockingOrder.Current?.Saved : null,
                 pilotCrewId = VirtualCrewManager.Instance.ActivePilotTask?.AssignedCrewman?.Id,
-                windResponseArmed = windResponseArmed
+                windResponseArmed = windResponseArmed,
+                manoeuvre = (int)_manoeuvre,
+                manoeuvreSide = _manoeuvreSide
             };
         }
 
@@ -41,6 +43,8 @@ namespace SailwindVirtualCrew
             restoredPilotCrewId = null;
 
             _dockingHeading = null;
+            Tacking?.Abandon("a game was loaded");
+            _heldHelm = null;
             DockingOrder.Current?.Restore(data?.destinationKey, data?.destinationName, data != null && data.holdDestination ? data.docking : null);
             if (data == null || !data.hasPlayerSelection)
             {
@@ -68,6 +72,11 @@ namespace SailwindVirtualCrew
             autopilotEngaged = data.autopilotEngaged;
             ClearWindResponse();
             windResponseArmed = !holdWindAngle && !holdDestination && data.windResponseArmed;
+            if (!holdDestination && data.manoeuvreSide != 0)
+            {
+                _manoeuvre = (HeadingManoeuvre)data.manoeuvre;
+                _manoeuvreSide = data.manoeuvreSide > 0 ? 1 : -1;
+            }
             restoredOrderPending = true;
             restoredAutopilotPending = autopilotEngaged;
             pilotHeadingError = ComputePilotError();
@@ -180,6 +189,7 @@ namespace SailwindVirtualCrew
             {
                 TickDrowsiness(null, 0f);
                 helmBalance.Reset();
+                ForgetTack();
             }
             PublishOrderIfChanged();
         }
@@ -265,6 +275,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ order events
 
         private string _publishedMode;
+        private string _publishedManoeuvre;
         private double _publishedValue;
         private string _publishedDestination;
         private bool _publishedEngaged;
@@ -279,16 +290,19 @@ namespace SailwindVirtualCrew
             // Headings as compass bearings (the controller's convention is 90 degrees off; see GetCompassHeading).
             double value = mode == "wind" ? playerSelectedWindAngle : mode == "heading" ? PilotController.Normalize(playerSelectedHeading + 90f) : 0;
             string destination = mode == "destination" ? destinationName : null;
-            if (mode == _publishedMode && System.Math.Abs(value - _publishedValue) < 0.05 && destination == _publishedDestination
+            // The end of a manoeuvre is no news; the start of one is, though the order's value may be the same.
+            string manoeuvre = _manoeuvre == HeadingManoeuvre.None ? null : _manoeuvre.ToString().ToLowerInvariant();
+            if ((manoeuvre == null || manoeuvre == _publishedManoeuvre) && mode == _publishedMode && System.Math.Abs(value - _publishedValue) < 0.05 && destination == _publishedDestination
                 && autopilotEngaged == _publishedEngaged)
                 return;
             _publishedMode = mode;
+            _publishedManoeuvre = manoeuvre;
             _publishedValue = value;
             _publishedDestination = destination;
             _publishedEngaged = autopilotEngaged;
             string cause = autopilotEngaged ? null : _disengageCause;
             _disengageCause = null;
-            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, Engaged = autopilotEngaged, Cause = cause });
+            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, Engaged = autopilotEngaged, Manoeuvre = manoeuvre, Cause = cause });
         }
 
         // Why the autopilot let go, for the next AutopilotOrderChanged: "player_wheel" when the Captain took the wheel,
@@ -383,6 +397,7 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            ConsiderTack();
             ApplyStiffRudder();
 
             // Turn rate straight from the ship's rigidbody (deg/s, positive = heading increasing) rather than
@@ -398,6 +413,7 @@ namespace SailwindVirtualCrew
             float output  = controller.Tick(GetCurrentHeading(), Time.deltaTime, headingRate);
             float command = Mathf.Clamp(output, -1f, 1f);
             _steeredThisFrame = true;
+            _lastHelm = controller.TargetHeading;
             SampleHelmBalance(command);
             command = TickDrowsiness(VirtualCrewManager.Instance.ActivePilotTask.AssignedCrewman, command);
 
@@ -649,6 +665,7 @@ namespace SailwindVirtualCrew
         internal void ResetPilotingOrder()
         {
             controller.ClearTarget();
+            _heldHelm = null;
             hasPlayerSelection = false;
             holdWindAngle = false;
             ClearDestination();
@@ -787,8 +804,11 @@ namespace SailwindVirtualCrew
             return windHold ? FormatWindAngleCoarse(windAngle) : Cardinal(heading + 90f);
         }
 
-        // Stores the player's ordered heading and asks the pilot to steer their best attempt.
-        internal void SetPlayerTarget(float heading)
+        internal void SetPlayerTarget(float heading) => OrderHeading(heading, HeadingManoeuvre.None);
+
+        // Stores the player's ordered heading and asks the pilot to steer their best attempt, coming round to it as
+        // manoeuvre says, or with None by the Changing Tack policy.
+        internal void OrderHeading(float heading, HeadingManoeuvre manoeuvre)
         {
             // As SetDestination: pick up a pilot who was just put on the helm (Take My Heading posts one),
             // or the task change resets this order on the next frame.
@@ -798,8 +818,13 @@ namespace SailwindVirtualCrew
             holdWindAngle         = false;
             ClearDestination();
             pilotHeadingError     = ComputePilotError();
+            NoteHelmOrder();
             NewHeadingOrder();
-            AimHeadingOrder(updateOnly: false);
+            BeginManoeuvre(manoeuvre);
+            if (holdWindAngle)
+                UpdateWindAngleTarget(updateOnly: false);
+            else
+                AimHeadingOrder(updateOnly: false);
         }
 
         internal void SetWindAngleTarget(float angle)
@@ -810,6 +835,7 @@ namespace SailwindVirtualCrew
             holdWindAngle           = true;
             ClearDestination();
             ClearWindResponse();
+            NoteHelmOrder();
             pilotHeadingError       = ComputePilotError();
             UpdateWindAngleTarget(updateOnly: false);
         }
@@ -820,6 +846,7 @@ namespace SailwindVirtualCrew
             // A manual nudge takes the helm off the destination and holds the adjusted heading.
             bool wasDestination = holdDestination;
             ClearDestination();
+            NoteHelmOrder();
             if (holdWindAngle)
             {
                 playerSelectedWindAngle = Mathf.Clamp(playerSelectedWindAngle + delta, -179f, 179f);
@@ -848,15 +875,19 @@ namespace SailwindVirtualCrew
             if (!TryGetSailInfoApparentWind(out Vector3 apparentWind)) return;
 
             Vector3 targetForward = ForwardForApparentWindAngle(apparentWind, playerSelectedWindAngle);
+            // Wearing round to it, she runs off first, without the pilot's heading error.
+            if (StepManoeuvre(targetForward) == ManoeuvreStep.RunOff
+                && TryHullForwardToHelmHeading(ForwardForApparentWindAngle(apparentWind, 180f), out float downwind))
+            {
+                SteerTo(downwind, updateOnly);
+                return;
+            }
             if (!TryHullForwardToHelmHeading(targetForward, out float heading)) return;
 
             playerSelectedHeading = heading;
 
             float helmHeading = PilotController.Normalize(playerSelectedHeading + pilotHeadingError);
-            if (updateOnly)
-                controller.UpdateTarget(helmHeading);
-            else
-                controller.SetTarget(helmHeading);
+            SteerTo(helmHeading, updateOnly);
         }
 
         // SailInfo reports AWA as SignedAngle(-boat.forward, apparentWind, up).
@@ -924,6 +955,7 @@ namespace SailwindVirtualCrew
             destinationLongitude = longitude;
             holdDestination      = true;
             _dockingHeading      = null;
+            NoteHelmOrder();
             destinationBeating   = false;
             ClearWindResponse();
             _tackCommitUntil     = float.NegativeInfinity;
@@ -961,6 +993,9 @@ namespace SailwindVirtualCrew
             if (!holdDestination) return;
             bool first = !_dockingHeading.HasValue;
             _dockingHeading = hullHeading;
+            // Going in to a berth the route says where she turns: the helm doesn't wait for the sails (DockingOrder has
+            // them got ready ahead).
+            if (first && HoldingForTack) Tacking.Withdraw("docking");
             UpdateDestinationTarget(updateOnly: !first);
         }
 
@@ -971,8 +1006,7 @@ namespace SailwindVirtualCrew
             nextDestinationEvalTime = Time.time + DestinationEvalIntervalSeconds;
             if (!TryHullForwardToHelmHeading(Quaternion.Euler(0f, _dockingHeading.Value, 0f) * Vector3.forward, out float heading)) return;
             playerSelectedHeading = heading;
-            if (updateOnly) controller.UpdateTarget(heading);
-            else controller.SetTarget(heading);
+            SteerTo(heading, updateOnly);
         }
 
         // Leaves the next evaluation time alone when there's no fix or heading, so it retries next frame.
@@ -1053,7 +1087,7 @@ namespace SailwindVirtualCrew
             nextDestinationEvalTime = Time.time + (destinationWearing ? WearEvalIntervalSeconds : DestinationEvalIntervalSeconds);
             // A course change of its own while steering for the destination (not the first aim): the pilot says so.
             if (updateOnly && Mathf.Abs(Mathf.DeltaAngle(playerSelectedHeading, heading)) >= RerouteAnnounceDegrees)
-                CrewRuntime.Publish(new AutopilotRerouted
+                AnnounceReroute(new AutopilotRerouted
                 {
                     Destination = destinationName,
                     From = System.Math.Round(PilotController.Normalize(playerSelectedHeading + 90f), 1),
@@ -1064,10 +1098,7 @@ namespace SailwindVirtualCrew
             // Close-hauled, the pilot steers by the wind (the luff of the sails), not the compass: their
             // heading error would otherwise put the bow inside the no-go zone.
             float helmHeading = PilotController.Normalize(playerSelectedHeading + (steerByWind ? 0f : pilotHeadingError));
-            if (updateOnly)
-                controller.UpdateTarget(helmHeading);
-            else
-                controller.SetTarget(helmHeading);
+            SteerTo(helmHeading, updateOnly);
         }
 
         // ------------------------------------------------------------------ the wind's say in a course
@@ -1110,7 +1141,8 @@ namespace SailwindVirtualCrew
             float goalAngle = Vector3.SignedAngle(-goalForward, trueWind.normalized, Vector3.up);
             float boatAngle = Vector3.SignedAngle(-sailInfoBoat.forward, trueWind.normalized, Vector3.up);
             // A tack or wear ordered within TackCommitSeconds holds: she goes on round, and doesn't change back.
-            int committedSide = Time.time < _tackCommitUntil ? _tackCommitSide : 0;
+            // With tack orders that is from getting the sails ready until she is round.
+            int committedSide = (Tacking?.Active ?? false) ? Tacking.NewSide : Time.time < _tackCommitUntil ? _tackCommitSide : 0;
             result.Course = DestinationSteering.Decide(goalAngle, boatAngle, trueLimit, TackHysteresisDegrees,
                 DestinationWear, AheadWindAngleDegrees, out result.Side, committedSide);
             result.GoalAngle = goalAngle;
@@ -1150,6 +1182,202 @@ namespace SailwindVirtualCrew
                 + TackCommitSeconds.ToString("0") + " s.");
         }
 
+        // ------------------------------------------------------------------ tack orders (docs/TackStandingOrders.md)
+
+        private static TackDirector Tacking => VirtualCrewManager.Instance?.Tack;
+
+        private static bool HoldingForTack => Tacking?.HoldsHelm ?? false;
+
+        // The helm the orders call for, while the pilot holds her old course until the sails are ready.
+        private float? _heldHelm;
+        // The helm steered last frame: the course to hold.
+        private float? _lastHelm;
+        // A change of tack to announce, waiting until the helm goes over.
+        private AutopilotRerouted _heldNews;
+        private bool _newHelmOrder;
+
+        /// <summary>The helm's one way to a new target: while the sails are got ready for a tack it waits.</summary>
+        private void SteerTo(float helmHeading, bool updateOnly)
+        {
+            if (HoldingForTack)
+                _heldHelm = helmHeading;
+            else if (updateOnly)
+                controller.UpdateTarget(helmHeading);
+            else
+                controller.SetTarget(helmHeading);
+        }
+
+        /// <summary>A change of tack is called when the helm goes over, which may be a while after it's decided.</summary>
+        private void AnnounceReroute(AutopilotRerouted news)
+        {
+            if (news.Reason == "tack")
+                _heldNews = news;
+            else
+                CrewRuntime.Publish(news);
+        }
+
+        private void NoteHelmOrder()
+        {
+            _newHelmOrder = true;
+            Tacking?.OnHelmOrder();
+        }
+
+        /// <summary>
+        /// Every steered frame, before the wheel is worked: if the helm's target takes her bow through the wind, whoever
+        /// ordered it, the First Officer's tack orders come first and the pilot holds the course she was on.
+        /// </summary>
+        private void ConsiderTack()
+        {
+            var tack = Tacking;
+            if (tack == null) return;
+            bool newOrder = _newHelmOrder;
+            _newHelmOrder = false;
+            float target = _heldHelm ?? controller.TargetHeading.Value;
+            bool docking = _dockingHeading.HasValue;
+
+            if (tack.Active)
+            {
+                // The docking rules may think better of a turn at any time; on the way to a tack they haven't turned yet.
+                if ((newOrder || docking && !tack.PreparingAhead) && !KeepsTacking(target, tack.NewSide))
+                {
+                    tack.Withdraw(docking ? "the docking rules steer another way" : "a new helm order");
+                    _heldNews = null;
+                }
+            }
+            else if (_heldHelm.HasValue || !TurnsThroughTheWind(target, holdWindAngle, out int side))
+            {
+            }
+            else if (docking)
+                tack.BeginAtOnce(side); // a turn through the wind that wasn't seen coming
+            else if (tack.TryBegin(side))
+            {
+                float now = GetCurrentHeading();
+                _heldHelm = target;
+                // A helm she isn't near is no course to hold: she was still turning.
+                controller.UpdateTarget(_lastHelm.HasValue && Mathf.Abs(Mathf.DeltaAngle(_lastHelm.Value, now)) < 15f ? _lastHelm.Value : now);
+            }
+
+            if (tack.HoldsHelm) return;
+            if (_heldHelm.HasValue)
+            {
+                controller.UpdateTarget(_heldHelm.Value);
+                _heldHelm = null;
+                // The commitment to see it through counts from the helm going over.
+                if (tack.Active)
+                {
+                    _tackCommitSide = tack.NewSide;
+                    _tackCommitUntil = Time.time + TackCommitSeconds;
+                }
+            }
+            if (_heldNews != null)
+            {
+                CrewRuntime.Publish(_heldNews);
+                _heldNews = null;
+            }
+        }
+
+        // Nobody steered this frame. What was ordered is the target again, for whoever takes the helm up.
+        private void ForgetTack()
+        {
+            if (_heldHelm.HasValue && controller.TargetHeading.HasValue)
+                controller.UpdateTarget(_heldHelm.Value);
+            _heldHelm = null;
+            _lastHelm = null;
+            _heldNews = null;
+        }
+
+        // Turning the short way to this helm heading puts the bow through the wind. A heading or destination must lie across
+        // the true wind too, which doesn't move as she turns; an ordered wind angle is an apparent one to begin with.
+        private bool TurnsThroughTheWind(float helmHeading, bool windAngle, out int newSide)
+        {
+            newSide = 0;
+            if (!TryGetSailInfoApparentWind(out Vector3 apparent) || !TryWindAngles(helmHeading, apparent, out float boat, out float goal)
+                || !TackSequence.IsTack(boat, goal))
+                return false;
+            newSide = goal > 0f ? 1 : -1;
+            return windAngle || (TryGetTrueWind(out Vector3 trueWind, out _)
+                && TryWindAngles(helmHeading, trueWind, out float trueBoat, out float trueGoal)
+                && TackSequence.IsTack(trueBoat, trueGoal) && trueGoal * newSide > 0f);
+        }
+
+        // The helm heading still lies on the tack she is bound for, the way she is going round.
+        private bool KeepsTacking(float helmHeading, int newSide)
+        {
+            if (!TryGetSailInfoApparentWind(out Vector3 apparent) || !TryWindAngles(helmHeading, apparent, out float boat, out float goal))
+                return true;
+            return goal * newSide > 0f && (boat * newSide >= 0f || TackSequence.IsTack(boat, goal, 0f));
+        }
+
+        // Her bow's angle off a wind, and that of a helm heading: positive with the wind to starboard.
+        private bool TryWindAngles(float helmHeading, Vector3 wind, out float boat, out float goal)
+        {
+            boat = goal = 0f;
+            if (!(GetSailInfoBoatTransform() is Transform hull) || !TryHelmHeadingToHullForward(helmHeading, out Vector3 forward))
+                return false;
+            boat = Vector3.SignedAngle(-hull.forward, wind.normalized, Vector3.up);
+            goal = Vector3.SignedAngle(-forward, wind.normalized, Vector3.up);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ one-time manoeuvres (docs/CommandWheelExtensions.md)
+
+        // The tack or wear that brings her round to the Captain's order, until she is on the side of the wind it lies on.
+        private HeadingManoeuvre _manoeuvre;
+        private int _manoeuvreSide;
+
+        /// <summary>The short way to this heading, ordered now, would take the bow through the wind.</summary>
+        internal bool WouldTurnThroughTheWind(float heading) => TurnsThroughTheWind(PilotController.Normalize(heading), false, out _);
+
+        /// <summary>
+        /// A new heading order that lies across the wind: how she comes round to it. An ordered tack or wear to a heading too
+        /// near the wind becomes close-hauled on the new tack (an order to hold that wind angle). Without one the Changing
+        /// Tack policy decides: Wear is a wear, unless the heading is too near the wind (steered as given) or the Pilot's Wind
+        /// Response is on, which wears by itself.
+        /// </summary>
+        private void BeginManoeuvre(HeadingManoeuvre ordered)
+        {
+            if (ordered == HeadingManoeuvre.None && (!DestinationWear || WindResponsePoints > 0))
+                return;
+            if (!TurnsThroughTheWind(playerSelectedHeading, false, out int side) || !TryGetTrueWind(out Vector3 trueWind, out float boatSpeed)
+                || !TryWindAngles(playerSelectedHeading, trueWind, out _, out float goal))
+                return;
+
+            float limit = WindResponsePoints > 0 ? WindResponsePoints * FirstOfficerSettings.DegreesPerPoint : DestinationMinWindAngleDegrees;
+            bool tooNear = Mathf.Abs(goal) < DestinationSteering.TrueWindLimit(limit, boatSpeed, trueWind.magnitude);
+            if (ordered == HeadingManoeuvre.None && tooNear)
+                return;
+            _manoeuvre = ordered == HeadingManoeuvre.None ? HeadingManoeuvre.Wear : ordered;
+            _manoeuvreSide = side;
+            if (tooNear)
+            {
+                holdWindAngle = true;
+                playerSelectedWindAngle = side * limit;
+            }
+            CrewDebugLog.Info("Piloting", _manoeuvre + " ordered onto the " + (side > 0 ? "starboard" : "port") + " side of the wind"
+                + (ordered == HeadingManoeuvre.None ? " (Changing Tack policy)" : "")
+                + (tooNear ? "; " + Cardinal(playerSelectedHeading + 90f) + " is too near the wind, so close-hauled at " + limit.ToString("0") + " degrees." : "."));
+        }
+
+        /// <summary>What the manoeuvre calls for now, the order being to steer <paramref name="goalForward"/>; ends it once she is round.</summary>
+        private ManoeuvreStep StepManoeuvre(Vector3 goalForward)
+        {
+            if (_manoeuvre == HeadingManoeuvre.None)
+                return ManoeuvreStep.Done;
+            // No wind to judge by just now: the manoeuvre stands.
+            if (!TryGetTrueWind(out Vector3 trueWind, out _) || !(GetSailInfoBoatTransform() is Transform hull))
+                return ManoeuvreStep.SteerForGoal;
+            // A wind angle lies on its own side of the wind, whatever the apparent wind does as she turns.
+            float goal = holdWindAngle ? playerSelectedWindAngle : Vector3.SignedAngle(-goalForward, trueWind.normalized, Vector3.up);
+            float boat = Vector3.SignedAngle(-hull.forward, trueWind.normalized, Vector3.up);
+            var step = HeadingManoeuvres.Next(_manoeuvre, _manoeuvreSide, goal, boat, AheadWindAngleDegrees);
+            if (step == ManoeuvreStep.Done)
+            {
+                CrewDebugLog.Info("Piloting", _manoeuvre + " over, the wind " + boat.ToString("0") + " degrees off the bow.");
+                _manoeuvre = HeadingManoeuvre.None;
+            }
+            return step;
+        }
+
         // ------------------------------------------------------------------ Wind Response (heading orders)
 
         /// <summary>A new heading order from the Captain: judged afresh, so one given into the wind is steered as given.</summary>
@@ -1162,6 +1390,7 @@ namespace SailwindVirtualCrew
         private void ClearWindResponse()
         {
             windResponseActive = false;
+            _manoeuvre = HeadingManoeuvre.None;
             _tackCommitUntil = float.NegativeInfinity;
             nextWindResponseEvalTime = 0f;
         }
@@ -1193,6 +1422,28 @@ namespace SailwindVirtualCrew
             bool wasActive = windResponseActive;
             windResponseActive = false;
 
+            // Ordered to tack or wear, that comes before the Wind Response until she is round.
+            bool manoeuvred = _manoeuvre != HeadingManoeuvre.None;
+            if (manoeuvred && TryHelmHeadingToHullForward(playerSelectedHeading, out Vector3 goalForward))
+            {
+                var step = StepManoeuvre(goalForward);
+                if (step != ManoeuvreStep.Done)
+                {
+                    if (step == ManoeuvreStep.RunOff && TryGetSailInfoApparentWind(out Vector3 apparentWind)
+                        && TryHullForwardToHelmHeading(ForwardForApparentWindAngle(apparentWind, 180f), out float downwind))
+                    {
+                        helmHeading = downwind;
+                        windResponseActive = true; // off the ordered heading: a nudge is from the course she steers
+                    }
+                    nextWindResponseEvalTime = Time.time + WearEvalIntervalSeconds;
+                    _windResponseHeading = helmHeading;
+                    SteerTo(helmHeading, updateOnly);
+                    return;
+                }
+                // Round: the order as any other, and nothing for the pilot to announce.
+                wasActive = false;
+            }
+
             int points = WindResponsePoints;
             if (points > 0 && TryHelmHeadingToHullForward(playerSelectedHeading, out Vector3 orderedForward)
                 && TryDecideWindCourse(orderedForward, points * FirstOfficerSettings.DegreesPerPoint, out WindCourse wind))
@@ -1223,10 +1474,8 @@ namespace SailwindVirtualCrew
 
             // Without the policy (or before the heading has stood clear) the helm stays where the order put it; only a
             // response starting, steering or ending moves it.
-            if (!updateOnly)
-                controller.SetTarget(helmHeading);
-            else if (windResponseActive || wasActive || windResponseArmed)
-                controller.UpdateTarget(helmHeading);
+            if (!updateOnly || windResponseActive || wasActive || windResponseArmed || manoeuvred)
+                SteerTo(helmHeading, updateOnly);
         }
 
         // The pilot says so when the wind response turns her: headed (bearing off), freed (back on the order), a tack
@@ -1248,7 +1497,7 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info("Piloting", "Wind Response (" + WindResponsePoints + " points): " + reason + ", "
                 + Cardinal(_windResponseHeading + 90f) + " -> " + Cardinal(helmHeading + 90f)
                 + " (ordered " + Cardinal(playerSelectedHeading + 90f) + ").");
-            CrewRuntime.Publish(new AutopilotRerouted
+            AnnounceReroute(new AutopilotRerouted
             {
                 From = System.Math.Round(PilotController.Normalize(_windResponseHeading + 90f), 1),
                 To = System.Math.Round(PilotController.Normalize(helmHeading + 90f), 1),

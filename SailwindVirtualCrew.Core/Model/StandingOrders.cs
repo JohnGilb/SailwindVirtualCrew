@@ -23,7 +23,13 @@ namespace SailwindVirtualCrew
         // standing-order storage; they fire once when their condition becomes true.
         HeelAbove20,
         HeelAbove40,
-        WaterAbove30
+        WaterAbove30,
+        // Tack orders (docs/TackStandingOrders.md), by the side the wind is on when they are given: before the bow goes
+        // through the wind, and just after. Saves store these numbers, so new states go at the end.
+        PortPreTack,
+        PortPostTack,
+        StbdPreTack,
+        StbdPostTack
     }
 
     [Serializable]
@@ -142,6 +148,36 @@ namespace SailwindVirtualCrew
             };
         }
 
+        /// <summary>A copy without the settings <paramref name="taken"/> has (null: none), whatever their values.</summary>
+        public StandingOrderTargets Except(StandingOrderTargets taken)
+        {
+            var copy = Clone();
+            if (taken == null)
+                return copy;
+            copy.HasHalyard &= !taken.HasHalyard;
+            copy.HasSimpleSheet &= !taken.HasSimpleSheet;
+            copy.HasPortSheet &= !taken.HasPortSheet;
+            copy.HasStarboardSheet &= !taken.HasStarboardSheet;
+            copy.HasTrim &= !taken.HasTrim;
+            copy.HasPitch &= !taken.HasPitch;
+            copy.HasEase &= !taken.HasEase;
+            return copy;
+        }
+
+        /// <summary>Takes on every setting <paramref name="other"/> has, over its own.</summary>
+        public void Add(StandingOrderTargets other)
+        {
+            if (other == null)
+                return;
+            if (other.HasHalyard) { HasHalyard = true; Halyard = other.Halyard; }
+            if (other.HasSimpleSheet) { HasSimpleSheet = true; SimpleSheet = other.SimpleSheet; }
+            if (other.HasPortSheet) { HasPortSheet = true; PortSheet = other.PortSheet; }
+            if (other.HasStarboardSheet) { HasStarboardSheet = true; StarboardSheet = other.StarboardSheet; }
+            if (other.HasTrim) HasTrim = true;
+            if (other.HasPitch) { HasPitch = true; Pitch = other.Pitch; }
+            if (other.HasEase) { HasEase = true; Ease = other.Ease; }
+        }
+
         /// <summary>A copy for the other tack: port and starboard sheets swap on a two-sheet sail.</summary>
         public StandingOrderTargets Mirrored(bool twoSheets)
         {
@@ -166,7 +202,15 @@ namespace SailwindVirtualCrew
         {
             StandingOrderWindState.PortClose, StandingOrderWindState.PortBeam,
             StandingOrderWindState.PortBroad, StandingOrderWindState.PortRun,
+            StandingOrderWindState.PortPreTack, StandingOrderWindState.PortPostTack,
         };
+
+        /// <summary>Orders for changing tack, given by the tack sequence and never by the wind's angle.</summary>
+        public static bool IsTackOrder(StandingOrderWindState state) =>
+            state == StandingOrderWindState.PortPreTack
+            || state == StandingOrderWindState.PortPostTack
+            || state == StandingOrderWindState.StbdPreTack
+            || state == StandingOrderWindState.StbdPostTack;
 
         public static bool IsSpecialTrigger(StandingOrderWindState state) =>
             state == StandingOrderWindState.HeelAbove20
@@ -216,6 +260,10 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.HeelAbove20: return "Heel > 20°";
                 case StandingOrderWindState.HeelAbove40: return "Heel > 40°";
                 case StandingOrderWindState.WaterAbove30: return "Water > 30%";
+                case StandingOrderWindState.PortPreTack: return "Port Pre-Tack";
+                case StandingOrderWindState.PortPostTack: return "Port Post-Tack";
+                case StandingOrderWindState.StbdPreTack: return "Stbd Pre-Tack";
+                case StandingOrderWindState.StbdPostTack: return "Stbd Post-Tack";
                 default: return "Ahead";
             }
         }
@@ -247,6 +295,8 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.PortBeam: starboardState = StandingOrderWindState.StbdBeam; return true;
                 case StandingOrderWindState.PortBroad: starboardState = StandingOrderWindState.StbdBroad; return true;
                 case StandingOrderWindState.PortRun: starboardState = StandingOrderWindState.StbdRun; return true;
+                case StandingOrderWindState.PortPreTack: starboardState = StandingOrderWindState.StbdPreTack; return true;
+                case StandingOrderWindState.PortPostTack: starboardState = StandingOrderWindState.StbdPostTack; return true;
                 default: starboardState = StandingOrderWindState.None; return false;
             }
         }

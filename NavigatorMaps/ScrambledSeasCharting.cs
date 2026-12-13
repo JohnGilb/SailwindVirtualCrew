@@ -318,7 +318,54 @@ namespace SailwindVirtualCrew
         }
 
         private string FromKey(BoardSightingSaveData e) => BoardLedger.FromKey(e, KeyOf);
-        private string ToKey(BoardSightingSaveData e) => BoardLedger.ToKey(e, KeyOf);
+        private string ToKey(BoardSightingSaveData e) => BoardLedger.ToKey(e, KeyOf, Identified);
+
+        // Islands a lookout has called that nobody aboard can name yet, by island key. Looked up again when the book
+        // changes and every couple of seconds (the Captain lands somewhere, the navigator takes sights there).
+        private static HashSet<string> _unidentified = new HashSet<string>();
+        private static int _identityLedgerRevision = -1;
+        private static int _identityRevision;
+        private static float _nextIdentityCheck;
+
+        /// <summary>
+        /// The crew know which island this is: the Captain has been there, the navigator has taken sights there, or the
+        /// ship has lain there. Only then may a bearing on it be joined to what the boards say of it.
+        /// </summary>
+        private static bool Identified(string key)
+        {
+            RefreshIdentity();
+            return !_unidentified.Contains(key);
+        }
+
+        private static void RefreshIdentity()
+        {
+            if (Instance == null || (_identityLedgerRevision == Ledger.Revision && Time.unscaledTime < _nextIdentityCheck)) return;
+            _identityLedgerRevision = Ledger.Revision;
+            _nextIdentityCheck = Time.unscaledTime + 2f;
+            var now = new HashSet<string>();
+            if (Ledger.LookoutCount > 0)
+            {
+                var lainAt = Ledger.LainAt(Instance.KeyOf);
+                foreach (var e in Ledger.Entries)
+                    if (BoardLedger.IsLookout(e) && !lainAt.Contains(e.destinationIsland) && !now.Contains(e.destinationIsland)
+                        && !KnownToCaptain(e.destinationIsland))
+                        now.Add(e.destinationIsland);
+            }
+            if (now.SetEquals(_unidentified)) return;
+            _unidentified = now;
+            _identityRevision++;
+        }
+
+        /// <summary>
+        /// The island whose waters a key of <see cref="PortIslands"/> is listed under: land seen but not identified goes
+        /// with the port it was seen from (its own waters would give it away).
+        /// </summary>
+        internal static string WatersKey(string key)
+        {
+            if (Instance == null || !BoardLedger.IsSightedKey(key)) return key;
+            return Ledger.Entries.Where(BoardLedger.IsLookout).OrderBy(e => e.day)
+                .FirstOrDefault(e => Instance.ToKey(e) == key)?.originIsland ?? key;
+        }
 
         /// <summary>The Captain has been to the island: a port they visited, or one the navigator has taken sights at.</summary>
         internal static bool KnownToCaptain(string key)
@@ -333,7 +380,7 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// The names of the islands in the usable entries, by key. A board names its ports; an island known only from a
         /// lookout's bearing goes by "???" until the Captain has been there (in the Island Log, with the bearing it was
-        /// seen on, so several can be told apart).
+        /// seen on, so several can be told apart), under a key of its own, so no board's name reaches it.
         /// </summary>
         private Dictionary<string, string> ChartNames(bool forLog)
         {
@@ -342,7 +389,7 @@ namespace SailwindVirtualCrew
             var known = new Dictionary<string, bool>();
             bool Known(string k)
             {
-                if (!known.TryGetValue(k, out bool v)) known[k] = v = KnownToCaptain(k);
+                if (!known.TryGetValue(k, out bool v)) known[k] = v = !BoardLedger.IsSightedKey(k) && KnownToCaptain(k);
                 return v;
             }
             // A lookout's entry keeps the name the island had when the bearing was called, often "Island #N" from before
@@ -408,7 +455,7 @@ namespace SailwindVirtualCrew
         private readonly Dictionary<string, System.Threading.Tasks.Task<PencilLayer>> _solving = new Dictionary<string, System.Threading.Tasks.Task<PencilLayer>>();
         private static int _pencilsSolved;
 
-        /// <summary>Changes whenever the boards or the island sights change.</summary>
+        /// <summary>Changes whenever the boards or the island sights change, or land seen from port is identified.</summary>
         private static int DataRevision
         {
             get
@@ -418,7 +465,8 @@ namespace SailwindVirtualCrew
                 int sights = 0;
                 if (log != null)
                     foreach (var i in log.Islands.Values) sights += i.Revision + i.Sights.Count * 7919;
-                return Ledger.Revision * 92821 + sights + 1;
+                RefreshIdentity();
+                return Ledger.Revision * 92821 + _identityRevision * 15485863 + sights + 1;
             }
         }
 
@@ -439,7 +487,7 @@ namespace SailwindVirtualCrew
         {
             if (Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return null;
             var input = new ChartSolverInput();
-            Ledger.AddTo(input, Instance.KeyOf, 0, 0, Use);
+            Ledger.AddTo(input, Instance.KeyOf, 0, 0, Use, Identified);
             if (input.Links.Count == 0) return null;
             string here = Instance.HereKey();
             return here != null && input.Links.Any(l => l.From == here) ? here : input.Links[0].From;
@@ -483,7 +531,7 @@ namespace SailwindVirtualCrew
                 if (box != null) { lat0 = box.latitude; lon0 = box.longitude; }
             }
             var input = new ChartSolverInput { PreferredReference = reference };
-            Ledger.AddTo(input, KeyOf, lat0, lon0, Use);
+            Ledger.AddTo(input, KeyOf, lat0, lon0, Use, Identified);
             var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false) };
             foreach (var i in fixedIslands)
             {

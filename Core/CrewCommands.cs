@@ -329,11 +329,15 @@ namespace SailwindVirtualCrew
         private static Autopilot Ap => Autopilot.Instance;
 
         /// <summary>Hold a heading; <paramref name="heading"/> in the autopilot's convention (see Autopilot.GetCompassHeading).</summary>
-        internal static bool SetHeading(CommandSource source, float heading)
+        internal static bool SetHeading(CommandSource source, float heading) => BringRoundTo(source, heading, HeadingManoeuvre.None);
+
+        /// <summary>The same, coming round to it as <paramref name="manoeuvre"/> says whatever the Changing Tack policy.</summary>
+        internal static bool BringRoundTo(CommandSource source, float heading, HeadingManoeuvre manoeuvre)
         {
-            using (Begin(source, "autopilot.heading", Format(PilotController.Normalize(heading + 90f))))
+            string order = Format(PilotController.Normalize(heading + 90f));
+            using (Begin(source, "autopilot.heading", manoeuvre == HeadingManoeuvre.None ? order : order + " (" + manoeuvre.ToString().ToLowerInvariant() + ")"))
             {
-                Ap.SetPlayerTarget(heading);
+                Ap.OrderHeading(heading, manoeuvre);
                 Ap.PublishOrderIfChanged();
                 return true;
             }

@@ -52,6 +52,9 @@ namespace SailwindVirtualCrew
             StateButton(port, "Port Beam", StandingOrderWindState.PortBeam, "P Beam", "P Bm");
             StateButton(port, "Port Broad", StandingOrderWindState.PortBroad, "P Broad", "P Br");
             StateButton(port, "Port Run", StandingOrderWindState.PortRun, "P Run", "P Rn");
+            var portTack = body.Row();
+            StateButton(portTack, "Port Pre-Tack", StandingOrderWindState.PortPreTack, "P Pre-Tack", "P Pre");
+            StateButton(portTack, "Port Post-Tack", StandingOrderWindState.PortPostTack, "P Post-Tack", "P Post");
 
             body.Button("Mirror All Port commands to Starboard", () => Manager.MirrorPortStandingOrdersToStarboard())
                 .Short("Mirror Port to Starboard", "Mirror Port to Stbd", "Mirror P to S");
@@ -61,6 +64,9 @@ namespace SailwindVirtualCrew
             StateButton(stbd, "Stbd Beam", StandingOrderWindState.StbdBeam, "S Beam", "S Bm");
             StateButton(stbd, "Stbd Broad", StandingOrderWindState.StbdBroad, "S Broad", "S Br");
             StateButton(stbd, "Stbd Run", StandingOrderWindState.StbdRun, "S Run", "S Rn");
+            var stbdTack = body.Row();
+            StateButton(stbdTack, "Stbd Pre-Tack", StandingOrderWindState.StbdPreTack, "S Pre-Tack", "S Pre");
+            StateButton(stbdTack, "Stbd Post-Tack", StandingOrderWindState.StbdPostTack, "S Post-Tack", "S Post");
 
             body.Label("Special Triggers");
             var special = body.Row();
@@ -144,6 +150,7 @@ namespace SailwindVirtualCrew
             if (_clear != null)
                 _clear.Set(WindAngleUtils.IsSpecialTrigger(_selectedState)
                     ? "Clear saved orders for this group / trigger"
+                    : StandingOrderStates.IsTackOrder(_selectedState) ? "Clear saved orders for this group / tack"
                     : "Clear saved orders for this group / wind");
         }
 

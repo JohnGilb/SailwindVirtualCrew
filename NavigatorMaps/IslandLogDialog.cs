@@ -204,7 +204,7 @@ namespace SailwindVirtualCrew
                 }
             }
             foreach (var e in byKey.Values)
-                e.Region = FirstOfficerDestinationDialog.RegionOf(e.Key);
+                e.Region = FirstOfficerDestinationDialog.RegionOf(ScrambledSeasCharting.WatersKey(e.Key));
             return byKey.Values.OrderBy(e => e.Name).ToList();
         }
 

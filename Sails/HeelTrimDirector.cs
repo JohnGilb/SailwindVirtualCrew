@@ -229,6 +229,22 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug("HeelTrim", "Heel standing order fired: plans paused for " + StandingOrderPauseSeconds + " s.");
         }
 
+        // A tack moved the sheets: a new round, from where the lines stand once the sails have been left alone.
+        private bool roundAfterTack;
+
+        /// <summary>She is changing tack under the Captain's tack orders: no plans until it is over.</summary>
+        internal void StandBy()
+        {
+            active = false;
+            builder = null;
+            pendingRaises.Clear();
+            overSince = -1f;
+            Status = "standing by: changing tack";
+        }
+
+        /// <summary>The tack is over: a new trim round starts once the sails are quiet.</summary>
+        internal void OnTackOver() => roundAfterTack = true;
+
         /// <summary>Auto-trim was switched on: its reach is measured from where every sail stands now, and it plans at once.</summary>
         internal void BeginInvocation()
         {
@@ -243,6 +259,7 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal void BeginRound()
         {
+            roundAfterTack = false;
             originLine.Clear();
             foreach (var sail in mgr.AllSails)
                 NoteOrigin(sail);
@@ -318,6 +335,7 @@ namespace SailwindVirtualCrew
             raisesInFlight = false;
             settleUntil = 0f;
             originLine.Clear();
+            roundAfterTack = false;
             invokedAt = Time.time;
             decision = "";
             nextPlanAt = 0f;
@@ -361,6 +379,16 @@ namespace SailwindVirtualCrew
             {
                 Status = "paused: a heel standing order has the sails";
                 return;
+            }
+
+            if (roundAfterTack)
+            {
+                if (!mgr.SailsQuiet)
+                {
+                    Status = "waiting for the sails to be set after the tack";
+                    return;
+                }
+                BeginRound();
             }
 
             UndoOvershootingRaises(maxHeel);

@@ -149,6 +149,12 @@ namespace SailwindVirtualCrew
                 ChatterSystem.TrySay(helm, "bark.helm.hand_over", new LineContext(), 1.0, null, 0);
                 return;
             }
+            // Wearing round to the order: she turns away from it first, so the pilot says why.
+            if (e.Engaged && e.Manoeuvre == "wear" && helm != null)
+            {
+                ChatterSystem.TrySay(helm, "bark.helm.wear", HelmTurns.Facts(last?.Value ?? e.Value, e.Value, WindFrom()).Set("reason", "wear"), 0.6, "helm", 0);
+                return;
+            }
             // The helm handed back to the pilot on a heading: they hold it.
             if (e.Engaged && e.Mode == "heading" && helm != null && last != null && !last.Engaged)
             {

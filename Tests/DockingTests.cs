@@ -121,6 +121,62 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route.Berth.Starboard, Is.EqualTo(east));
         }
 
+        /// <summary>Two legs of 300 m, 50 degrees either side of a north wind, with a tack between them.</summary>
+        private static DockingRoute RouteWithATack()
+        {
+            var r = new DockingRoute { Ship = Ship, Wind = Wind(0), Tacks = 1 };
+            float x = 0, z = 0;
+            void Leg(float heading, float metres, bool tack)
+            {
+                x += metres * (float)Math.Sin(heading * Math.PI / 180);
+                z += metres * (float)Math.Cos(heading * Math.PI / 180);
+                r.Points.Add(new RoutePoint { X = x, Z = z, Heading = heading, Tack = tack });
+            }
+            for (int i = 0; i < 60; i++) Leg(50f, 5f, false);
+            for (int h = 40; h >= -40; h -= 10) Leg(h, 7f, true);
+            for (int i = 0; i < 120; i++) Leg(-50f, 5f, false);
+            r.Berth = new DockingBerth { ArriveX = x, ArriveZ = z, ArriveHeading = -50f };
+            return r;
+        }
+
+        [Test]
+        public void TheNextTackIsSeenComing()
+        {
+            var helm = new DockingHelm(RouteWithATack());
+            float x = 0, z = 0, yaw = 50f, warned = float.NaN, last = float.PositiveInfinity, begun = float.NaN;
+            const float speed = 3.5f, dt = 0.1f;
+            bool after = false;
+            for (float t = 0; t < 150f && helm.Failure == DockingFailure.None; t += dt)
+            {
+                helm.Step(t, x, z, yaw, speed);
+                if (float.IsNaN(begun) && !helm.Tacking && !float.IsPositiveInfinity(helm.ToTack))
+                {
+                    Assert.That(helm.ToTack, Is.LessThanOrEqualTo(last + 0.5f), "it only comes nearer");
+                    last = helm.ToTack;
+                    Assert.That(helm.TackSide, Is.EqualTo(1), "onto -50 the wind is to starboard");
+                    if (float.IsNaN(warned) && helm.ToTack < speed * 20f) warned = t;
+                }
+                if (helm.Tacking)
+                {
+                    if (float.IsNaN(begun)) begun = t;
+                    Assert.That(float.IsPositiveInfinity(helm.ToTack), Is.True, "no other to come");
+                }
+                else if (!float.IsNaN(begun))
+                {
+                    after = true;
+                    Assert.That(float.IsPositiveInfinity(helm.ToTack), Is.True, "the one just made isn't announced again");
+                }
+                float turn = DockingHelm.Delta(yaw, helm.Order);
+                yaw += Math.Max(-4f * dt, Math.Min(4f * dt, turn));
+                x += speed * dt * (float)Math.Sin(yaw * Math.PI / 180);
+                z += speed * dt * (float)Math.Cos(yaw * Math.PI / 180);
+            }
+            Assert.That(helm.Tacks, Is.EqualTo(1));
+            Assert.That(after, Is.True, "she came through");
+            Assert.That(last, Is.LessThan(1f), "the warning runs down to the helm going over");
+            Assert.That(begun - warned, Is.EqualTo(20f).Within(1.5f), "twenty seconds' warning is twenty seconds");
+        }
+
         [Test]
         public void WearingMeansNeverTurningThroughTheWind()
         {

@@ -98,6 +98,38 @@ namespace SailwindVirtualCrew.Core
         public static string ToKey(BoardSightingSaveData e, Func<int, string> keyOf) =>
             !string.IsNullOrEmpty(e.destinationIsland) ? e.destinationIsland : keyOf(e.destinationPort);
 
+        private const string SightedPrefix = "sighted:";
+
+        /// <summary>
+        /// As <see cref="ToKey(BoardSightingSaveData, Func{int, string})"/>, but land a lookout saw that nobody aboard
+        /// can put a name to (<paramref name="identified"/>, by island key) goes by a key of its own: the crew can't
+        /// tell that the land on that bearing is the port a board lists, so nothing may join the two.
+        /// </summary>
+        public static string ToKey(BoardSightingSaveData e, Func<int, string> keyOf, Func<string, bool> identified)
+        {
+            string key = ToKey(e, keyOf);
+            return key != null && IsLookout(e) && identified != null && !identified(key) ? SightedPrefix + key : key;
+        }
+
+        /// <summary>The key stands for land seen but not identified.</summary>
+        public static bool IsSightedKey(string key) => key != null && key.StartsWith(SightedPrefix, StringComparison.Ordinal);
+
+        /// <summary>
+        /// The islands the ship has lain at by the book itself, by key: where boards were copied and bearings called,
+        /// and both ends of a reckoned run.
+        /// </summary>
+        public HashSet<string> LainAt(Func<int, string> keyOf)
+        {
+            var keys = new HashSet<string>();
+            foreach (var e in _entries.Values)
+            {
+                string from = FromKey(e, keyOf);
+                if (from != null) keys.Add(from);
+                if (IsReckoning(e)) keys.Add(e.destinationIsland);
+            }
+            return keys;
+        }
+
         /// <summary>A displayed mile in chart miles (140 to a degree).</summary>
         public static double ChartMiles(BoardSightingSaveData e) =>
             e.miles * (e.metresPerMile > 0 ? e.metresPerMile : MetresPerDegree / ChartMilesPerDegree) / (MetresPerDegree / ChartMilesPerDegree);
@@ -106,13 +138,15 @@ namespace SailwindVirtualCrew.Core
         /// The ports' constraints for the solver: distances (±half a displayed mile), heading sectors and coordinate
         /// boxes. Positions are islands' keys from <paramref name="keyOf"/> (port index to key); boxes are relative
         /// to <paramref name="lat0"/>, <paramref name="lon0"/>. Only entries <paramref name="include"/> passes, when given.
+        /// Land seen but not <paramref name="identified"/> is kept apart from the ports (all is identified when null).
         /// </summary>
-        public void AddTo(ChartSolverInput input, Func<int, string> keyOf, double lat0, double lon0, Func<BoardSightingSaveData, bool> include = null)
+        public void AddTo(ChartSolverInput input, Func<int, string> keyOf, double lat0, double lon0, Func<BoardSightingSaveData, bool> include = null,
+            Func<string, bool> identified = null)
         {
             foreach (var e in _entries.Values)
             {
                 if (include != null && !include(e)) continue;
-                string a = FromKey(e, keyOf), b = ToKey(e, keyOf);
+                string a = FromKey(e, keyOf), b = ToKey(e, keyOf, identified);
                 if (a == null || b == null || a == b) continue;
                 bool heading = e.hint == "Heading" && e.sectors > 0;
                 if (e.miles >= 0 || heading)

@@ -13,7 +13,14 @@ namespace SailwindVirtualCrew
         // Fraction of incoming water that still reaches the hull while waiting (see WaitingWaterIntakePatches).
         internal const float WaterIntakeMultiplier = 0.1f;
 
+        // Real seconds at normal speed after the game's menu closes before the wait speeds time up again: the boat gets
+        // its velocity back and the water heights catch up in the first moments, which the long step can't absorb.
+        private const float ResumeSettleSeconds = 2f;
+
         private static object owner;
+        private static bool suspended;
+        private static float settleLeft;
+        private static bool wakeWhenUnpaused;
         private static float previousTimeScale = 1f;
         private static float previousFixedDeltaTime = 0.02222f;
 
@@ -25,11 +32,32 @@ namespace SailwindVirtualCrew
                 return false;
 
             owner = newOwner;
-            previousTimeScale = Time.timeScale;
             previousFixedDeltaTime = Time.fixedDeltaTime;
-            Time.timeScale = WaitTimeScale;
-            Time.fixedDeltaTime = previousFixedDeltaTime * WaitFixedDeltaMultiplier;
+            if (PlayClock.Paused)
+            {
+                // The menu is open: it owns the time scale, so speed up only after it closes.
+                previousTimeScale = 1f;
+                suspended = true;
+                settleLeft = ResumeSettleSeconds;
+                return true;
+            }
+            previousTimeScale = Time.timeScale;
+            SpeedUp();
             return true;
+        }
+
+        /// <summary>
+        /// The game's menu is about to pause: back to normal time and physics step first, so the menu remembers (and
+        /// later restores) the normal speed whatever happens to the wait meanwhile. <see cref="Tick"/> resumes the wait.
+        /// </summary>
+        internal static void SuspendForMenu()
+        {
+            if (owner == null)
+                return;
+            if (!suspended)
+                RestoreTime();
+            suspended = true;
+            settleLeft = ResumeSettleSeconds;
         }
 
         internal static bool IsOwner(object candidate)
@@ -39,32 +67,28 @@ namespace SailwindVirtualCrew
 
         internal static void End(object candidate)
         {
-            if (!IsOwner(candidate))
-                return;
-
-            RestoreTime();
-            owner = null;
+            if (IsOwner(candidate))
+                Release();
         }
 
         /// <summary>Restores time scale and physics step if a wait is running (mod teardown).</summary>
         internal static void ForceEnd()
         {
-            if (owner == null)
-                return;
-            RestoreTime();
-            owner = null;
+            wakeWhenUnpaused = false;
+            if (owner != null)
+                Release();
         }
 
         internal static void Interrupt(string reason)
         {
-            if (GameState.sleeping && Sleep.instance != null)
+            // Waking sets the time scale, which would run the game behind its menu: wait until the menu closes.
+            if (PlayClock.Paused)
+                wakeWhenUnpaused |= GameState.sleeping;
+            else if (GameState.sleeping && Sleep.instance != null)
                 Sleep.instance.WakeUp();
 
             if (owner != null)
-            {
-                RestoreTime();
-                owner = null;
-            }
+                Release();
 
             if (!string.IsNullOrEmpty(reason))
                 CrewDebugLog.Debug("PlayerWait", "Interrupted waiting state: " + reason);
@@ -72,6 +96,17 @@ namespace SailwindVirtualCrew
 
         internal static void Tick()
         {
+            // Keys pressed in the menu are not the player getting up.
+            if (PlayClock.Paused)
+                return;
+
+            if (wakeWhenUnpaused)
+            {
+                wakeWhenUnpaused = false;
+                if (GameState.sleeping && Sleep.instance != null)
+                    Sleep.instance.WakeUp();
+            }
+
             if (owner == null)
                 return;
 
@@ -79,6 +114,16 @@ namespace SailwindVirtualCrew
                 Interrupt("player motion");
             else if (IsShipFlooding())
                 Interrupt("ship taking on water");
+            else if (GameState.recovering)
+                Release(); // chosen in the menu; the recovery runs its own time
+            else if (suspended)
+            {
+                settleLeft -= Time.unscaledDeltaTime;
+                if (settleLeft > 0f)
+                    return;
+                suspended = false;
+                SpeedUp();
+            }
         }
 
         private static bool IsShipFlooding()
@@ -97,9 +142,25 @@ namespace SailwindVirtualCrew
                 || Input.GetKey(KeyCode.Space);
         }
 
+        private static void Release()
+        {
+            // While suspended the time is already normal, or the menu's.
+            if (!suspended)
+                RestoreTime();
+            suspended = false;
+            owner = null;
+        }
+
+        private static void SpeedUp()
+        {
+            Time.timeScale = WaitTimeScale;
+            Time.fixedDeltaTime = previousFixedDeltaTime * WaitFixedDeltaMultiplier;
+        }
+
         private static void RestoreTime()
         {
-            Time.timeScale = previousTimeScale;
+            if (!PlayClock.Paused)
+                Time.timeScale = previousTimeScale;
             Time.fixedDeltaTime = previousFixedDeltaTime;
         }
     }

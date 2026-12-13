@@ -159,7 +159,7 @@ namespace SailwindVirtualCrew.Tests
                 "bark.lookout.shoal", "bark.lookout.collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",
                 "bark.cargo.sell_order", "bark.steward.nutrition",
-                "bark.fo.shift_change", "bark.fo.station", "bark.fo.standing_order", "bark.fo.trim", "bark.fo.praise",
+                "bark.fo.shift_change", "bark.fo.station", "bark.fo.standing_order", "bark.fo.ready_about", "bark.fo.trim", "bark.fo.praise",
                 "status.sleep", "status.wake", "status.tired", "status.exhausted", "status.crash", "status.handover",
                 "idle.mutter", "react.night_watch", "react.crew_fired.farewell", "react.crew_fired.reply",
                 // News that used to be the game's banner.

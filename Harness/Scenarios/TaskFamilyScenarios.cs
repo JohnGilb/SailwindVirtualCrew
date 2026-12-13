@@ -621,7 +621,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("tasks.steward_company", "goldrock_dhow_crewed", Tags = "tasks,steward,board", Dirties = true)]
     public sealed class StewardCompanyScenario : Scenario
     {
-        public override string Description => "Philosophy (steward.philosophy) starts at once with the freshest steward (TaskBoard.AssignNow), slows time while they talk and restores it when cancelled; then, with the player under 5% energy, the steward tuck-in task carries the player to a bed. Leaves the player in bed (Dirties).";
+        public override string Description => "Philosophy (steward.philosophy) starts at once with the freshest steward (TaskBoard.AssignNow), speeds time up while they talk, survives the game's menu (normal speed on return, then fast again; an interruption behind the menu leaves it paused) and restores it when cancelled; then, with the player under 5% energy, the steward tuck-in task carries the player to a bed. Leaves the player in bed (Dirties).";
         public override float TimeoutSec => 300f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -647,7 +647,56 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return s.WaitUntil(() => talk.Status == CrewTaskStatus.Working || talk.Status == CrewTaskStatus.Finished, 60f, "steward sat down to talk");
                 s.Require(talk.Status == CrewTaskStatus.Working, "talking (" + talk.Result + ")");
                 s.Check((bool)TaskKit.Internal("PlayerWaitingState", "IsOwner", talk), "time passes while they talk (PlayerWaitingState owned by the task)");
-                s.Note("timeScaleWhileTalking", Time.timeScale);
+                float talkScale = Time.timeScale;
+                s.Note("timeScaleWhileTalking", talkScale);
+
+                s.Step("menu opened and closed while talking");
+                var menu = UnityEngine.Object.FindObjectOfType<StartMenu>();
+                s.Require(menu != null, "StartMenu found");
+                float talkStep = Time.fixedDeltaTime;
+                H.Call(menu, "GameToSettings");
+                try
+                {
+                    s.Near(0f, Time.timeScale, 0.001f, "menu pauses the game");
+                    yield return new WaitForSecondsRealtime(1f);
+                }
+                finally { H.Call(menu, "SettingsToGame"); }
+                s.Near(normalScale, Time.timeScale, 0.01f, "the menu gives back normal speed, not the wait's");
+                s.Check(Time.fixedDeltaTime < talkStep * 0.5f, "normal physics step after the menu (" + Time.fixedDeltaTime + ")");
+                float tilt = 0f;
+                yield return s.WaitUntil(() =>
+                {
+                    tilt = Mathf.Max(tilt, Vector3.Angle(Vector3.up, GameState.currentBoat.up));
+                    return Mathf.Approximately(Time.timeScale, talkScale);
+                }, 10f, "the talk speeds time up again");
+                float watchUntil = Time.realtimeSinceStartup + 4f;
+                while (Time.realtimeSinceStartup < watchUntil)
+                {
+                    tilt = Mathf.Max(tilt, Vector3.Angle(Vector3.up, GameState.currentBoat.up));
+                    yield return null;
+                }
+                s.Check(tilt < 45f, "the boat stays upright after the menu (max tilt " + tilt.ToString("0") + " deg)");
+
+                s.Step("wait interrupted behind the menu");
+                H.Call(menu, "GameToSettings");
+                try
+                {
+                    TaskKit.Internal("PlayerWaitingState", "Interrupt", "scenario");
+                    s.Near(0f, Time.timeScale, 0.001f, "still paused after the interruption");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+                finally { H.Call(menu, "SettingsToGame"); }
+                yield return new WaitForSecondsRealtime(3f);
+                s.Near(normalScale, Time.timeScale, 0.01f, "normal speed after the menu closes");
+                s.Check(Time.fixedDeltaTime < talkStep * 0.5f, "normal physics step after the interruption");
+                yield return s.WaitUntil(() => talk.Status == CrewTaskStatus.Finished, 10f, "the talk ended with the wait");
+
+                s.Step("philosophy again, cancelled");
+                ok = (bool)TaskKit.Internal("CrewCommands", "StewardPhilosophy", CommandSource.Harness);
+                talk = mgr.ActiveStewardPhilosophyTask;
+                s.Require(ok && talk != null, "steward.philosophy accepted again");
+                yield return s.WaitUntil(() => talk.Status == CrewTaskStatus.Working || talk.Status == CrewTaskStatus.Finished, 60f, "steward talking again");
+                s.Require(talk.Status == CrewTaskStatus.Working, "talking again (" + talk.Result + ")");
                 TaskKit.Internal("CrewCommands", "CancelTask", CommandSource.Harness, talk);
                 s.Check(talk.Status == CrewTaskStatus.Finished && talk.Result.Value.Outcome == CrewTaskOutcome.Cancelled, "cancelled (" + talk.Result + ")");
                 s.Check(!(bool)TaskKit.Internal("PlayerWaitingState", "IsOwner", talk), "waiting ended");

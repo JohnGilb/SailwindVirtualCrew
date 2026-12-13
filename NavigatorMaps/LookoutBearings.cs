@@ -11,8 +11,9 @@ namespace SailwindVirtualCrew
     /// calls the compass bearing (16 points) of every other island they have in sight at full certainty, and the
     /// navigator writes it in the board book as a heading-only entry from this port, like a Scrambled Seas heading hint.
     /// Land in sight is no further than an island can be seen (its fully-sunk distance), so the entry also bounds the
-    /// distance. The entry keeps the island's real key and name; charts show an island the Captain has never visited as
-    /// "???". Works with or without Scrambled Seas. Checked by <see cref="ScrambledSeasCharting"/> every two seconds.
+    /// distance. The entry keeps the island's real key and name, but until the crew know the island the book is read as
+    /// if it didn't: charts show the land as "???", apart from any port a board lists (BoardLedger.ToKey).
+    /// Works with or without Scrambled Seas. Checked by <see cref="ScrambledSeasCharting"/> every two seconds.
     /// </summary>
     internal static class LookoutBearings
     {

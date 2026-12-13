@@ -57,6 +57,10 @@ namespace SailwindVirtualCrew.Core.Docking
         public bool Joined => _joined;
         public bool Tacking => !float.IsNaN(_tackHeading);
         public int Tacks { get; private set; }
+        /// <summary>Metres to where the helm goes over for the next tack of the route; infinite when there is none to come.</summary>
+        public float ToTack { get; private set; } = float.PositiveInfinity;
+        /// <summary>The side the wind will be on after the next tack: +1 starboard, -1 port.</summary>
+        public int TackSide { get; private set; }
         /// <summary>The route point she has reached.</summary>
         public int Index { get; private set; }
         public float Total { get; }
@@ -201,6 +205,7 @@ namespace SailwindVirtualCrew.Core.Docking
             if (_joined && !Ordered) MostOff = Math.Max(MostOff, off);
 
             Steer(at, x, z, yaw, speed);
+            LookForTack(at, yaw, speed);
 
             // Strike sail where the way she carries brings her in at the wanted speed.
             if (!Struck && !Tacking && Remaining < StrikeWithin && (Carry(at, speed, yaw) >= _arriveSpeed || MustCoast(at, speed)))
@@ -258,13 +263,11 @@ namespace SailwindVirtualCrew.Core.Docking
 
             // A tack coming up is ordered whole.
             int tack = -1;
-            for (int u = Index; _joined && u < n && _along[u] < at + 4f + speed * 1.5f; u++)
+            for (int u = Index; _joined && u < n && _along[u] < at + TackAhead(speed); u++)
                 if (_p[u].Tack) { tack = u; break; }
             if (tack >= 0)
             {
-                int end = tack;
-                while (end + 1 < n && _p[end + 1].Tack || end + 2 < n && _p[end + 2].Tack) end++;
-                float onto = _p[Math.Min(n - 1, end + 1)].Heading;
+                int end = TackEnd(tack, out float onto);
                 if (Math.Abs(Delta(yaw, onto)) > 40)
                 {
                     _tackHeading = Order = onto;
@@ -292,6 +295,38 @@ namespace SailwindVirtualCrew.Core.Docking
 
             if (!Struck && Remaining > 60) KeepOffTheWind(yaw, speed);
             if (Remaining < 10 || Along > -10 && Remaining < 40) Order = _ah;
+        }
+
+        /// <summary>The helm goes over this far before the route turns.</summary>
+        private static float TackAhead(float speed) => 4f + speed * 1.5f;
+
+        /// <summary>The last point of the tack that starts at a point, and the heading it comes out on.</summary>
+        private int TackEnd(int tack, out float onto)
+        {
+            int n = _p.Length, end = tack;
+            while (end + 1 < n && _p[end + 1].Tack || end + 2 < n && _p[end + 2].Tack) end++;
+            onto = _p[Math.Min(n - 1, end + 1)].Heading;
+            return end;
+        }
+
+        /// <summary>Looks ahead for the next tack, for the crew to have the sails ready.</summary>
+        private void LookForTack(float at, float yaw, float speed)
+        {
+            ToTack = float.PositiveInfinity;
+            if (!_joined || Tacking || Struck) return;
+            for (int u = Index; u < _p.Length; u++)
+            {
+                if (!_p[u].Tack) continue;
+                int end = TackEnd(u, out float onto);
+                // The tail of the one she has just made is no new tack.
+                if (Math.Abs(Delta(yaw, onto)) > 40)
+                {
+                    ToTack = Math.Max(0f, _along[u] - at - TackAhead(speed));
+                    TackSide = Delta(onto, _wind.From) >= 0 ? 1 : -1;
+                    return;
+                }
+                u = end;
+            }
         }
 
         /// <summary>Under sail: stay on the leg's side of the wind and don't pinch; after a tack, gather speed first.</summary>

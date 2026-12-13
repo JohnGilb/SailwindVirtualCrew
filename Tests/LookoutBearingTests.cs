@@ -57,6 +57,67 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(input.Links.Select(x => x.From), Is.EquivalentTo(new[] { "scene:1", "port:4" }));
         }
 
+        private static string PortKey(int port) => port == 1 ? "scene:1" : port == 2 ? "scene:2" : "port:" + port;
+
+        /// <summary>Port 1's board lists port 2 sixty miles off, and its lookout sees port 2's island west-northwest.</summary>
+        private static BoardLedger BoardAndBearing()
+        {
+            var ledger = new BoardLedger();
+            ledger.Record(new BoardSightingSaveData { source = "Board", originPort = 1, destinationPort = 2, miles = 60, hint = "None" });
+            ledger.Record(Bearing("scene:1", "scene:2", 13, 467));
+            return ledger;
+        }
+
+        private static ChartSolution SolveFrom(BoardLedger ledger, Func<string, bool> identified)
+        {
+            var input = new ChartSolverInput { PreferredReference = "scene:1" };
+            ledger.AddTo(input, PortKey, 0, 0, null, identified);
+            ChartSheet.Apply(input, "scene:1");
+            return ChartSolver.Solve(input);
+        }
+
+        [Test]
+        public void UnidentifiedLandIsNotJoinedToTheBoard()
+        {
+            var sol = SolveFrom(BoardAndBearing(), k => k != "scene:2");
+            // The board's port is somewhere on its ring: cells on every side of us.
+            var ring = sol.Masks["scene:2"];
+            foreach (var side in new Func<double, double, bool>[] { (x, y) => x > 40, (x, y) => x < -40, (x, y) => y > 40, (x, y) => y < -40 })
+                Assert.That(Enumerable.Range(0, ring.Length).Any(i => ring[i] && side(sol.CellX(i), sol.CellY(i))), Is.True, "a whole ring");
+            // The land in sight is a wedge of its own, with no distance to hold it.
+            string seen = sol.Regions.Keys.Single(BoardLedger.IsSightedKey);
+            var wedge = sol.Masks[seen];
+            Assert.That(Enumerable.Range(0, wedge.Length).Any(i => wedge[i] && sol.CellX(i) < -300), Is.True, "out to the sight limit");
+            Assert.That(Enumerable.Range(0, wedge.Length).Any(i => wedge[i] && sol.CellX(i) > 60), Is.False, "only on its bearing");
+        }
+
+        [Test]
+        public void IdentifiedLandJoinsTheBoard()
+        {
+            var sol = SolveFrom(BoardAndBearing(), k => true);
+            Assert.That(sol.Regions.Keys, Is.EquivalentTo(new[] { "scene:1", "scene:2" }));
+            Assert.That(sol.Regions["scene:2"].Kind, Is.EqualTo(RegionKind.Estimate));
+            Assert.That(sol.Regions["scene:2"].X, Is.LessThan(-40));
+            Assert.That(sol.Regions["scene:2"].Y, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void OnlyTheLookoutsLandGoesUnidentified()
+        {
+            Func<string, bool> none = k => false;
+            var board = new BoardSightingSaveData { source = "Board", originPort = 1, destinationPort = 2, miles = 60 };
+            var run = new BoardSightingSaveData { source = BoardLedger.ReckoningSource, originIsland = "scene:1", destinationIsland = "scene:4", miles = 30 };
+            Assert.That(BoardLedger.ToKey(board, PortKey, none), Is.EqualTo("scene:2"), "a board names its ports");
+            Assert.That(BoardLedger.ToKey(run, PortKey, none), Is.EqualTo("scene:4"), "a reckoned run ended there");
+            // The same land from two ports goes by one key, so the bearings cross.
+            string a = BoardLedger.ToKey(Bearing("scene:1", "scene:3", 2), PortKey, none), b = BoardLedger.ToKey(Bearing("scene:2", "scene:3", 6), PortKey, none);
+            Assert.That(BoardLedger.IsSightedKey(a) && a == b, Is.True);
+
+            var ledger = new BoardLedger();
+            foreach (var e in new[] { board, run, Bearing("scene:5", "scene:3", 2) }) ledger.Record(e);
+            Assert.That(ledger.LainAt(PortKey), Is.EquivalentTo(new[] { "scene:1", "scene:4", "scene:5" }), "not where a board or a bearing only points");
+        }
+
         [Test]
         public void BearingFromAFixedPortIsAWedgeWithinSight()
         {

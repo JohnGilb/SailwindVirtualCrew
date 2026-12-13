@@ -2740,6 +2740,9 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal void HandOffLateenTrim(SimpleSail sail, LateenTrimPlan plan, Core.CommandSource issuer)
         {
+            // A dip that was under way when she began to change tack: its trim is for the old one.
+            if (Tack.Active && IsAutomatic(issuer))
+                return;
             if (sail == null || plan == null || !plan.Valid || Tasks == null || !CanQueueLiveSailWork(sail))
                 return;
             const int priority = TrimTask.PriorityAutoTrim;
@@ -4390,7 +4393,8 @@ namespace SailwindVirtualCrew
             TickHeelWatch();
 
             bool autoTrimAllowed = (FirstOfficerAutoTrimEnabled || (DockingOrder.Current?.WantsTrim ?? false)) && !IsFirstOfficerAutoTrimSuppressed();
-            bool sailsQuiet = AreSailsQuiet();
+            // Changing tack, a trim that falls due waits as it does for any sail work.
+            bool sailsQuiet = AreSailsQuiet() && !Tack.Active;
             foreach (var order in _firstOfficerSchedule.Advance(currentLocalTime, currentGameHours, autoTrimAllowed, sailsQuiet))
             {
                 switch (order)
@@ -4428,7 +4432,72 @@ namespace SailwindVirtualCrew
             TickFirstOfficerStandingOrders(currentGameHours);
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.HeelTrim"))
-                HeelTrim.Tick(firstOfficer, autoTrimAllowed && _heelWatch.IsOpen, !IsFirstOfficerAutoTrimSuppressed());
+            {
+                if (Tack.Active)
+                    HeelTrim.StandBy();
+                else
+                    HeelTrim.Tick(firstOfficer, autoTrimAllowed && _heelWatch.IsOpen, !IsFirstOfficerAutoTrimSuppressed());
+            }
+        }
+
+        // ------------------------------------------------------------------ changing tack (docs/TackStandingOrders.md)
+
+        /// <summary>Pre-Tack and Post-Tack orders: while a tack is under way the other automatic sail work is held.</summary>
+        internal TackDirector Tack => _tack ?? (_tack = new TackDirector(this));
+        private TackDirector _tack;
+
+        internal bool FirstOfficerOnDuty => Crew.Any(c => c.Role == ShipRole.ChiefOfficer && IsCrewAvailable(c));
+
+        /// <summary>Any sail of hers has orders saved for the state.</summary>
+        internal bool HasStandingOrders(StandingOrderWindState state) =>
+            allSails.Any(s => TryGetStandingOrderTargets(state, s, out _));
+
+        /// <summary>
+        /// Issues Pre-Tack or Post-Tack orders. <paramref name="given"/> gets the work put on the board for them;
+        /// <paramref name="awaited"/> that and any standing orders' work still to do, which the helm waits for too.
+        /// </summary>
+        internal void IssueTackOrders(StandingOrderWindState state, List<CrewTask> given, List<CrewTask> awaited)
+        {
+            var before = new HashSet<CrewTask>(Tasks != null ? Tasks.Tasks : Enumerable.Empty<CrewTask>());
+            IssueStandingOrdersForWindState(state);
+            if (Tasks == null)
+                return;
+            foreach (var task in Tasks.Tasks)
+            {
+                if (task.Status == Core.CrewTaskStatus.Finished || !IsStandingOrderWork(task))
+                    continue;
+                awaited?.Add(task);
+                if (!before.Contains(task))
+                    given?.Add(task);
+            }
+        }
+
+        /// <summary>The tack is over: the orders for the wind she has, whether or not they were the last ones issued.</summary>
+        internal void IssueClosingOrders(StandingOrderWindState state)
+        {
+            _standingOrderDirector.Settle(state);
+            IssueStandingOrdersForWindState(state);
+        }
+
+        private static bool IsStandingOrderWork(CrewTask task) =>
+            task is SailWorkTask work ? IsStandingOrderRequest(work)
+            : task is LateenSetTask set && set.CommandPrefix != null
+                && set.CommandPrefix.StartsWith("Standing Order", StringComparison.Ordinal);
+
+        private static bool IsAutomatic(Core.CommandSource issuer) =>
+            Core.TaskBoard.OrderRank(issuer) < Core.TaskBoard.OrderRank(Core.CommandSource.Player());
+
+        /// <summary>Takes auto-trim's work (not the Captain's trims, nor a lateen in the middle of a dip) off the board.</summary>
+        internal void CancelAutomaticTrimWork()
+        {
+            if (Tasks == null)
+                return;
+            foreach (var task in Tasks.Tasks.Where(t => t.Status != Core.CrewTaskStatus.Finished
+                         && t.Priority == TrimTask.PriorityAutoTrim && IsSailWork(t) && t.Replaceable && IsAutomatic(t.Issuer)).ToList())
+            {
+                CrewDebugLog.Debug("AutoTrim", task.Label + ": cancelled, changing tack.");
+                Tasks.Cancel(task, "changing tack");
+            }
         }
 
         // Auto-trim switched on (or loaded on): a trim round at once, a fresh heel watch, and the heel limit's lines
@@ -4530,8 +4599,13 @@ namespace SailwindVirtualCrew
             float? heel = WindAngleUtils.TryGetHeelAngle(out float heelAngle) ? heelAngle : (float?)null;
             var damage = GetCurrentBoatDamage();
             float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
-            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water))
+            // Changing tack the wind's orders wait; with sail struck to dock they would set it again.
+            bool struck = DockingOrder.Current?.SailsStruck ?? false, holdWind = Tack.Active || struck;
+            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind))
                 IssueStandingOrdersForWindState(state);
+            // Nor are they made up for once she lies at the quay.
+            if (struck && wind.HasValue)
+                _standingOrderDirector.Settle(StandingOrderStates.Classify(wind.Value));
 
             // Loading runs every halyard out and back.
             if (GameState.currentlyLoading || GameState.justStarted)
@@ -4539,8 +4613,12 @@ namespace SailwindVirtualCrew
             foreach (var deployed in _standingOrderDirector.TickDeploys(allSails
                          .Where(s => s.getRealSail() != null)
                          .Select(s => new KeyValuePair<object, float>(s.getRealSail(), s.getRealSail().currentUnroll))))
-                IssueStandingOrdersForDeployedSail(
-                    allSails.First(s => ReferenceEquals(s.getRealSail(), deployed.Key)), deployed.Value);
+            {
+                // After a tack every set sail is given her heading's orders.
+                if (!holdWind)
+                    IssueStandingOrdersForDeployedSail(
+                        allSails.First(s => ReferenceEquals(s.getRealSail(), deployed.Key)), deployed.Value);
+            }
         }
 
         // A sail has started to deploy: it takes the orders for the heading, which it was passed over for while reefed.
@@ -4592,6 +4670,13 @@ namespace SailwindVirtualCrew
                 if (!TryGetStandingOrderTargets(state, sail, out StandingOrderTargets targets))
                     continue;
 
+                if (!WindAngleUtils.IsSpecialTrigger(state))
+                {
+                    targets = Tack.LessEmergency(sail, targets);
+                    if (!targets.HasAny)
+                        continue;
+                }
+
                 if (!targets.DeploysSail && IsReefed(sail))
                 {
                     CrewDebugLog.Debug("StandingOrders", "Passing over '" + sail.getSailName() + "': reefed.");
@@ -4600,6 +4685,8 @@ namespace SailwindVirtualCrew
 
                 orderCount++;
                 firstOrdered = firstOrdered ?? sail;
+                if (WindAngleUtils.IsSpecialTrigger(state))
+                    Tack.NoteEmergency(sail, targets);
                 CrewDebugLog.Debug("StandingOrders",
                     "Invoking " + WindAngleUtils.GetStateLabel(state)
                     + " for sail='" + sail.getSailName() + "' targets=" + FormatStandingOrderTargets(targets));
@@ -4614,7 +4701,7 @@ namespace SailwindVirtualCrew
             if (orderCount == 0)
                 CrewDebugLog.Debug("StandingOrders",
                     "No standing orders to carry out for " + WindAngleUtils.GetStateLabel(state) + ".");
-            else
+            else if (!StandingOrderStates.IsTackOrder(state)) // "Ready about!" is the tack's own
                 RoleWatch.OnStandingOrder(state, firstOrdered);
         }
 
@@ -4728,7 +4815,11 @@ namespace SailwindVirtualCrew
             AddWorkRequest(new SailWorkTask(sail, commandName, winchTarget));
         }
 
-        private void ResetStandingOrdersRuntimeState() => _standingOrderDirector.Reset();
+        private void ResetStandingOrdersRuntimeState()
+        {
+            _standingOrderDirector.Reset();
+            _tack?.Abandon("standing orders were reset");
+        }
 
         private void RotateWatchCrew()
         {
@@ -5287,6 +5378,9 @@ namespace SailwindVirtualCrew
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.HeelTrim"))
                 _heelTrim?.Frame();
+
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.Tack"))
+                _tack?.Frame();
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.Mooring"))
             {

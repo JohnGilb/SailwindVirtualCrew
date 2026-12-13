@@ -6,29 +6,24 @@ using UnityEngine.UI;
 namespace SailwindVirtualCrew.UI
 {
     /// <summary>
-    /// Draws the command wheel: a ring of slices centred on the screen with Cancel in the middle, a title above (what
-    /// the order is for) and a caption below (the highlighted order). One screen-space canvas on the runtime host,
-    /// laid out in 1920x1080 reference units. It only draws; <see cref="CommandWheelController"/> owns input.
+    /// Draws the command wheel (docs/CommandWheelExtensions.md): a ring of slices with Cancel in the middle, a title above
+    /// (what the order is for) and a caption below (the highlighted order); smaller slices outside the ring for an order's
+    /// variants; and secondary wheels over the main one, which fades behind them. One screen-space canvas on the runtime
+    /// host, laid out in 1920x1080 reference units. It only draws; <see cref="CommandWheelSession"/> decides what is
+    /// picked and <see cref="CommandWheelController"/> owns input.
     /// </summary>
     internal sealed class CommandWheelOverlay
     {
-        // Geometry, in canvas units (1080 tall).
-        internal const float InnerRadius = 74f;
-        private const float BaseOuterRadius = 270f;
-        private const float BaseLabelRadius = 178f;
-        /// <summary>A wheel of more slices than this is drawn larger (a Breathing Lateens lateen has sixteen).</summary>
-        private const int LargeWheelSlices = 12;
-        private const float LargeWheelScale = 1.3f;
-        private const float RimWidth = 11f;
-        private const float GapDegrees = 1.4f;
-        /// <summary>Gap between two groups' slices: room for both borders and a little sea between.</summary>
-        private const float GroupGapDegrees = 7f;
-        /// <summary>A group's border, just outside its slices: a dark band so it shows on a bright sky, with a light line along its middle.</summary>
-        private const float BorderBackWidth = 6f;
-        private const float BorderLineWidth = 2.5f;
+        // Geometry, in canvas units (1080 tall). The radii are CommandWheel's.
         private const float OpenSeconds = 0.12f;
+        /// <summary>A wheel behind the one in use is this visible.</summary>
+        private const float BehindAlpha = 0.22f;
+        /// <summary>The caption stays this far from the middle of the screen at most, so it isn't cut off below a low wheel.</summary>
+        private const float CaptionLimit = 518f;
 
         private static readonly Color Fill = new Color(0.055f, 0.086f, 0.118f, 0.78f);
+        /// <summary>A slice worked by holding the cursor on it, while the cursor is there.</summary>
+        private static readonly Color HoldFill = new Color(0.16f, 0.2f, 0.25f, 0.88f);
         private static readonly Color Highlight = new Color(0.878f, 0.667f, 0.29f, 0.95f);
         private static readonly Color TextColor = new Color(0.933f, 0.949f, 0.957f, 1f);
         private static readonly Color SubTextColor = new Color(0.933f, 0.949f, 0.957f, 0.66f);
@@ -41,156 +36,64 @@ namespace SailwindVirtualCrew.UI
 
         private GameObject _root;
         private Canvas _canvas;
-        private CanvasGroup _group;
-        private RectTransform _wheel;
         private Text _title, _caption;
-        private WheelRingGraphic _cancel;
-        private Image _crossA, _crossB;
-        private Text _cancelText;
-        private readonly List<Slice> _slices = new List<Slice>();
-        private readonly List<Border> _borders = new List<Border>();
-        private float _shownAt;
-        private int _highlight = int.MinValue;
-
-        private sealed class Slice
-        {
-            public WheelRingGraphic Body;
-            public Text Top, Sub;
-            public Image Marker;
-            public WheelOption Option;
-            /// <summary>The group border round this slice, if any.</summary>
-            public Border Border;
-        }
-
-        private sealed class Border
-        {
-            public WheelOutlineGraphic Outline;
-        }
+        private readonly List<View> _views = new List<View>();
 
         internal bool IsShown => _root != null && _root.activeSelf;
 
         /// <summary>Screen pixels per canvas unit.</summary>
         internal float ScaleFactor => _canvas != null ? _canvas.scaleFactor : Screen.height / 1080f;
 
-        internal void Show(string title, IList<WheelOption> options, ICollection<string> currentIds)
+        private View Top => _views.Count > 0 ? _views[_views.Count - 1] : null;
+
+        /// <summary>The main wheel, alone.</summary>
+        internal void Show(string title, WheelLevel level, ICollection<string> currentIds)
         {
             EnsureRoot();
             Clear();
             _title.text = title ?? "";
-            _caption.text = options.Count == 0 ? "No orders available" : "";
-
-            int n = options.Count;
-            float step = CommandWheel.SliceDegrees(n);
-            float size = n > LargeWheelSlices ? LargeWheelScale : 1f;
-            float OuterRadius = BaseOuterRadius * size, LabelRadius = BaseLabelRadius * size;
-            _wheel.sizeDelta = new Vector2(OuterRadius * 2f, OuterRadius * 2f);
-            ((RectTransform)_title.transform).anchoredPosition = new Vector2(0f, OuterRadius + 34f);
-            ((RectTransform)_caption.transform).anchoredPosition = new Vector2(0f, -OuterRadius - 38f);
-
-            // Groups: each run of related slices sits a little apart from its neighbours inside one border.
-            var runs = CommandWheel.GroupRuns(options);
-            var runOf = new int[n];
-            for (int i = 0; i < n; i++)
-                runOf[i] = -1;
-            for (int r = 0; r < runs.Count; r++)
-                for (int k = 0; k < runs[r].Count; k++)
-                    runOf[(runs[r].Start + k) % n] = r;
-            // Half the gap at the edge before slice i (between slice i-1 and i).
-            float HalfGapBefore(int i) => (runOf[i] != runOf[(i + n - 1) % n] ? GroupGapDegrees : GapDegrees) / 2f;
-            var borders = new Border[runs.Count];
-            for (int r = 0; r < runs.Count; r++)
-            {
-                int first = runs[r].Start, last = (runs[r].Start + runs[r].Count - 1) % n;
-                float b0 = CommandWheel.SliceCenterDegrees(first, n) - step / 2f + HalfGapBefore(first);
-                float b1 = CommandWheel.SliceCenterDegrees(first, n) + (runs[r].Count - 0.5f) * step - HalfGapBefore((last + 1) % n);
-                NewOutline("VC_WheelGroupBack_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius, 0f, BorderBackWidth).color = GroupBorderBack;
-                var outline = NewOutline("VC_WheelGroup_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius,
-                    (BorderBackWidth - BorderLineWidth) / 2f, BorderLineWidth);
-                borders[r] = new Border { Outline = outline };
-                _borders.Add(borders[r]);
-            }
-
-            if (n == 0)
-            {
-                // Only Cancel: a faint outline shows where the orders would be.
-                var outline = NewRing("VC_WheelEmpty", 0f, 360f, OuterRadius - 2f, OuterRadius);
-                outline.color = new Color(1f, 1f, 1f, 0.3f);
-            }
-            for (int i = 0; i < n; i++)
-            {
-                var option = options[i];
-                float centre = CommandWheel.SliceCenterDegrees(i, n);
-                float a0 = n == 1 ? 0f : centre - step / 2f + HalfGapBefore(i);
-                float a1 = n == 1 ? 360f : centre + step / 2f - HalfGapBefore((i + 1) % n);
-                var slice = new Slice { Option = option, Border = runOf[i] >= 0 ? borders[runOf[i]] : null };
-                slice.Body = NewRing("VC_WheelSlice_" + option.Id, a0, a1, InnerRadius + 3f, OuterRadius);
-                Color? rim = RimColor(option);
-                if (rim.HasValue)
-                    NewRing("VC_WheelRim_" + option.Id, a0, a1, OuterRadius - RimWidth, OuterRadius).color = rim.Value;
-
-                // A single option fills the ring: its label sits at the top.
-                Vector2 at = Polar(LabelRadius, n == 1 ? 0f : centre);
-                bool value = option.Top.Contains("/");
-                int topSize = option.EvenLines ? 30 : value ? 44 : 30;
-                int subSize = option.EvenLines ? 30 : 20;
-                float topY = option.EvenLines ? 17f : value ? 10f : 8f;
-                float subY = option.EvenLines ? -17f : value ? -24f : -20f;
-                slice.Top = NewText("VC_WheelTop", option.Top, topSize, at + new Vector2(0f, topY), _wheel);
-                slice.Sub = NewText("VC_WheelSub", option.Sub, subSize, at + new Vector2(0f, subY), _wheel);
-                // The game's font is wide: narrow slices (nine or ten round the wheel) shrink their words to fit.
-                float room = n <= 2 ? 300f : 2f * LabelRadius * Mathf.Sin(step * 0.5f * Mathf.Deg2Rad) * 0.88f;
-                FitWidth(slice.Top, room);
-                FitWidth(slice.Sub, room);
-                if (option.EvenLines)
-                    slice.Top.fontSize = slice.Sub.fontSize = Mathf.Min(slice.Top.fontSize, slice.Sub.fontSize);
-                if (currentIds != null && currentIds.Contains(option.Id))
-                {
-                    slice.Marker = NewImage("VC_WheelCurrent", Polar(OuterRadius - 26f, n == 1 ? 0f : centre), new Vector2(10f, 10f), 45f);
-                }
-                _slices.Add(slice);
-            }
-
-            // Cancel sits on top of the slices.
-            _cancel = NewRing("VC_WheelCancel", 0f, 360f, 0f, InnerRadius);
-            _crossA = NewImage("VC_WheelCrossA", new Vector2(0f, 12f), new Vector2(26f, 3.5f), 45f);
-            _crossB = NewImage("VC_WheelCrossB", new Vector2(0f, 12f), new Vector2(26f, 3.5f), -45f);
-            _cancelText = NewText("VC_WheelCancelText", "CANCEL", 19, new Vector2(0f, -20f), _wheel);
-
-            _highlight = int.MinValue;
-            SetHighlight(CommandWheel.Cancel - 1);
-            _shownAt = Time.unscaledTime;
+            ((RectTransform)_title.transform).anchoredPosition = new Vector2(0f, level.OuterRadius + 34f);
             _root.SetActive(true);
+            Add(level, currentIds);
+        }
+
+        /// <summary>A secondary wheel over the ones shown.</summary>
+        internal void Push(WheelLevel level) => Add(level, null);
+
+        /// <summary>The secondary wheel closes; the one behind it is in use again.</summary>
+        internal void Pop()
+        {
+            if (_views.Count < 2)
+                return;
+            Top.Destroy();
+            _views.RemoveAt(_views.Count - 1);
+            PlaceCaption();
             Animate();
         }
 
-        /// <summary>Marks a slice (or <see cref="CommandWheel.Cancel"/>); anything below Cancel marks nothing.</summary>
-        internal void SetHighlight(int index)
+        private void Add(WheelLevel level, ICollection<string> currentIds)
         {
-            if (index == _highlight)
-                return;
-            _highlight = index;
-            // The highlighted slice's group lights its border.
-            foreach (var border in _borders)
-                border.Outline.color = GroupBorder;
-            if (index >= 0 && index < _slices.Count && _slices[index].Border != null)
-                _slices[index].Border.Outline.color = Highlight;
-            for (int i = 0; i < _slices.Count; i++)
-            {
-                bool on = i == index;
-                var s = _slices[i];
-                s.Body.color = on ? Highlight : Fill;
-                s.Top.color = on ? HighlightText : TextColor;
-                s.Sub.color = on ? HighlightText : s.Option.EvenLines ? TextColor : SubTextColor;
-                if (s.Marker != null)
-                    s.Marker.color = on ? HighlightText : TextColor;
-            }
-            bool cancel = index == CommandWheel.Cancel;
-            if (_cancel != null)
-            {
-                _cancel.color = cancel ? CancelHighlight : Fill;
-                _crossA.color = _crossB.color = _cancelText.color = cancel ? HighlightText : TextColor;
-            }
+            _views.Add(new View(_root.transform, level, currentIds));
+            // The title and caption stay in front of the wheels.
+            _title.transform.SetAsLastSibling();
+            _caption.transform.SetAsLastSibling();
+            _caption.text = level.Options.Count == 0 ? "No orders available" : "";
+            PlaceCaption();
+            Animate();
         }
+
+        private void PlaceCaption()
+        {
+            var level = Top.Level;
+            float y = Mathf.Max(level.CentreY - level.OuterRadius - 38f, -CaptionLimit);
+            ((RectTransform)_caption.transform).anchoredPosition = new Vector2(level.CentreX, y);
+        }
+
+        /// <summary>
+        /// Marks a slice of the wheel in use (or <see cref="CommandWheel.Cancel"/>), or one of its outer slices when
+        /// <paramref name="outer"/> is not -1.
+        /// </summary>
+        internal void SetHighlight(int index, int outer) => Top?.SetHighlight(index, outer);
 
         internal void SetCaption(string text)
         {
@@ -198,15 +101,13 @@ namespace SailwindVirtualCrew.UI
                 _caption.text = text ?? "";
         }
 
-        /// <summary>Each frame while shown: the short scale-and-fade as the wheel opens.</summary>
+        /// <summary>Each frame while shown: the short scale-and-fade as a wheel opens, and the slices that fill.</summary>
         internal void Animate()
         {
             if (!IsShown)
                 return;
-            float t = Mathf.Clamp01((Time.unscaledTime - _shownAt) / OpenSeconds);
-            _group.alpha = t;
-            float scale = Mathf.Lerp(0.92f, 1f, t);
-            _wheel.localScale = new Vector3(scale, scale, 1f);
+            for (int i = 0; i < _views.Count; i++)
+                _views[i].Animate(behind: i < _views.Count - 1);
         }
 
         internal void Hide()
@@ -220,11 +121,8 @@ namespace SailwindVirtualCrew.UI
             if (_root != null)
                 Object.Destroy(_root);
             _root = null;
-            _slices.Clear();
-            _borders.Clear();
+            _views.Clear();
         }
-
-        // ------------------------------------------------------------------ building
 
         private void EnsureRoot()
         {
@@ -244,29 +142,290 @@ namespace SailwindVirtualCrew.UI
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 1f;
-            _group = _root.AddComponent<CanvasGroup>();
-            _group.interactable = false;
-            _group.blocksRaycasts = false;
 
-            var wheelGo = new GameObject("VC_Wheel", typeof(RectTransform));
-            _wheel = (RectTransform)wheelGo.transform;
-            _wheel.SetParent(_root.transform, false);
-            _wheel.anchorMin = _wheel.anchorMax = new Vector2(0.5f, 0.5f);
-            _wheel.sizeDelta = new Vector2(BaseOuterRadius * 2f, BaseOuterRadius * 2f);
-            _wheel.anchoredPosition = Vector2.zero;
-
-            _title = NewText("VC_WheelTitle", "", 28, new Vector2(0f, BaseOuterRadius + 34f), _root.transform);
-            _caption = NewText("VC_WheelCaption", "", 30, new Vector2(0f, -BaseOuterRadius - 38f), _root.transform);
+            _title = NewText("VC_WheelTitle", "", 28, Vector2.zero, _root.transform);
+            _caption = NewText("VC_WheelCaption", "", 30, Vector2.zero, _root.transform);
             _root.SetActive(false);
         }
 
         private void Clear()
         {
-            _slices.Clear();
-            _borders.Clear();
-            for (int i = _wheel.childCount - 1; i >= 0; i--)
-                Object.Destroy(_wheel.GetChild(i).gameObject);
-            _cancel = null;
+            foreach (var view in _views)
+                view.Destroy();
+            _views.Clear();
+        }
+
+        // ------------------------------------------------------------------ one wheel
+
+        /// <summary>One wheel on the canvas, drawn about its own centre.</summary>
+        private sealed class View
+        {
+            private const float LabelShare = 178f / 270f; // the labels' distance out, as a share of the radius
+            private const float RimWidth = 11f;
+            private const float GapDegrees = 1.4f;
+            /// <summary>Gap between two groups' slices: room for both borders and a little sea between.</summary>
+            private const float GroupGapDegrees = 7f;
+            /// <summary>A group's border, just outside its slices: a dark band so it shows on a bright sky, with a light line along its middle.</summary>
+            private const float BorderBackWidth = 6f;
+            private const float BorderLineWidth = 2.5f;
+            /// <summary>Outer slices: the gap to the rim and their depth.</summary>
+            private const float OuterGap = 7f, OuterDepth = 104f;
+
+            private sealed class Slice
+            {
+                public WheelRingGraphic Body;
+                /// <summary>The highlight growing from the middle out, on a slice that is held.</summary>
+                public WheelRingGraphic Progress;
+                public float A0, A1;
+                public Text Top, Sub;
+                public Image Marker;
+                public WheelOption Option;
+                /// <summary>The group border round this slice, if any.</summary>
+                public WheelOutlineGraphic Border;
+                public readonly List<Slice> Outer = new List<Slice>();
+            }
+
+            public readonly WheelLevel Level;
+            private readonly RectTransform _wheel;
+            private readonly CanvasGroup _group;
+            private readonly List<Slice> _slices = new List<Slice>();
+            private readonly List<WheelOutlineGraphic> _borders = new List<WheelOutlineGraphic>();
+            private readonly WheelRingGraphic _cancel;
+            private readonly Image _crossA, _crossB;
+            private readonly Text _cancelText;
+            private readonly float _labelRadius;
+            private readonly float _shownAt;
+            private int _highlight = int.MinValue, _outer = -1;
+
+            public View(Transform parent, WheelLevel level, ICollection<string> currentIds)
+            {
+                Level = level;
+                var options = level.Options;
+                float InnerRadius = CommandWheel.InnerRadius, OuterRadius = level.OuterRadius;
+                _labelRadius = OuterRadius * LabelShare;
+
+                var wheelGo = new GameObject("VC_Wheel", typeof(RectTransform));
+                _wheel = (RectTransform)wheelGo.transform;
+                _wheel.SetParent(parent, false);
+                _wheel.anchorMin = _wheel.anchorMax = new Vector2(0.5f, 0.5f);
+                _wheel.sizeDelta = new Vector2(OuterRadius * 2f, OuterRadius * 2f);
+                _wheel.anchoredPosition = new Vector2(level.CentreX, level.CentreY);
+                _group = wheelGo.AddComponent<CanvasGroup>();
+                _group.interactable = false;
+                _group.blocksRaycasts = false;
+
+                int n = options.Count;
+                float step = CommandWheel.SliceDegrees(n);
+
+                // Groups: each run of related slices sits a little apart from its neighbours inside one border.
+                var runs = CommandWheel.GroupRuns(options);
+                var runOf = new int[n];
+                for (int i = 0; i < n; i++)
+                    runOf[i] = -1;
+                for (int r = 0; r < runs.Count; r++)
+                    for (int k = 0; k < runs[r].Count; k++)
+                        runOf[(runs[r].Start + k) % n] = r;
+                // Half the gap at the edge before slice i (between slice i-1 and i).
+                float HalfGapBefore(int i) => (runOf[i] != runOf[(i + n - 1) % n] ? GroupGapDegrees : GapDegrees) / 2f;
+                for (int r = 0; r < runs.Count; r++)
+                {
+                    int first = runs[r].Start, last = (runs[r].Start + runs[r].Count - 1) % n;
+                    float b0 = level.SliceCentre(first) - step / 2f + HalfGapBefore(first);
+                    float b1 = level.SliceCentre(first) + (runs[r].Count - 0.5f) * step - HalfGapBefore((last + 1) % n);
+                    NewOutline("VC_WheelGroupBack_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius, 0f, BorderBackWidth).color = GroupBorderBack;
+                    _borders.Add(NewOutline("VC_WheelGroup_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius,
+                        (BorderBackWidth - BorderLineWidth) / 2f, BorderLineWidth));
+                }
+
+                if (n == 0)
+                {
+                    // Only Cancel: a faint outline shows where the orders would be.
+                    var outline = NewRing("VC_WheelEmpty", 0f, 360f, OuterRadius - 2f, OuterRadius);
+                    outline.color = new Color(1f, 1f, 1f, 0.3f);
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    var option = options[i];
+                    float centre = level.SliceCentre(i);
+                    var slice = new Slice
+                    {
+                        Option = option, Border = runOf[i] >= 0 ? _borders[runOf[i]] : null,
+                        A0 = n == 1 ? 0f : centre - step / 2f + HalfGapBefore(i),
+                        A1 = n == 1 ? 360f : centre + step / 2f - HalfGapBefore((i + 1) % n),
+                    };
+                    slice.Body = NewRing("VC_WheelSlice_" + option.Id, slice.A0, slice.A1, InnerRadius + 3f, OuterRadius);
+                    if (option.Hold)
+                    {
+                        slice.Progress = NewRing("VC_WheelProgress_" + option.Id, slice.A0, slice.A1, InnerRadius + 3f, OuterRadius);
+                        slice.Progress.color = Highlight;
+                    }
+                    Color? rim = RimColor(option);
+                    if (rim.HasValue)
+                        NewRing("VC_WheelRim_" + option.Id, slice.A0, slice.A1, OuterRadius - RimWidth, OuterRadius).color = rim.Value;
+
+                    // A single option fills the ring: its label sits at the top.
+                    // The game's font is wide: narrow slices (nine or ten round the wheel) shrink their words to fit.
+                    float room = n <= 2 ? 300f * level.Scale : 2f * _labelRadius * Mathf.Sin(step * 0.5f * Mathf.Deg2Rad) * 0.88f;
+                    Label(slice, Polar(_labelRadius, n == 1 ? 0f : centre), room);
+                    if (currentIds != null && currentIds.Contains(option.Id))
+                        slice.Marker = NewImage("VC_WheelCurrent", Polar(OuterRadius - 26f, n == 1 ? 0f : centre), new Vector2(10f, 10f), 45f);
+
+                    int outers = option.Outer?.Count ?? 0;
+                    float span = CommandWheel.OuterSpanDegrees(n), each = outers > 0 ? span / outers : 0f;
+                    for (int k = 0; k < outers; k++)
+                    {
+                        float o0 = centre - span / 2f + k * each;
+                        var outer = new Slice { Option = option.Outer[k], A0 = o0 + GapDegrees / 2f, A1 = o0 + each - GapDegrees / 2f };
+                        outer.Body = NewRing("VC_WheelOuter_" + outer.Option.Id, outer.A0, outer.A1, OuterRadius + OuterGap, OuterRadius + OuterGap + OuterDepth);
+                        float middle = OuterRadius + OuterGap + OuterDepth / 2f;
+                        Label(outer, Polar(middle, o0 + each / 2f), 2f * middle * Mathf.Sin(each * 0.5f * Mathf.Deg2Rad) * 0.8f);
+                        slice.Outer.Add(outer);
+                    }
+                    _slices.Add(slice);
+                }
+
+                // Cancel sits on top of the slices.
+                _cancel = NewRing("VC_WheelCancel", 0f, 360f, 0f, InnerRadius);
+                _crossA = NewImage("VC_WheelCrossA", new Vector2(0f, 12f), new Vector2(26f, 3.5f), 45f);
+                _crossB = NewImage("VC_WheelCrossB", new Vector2(0f, 12f), new Vector2(26f, 3.5f), -45f);
+                _cancelText = NewText("VC_WheelCancelText", "CANCEL", 19, new Vector2(0f, -20f), _wheel);
+
+                SetHighlight(CommandWheel.Cancel - 1, -1);
+                _shownAt = Time.unscaledTime;
+            }
+
+            private void Label(Slice slice, Vector2 at, float room)
+            {
+                var option = slice.Option;
+                bool one = string.IsNullOrEmpty(option.Sub);
+                bool value = option.Top.Contains("/");
+                int topSize = option.EvenLines || one ? 30 : value ? 44 : 30;
+                int subSize = option.EvenLines ? 30 : 20;
+                float topY = one ? 0f : option.EvenLines ? 17f : value ? 10f : 8f;
+                float subY = option.EvenLines ? -17f : value ? -24f : -20f;
+                if (Level.Scale < 1f)
+                {
+                    topSize = Mathf.RoundToInt(topSize * Level.Scale);
+                    subSize = Mathf.RoundToInt(subSize * Level.Scale);
+                    topY *= Level.Scale;
+                    subY *= Level.Scale;
+                }
+                slice.Top = NewText("VC_WheelTop", option.Top, topSize, at + new Vector2(0f, topY), _wheel);
+                slice.Sub = NewText("VC_WheelSub", option.Sub ?? "", subSize, at + new Vector2(0f, subY), _wheel);
+                FitWidth(slice.Top, room);
+                FitWidth(slice.Sub, room);
+                if (option.EvenLines)
+                    slice.Top.fontSize = slice.Sub.fontSize = Mathf.Min(slice.Top.fontSize, slice.Sub.fontSize);
+            }
+
+            /// <summary>Marks a slice (or <see cref="CommandWheel.Cancel"/>); anything below Cancel marks nothing.</summary>
+            public void SetHighlight(int index, int outer)
+            {
+                if (index == _highlight && outer == _outer)
+                    return;
+                _highlight = index;
+                _outer = outer;
+                // The highlighted slice's group lights its border.
+                foreach (var border in _borders)
+                    border.color = GroupBorder;
+                if (index >= 0 && index < _slices.Count && _slices[index].Border != null)
+                    _slices[index].Border.color = Highlight;
+                for (int i = 0; i < _slices.Count; i++)
+                {
+                    Paint(_slices[i], i == index && outer < 0);
+                    for (int k = 0; k < _slices[i].Outer.Count; k++)
+                        Paint(_slices[i].Outer[k], i == index && k == outer);
+                }
+                bool cancel = index == CommandWheel.Cancel;
+                _cancel.color = cancel ? CancelHighlight : Fill;
+                _crossA.color = _crossB.color = _cancelText.color = cancel ? HighlightText : TextColor;
+            }
+
+            private static void Paint(Slice s, bool on)
+            {
+                // A slice that is held lights up as it fills (Animate), not all at once.
+                s.Body.color = !on ? Fill : s.Option.Hold ? HoldFill : Highlight;
+                if (!s.Option.Hold)
+                    PaintText(s, on);
+                if (s.Marker != null)
+                    s.Marker.color = on ? HighlightText : TextColor;
+            }
+
+            private static void PaintText(Slice s, bool dark)
+            {
+                s.Top.color = dark ? HighlightText : TextColor;
+                s.Sub.color = dark ? HighlightText : s.Option.EvenLines ? TextColor : SubTextColor;
+            }
+
+            public void Animate(bool behind)
+            {
+                float t = Mathf.Clamp01((Time.unscaledTime - _shownAt) / OpenSeconds);
+                _group.alpha = behind ? BehindAlpha : t;
+                float scale = Mathf.Lerp(0.92f, 1f, t);
+                _wheel.localScale = new Vector3(scale, scale, 1f);
+
+                for (int i = 0; i < _slices.Count; i++)
+                {
+                    var s = _slices[i];
+                    if (s.Progress == null)
+                        continue;
+                    float inner = CommandWheel.InnerRadius + 3f;
+                    float front = Mathf.Lerp(inner, Level.OuterRadius, Level.Fill[i]);
+                    s.Progress.SetShape(s.A0, s.A1, inner, front);
+                    PaintText(s, dark: front >= _labelRadius);
+                }
+            }
+
+            public void Destroy()
+            {
+                _wheel.gameObject.SetActive(false); // gone this frame; Destroy waits for its end
+                Object.Destroy(_wheel.gameObject);
+            }
+
+            // ------------------------------------------------------------------ building
+
+            private WheelRingGraphic NewRing(string name, float a0, float a1, float inner, float outer)
+            {
+                var go = new GameObject(name, typeof(RectTransform));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(_wheel, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(outer * 2f, outer * 2f);
+                var ring = go.AddComponent<WheelRingGraphic>();
+                ring.raycastTarget = false;
+                ring.SetShape(a0, a1, inner, outer);
+                ring.color = Fill;
+                return ring;
+            }
+
+            private WheelOutlineGraphic NewOutline(string name, float a0, float a1, float inner, float outer, float offset, float width)
+            {
+                var go = new GameObject(name, typeof(RectTransform));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(_wheel, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2((outer + offset + width) * 2f, (outer + offset + width) * 2f);
+                var outline = go.AddComponent<WheelOutlineGraphic>();
+                outline.raycastTarget = false;
+                outline.SetShape(a0, a1, inner, outer, offset, width);
+                outline.color = GroupBorder;
+                return outline;
+            }
+
+            private Image NewImage(string name, Vector2 at, Vector2 size, float rotation)
+            {
+                var go = new GameObject(name, typeof(RectTransform));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(_wheel, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = size;
+                rt.anchoredPosition = at;
+                rt.localRotation = Quaternion.Euler(0f, 0f, rotation);
+                var image = go.AddComponent<Image>();
+                image.raycastTarget = false;
+                image.color = TextColor;
+                return image;
+            }
         }
 
         private static void FitWidth(Text text, float room)
@@ -290,49 +449,6 @@ namespace SailwindVirtualCrew.UI
         {
             float a = degreesClockwiseFromUp * Mathf.Deg2Rad;
             return new Vector2(radius * Mathf.Sin(a), radius * Mathf.Cos(a));
-        }
-
-        private WheelRingGraphic NewRing(string name, float a0, float a1, float inner, float outer)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rt = (RectTransform)go.transform;
-            rt.SetParent(_wheel, false);
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(outer * 2f, outer * 2f);
-            var ring = go.AddComponent<WheelRingGraphic>();
-            ring.raycastTarget = false;
-            ring.SetShape(a0, a1, inner, outer);
-            ring.color = Fill;
-            return ring;
-        }
-
-        private WheelOutlineGraphic NewOutline(string name, float a0, float a1, float inner, float outer, float offset, float width)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rt = (RectTransform)go.transform;
-            rt.SetParent(_wheel, false);
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2((outer + offset + width) * 2f, (outer + offset + width) * 2f);
-            var outline = go.AddComponent<WheelOutlineGraphic>();
-            outline.raycastTarget = false;
-            outline.SetShape(a0, a1, inner, outer, offset, width);
-            outline.color = GroupBorder;
-            return outline;
-        }
-
-        private Image NewImage(string name, Vector2 at, Vector2 size, float rotation)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rt = (RectTransform)go.transform;
-            rt.SetParent(_wheel, false);
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = size;
-            rt.anchoredPosition = at;
-            rt.localRotation = Quaternion.Euler(0f, 0f, rotation);
-            var image = go.AddComponent<Image>();
-            image.raycastTarget = false;
-            image.color = TextColor;
-            return image;
         }
 
         private static Text NewText(string name, string value, int size, Vector2 at, Transform parent)
