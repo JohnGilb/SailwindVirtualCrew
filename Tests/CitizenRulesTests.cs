@@ -29,6 +29,43 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void DensityScalesTheUsualCrowd()
+        {
+            Assert.That(CitizenRules.Crowd(1), Is.EqualTo(14));
+            Assert.That(CitizenRules.Crowd(5), Is.EqualTo(70));
+            Assert.That(CitizenRules.Crowd(0.01), Is.EqualTo(1));
+            Assert.That(CitizenRules.Crowd(0), Is.Zero);
+            Assert.That(CitizenRules.Population(CitizenRules.Crowd(5), 18, 200, 12), Is.EqualTo(70));
+        }
+
+        [Test]
+        public void ByTheBollardsFarMorePeopleHaul()
+        {
+            Assert.That(new[] { 5.0, 20, 32.5, 45, 200 }.Select(CitizenRules.Waterfront), Is.EqualTo(new[] { 1, 1, 0.5, 0, 0 }).Within(1e-9));
+            Func<double, CitizenActivity, int> hauls = (waterfront, last) =>
+            {
+                var town = Busy(12);
+                town.Waterfront = waterfront;
+                return Enumerable.Range(0, 1000).Count(i => CitizenRules.Choose(i / 1000.0, town, last) == CitizenActivity.Haul);
+            };
+            Assert.That(hauls(1, CitizenActivity.None), Is.GreaterThan(hauls(0, CitizenActivity.None) * 2.5));
+            Assert.That(hauls(1, CitizenActivity.Haul), Is.GreaterThan(400), "one crate after another");
+            var none = new CitizenTown { Hour = 12, Waterfront = 1 };
+            Assert.That(CitizenRules.Weight(CitizenActivity.Haul, none, CitizenActivity.None), Is.Zero, "no crates to carry");
+        }
+
+        [Test]
+        public void HalfWalkWithTheirCratesSomeJogAndAFewRun()
+        {
+            var rolled = Enumerable.Range(0, 100).Select(i => CitizenRules.RollGait(i / 100.0)).GroupBy(g => g).ToDictionary(g => g.Key, g => g.Count());
+            Assert.That(rolled[CitizenGait.Walk], Is.EqualTo(50));
+            Assert.That(rolled[CitizenGait.Jog], Is.EqualTo(30));
+            Assert.That(rolled[CitizenGait.Run], Is.EqualTo(20));
+            Assert.That(CitizenRules.HaulPace(CitizenGait.Walk, true), Is.LessThan(CitizenRules.HaulPace(CitizenGait.Jog, true)));
+            Assert.That(CitizenRules.HaulPace(CitizenGait.Jog, true), Is.LessThan(CitizenRules.HaulPace(CitizenGait.Run, true)));
+        }
+
+        [Test]
         public void FarCitizensAreCulledAndThoseInViewALittleLater()
         {
             Assert.That(CitizenRules.ShouldCull(80, false, 90), Is.False);

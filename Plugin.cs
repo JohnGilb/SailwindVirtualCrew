@@ -79,12 +79,14 @@ namespace SailwindVirtualCrew
 
         // Crew speech (docs/AnimaleseIntegration.md)
         internal static ConfigEntry<bool> CitizensEnabled;
-        internal static ConfigEntry<int> CitizensMax;
+        internal static ConfigEntry<float> CitizensHubDensity;
+        internal static ConfigEntry<float> CitizensSmallPortDensity;
         internal static ConfigEntry<float> CitizensDistance;
 
         internal static ConfigEntry<bool> ChatterEnabled;
         internal static ConfigEntry<float> ChatterVolume;
         internal static ConfigEntry<bool> ChatterTextOnly;
+        internal static ConfigEntry<DarkBalloonMode> ChatterDarkBalloons;
         internal static ConfigEntry<float> ChatterChattiness;
         internal static ConfigEntry<bool> ChatterActionBarks;
         internal static ConfigEntry<int> ChatterMaxSpeakers;
@@ -276,9 +278,12 @@ namespace SailwindVirtualCrew
 
             CitizensEnabled = Config.Bind("Citizens", "Enabled", true,
                 "Ports have people about: they stroll, look over the stalls, carry crates, sit, drink, talk to each other and remark on you. Scenery only: they don't block you, and nothing about them is saved.");
-            CitizensMax = Config.Bind("Citizens", "MaxCount", 14,
-                new ConfigDescription("The most citizens about at once, in a busy port by day. Small ports have fewer, and so does any port at night.",
-                    new AcceptableValueRange<int>(0, 40)));
+            CitizensHubDensity = Config.Bind("Citizens", "Citizen Density for Hubs", 5f,
+                new ConfigDescription("How crowded the big trading hubs are: 1 is about 14 citizens by day, 5 about 70, 0 none. No port has more than it has room for, and fewer are about at night. A large crowd costs some frame rate.",
+                    new AcceptableValueRange<float>(0f, 20f)));
+            CitizensSmallPortDensity = Config.Bind("Citizens", "Citizen Density for Small Ports", 1f,
+                new ConfigDescription("How crowded every other port is: 1 is about 5 to 14 citizens by day, by the number of shops; 0 none. No port has more than it has room for, and fewer are about at night.",
+                    new AcceptableValueRange<float>(0f, 20f)));
             CitizensDistance = Config.Bind("Citizens", "Distance", 90f,
                 new ConfigDescription("Citizens further than this from you (metres) are removed, and new ones appear nearer, out of your sight.",
                     new AcceptableValueRange<float>(30f, 150f)));
@@ -289,6 +294,8 @@ namespace SailwindVirtualCrew
                 new ConfigDescription("Loudness of crew voices.", new AcceptableValueRange<float>(0f, 1f)));
             ChatterTextOnly = Config.Bind("Chatter", "TextOnly", false,
                 "Show what the crew say without playing their voices.");
+            ChatterDarkBalloons = Config.Bind("Chatter", "DarkBalloons", DarkBalloonMode.AtNight,
+                "When speech balloons are dark with muted text, easier on the eyes at night: AtNight (follows the sun), Never or Always. A balloon already showing keeps its colours.");
             ChatterChattiness = Config.Bind("Chatter", "Chattiness", 1f,
                 new ConfigDescription("How often the crew speak: multiplies every line's chance (0 = never, 2 = twice as often).",
                     new AcceptableValueRange<float>(0f, 2f)));

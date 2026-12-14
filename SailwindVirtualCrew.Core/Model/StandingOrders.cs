@@ -164,6 +164,28 @@ namespace SailwindVirtualCrew
             return copy;
         }
 
+        /// <summary>
+        /// The settings both have with the same value. Port and starboard sheets count as one setting: half of a pair
+        /// is no order for the sail.
+        /// </summary>
+        public StandingOrderTargets SharedWith(StandingOrderTargets other)
+        {
+            var copy = Clone();
+            copy.HasHalyard &= other.HasHalyard && Same(Halyard, other.Halyard);
+            copy.HasSimpleSheet &= other.HasSimpleSheet && Same(SimpleSheet, other.SimpleSheet);
+            bool sheets = HasPortSheet == other.HasPortSheet && HasStarboardSheet == other.HasStarboardSheet
+                && (!HasPortSheet || Same(PortSheet, other.PortSheet))
+                && (!HasStarboardSheet || Same(StarboardSheet, other.StarboardSheet));
+            copy.HasPortSheet &= sheets;
+            copy.HasStarboardSheet &= sheets;
+            copy.HasTrim &= other.HasTrim;
+            copy.HasPitch &= other.HasPitch && Same(Pitch, other.Pitch);
+            copy.HasEase &= other.HasEase && Same(Ease, other.Ease);
+            return copy;
+        }
+
+        private static bool Same(float a, float b) => Math.Abs(a - b) <= 0.01f;
+
         /// <summary>Takes on every setting <paramref name="other"/> has, over its own.</summary>
         public void Add(StandingOrderTargets other)
         {

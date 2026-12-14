@@ -92,8 +92,9 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>
-        /// A sail joins a group: for each state, it takes the orders of the first other member with the same sheets,
-        /// or failing that the first member's halyard alone.
+        /// A sail joins a group: for each state, it takes the settings that all the other members with the same sheets
+        /// share, or with no such member the halyard if every member has the same. An order only some of them have is
+        /// meant for those sails, not for the group. Its own orders stay where the group shares nothing.
         /// </summary>
         public void Inherit(StandingOrderSail added, IEnumerable<StandingOrderSail> groupMembers)
         {
@@ -101,34 +102,33 @@ namespace SailwindVirtualCrew.Core
             if (orders == null || string.IsNullOrEmpty(added.Id))
                 return;
             var others = groupMembers.Where(m => m.Id != added.Id).ToList();
+            var sameSheets = others.Where(m => m.SheetKind != null && m.SheetKind == added.SheetKind).ToList();
             foreach (var condition in orders.ToList())
             {
                 if (condition == null || condition.windState == StandingOrderWindState.None)
                     continue;
-                if (TryInheritFrom(condition.windState, added, others, out var inherited))
-                    Save(condition.windState, added.Id, inherited);
+                var shared = SharedBy(condition.windState, sameSheets.Count > 0 ? sameSheets : others);
+                if (sameSheets.Count == 0)
+                    shared = new StandingOrderTargets { HasHalyard = shared.HasHalyard, Halyard = shared.Halyard };
+                if (!shared.HasAny)
+                    continue;
+                var targets = GetOrNew(condition.windState, added.Id);
+                targets.Add(shared);
+                Save(condition.windState, added.Id, targets);
             }
         }
 
-        private bool TryInheritFrom(StandingOrderWindState state, StandingOrderSail added, List<StandingOrderSail> others,
-                                    out StandingOrderTargets inherited)
+        // The settings every one of the sails has for the state, with the same values; empty when one has no orders.
+        private StandingOrderTargets SharedBy(StandingOrderWindState state, List<StandingOrderSail> sails)
         {
-            inherited = null;
-            StandingOrderTargets halyardOnly = null;
-            foreach (var member in others)
+            StandingOrderTargets shared = null;
+            foreach (var sail in sails)
             {
-                if (!TryGet(state, member.Id, out var targets))
-                    continue;
-                if (member.SheetKind != null && member.SheetKind == added.SheetKind)
-                {
-                    inherited = targets.Clone();
-                    return true;
-                }
-                if (halyardOnly == null && targets.HasHalyard)
-                    halyardOnly = new StandingOrderTargets { HasHalyard = true, Halyard = targets.Halyard };
+                if (!TryGet(state, sail.Id, out var targets))
+                    return new StandingOrderTargets();
+                shared = shared == null ? targets : shared.SharedWith(targets);
             }
-            inherited = halyardOnly;
-            return inherited != null && inherited.HasAny;
+            return shared ?? new StandingOrderTargets();
         }
 
         /// <summary>Copies each port state's orders to its starboard state, swapping two-sheet sails' sheets.</summary>

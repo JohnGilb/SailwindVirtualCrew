@@ -34,6 +34,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
         public static IEnumerator WaitOut(ScenarioContext s, float hour)
         {
+            // A small crowd, whatever the player's own settings say (scenarios don't save settings).
+            foreach (string entry in new[] { "CitizensHubDensity", "CitizensSmallPortDensity" })
+                ((BepInEx.Configuration.ConfigEntry<float>)H.Get("SailwindVirtualCrew.Plugin." + entry)).Value = 1f;
             yield return s.Cmd("time", new { hour = hour, rate = 1f });
             yield return s.WaitUntil(() => Wanted > 0 && Count >= Wanted, 120f, "the port's people out", 1f);
             s.Note("citizens", Describe());
@@ -110,6 +113,42 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(20f);
             s.Check(CitizenKit.Count < byDay, "fewer at night (" + CitizenKit.Count + " against " + byDay + ")");
             s.Check(CitizenKit.People().All(c => CitizenKit.Activity(c) != "Shop"), "nobody at a closed stall");
+        }
+    }
+
+    [Scenario("citizens.waterfront", "goldrock_dhow_moored", Tags = "citizens", Dirties = true)]
+    public sealed class CitizensWaterfrontScenario : Scenario
+    {
+        public override string Description => "With the player standing by a mooring bollard at five times the usual density, a good share of the people near them are carrying crates.";
+        public override float TimeoutSec => 480f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return CitizenKit.WaitOut(s, 10f);
+            ((BepInEx.Configuration.ConfigEntry<float>)H.Get("SailwindVirtualCrew.Plugin.CitizensHubDensity")).Value = 5f;
+            var spots = H.Get("SailwindVirtualCrew.Citizens._spots");
+            var quay = ((IEnumerable)H.Get(spots, "CrateSpots")).Cast<object>().Select(c => (Vector3)H.Call(spots, "World", H.Get(c, "Stand"))).ToList();
+            var bollards = ((IEnumerable)H.Get(spots, "Bollards")).Cast<Vector3>().Select(b => (Vector3)H.Call(spots, "World", b)).ToList();
+            s.Check(bollards.Count > 0, bollards.Count + " bollards");
+            s.Check(quay.All(q => bollards.All(b => (b - q).magnitude > 1.9f)), "no place for a crate by a bollard");
+            Vector3 at = quay.OrderBy(q => bollards.Min(b => (b - q).sqrMagnitude)).First() + Vector3.up * 0.2f;
+            yield return s.Cmd("teleport", new { position = new[] { at.x, at.y, at.z } });
+            yield return s.Seconds(90f);
+            s.Check((float)CitizenKit.Describe()["waterfront"] > 0.9f, "the player is on the waterfront");
+
+            int near = 0, carrying = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                var here = CitizenKit.People().Where(c => CitizenKit.Distance(c) < 45f).ToList();
+                near += here.Count;
+                carrying += here.Count(c => H.Get(c, "Crate") != null);
+                yield return s.Seconds(1f);
+            }
+            s.Note("share", new { near = near / 60f, carrying = carrying / 60f });
+            s.Check(near > 0 && carrying >= near * 0.2f, "at least a fifth of those near carry a crate (" + (carrying / 60f).ToString("0.0") + " of " + (near / 60f).ToString("0.0") + ")");
+            s.Note("timing", CitizenKit.Timing());
+            s.Note("after", CitizenKit.Describe());
+            yield return s.Screenshot("waterfront", new { ui = false });
         }
     }
 

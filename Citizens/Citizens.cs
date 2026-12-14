@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// The people of a port (docs/Citizens.md): while the player is in or near one, a dozen or so walk its streets, look
+    /// The people of a port (docs/Citizens.md): while the player is in or near one, a dozen or so (more at a higher density) walk its streets, look
     /// over the stalls, carry crates, sit, drink, stop for a word and remark on the Captain. They are scenery: no
     /// colliders, nothing saved, and they exist only around the player (<see cref="CitizenRules.ShouldCull"/>).
     ///
@@ -33,6 +33,9 @@ namespace SailwindVirtualCrew
         private const float NoSceneryPatience = 20f;
         // The town fills up this long after the player arrives; from then on people turn up one at a time.
         private const float FillSeconds = 6f;
+        private const int FillAtOnce = 4;
+        // Beyond this many looks a large crowd shares them; each is a mesh of its own.
+        private const int MostLooks = 40;
 
         // Bodies nearer than this move every frame; further off, every few frames.
         private const float FullDetail = 22f, HalfDetail = 45f;
@@ -40,7 +43,7 @@ namespace SailwindVirtualCrew
         // Nobody appears in view nearer than this (or than the second, while the town fills).
         private const float HideByDistance = 70f, HideByDistanceFilling = 25f;
         private const float NearestSpawn = 9f;
-        private const int MostCrates = 5;
+        private const int MostCrates = 5, MostCratesInCrowd = 12;
 
         private static PortDude _dude;
         private static GameObject _root;
@@ -49,19 +52,30 @@ namespace SailwindVirtualCrew
         private static CitizenSpots _spots, _surveying;
         private static CitizenSpeech _speech;
         private static IEnumerator _makingLooks, _survey;
-        private static int _surveyedVersion;
+        private static int _surveyedVersion, _surveyedCrowd, _looksAskedFor;
         private static float _nextCheck;
         private static float _sceneryAt, _arrivedAt, _fillingUntil;
         private static readonly List<Citizen> _out = new List<Citizen>();
         private static readonly List<CitizenBody> _resting = new List<CitizenBody>();
         private static readonly List<CitizenCrate> _crates = new List<CitizenCrate>();
         private static List<GameObject> _cratePrefabs;
-        // The player's eyes, in the port's frame.
+        // The player's eyes, in the port's frame, and how much they're on the waterfront (0 to 1).
         private static Vector3 _player;
+        private static float _waterfront;
         private static Camera _camera;
 
         internal static bool Enabled => Plugin.CitizensEnabled == null || Plugin.CitizensEnabled.Value;
-        private static int Most => Plugin.CitizensMax != null ? Plugin.CitizensMax.Value : 14;
+        /// <summary>The density set for the kind of port the player is at (the game's own hubs, or any other).</summary>
+        private static float Density
+        {
+            get
+            {
+                var port = _dude ? _dude.GetPort() : null;
+                var entry = port && port.hubPort ? Plugin.CitizensHubDensity : Plugin.CitizensSmallPortDensity;
+                return entry != null ? entry.Value : 1f;
+            }
+        }
+        private static int Most => CitizenRules.Crowd(Density);
         private static float CullDistance => Plugin.CitizensDistance != null ? Plugin.CitizensDistance.Value : 90f;
         private static double Hour => Sun.sun ? Sun.sun.localTime : 12.0;
         private static Vector3 Origin => _root.transform.position;
@@ -82,6 +96,9 @@ namespace SailwindVirtualCrew
             ["spots"] = _spots?.Describe(),
             ["out"] = _out.Count,
             ["wanted"] = Wanted(),
+            ["density"] = Density,
+            ["waterfront"] = _waterfront,
+            ["carrying"] = _out.Count(c => c.Crate != null),
             ["crates"] = _crates.Count,
             ["people"] = _out.Select(c => c.Describe()).ToList(),
             ["saying"] = _speech?.Showing(),
@@ -133,7 +150,7 @@ namespace SailwindVirtualCrew
         private static void Check()
         {
             _camera = Camera.main;
-            if (!Enabled || Most <= 0 || !_camera || !Refs.charController || GameState.currentlyLoading)
+            if (!Enabled || !_camera || !Refs.charController || GameState.currentlyLoading)
             {
                 Leave();
                 return;
@@ -147,18 +164,23 @@ namespace SailwindVirtualCrew
             if (!_dude || !SceneryThere())
                 return;
 
+            if (Most <= 0 && _spots == null)
+                return;
             ShoreNavMesh.SetTownWanted(_dude);
-            if (_survey == null && ShoreNavMesh.CoversTown(_dude) && _surveyedVersion != ShoreNavMesh.Version)
+            // Again for a larger crowd: the places were found for fewer.
+            if (_survey == null && ShoreNavMesh.CoversTown(_dude) && (_surveyedVersion != ShoreNavMesh.Version || Most > _surveyedCrowd))
             {
                 _surveyedVersion = ShoreNavMesh.Version;
-                _surveying = new CitizenSpots(_root.transform, _dude, _random);
+                _surveyedCrowd = Most;
+                _surveying = new CitizenSpots(_root.transform, _dude, _random, Most);
                 _survey = _surveying.Survey();
             }
             if (_spots == null || _looks.Ready.Count == 0)
                 return;
             if (_fillingUntil < 0f)
-                _fillingUntil = PlayClock.Now + FillSeconds;
+                _fillingUntil = PlayClock.Now + Mathf.Max(FillSeconds, 2f + Wanted() / (float)FillAtOnce);
             _player = player - Origin;
+            _waterfront = _spots.Bollards.Count == 0 ? 0f : (float)CitizenRules.Waterfront(_spots.Bollards.Min(b => Vector3.Distance(b, _player)));
             Cull();
             KeepCrates();
             Populate();
@@ -176,6 +198,8 @@ namespace SailwindVirtualCrew
             _speech = new CitizenSpeech(_root.transform);
             _looks = new CitizenLooks(_random);
             _surveyedVersion = -1;
+            _surveyedCrowd = _looksAskedFor = 0;
+            _waterfront = 0f;
             _sceneryAt = _fillingUntil = -1f;
             _arrivedAt = Time.unscaledTime;
             ArriveLife();
@@ -220,8 +244,12 @@ namespace SailwindVirtualCrew
         // Looks and places, a little a frame.
         private static void SetUp()
         {
-            if (_makingLooks == null && _sceneryAt >= 0f && Time.unscaledTime - _sceneryAt >= SceneryPatience && !_looks.Started)
-                _makingLooks = _looks.Make(_dude, CitizenSpots.TownRadius + 30f, Most + 4);
+            int looks = Most > 0 ? Mathf.Min(Most + 4, MostLooks) : 0;
+            if (_makingLooks == null && looks > _looksAskedFor && _sceneryAt >= 0f && Time.unscaledTime - _sceneryAt >= SceneryPatience)
+            {
+                _looksAskedFor = looks;
+                _makingLooks = _looks.Make(_dude, CitizenSpots.TownRadius + 30f, looks);
+            }
             if (_survey == null && _makingLooks == null)
                 return;
 
@@ -276,6 +304,9 @@ namespace SailwindVirtualCrew
             {
                 var c = _out[i];
                 c.Distance = Vector3.Distance(c.Position, _player);
+                // Near enough, and nobody to send home: no need to look.
+                if (spare <= 0 && c.Distance <= CullDistance)
+                    continue;
                 bool seen = InView(c.Position);
                 // Too far; or more people than the hour calls for, and this one is out of sight.
                 if (CitizenRules.ShouldCull(c.Distance, seen, CullDistance) || spare > 0 && !seen && c.Distance > NearestSpawn)
@@ -292,7 +323,9 @@ namespace SailwindVirtualCrew
             if (_out.Count >= wanted || !ShoreNavMesh.IsReady)
                 return;
             bool filling = PlayClock.Now < _fillingUntil;
-            for (int i = 0; i < (filling ? 4 : 1) && _out.Count < wanted; i++)
+            // Later on one at a time, or a few when many are missing (morning, or the density was raised).
+            int atOnce = filling ? FillAtOnce : Mathf.Min(FillAtOnce, 1 + (wanted - _out.Count) / 8);
+            for (int i = 0; i < atOnce && _out.Count < wanted; i++)
                 if (!Appear(filling))
                     return;
         }
@@ -330,6 +363,7 @@ namespace SailwindVirtualCrew
                     Female = look.Female,
                     Name = NextName(look.Female),
                     Pace = Random(0.87f, 1.13f),
+                    Gait = CitizenRules.RollGait(_random.NextDouble()),
                     Position = spot.Stand,
                     Yaw = YawTo(spot.Stand, spot.LookAt, 0f),
                     Distance = distance,
@@ -342,6 +376,18 @@ namespace SailwindVirtualCrew
                 Take(c, spot);
                 Settle(c);
                 c.Until = now + Random(3f, 25f);
+                // On the waterfront many turn up with a load already, bound for somewhere near the Captain.
+                if (spot.Activity == CitizenActivity.Stroll && _crates.Count < MostCratesNow && _random.NextDouble() < 0.5 * _waterfront * CitizenRules.HourShare(Hour))
+                {
+                    var crate = NewCrate();
+                    if (crate != null)
+                    {
+                        crate.Object.localPosition = c.Position + Vector3.up;
+                        c.Crate = crate;
+                        body.HoldCrate(crate.Object, crate.Half);
+                        c.Until = now;
+                    }
+                }
                 return true;
             }
             return false;
@@ -349,16 +395,18 @@ namespace SailwindVirtualCrew
 
         private static CitizenLook NextLook()
         {
-            var free = _looks.Ready.Where(l => _out.All(c => c.Body.Look != l)).ToList();
-            if (free.Count == 0)
-                free = _looks.Ready;
+            // One nobody wears, or in a large crowd one the fewest do.
+            var worn = _looks.Ready.Select(l => _out.Count(c => c.Body.Look == l)).ToList();
+            int fewest = worn.Min();
+            var free = _looks.Ready.Where((l, i) => worn[i] == fewest).ToList();
             return free[_random.Next(free.Count)];
         }
 
         private static string NextName(bool female)
         {
-            var names = CitizenNames.For(female).Where(n => _out.All(c => c.Name != n)).ToList();
-            return names.Count > 0 ? names[_random.Next(names.Count)] : CitizenNames.For(female)[0];
+            var all = CitizenNames.For(female);
+            var names = all.Where(n => _out.All(c => c.Name != n)).ToList();
+            return names.Count > 0 ? names[_random.Next(names.Count)] : all[_random.Next(all.Count)];
         }
 
         private static void Remove(Citizen c)
@@ -399,33 +447,61 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- crates
 
+        // More on the waterfront, for a good part of those about; always with places left to set them down.
+        private static int MostCratesNow => Mathf.Min(_spots.CrateSpots.Count / 2,
+            Mathf.RoundToInt(Mathf.Lerp(Mathf.Clamp(Most / 4, MostCrates, MostCratesInCrowd), Mathf.Max(MostCrates, Wanted() * 0.45f), _waterfront)));
+
+        // One at random; on the waterfront the nearest to the player of a few.
+        private static T ForPlayer<T>(List<T> from, System.Func<T, Vector3> at)
+        {
+            var best = from[_random.Next(from.Count)];
+            for (int i = 0; i < 4 && _random.NextDouble() < _waterfront; i++)
+            {
+                var other = from[_random.Next(from.Count)];
+                if ((at(other) - _player).sqrMagnitude < (at(best) - _player).sqrMagnitude)
+                    best = other;
+            }
+            return best;
+        }
+
         // A few crates about the port for people to move; replaced out of sight when one goes with its carrier.
         private static void KeepCrates()
         {
-            if (_crates.Count >= Mathf.Min(MostCrates, _spots.CrateSpots.Count / 2))
+            if (_crates.Count >= MostCratesNow)
                 return;
-            if (_cratePrefabs == null || _cratePrefabs.Count == 0)
-                _cratePrefabs = CitizenProps.CratePrefabs();
             var free = _spots.CrateSpots.Where(s => s.TakenBy == null).ToList();
-            if (_cratePrefabs.Count == 0 || free.Count == 0)
+            if (free.Count == 0)
                 return;
-            var spot = free[_random.Next(free.Count)];
+            var spot = ForPlayer(free, s => s.Stand);
             bool filling = PlayClock.Now < _fillingUntil;
             if (Vector3.Distance(spot.Stand, _player) < (filling ? HideByDistanceFilling : HideByDistance) && InView(spot.Stand))
                 return;
-            var copy = CitizenProps.Copy(_cratePrefabs[_random.Next(_cratePrefabs.Count)], _root.transform, "crate", out var bounds);
-            if (!copy)
+            var crate = NewCrate();
+            if (crate == null)
                 return;
-            foreach (Transform piece in copy)
-                piece.localPosition -= bounds.center;
-            var crate = new CitizenCrate { Object = copy, Half = bounds.extents, At = spot };
+            crate.At = spot;
             spot.TakenBy = crate;
             Vector3 at = spot.Stand;
             if (ShoreLeaveSpots.TryGround(_spots.World(at), out var ground))
                 at.y = _spots.Local(ground).y;
-            copy.localPosition = at + Vector3.up * crate.Half.y;
-            copy.localRotation = Quaternion.Euler(0f, _random.Next(360), 0f);
+            crate.Object.localPosition = at + Vector3.up * crate.Half.y;
+            crate.Object.localRotation = Quaternion.Euler(0f, _random.Next(360), 0f);
+        }
+
+        private static CitizenCrate NewCrate()
+        {
+            if (_cratePrefabs == null || _cratePrefabs.Count == 0)
+                _cratePrefabs = CitizenProps.CratePrefabs();
+            if (_cratePrefabs.Count == 0)
+                return null;
+            var copy = CitizenProps.Copy(_cratePrefabs[_random.Next(_cratePrefabs.Count)], _root.transform, "crate", out var bounds);
+            if (!copy)
+                return null;
+            foreach (Transform piece in copy)
+                piece.localPosition -= bounds.center;
+            var crate = new CitizenCrate { Object = copy, Half = bounds.extents };
             _crates.Add(crate);
+            return crate;
         }
 
         private static void DropCrate(CitizenCrate crate)

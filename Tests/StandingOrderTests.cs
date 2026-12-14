@@ -63,6 +63,50 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void AnAddedSailTakesOnlyWhatAllMatchingMembersShare()
+        {
+            var bow = new StandingOrderSail("bow", "dual:Jib", true);
+            var amidships = new StandingOrderSail("amidships", "dual:Jib", true);
+            var lateen = new StandingOrderSail("lateen", "simple", false);
+            var front = new StandingOrderSail("front", "dual:Jib", true);
+            StandingOrderTargets Sheets(float port, float starboard, float halyard) => new StandingOrderTargets
+            {
+                HasHalyard = true, Halyard = halyard,
+                HasPortSheet = true, PortSheet = port, HasStarboardSheet = true, StarboardSheet = starboard
+            };
+            // Only one jib is reefed to tack, with the lateen: that is no order for the group, nor for its halyards.
+            _book.Save(StandingOrderWindState.StbdPreTack, "amidships", Halyard(0f));
+            _book.Save(StandingOrderWindState.StbdPreTack, "lateen", Halyard(0f));
+            _book.Save(StandingOrderWindState.PortClose, "bow", Sheets(1f, 0f, 1f));
+            _book.Save(StandingOrderWindState.PortClose, "amidships", Sheets(1f, 0f, 1f));
+            // Same halyard, and only one sheet of the pair the same.
+            _book.Save(StandingOrderWindState.PortBeam, "bow", Sheets(1f, 0.25f, 1f));
+            _book.Save(StandingOrderWindState.PortBeam, "amidships", Sheets(1f, 0.5f, 1f));
+
+            _book.Inherit(front, new[] { bow, amidships, lateen });
+
+            Assert.That(_book.TryGet(StandingOrderWindState.StbdPreTack, "front", out _), Is.False, "one jib's own order");
+            Assert.That(_book.TryGet(StandingOrderWindState.PortClose, "front", out var close), Is.True);
+            Assert.That((close.Halyard, close.PortSheet, close.StarboardSheet), Is.EqualTo((1f, 1f, 0f)), "shared: everything");
+            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "front", out var beam), Is.True);
+            Assert.That((beam.HasHalyard, beam.HasPortSheet, beam.HasStarboardSheet), Is.EqualTo((true, false, false)), "the halyard only");
+        }
+
+        [Test]
+        public void AnAddedSailKeepsItsOwnOrdersWhereTheGroupSharesNone()
+        {
+            var main = new StandingOrderSail("main", "simple", false);
+            var mizzen = new StandingOrderSail("mizzen", "simple", false);
+            _book.Save(StandingOrderWindState.PortBeam, "main", Halyard(0.5f));
+            _book.Save(StandingOrderWindState.PortBeam, "mizzen", new StandingOrderTargets { HasHalyard = true, Halyard = 1f, HasSimpleSheet = true, SimpleSheet = 0.4f });
+
+            _book.Inherit(mizzen, new[] { main });
+
+            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "mizzen", out var m), Is.True);
+            Assert.That((m.Halyard, m.HasSimpleSheet, m.SimpleSheet), Is.EqualTo((0.5f, true, 0.4f)), "the group's halyard, its own sheet");
+        }
+
+        [Test]
         public void MirroringSwapsTwoSheetSailsAndReplacesTheStarboardOrders()
         {
             _book.Save(StandingOrderWindState.PortClose, "main", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.2f, HasStarboardSheet = true, StarboardSheet = 0.9f });

@@ -1013,6 +1013,19 @@ HARD OVER! We'll hit!
 ROCKS! Rocks dead ahead!
 BRACE! She'll strike!
 
+[bark.lookout.vessel]
+# The same check finds another vessel ahead, under way or moored, half a minute to a minute off. {bearing16}.
+Ship ahead, Captain! We're closing on her!
+Vessel dead ahead! Mind her, Captain!
+Ship in our path, to the {bearing16}!
+We'll foul that ship if we hold this course, Captain!
+
+[bark.lookout.vessel_collision]
+# The alarm for another vessel: we hit her within half a minute. Cuts in over everyone and every limit.
+HARD OVER! We'll ram her!
+SHIP! Ship dead ahead!
+BRACE! We're going to hit that ship!
+
 [bark.helm.small_turn]
 # A new heading up to two points off the old one. {points}: "half a point", "a point and a half". {turn}: port or
 # starboard. cross: tack or gybe when the bow or the stern passes through the wind; {heading}: the new heading.

@@ -102,6 +102,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return SpeechKit.Expect(s, "bark.lookout.lost", () => mgr.SetLookoutCertainty(island, 0.2f), null, by: lookout.Name);
                 yield return SpeechKit.Expect(s, "bark.lookout.shoal", () => TaskKit.Internal("RoleWatch", "SimulateGrounding", 50f), null, by: lookout.Name);
                 yield return SpeechKit.Expect(s, "bark.lookout.collision", () => TaskKit.Internal("RoleWatch", "SimulateGrounding", 10f), null, by: lookout.Name);
+                yield return SpeechKit.Expect(s, "bark.lookout.vessel", () => TaskKit.Internal("RoleWatch", "SimulateVesselAhead", 50f), null, by: lookout.Name);
+                yield return SpeechKit.Expect(s, "bark.lookout.vessel_collision", () => TaskKit.Internal("RoleWatch", "SimulateVesselAhead", 10f), null, by: lookout.Name);
             }
 
             // ------------------------------------------------------------ quartermaster

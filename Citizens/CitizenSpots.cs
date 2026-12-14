@@ -40,30 +40,42 @@ namespace SailwindVirtualCrew
         private const float CustomerDistance = 1.6f;
         private const float SideBySide = 0.95f;
         private const float SpotSpacing = 0.85f;
-        private const float StrollSpacing = 5f;
+        // For the usual crowd; a larger one gets more corners, closer together.
+        private const float StrollSpacing = 5f, TightestStrollSpacing = 2.4f;
         private const int MaxStrolls = 30;
         private const int MaxSeats = 24;
         private const int MaxLedges = 16;
-        private const int MaxCrateSpots = 12;
+        private const int MaxCrateSpots = 12, MaxCrateSpotsInCrowd = 26, MaxQuaySpots = 12, MaxQuaySpotsInCrowd = 36;
         private const float HubSnap = 2f;
+        // Crates keep this clear of a bollard, so the Captain can get at it.
+        private const float BollardClearance = 2f;
 
         private readonly Transform _root;
         private readonly PortDude _dude;
         private readonly System.Random _random;
+        // The most citizens there will be, and that against the usual (at least 1).
+        private readonly int _crowd;
+        private readonly float _crowding;
+        private int CrateSpotsWanted => Mathf.Min(MaxCrateSpotsInCrowd, Mathf.RoundToInt(MaxCrateSpots * _crowding));
 
         internal List<CitizenSpot> Stalls { get; } = new List<CitizenSpot>();
         internal List<CitizenSpot> Seats { get; } = new List<CitizenSpot>();
         internal List<CitizenSpot> Strolls { get; } = new List<CitizenSpot>();
         /// <summary>Where crates stand or may be set down: the crate's own place.</summary>
         internal List<CitizenSpot> CrateSpots { get; } = new List<CitizenSpot>();
+        /// <summary>The mooring bollards: where ships lie and cargo comes and goes.</summary>
+        internal List<Vector3> Bollards { get; private set; } = new List<Vector3>();
+        private List<Vector3> _allBollards = new List<Vector3>();
         internal List<ShopArea> Shops { get; private set; } = new List<ShopArea>();
         internal List<Tavern> Taverns { get; private set; } = new List<Tavern>();
         internal Vector3 Hub { get; private set; }
         internal bool Found { get; private set; }
         internal int Places => Stalls.Count + Seats.Count + Strolls.Count;
 
-        internal CitizenSpots(Transform root, PortDude dude, System.Random random)
+        internal CitizenSpots(Transform root, PortDude dude, System.Random random, int crowd)
         {
+            _crowd = crowd;
+            _crowding = Mathf.Max(1f, crowd / (float)CitizenRules.UsualCrowd);
             _root = root;
             _dude = dude;
             _random = random;
@@ -82,8 +94,9 @@ namespace SailwindVirtualCrew
             Taverns = UnityEngine.Object.FindObjectsOfType<Tavern>()
                 .Where(t => t && Flat(t.transform.position - centre).magnitude <= TownRadius + 20f).ToList();
             yield return null;
-            var docks = UnityEngine.Object.FindObjectsOfType<GPButtonDockMooring>()
-                .Where(d => d && Flat(d.transform.position - centre).magnitude <= TownRadius).Select(d => Local(d.transform.position)).ToList();
+            _allBollards = UnityEngine.Object.FindObjectsOfType<GPButtonDockMooring>().Where(d => d).Select(d => Local(d.transform.position)).ToList();
+            var docks = _allBollards.Where(d => Flat(World(d) - centre).magnitude <= TownRadius).ToList();
+            Bollards = docks;
             yield return null;
 
             // Somewhere from which most of the town can be walked to: the bake has islands (roofs, rooms behind a
@@ -136,23 +149,28 @@ namespace SailwindVirtualCrew
                 // Goods come and go beside the stall.
                 foreach (float step in new[] { 2.6f, -2.6f })
                 {
-                    if (CrateSpots.Count < MaxCrateSpots && ShoreNavMesh.TrySnap(Front(shop, step, out _), 0.7f, out var p) && Reachable(p))
+                    if (CrateSpots.Count < CrateSpotsWanted && ShoreNavMesh.TrySnap(Front(shop, step, out _), 0.7f, out var p) && Reachable(p))
                         AddCrateSpot(p);
                     yield return null;
                 }
             }
 
             var warehouse = Warehouse();
-            var crateMarks = docks.Select(World).ToList();
-            if (warehouse.HasValue) crateMarks.Insert(0, warehouse.Value);
-            crateMarks.Insert(0, centre + Flat(_dude.transform.forward).normalized * 4f + Flat(_dude.transform.right).normalized * 2f);
-            int byWater = 0;
+            var crateMarks = new List<Vector3> { centre + Flat(_dude.transform.forward).normalized * 4f + Flat(_dude.transform.right).normalized * 2f };
+            if (warehouse.HasValue) crateMarks.Add(warehouse.Value);
             foreach (var mark in crateMarks)
             {
-                if (byWater >= MaxCrateSpots / 2)
-                    break;
-                if (ShoreNavMesh.TrySnap(mark, 2.5f, out var p) && Reachable(p) && AddCrateSpot(p))
-                    byWater++;
+                if (ShoreNavMesh.TrySnap(mark, 2.5f, out var p) && Reachable(p))
+                    AddCrateSpot(p);
+                yield return null;
+            }
+
+            // All along the quays, where the player sees people carry cargo.
+            int quay = 0, quayWanted = docks.Count > 0 ? Mathf.Min(MaxQuaySpotsInCrowd, Mathf.RoundToInt(MaxQuaySpots * _crowding)) : 0;
+            for (int i = 0; i < quayWanted * 6 && quay < quayWanted; i++)
+            {
+                if (ShoreNavMesh.TrySampleNear(World(docks[_random.Next(docks.Count)]), 9f, _random, out var p) && Reachable(p) && AddCrateSpot(p))
+                    quay++;
                 yield return null;
             }
 
@@ -161,13 +179,19 @@ namespace SailwindVirtualCrew
                 yield return null;
 
             // Corners and streets with room around them, near the stalls for the most part.
-            for (int i = 0; i < 160 && Strolls.Count < MaxStrolls; i++)
+            int most = Mathf.Max(MaxStrolls, _crowd * 2);
+            float spacing = Mathf.Max(TightestStrollSpacing, StrollSpacing / Mathf.Sqrt(_crowding));
+            float around = Mathf.Min(30f, 16f * Mathf.Sqrt(_crowding));
+            // A full town ends the search: 160 misses on end.
+            for (int i = 0, misses = 0; i < 160 * _crowding && Strolls.Count < most && misses < 160; i++)
             {
+                misses++;
                 bool byStall = Stalls.Count > 0 && i % 3 != 0;
                 Vector3 about = World(byStall ? Stalls[_random.Next(Stalls.Count)].Stand : Hub);
-                if (ShoreNavMesh.TrySampleNear(about, byStall ? 16f : TownRadius * 0.8f, _random, out var p)
-                    && IsApart(Strolls, Local(p), StrollSpacing) && IsApart(Stalls, Local(p), 1.6f) && HasRoom(p) && Reachable(p))
+                if (ShoreNavMesh.TrySampleNear(about, byStall ? around : TownRadius * 0.8f, _random, out var p)
+                    && IsApart(Strolls, Local(p), spacing) && IsApart(Stalls, Local(p), 1.6f) && HasRoom(p) && Reachable(p))
                 {
+                    misses = 0;
                     Vector3 toHub = Flat(World(Hub) - p);
                     Vector3 facing = Quaternion.Euler(0f, _random.Next(-100, 101), 0f) * (toHub.sqrMagnitude > 1f ? toHub.normalized : Vector3.forward);
                     Strolls.Add(new CitizenSpot { Activity = CitizenActivity.Stroll, Stand = Local(p), LookAt = Local(p + facing * 8f) });
@@ -245,7 +269,15 @@ namespace SailwindVirtualCrew
         }
 
         private bool AddCrateSpot(Vector3 world) =>
-            HasRoom(world) && Add(CrateSpots, new CitizenSpot { Activity = CitizenActivity.Haul, Stand = Local(world), LookAt = Local(world) }, 2.2f);
+            IsClearOfBollards(Local(world)) && HasRoom(world) && Add(CrateSpots, new CitizenSpot { Activity = CitizenActivity.Haul, Stand = Local(world), LookAt = Local(world) }, 2.2f);
+
+        private bool IsClearOfBollards(Vector3 local)
+        {
+            foreach (var b in _allBollards)
+                if ((b - local).sqrMagnitude < BollardClearance * BollardClearance)
+                    return false;
+            return true;
+        }
 
         private static bool IsApart(List<CitizenSpot> list, Vector3 local, float spacing)
         {

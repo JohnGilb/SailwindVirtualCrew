@@ -60,6 +60,7 @@ namespace SailwindVirtualCrew.Tests
         [TestCase("ack", true)]
         [TestCase("bark.sail.haul", true)]
         [TestCase("bark.lookout.collision", true)]
+        [TestCase("bark.lookout.vessel_collision", true)]
         [TestCase("fail.busy", true)]
         [TestCase("react.panic", true)]
         [TestCase("react.player_overboard", true)]
@@ -79,7 +80,25 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(SpeechRules.SameDeck(true, true), Is.True);
             Assert.That(SpeechRules.SameDeck(null, true), Is.True, "unknown: heard");
             Assert.That(SpeechRules.IsAlarm("bark.lookout.collision"), Is.True);
+            Assert.That(SpeechRules.IsAlarm("bark.lookout.vessel_collision"), Is.True);
+            Assert.That(SpeechRules.IsAlarm("bark.lookout.vessel"), Is.False, "a warning, not yet the alarm");
         }
+
+        [TestCase(false, 53f, "bark.lookout.shoal")]
+        [TestCase(false, 10f, "bark.lookout.collision")]
+        [TestCase(true, 53f, "bark.lookout.vessel")]
+        [TestCase(true, 10f, "bark.lookout.vessel_collision")]
+        public void AVesselAheadIsNotCalledShallows(bool vessel, float seconds, string key) =>
+            Assert.That(SpeechRules.HazardKey(vessel, seconds), Is.EqualTo(key));
+
+        [TestCase("BOAT dhow small (10) (trader)", true)]
+        [TestCase("BOAT NPC junk small (110)", true)]
+        [TestCase("BOAT medi medium (50)", true)]
+        [TestCase("stone dock (15)", false)]
+        [TestCase("Terrain", false)]
+        [TestCase(null, false)]
+        public void AVesselIsKnownByItsName(string name, bool vessel) =>
+            Assert.That(SpeechRules.IsVesselName(name), Is.EqualTo(vessel));
 
         // ------------------------------------------------------------------ role words
 
@@ -158,7 +177,7 @@ namespace SailwindVirtualCrew.Tests
                 "look.nav.tide.high", "look.nav.tide.low", "look.nav.tide.rising", "look.nav.tide.falling", "look.nav.tide.none",
                 "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
-                "bark.lookout.shoal", "bark.lookout.collision",
+                "bark.lookout.shoal", "bark.lookout.collision", "bark.lookout.vessel", "bark.lookout.vessel_collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",
                 "bark.cargo.sell_order", "bark.steward.nutrition",
                 "bark.fo.shift_change", "bark.fo.station", "bark.fo.standing_order", "bark.fo.ready_about", "bark.fo.trim", "bark.fo.praise",

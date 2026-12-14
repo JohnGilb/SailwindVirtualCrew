@@ -6,6 +6,59 @@ using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
+    /// <summary>When the speech balloons use their dark colours (the [Chatter] DarkBalloons setting).</summary>
+    internal enum DarkBalloonMode
+    {
+        AtNight,
+        Never,
+        Always
+    }
+
+    /// <summary>
+    /// A balloon's colours: dark ink on parchment by day, muted tan on near-black by night. The balloons are drawn over
+    /// the finished frame, so the game's night grading never dims them: by night the parchment glares.
+    /// </summary>
+    internal sealed class BalloonPalette
+    {
+        internal static readonly BalloonPalette Day = new BalloonPalette(
+            fill: new Color(0.99f, 0.97f, 0.91f, 0.96f),
+            edge: new Color(0.12f, 0.1f, 0.08f, 0.95f),
+            text: new Color(0.1f, 0.08f, 0.06f, 1f));
+
+        // The text is tan, not white (which seems to glow on black), and the outline is lighter than the box, so box and
+        // tail still show against a night sea.
+        internal static readonly BalloonPalette Night = new BalloonPalette(
+            fill: new Color(0.09f, 0.1f, 0.13f, 0.96f),
+            edge: new Color(0.43f, 0.385f, 0.3f, 0.95f),
+            text: new Color(0.78f, 0.7f, 0.56f, 1f));
+
+        /// <summary>How far into the game's own nightfall (0 day, 1 night) the balloons turn dark.</summary>
+        private const float DarkFrom = 0.5f;
+
+        internal readonly Color Fill, Edge, Text;
+
+        private BalloonPalette(Color fill, Color edge, Color text)
+        {
+            Fill = fill;
+            Edge = edge;
+            Text = text;
+        }
+
+        /// <summary>The colours for a balloon opening now.</summary>
+        internal static BalloonPalette Current
+        {
+            get
+            {
+                switch (Plugin.ChatterDarkBalloons != null ? Plugin.ChatterDarkBalloons.Value : DarkBalloonMode.AtNight)
+                {
+                    case DarkBalloonMode.Never: return Day;
+                    case DarkBalloonMode.Always: return Night;
+                    default: return Sun.sun && Sun.sun.GetNightLerp() >= DarkFrom ? Night : Day;
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// A comic speech balloon over someone's head, drawn on screen on top of the world (so masts, sails and walls never
     /// hide it): a rounded box holding the lines, with a tail pointing at the speaker's head wherever the box ends up.
@@ -21,7 +74,6 @@ namespace SailwindVirtualCrew
         internal const float LineGap = 5f;
         internal const float MinWidth = 36f;
         internal const int FontSize = 25;
-        internal static readonly Color TextColor = new Color(0.1f, 0.08f, 0.06f, 1f);
         private const string HiddenOpen = "<color=#00000000>";
         private const string HiddenClose = "</color>";
 
@@ -31,6 +83,7 @@ namespace SailwindVirtualCrew
             internal string Plain = "";
             internal int Revealed = -1;
             internal float Alpha = 1f;
+            internal Color Ink;
             /// <summary>1 normally; shrinks to 0 as the line collapses out of the balloon.</summary>
             internal float HeightScale = 1f;
             /// <summary>Centre of the line from the balloon's bottom, after the last layout (for the harness).</summary>
@@ -48,7 +101,7 @@ namespace SailwindVirtualCrew
             internal void SetAlpha(float alpha)
             {
                 Alpha = alpha;
-                Text.color = new Color(TextColor.r, TextColor.g, TextColor.b, alpha);
+                Text.color = new Color(Ink.r, Ink.g, Ink.b, alpha);
             }
         }
 
@@ -69,6 +122,7 @@ namespace SailwindVirtualCrew
         internal bool Loud;
         /// <summary>Whole balloon fade (the recruits' speech fades in).</summary>
         internal float Alpha = 1f;
+        private BalloonPalette _palette = BalloonPalette.Day;
 
         // Layout state, kept by the layer.
         internal Vector2 Size;
@@ -103,6 +157,23 @@ namespace SailwindVirtualCrew
 
         internal IReadOnlyList<Line> Lines => _lines;
 
+        /// <summary>
+        /// Takes the colours for the time of day. Called by the layer as the balloon appears, never while it shows: a
+        /// balloon keeps its colours until it goes, as a fade between them would pass through text as bright as its box.
+        /// </summary>
+        internal void TakePalette()
+        {
+            var palette = BalloonPalette.Current;
+            if (palette == _palette) return;
+            _palette = palette;
+            Graphic.SetPalette(palette);
+            foreach (var l in _lines)
+            {
+                l.Ink = palette.Text;
+                l.SetAlpha(l.Alpha);
+            }
+        }
+
         /// <summary>A line at the bottom of the balloon, laid out in full; <paramref name="hidden"/> to reveal it later.</summary>
         internal Line AddLine(string text, bool hidden)
         {
@@ -120,7 +191,7 @@ namespace SailwindVirtualCrew
             t.supportRichText = true;
             t.raycastTarget = false;
             t.lineSpacing = 0.95f;
-            var line = new Line { Text = t, Plain = Sanitize(text) };
+            var line = new Line { Text = t, Plain = Sanitize(text), Ink = _palette.Text };
             line.SetAlpha(1f);
             line.Reveal(hidden ? 0 : line.Plain.Length);
             _lines.Add(line);
@@ -224,9 +295,9 @@ namespace SailwindVirtualCrew
     }
 
     /// <summary>
-    /// The balloon's shape as one mesh: a dark rounded box with a tail, then the same in parchment a border's width
-    /// inside it, so the outline runs round box and tail as one. The tail leaves the edge facing the head and stops a
-    /// little short of it.
+    /// The balloon's shape as one mesh: a rounded box with a tail in the outline's colour, then the same in the fill's
+    /// a border's width inside it, so the outline runs round box and tail as one. The tail leaves the edge facing the
+    /// head and stops a little short of it.
     /// </summary>
     internal sealed class BalloonGraphic : MaskableGraphic
     {
@@ -235,9 +306,8 @@ namespace SailwindVirtualCrew
         private const float TailHalfWidth = 10f;
         private const float TipGap = 4f;
         private const int CornerSegments = 6;
-        private static readonly Color Fill = new Color(0.99f, 0.97f, 0.91f, 0.96f);
-        private static readonly Color Edge = new Color(0.12f, 0.1f, 0.08f, 0.95f);
 
+        private BalloonPalette _palette = BalloonPalette.Day;
         private Vector2 _size;
         private Vector2 _head;
         private Vector2 _base, _tip;
@@ -248,6 +318,12 @@ namespace SailwindVirtualCrew
             if (size == _size && headLocal == _head) return;
             _size = size;
             _head = headLocal;
+            SetVerticesDirty();
+        }
+
+        internal void SetPalette(BalloonPalette palette)
+        {
+            _palette = palette;
             SetVerticesDirty();
         }
 
@@ -269,10 +345,10 @@ namespace SailwindVirtualCrew
 
             // Outline first, then the fill a border's width in; the fill's tail starts inside the box, hiding the
             // outline where the two join.
-            AddBox(vh, Border, Edge);
-            if (_tail) AddTail(vh, inward, along, Border, Edge);
-            AddBox(vh, 0f, Fill);
-            if (_tail) AddTail(vh, inward, along, 0f, Fill);
+            AddBox(vh, Border, _palette.Edge);
+            if (_tail) AddTail(vh, inward, along, Border, _palette.Edge);
+            AddBox(vh, 0f, _palette.Fill);
+            if (_tail) AddTail(vh, inward, along, 0f, _palette.Fill);
         }
 
         private void AddBox(VertexHelper vh, float grow, Color c)
@@ -429,6 +505,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < _laid.Count; i++)
             {
                 var b = _laid[i];
+                if (!b.Placed) b.TakePalette();
                 var target = new Vector2(spots[i].X, spots[i].Y);
                 b.Spot = b.Placed ? Vector2.Lerp(b.Spot, target, ease) : target;
                 b.Placed = true;

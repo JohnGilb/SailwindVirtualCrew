@@ -11,7 +11,8 @@ namespace SailwindVirtualCrew
     /// <list type="bullet">
     /// <item>the lookout: something glimpsed (bark.lookout.maybe), land identified (bark.lookout.land), lost from sight
     /// (bark.lookout.lost), another ship (bark.lookout.sail), shallows predicted ahead (bark.lookout.shoal) and, when
-    /// close, the collision alarm (bark.lookout.collision);</item>
+    /// close, the collision alarm (bark.lookout.collision), or another vessel in our path (bark.lookout.vessel,
+    /// bark.lookout.vessel_collision);</item>
     /// <item>the navigator: a fix (bark.nav.fix), an island plotted (bark.nav.plot_island), a sight that couldn't be
     /// taken (bark.nav.blocked), the days to the destination (bark.nav.eta), too long without a fix (bark.nav.lost);</item>
     /// <item>the pilot in irons (bark.helm.irons);</item>
@@ -30,7 +31,6 @@ namespace SailwindVirtualCrew
 
         // Lookout.
         internal const float SailRangeMetres = 3000f, SailMinMetres = 150f, SailScanSeconds = 10f, SailRepeatSeconds = 1800f;
-        internal const float CollisionSeconds = 30f;
         // Navigator: too long without a fix, in game hours; and the pause before the ETA follows a fix.
         internal const double LostAfterHours = 36, LostRepeatHours = 24;
         internal const float EtaDelaySeconds = 9f;
@@ -74,7 +74,7 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- hooks from game code
 
-        /// <summary>The lookout's grounding check found land or rocks ahead: shoal water, or the alarm when close.</summary>
+        /// <summary>The lookout's grounding check found land, rocks or another vessel ahead: a warning, or the alarm when close.</summary>
         internal static void OnGrounding(LookoutGroundingRiskResult result) => CrewReactions.QueueAlarm(() =>
         {
             var lookout = VirtualCrewManager.Instance?.Lookout;
@@ -83,10 +83,12 @@ namespace SailwindVirtualCrew
             var ctx = new LineContext().Set("bearing16", CompassWords.Point16(ShipWatch.Bearing(result.Direction)))
                 .Set("bearing8", CompassWords.Point8(ShipWatch.Bearing(result.Direction)));
             if (!string.IsNullOrEmpty(result.IslandName)) ctx.Set("island", result.IslandName);
-            string said = seconds < CollisionSeconds
-                ? ChatterSystem.Alarm(lookout, SpeechRules.CollisionKey, ctx)
-                : ChatterSystem.TrySay(lookout, "bark.lookout.shoal", ctx, 1, null, 0, force: true, loud: true);
-            CrewDebugLog.Debug(Phase, "grounding in " + seconds.ToString("0") + " s: " + said);
+            bool vessel = result.VesselName != null;
+            string key = SpeechRules.HazardKey(vessel, seconds);
+            string said = SpeechRules.IsAlarm(key)
+                ? ChatterSystem.Alarm(lookout, key, ctx)
+                : ChatterSystem.TrySay(lookout, key, ctx, 1, null, 0, force: true, loud: true);
+            CrewDebugLog.Debug(Phase, (vessel ? "vessel collision in " : "grounding in ") + seconds.ToString("0") + " s: " + said);
         });
 
         /// <summary>A shift begins: the first officer calls it, the off-going pilot and lookout hand over.</summary>
@@ -628,6 +630,16 @@ namespace SailwindVirtualCrew
             Vector3 ahead = boat ? boat.forward : Vector3.forward;
             ahead.y = 0f;
             OnGrounding(new LookoutGroundingRiskResult { Speed = 3f, HitDistance = 3f * seconds, Direction = ahead.normalized, IslandName = "Gold Rock" });
+        }
+
+        /// <summary>Harness: the same check finds another vessel <paramref name="seconds"/> ahead.</summary>
+        internal static void SimulateVesselAhead(float seconds)
+        {
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            Vector3 ahead = boat ? boat.forward : Vector3.forward;
+            ahead.y = 0f;
+            OnGrounding(new LookoutGroundingRiskResult { Speed = 3f, HitDistance = 3f * seconds, Direction = ahead.normalized,
+                IslandName = "Gold Rock", VesselName = "BOAT dhow small (10) (trader)" });
         }
 
         /// <summary>Harness: <paramref name="crewId"/> mutters now (ignoring chance and the gate).</summary>

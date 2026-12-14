@@ -48,8 +48,6 @@ namespace SailwindVirtualCrew
         private Material _palette;
 
         internal List<CitizenLook> Ready { get; } = new List<CitizenLook>();
-        /// <summary><see cref="Make"/> has been called; it is done once a visit.</summary>
-        internal bool Started { get; private set; }
         internal int Donors => _donors.Count;
         internal int PartsRead => _reader.Count;
 
@@ -68,16 +66,34 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// Finds the people to copy around <paramref name="port"/> and makes <paramref name="count"/> looks; each step of
-        /// the enumerator is a small piece of work.
+        /// Finds the people to copy around <paramref name="port"/> and makes looks until there are
+        /// <paramref name="count"/>; each step of the enumerator is a small piece of work. Called again when more are wanted.
         /// </summary>
         internal IEnumerator Make(PortDude port, float radius, int count)
         {
-            Started = true;
-            return MakeAll(port, radius, count);
+            if (_donors.Count == 0)
+            {
+                var find = FindDonors(port, radius);
+                while (find.MoveNext())
+                    yield return null;
+            }
+            if (_donors.Count == 0)
+            {
+                CrewDebugLog.Debug(Phase, "Nobody here to model citizens on.");
+                yield break;
+            }
+
+            for (int attempt = 0; Ready.Count < count && attempt < count * 4; attempt++)
+            {
+                var make = MakeOne();
+                while (make.MoveNext())
+                    yield return null;
+            }
+            CrewDebugLog.Debug(Phase, Ready.Count + " looks from " + _donors.Count + " people (" + _reader.Count + " meshes read), colours '"
+                + (_palette ? _palette.name : "?") + "'.");
         }
 
-        private IEnumerator MakeAll(PortDude port, float radius, int count)
+        private IEnumerator FindDonors(PortDude port, float radius)
         {
             Vector3 centre = port.transform.position;
             var near = UnityEngine.Object.FindObjectsOfType<PsychoticLab.CharacterCustomizer>();
@@ -116,20 +132,6 @@ namespace SailwindVirtualCrew
                     yield return null;
                 }
             }
-            if (_donors.Count == 0)
-            {
-                CrewDebugLog.Debug(Phase, "Nobody here to model citizens on.");
-                yield break;
-            }
-
-            for (int attempt = 0; Ready.Count < count && attempt < count * 4; attempt++)
-            {
-                var make = MakeOne();
-                while (make.MoveNext())
-                    yield return null;
-            }
-            CrewDebugLog.Debug(Phase, Ready.Count + " looks from " + _donors.Count + " people (" + _reader.Count + " meshes read), colours '"
-                + (_palette ? _palette.name : "?") + "'.");
         }
 
         // The game's people, not the player's body nor the crew's (copies the Player Model mod makes).

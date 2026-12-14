@@ -42,6 +42,9 @@ namespace SailwindVirtualCrew
         internal int FirstStraight;
         /// <summary>Their own share of the usual walking pace.</summary>
         internal float Pace;
+        /// <summary>How they go about moving cargo.</summary>
+        internal CitizenGait Gait;
+        internal bool Hauling => Crate != null || Activity == CitizenActivity.Haul;
         /// <summary>Back out the way they came in (the tavern, a seat) before the next walk.</summary>
         internal List<Vector3> WayOut;
         /// <summary>How far they've stepped aside of their line, to the right (m).</summary>
@@ -77,7 +80,7 @@ namespace SailwindVirtualCrew
         internal float Distance;
 
         internal string Describe() =>
-            Name + " " + Activity + "/" + Doing + " at " + Position.ToString("F1") + (Crate != null ? " with a crate" : "")
+            Name + " " + Activity + "/" + Doing + " at " + Position.ToString("F1") + (Crate != null ? " with a crate" : "") + (Hauling ? " (" + Gait + ")" : "")
             + (Partner != null ? " and " + Partner.Name : "") + " " + Distance.ToString("0") + " m";
     }
 

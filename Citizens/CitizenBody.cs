@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew
         // ---- what it is doing, set by the owner
         /// <summary>Metres a second over the ground.</summary>
         internal float Speed;
+        /// <summary>0 walks, 0.5 jogs, 1 runs: longer strides, knees up, and both feet off the ground between steps.</summary>
+        internal float Running;
         /// <summary>Sitting, with the seat's top this far above the floor.</summary>
         internal bool Sitting;
         internal float SeatHeight = 0.45f;
@@ -32,7 +34,9 @@ namespace SailwindVirtualCrew
         // ---- limbs (metres, from the rig)
         private const float UpperArm = 0.3396f, LowerArm = 0.2711f, Thigh = 0.3993f, Shin = 0.3771f;
         private const float HipDrop = 0.0447f, AnkleHeight = 0.0557f;
-        private const float StrideLength = 1.45f;
+        private const float StrideLength = 1.45f, RunStrideLength = 2.1f;
+        // How high the hips ride at a run as a foot passes under them, and the spring between steps.
+        private const float RunHips = 0.85f, RunSpring = 0.075f;
         // The hips ride this far above what is sat on.
         private const float SittingHips = 0.11f;
         private const float EaseRate = 11f;
@@ -54,7 +58,7 @@ namespace SailwindVirtualCrew
         private float _crateEase;
         private Vector3 _itemCentre;
 
-        private float _phase, _time, _speed, _sit, _stoop, _talk, _browse, _sip, _lookYaw, _lookPitch;
+        private float _phase, _time, _speed, _run, _sit, _stoop, _talk, _browse, _sip, _lookYaw, _lookPitch;
         private readonly float[] _thighAngle = new float[2];
         private readonly float[] _kneeAngle = new float[2];
         // Per arm (left, right): how far it reaches for a target rather than hanging, and the target (body space).
@@ -115,7 +119,7 @@ namespace SailwindVirtualCrew
         /// <summary>Standing at rest with empty hands, as for someone just come round the corner.</summary>
         internal void Rest()
         {
-            Speed = Stoop = Sip = 0f;
+            Speed = Running = Stoop = Sip = 0f;
             Sitting = Talking = Waving = Browsing = false;
             LookAt = null;
             _fresh = true;
@@ -174,17 +178,18 @@ namespace SailwindVirtualCrew
             float ease = _fresh ? 1f : 1f - Mathf.Exp(-EaseRate * dt);
             float slow = _fresh ? 1f : 1f - Mathf.Exp(-5f * dt);
             _speed = Mathf.Lerp(_speed, Speed, ease);
+            _run = Mathf.Lerp(_run, Running, slow);
             _sit = Mathf.MoveTowards(_sit, Sitting ? 1f : 0f, _fresh ? 1f : dt * 1.6f);
             _stoop = Mathf.Lerp(_stoop, Stoop, ease);
             _talk = Mathf.Lerp(_talk, Talking ? 1f : 0f, slow);
             _browse = Mathf.Lerp(_browse, Browsing ? 1f : 0f, slow);
             _sip = Mathf.Lerp(_sip, Sip, slow);
             float walk = Mathf.Clamp01(_speed / 0.7f);
-            _phase = Mathf.Repeat(_phase + _speed / (StrideLength * scale) * 2f * Mathf.PI * dt, 2f * Mathf.PI);
+            _phase = Mathf.Repeat(_phase + _speed / (Mathf.Lerp(StrideLength, RunStrideLength, _run * _run) * scale) * 2f * Mathf.PI * dt, 2f * Mathf.PI);
             float sit = Mathf.SmoothStep(0f, 1f, _sit);
 
             Legs(walk, sit, ease);
-            float hips = HipHeight(sit, scale);
+            float hips = HipHeight(walk, sit, scale);
             _bones[Hips].localPosition = new Vector3(0f, hips, -0.26f * _stoop);
 
             Trunk(walk, sit, slow);
@@ -197,9 +202,9 @@ namespace SailwindVirtualCrew
             for (int leg = 0; leg < 2; leg++)
             {
                 float p = _phase + (leg == 0 ? 0f : Mathf.PI);
-                float swing = Mathf.Sin(p) * 27f * walk;
+                float swing = Mathf.Sin(p) * Mathf.Lerp(27f, 38f, _run) * walk;
                 // The knee folds as the leg comes forward and is nearly straight as the heel lands.
-                float knee = walk * (5f + 52f * Mathf.Max(0f, Mathf.Cos(p + 0.45f)));
+                float knee = walk * (Mathf.Lerp(5f, 18f, _run) + Mathf.Lerp(52f, 88f, _run) * Mathf.Max(0f, Mathf.Cos(p + 0.45f)));
                 float thigh = swing + knee * 0.32f;
 
                 // Sitting: thighs level, shins down, a seat higher than the shin lets them hang forward a little.
@@ -225,7 +230,7 @@ namespace SailwindVirtualCrew
         }
 
         // So that the lower foot is on the ground: the bob of the walk and the dip of a stoop come out of this.
-        private float HipHeight(float sit, float scale)
+        private float HipHeight(float walk, float sit, float scale)
         {
             float standing = 0f;
             for (int leg = 0; leg < 2; leg++)
@@ -233,6 +238,10 @@ namespace SailwindVirtualCrew
                 float thigh = _thighAngle[leg] * Mathf.Deg2Rad, shin = (_thighAngle[leg] - _kneeAngle[leg]) * Mathf.Deg2Rad;
                 standing = Mathf.Max(standing, HipDrop + Thigh * Mathf.Cos(thigh) + Shin * Mathf.Cos(shin) + AnkleHeight);
             }
+            // Running, the body doesn't sink as the legs part: it's in the air then.
+            float spring = Mathf.Sin(_phase);
+            float flying = Mathf.Max(standing, RunHips + RunSpring * spring * spring);
+            standing = Mathf.Lerp(standing, flying, _run * walk * (1f - _stoop));
             return Mathf.Lerp(standing, SeatHeight / scale + SittingHips, sit);
         }
 
@@ -241,7 +250,7 @@ namespace SailwindVirtualCrew
             float breath = Mathf.Sin(_time * 1.7f);
             float sway = Mathf.Sin(_time * 0.55f) * (1f - walk) * (1f - sit);
             bool crate = HeldCrate;
-            float lean = 3f * walk + 44f * _stoop + 5f * _browse - (crate ? 6f * (1f - _stoop) : 0f) + 3f * sit;
+            float lean = (3f + 9f * _run) * walk + 44f * _stoop + 5f * _browse - (crate ? 6f * (1f - _stoop) : 0f) + 3f * sit;
             float twist = Mathf.Sin(_phase) * walk;
 
             _bones[Hips].localRotation = Quaternion.AngleAxis(4f * twist, Vector3.up) * Quaternion.AngleAxis(1.2f * sway, Vector3.forward);
@@ -330,8 +339,8 @@ namespace SailwindVirtualCrew
                 _target[side] = want > 0f && _reach[side] > 0.05f ? Vector3.Lerp(_target[side], target, HeldCrate ? 1f : ease) : target;
 
                 // Hanging, swinging against the legs.
-                float swing = -Mathf.Sin(_phase + (side == 0 ? 0f : Mathf.PI)) * 24f * walk * Mathf.Deg2Rad;
-                float bend = (14f + 12f * walk) * Mathf.Deg2Rad + Mathf.Max(0f, swing) * 0.5f;
+                float swing = -Mathf.Sin(_phase + (side == 0 ? 0f : Mathf.PI)) * Mathf.Lerp(24f, 42f, _run) * walk * Mathf.Deg2Rad;
+                float bend = (14f + (12f + 55f * _run) * walk) * Mathf.Deg2Rad + Mathf.Max(0f, swing) * 0.5f;
                 const float away = 0.16f;
                 var upper = new Vector3(s * away, -Mathf.Cos(swing), Mathf.Sin(swing)).normalized;
                 var lower = new Vector3(s * away * 0.4f, -Mathf.Cos(swing + bend), Mathf.Sin(swing + bend)).normalized;

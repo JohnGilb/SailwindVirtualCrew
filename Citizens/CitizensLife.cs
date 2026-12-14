@@ -8,7 +8,9 @@ namespace SailwindVirtualCrew
     // What the port's people do: choose a place, walk there, do what it's for, talk, and notice the Captain.
     internal static partial class Citizens
     {
-        private const float WalkPace = 1.25f, CratePace = 0.95f;
+        private const float WalkPace = 1.25f;
+        // Faster than this is a jog or a run; over the last stretch they slow to a walk.
+        private const float FastestWalk = 1.5f;
         private const float TurnRate = 280f;
         // Between a carrier's middle and the near side of a crate on the ground (CitizenBody holds it there when stooped).
         private const float CrateReach = 0.30f;
@@ -18,6 +20,8 @@ namespace SailwindVirtualCrew
         private const float RemarkRange = 8f;
         private const float GreetingRange = 3.2f;
         private const float PartnerRange = 35f;
+        // On the waterfront, those this near the player are the ones drawn to the crates.
+        private const float QuayRange = 45f;
 
         private static float _nextMeeting, _nextRemarkCheck, _nextRemark;
         private static int _planTurn;
@@ -91,6 +95,7 @@ namespace SailwindVirtualCrew
                 WaitingCrates = _spots.CrateSpots.Any(s => s.TakenBy == null) ? crates.Count : 0,
                 FreePartners = partners.Count,
                 Hour = Hour,
+                Waterfront = c.Distance < QuayRange ? _waterfront : 0f,
             };
             switch (CitizenRules.Choose(_random.NextDouble(), town, c.LastActivity))
             {
@@ -101,7 +106,7 @@ namespace SailwindVirtualCrew
                 case CitizenActivity.Tavern:
                     return Go(c, _spots.TavernPlace(c));
                 case CitizenActivity.Haul:
-                    var crate = crates[_random.Next(crates.Count)];
+                    var crate = c.Distance < QuayRange ? ForPlayer(crates, k => k.At.Stand) : crates[_random.Next(crates.Count)];
                     if (!WalkTo(c, crate.At.Stand, null, CrateReach + crate.Half.z))
                         return false;
                     crate.Wanted = c;
@@ -119,14 +124,27 @@ namespace SailwindVirtualCrew
                     other.Until = PlayClock.Now + 60f;   // waits for them
                     return true;
                 default:
-                    return Go(c, Nearish(c, _spots.Strolls.Where(s => IsFree(c, s)).ToList()));
+                    return Go(c, FreeCorner(c));
             }
         }
 
         // Those standing or sitting about, with nobody to talk to.
         private static bool CanChat(Citizen o) =>
-            o.Partner == null && o.Doing == Citizen.Step.Busy && o.Until > PlayClock.Now
+            o.Partner == null && o.Crate == null && o.Doing == Citizen.Step.Busy && o.Until > PlayClock.Now
             && (o.Activity == CitizenActivity.Stroll || o.Activity == CitizenActivity.Sit);
+
+        // The nearer of two free street corners. Tries some at random: a crowded town has hundreds.
+        private static CitizenSpot FreeCorner(Citizen c)
+        {
+            var free = new List<CitizenSpot>(2);
+            for (int i = 0; i < 16 && free.Count < 2 && _spots.Strolls.Count > 0; i++)
+            {
+                var spot = _spots.Strolls[_random.Next(_spots.Strolls.Count)];
+                if (!free.Contains(spot) && IsFree(c, spot))
+                    free.Add(spot);
+            }
+            return Nearish(c, free);
+        }
 
         // One of the places at random, the nearer of two.
         private static CitizenSpot Nearish(Citizen c, List<CitizenSpot> spots)
@@ -159,7 +177,7 @@ namespace SailwindVirtualCrew
                 free = away;
             if (free.Count == 0)
                 return false;
-            var spot = free[_random.Next(free.Count)];
+            var spot = ForPlayer(free, s => s.Stand);
             if (!WalkTo(c, spot.Stand, null, CrateReach + c.Crate.Half.z))
                 return false;
             Take(c, spot);
@@ -342,8 +360,12 @@ namespace SailwindVirtualCrew
             Vector3 target = c.Path[c.Next];
             Vector3 way = target - c.Position;
             Vector3 heading = Flat(way);
-            float pace = (c.Crate != null ? CratePace : WalkPace) * c.Pace * GiveWay(c, heading, dt);
+            float usual = (c.Hauling ? (float)CitizenRules.HaulPace(c.Gait, c.Crate != null) : WalkPace) * c.Pace;
+            if (usual > FastestWalk && c.Next == c.Path.Count - 1)
+                usual = Mathf.Min(usual, 0.9f + way.magnitude * 1.3f);
+            float pace = usual * GiveWay(c, heading, usual, dt);
             c.Body.Speed = pace;
+            c.Body.Running = pace <= FastestWalk ? 0f : c.Gait == CitizenGait.Run ? 1f : 0.5f;
             if (pace > 0f)
             {
                 c.Body.LookAt = null;
@@ -375,7 +397,7 @@ namespace SailwindVirtualCrew
         }
 
         // People keep right of each other, and stop for the Captain. Returns the share of their pace they keep.
-        private static float GiveWay(Citizen c, Vector3 heading, float dt)
+        private static float GiveWay(Citizen c, Vector3 heading, float usual, float dt)
         {
             c.AsideWanted = 0f;
             if (c.Distance > HalfDetail || heading.sqrMagnitude < 1e-4f)
@@ -392,7 +414,13 @@ namespace SailwindVirtualCrew
                 if (d > 2.4f || d < 0.01f || Mathf.Abs(o.Position.y - c.Position.y) > 1.5f || Vector3.Dot(to / d, heading) < 0.6f)
                     continue;
                 bool sameWay = o.Doing == Citizen.Step.Walking && Vector3.Dot(Forward(o), heading) > 0.3f;
-                if (sameWay && d < 1.1f)
+                // Those in a hurry go round whoever walks ahead of them.
+                if (sameWay && usual > FastestWalk && usual > o.Body.Speed + 0.3f && !offStreet)
+                {
+                    c.AsideWanted = 0.6f;
+                    share = Mathf.Min(share, d < 1.1f ? 0.75f : 1f);
+                }
+                else if (sameWay && d < 1.1f)
                     share = Mathf.Min(share, 0.45f);
                 else if (!sameWay && !offStreet)
                     c.AsideWanted = 0.42f;
@@ -400,7 +428,7 @@ namespace SailwindVirtualCrew
 
             Vector3 toPlayer = Flat(_player - c.Position);
             float p = toPlayer.magnitude;
-            bool inTheWay = p < PersonalSpace && p > 0.01f && Mathf.Abs(_player.y - c.Position.y - 1.5f) < 1.5f && Vector3.Dot(toPlayer / p, heading) > 0.35f;
+            bool inTheWay = p < PersonalSpace + 0.35f * Mathf.Max(0f, usual - WalkPace) && p > 0.01f && Mathf.Abs(_player.y - c.Position.y - 1.5f) < 1.5f && Vector3.Dot(toPlayer / p, heading) > 0.35f;
             if (!inTheWay)
             {
                 c.BlockedFor = 0f;

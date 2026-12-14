@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -22,6 +23,8 @@ namespace SailwindVirtualCrew
         internal string HitColliderName;
         internal string HitColliderPath;
         internal string IslandName;
+        /// <summary>The other vessel ahead; null when the hazard is ground (or a dock).</summary>
+        internal string VesselName;
         internal string Reason;
     }
 
@@ -35,6 +38,7 @@ namespace SailwindVirtualCrew
         private const float WaterlineOffset = 0.25f;
         private const float NearestIslandMaxDistance = 2500f;
         private const string UnknownIslandKeyPrefix = "collider:";
+        private const float VesselUnderWaySpeed = 0.5f;
 
         private static readonly Dictionary<string, float> LastWarningRealTimeByIsland =
             new Dictionary<string, float>();
@@ -90,6 +94,7 @@ namespace SailwindVirtualCrew
                 + " collider='" + LastResult.HitColliderName + "'"
                 + " path='" + LastResult.HitColliderPath + "'"
                 + " island='" + LastResult.IslandName + "'"
+                + " vessel='" + LastResult.VesselName + "'"
                 + " origin=" + Format(LastResult.Origin)
                 + " dir=" + Format(LastResult.Direction)
                 + " hitPoint=" + Format(LastResult.HitPoint));
@@ -180,7 +185,11 @@ namespace SailwindVirtualCrew
             result.HitColliderPath = hit.collider != null ? GetPath(hit.collider.transform) : "";
 
             IslandHorizon island = FindIslandForHit(hit);
-            string cooldownKey = GetCooldownKey(island, hit.collider);
+            Transform vessel = FindVesselForHit(hit.collider);
+            string cooldownKey = vessel
+                ? GetVesselCooldownKey(vessel, hit.collider, island)
+                : GetCooldownKey(island, hit.collider);
+            result.VesselName = vessel ? vessel.name : null;
             result.IslandName = GetIslandName(island, hit.collider);
 
             float cooldownRemaining = GetCooldownRemainingSeconds(cooldownKey, now);
@@ -194,12 +203,12 @@ namespace SailwindVirtualCrew
             }
 
             result.WarningEligible = true;
-            result.Reason = "Predicted grounding collision.";
+            result.Reason = vessel ? "Predicted collision with a vessel." : "Predicted grounding collision.";
             if (recordCooldown)
                 LastWarningRealTimeByIsland[cooldownKey] = now;
             LastResult = result;
             CrewDebugLog.Debug(Phase,
-                "Predicted grounding in " + (hit.distance / Mathf.Max(result.Speed, MinimumSpeed)).ToString("0")
+                "Predicted " + (vessel ? "vessel collision" : "grounding") + " in " + (hit.distance / Mathf.Max(result.Speed, MinimumSpeed)).ToString("0")
                 + "s island='" + result.IslandName
                 + "' collider='" + result.HitColliderName
                 + "' speed=" + result.Speed.ToString("0.00")
@@ -367,6 +376,29 @@ namespace SailwindVirtualCrew
                 .OrderBy(x => x.Distance)
                 .Select(x => x.Island)
                 .FirstOrDefault();
+        }
+
+        /// <summary>The vessel (not ours: those hits are ignored) the collider belongs to, or null for anything else.</summary>
+        private static Transform FindVesselForHit(Collider collider)
+        {
+            for (Transform t = collider ? collider.transform : null; t; t = t.parent)
+            {
+                if (SpeechRules.IsVesselName(t.name) || t.GetComponent<BoatRefs>() || t.GetComponent<NPCBoatController>())
+                    return t;
+            }
+            return null;
+        }
+
+        // Never the island's own key: a ship passing near land must not silence the warning for the land itself.
+        // A vessel under way counts by herself; those lying at an island count together, or a full harbour would ring
+        // the bell for every hull in it.
+        private static string GetVesselCooldownKey(Transform vessel, Collider collider, IslandHorizon island)
+        {
+            Rigidbody body = collider.attachedRigidbody;
+            bool underWay = body != null && body.velocity.magnitude > VesselUnderWaySpeed;
+            return underWay || island == null
+                ? "vessel:" + vessel.GetInstanceID()
+                : "vessels at:" + LookoutVisibility.GetIslandKey(island);
         }
 
         private static string GetCooldownKey(IslandHorizon island, Collider collider)
