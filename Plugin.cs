@@ -78,6 +78,10 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<bool> ShowNavigatorMapWindow;
 
         // Crew speech (docs/AnimaleseIntegration.md)
+        internal static ConfigEntry<bool> CitizensEnabled;
+        internal static ConfigEntry<int> CitizensMax;
+        internal static ConfigEntry<float> CitizensDistance;
+
         internal static ConfigEntry<bool> ChatterEnabled;
         internal static ConfigEntry<float> ChatterVolume;
         internal static ConfigEntry<bool> ChatterTextOnly;
@@ -269,6 +273,15 @@ namespace SailwindVirtualCrew
                 0.7f,
                 new ConfigDescription("How far Player Model crew bodies lean their upper body back toward upright as the ship heels and pitches: 0 stands square to the deck, 1 keeps the torso fully upright.",
                     new AcceptableValueRange<float>(0f, 1f)));
+
+            CitizensEnabled = Config.Bind("Citizens", "Enabled", true,
+                "Ports have people about: they stroll, look over the stalls, carry crates, sit, drink, talk to each other and remark on you. Scenery only: they don't block you, and nothing about them is saved.");
+            CitizensMax = Config.Bind("Citizens", "MaxCount", 14,
+                new ConfigDescription("The most citizens about at once, in a busy port by day. Small ports have fewer, and so does any port at night.",
+                    new AcceptableValueRange<int>(0, 40)));
+            CitizensDistance = Config.Bind("Citizens", "Distance", 90f,
+                new ConfigDescription("Citizens further than this from you (metres) are removed, and new ones appear nearer, out of your sight.",
+                    new AcceptableValueRange<float>(30f, 150f)));
 
             ChatterEnabled = Config.Bind("Chatter", "Enabled", true,
                 "Crew and recruits speak: their words appear letter by letter over their heads, with a mumbled voice.");

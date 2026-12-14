@@ -131,6 +131,8 @@ namespace SailwindVirtualCrew
             // Voice samples load in the background and the lines files are read; recruits (and later crew) speak.
             Add("CrewSpeech.Tick", CrewSpeech.Tick);
             Add("PortRecruits.Tick", PortRecruits.Tick);
+            // A port's people: after the shore NavMesh they walk on, before the balloons are laid out.
+            Add("Citizens.Tick", Citizens.Tick);
             Add("ShoreNavMeshProbe.Tick", ShoreNavMeshProbe.Tick);
             // After crew movement and the recruits, so speech is placed over where bodies are this frame.
             Add("Chatter.Tick", ChatterSystem.Tick);
@@ -184,6 +186,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<CrewAppearanceWindow>();
             Host.AddComponent<LookoutWindow>();
             Host.AddComponent<WorkstationCustomizerWindow>();
+            Host.AddComponent<DockingChartWindow>();
             Host.AddComponent<FavoriteActionsWindow>();
             Host.AddComponent<DiagnosticsWindow>();
             Host.AddComponent<ReportIssueWindow>();
@@ -380,6 +383,7 @@ namespace SailwindVirtualCrew
             Step(report, "stop profiling session", PerformanceInstrumentation.StopSession);
             Step(report, "release crew movement (proxy boat, NavMesh)", () => CrewNavigationCoordinator.Instance.Shutdown());
             Step(report, "remove crew waiting at the port trader", PortRecruits.Shutdown);
+            Step(report, "send the port's citizens home", Citizens.Shutdown);
             Step(report, "stop crew chatter (speakers, bubbles, subscriptions)", ChatterSystem.Shutdown);
             Step(report, "remove crew name tags", CrewNameTags.Shutdown);
             Step(report, "remove crew look hint", CrewLookHint.Shutdown);

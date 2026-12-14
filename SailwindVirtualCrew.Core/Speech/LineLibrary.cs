@@ -134,6 +134,9 @@ namespace SailwindVirtualCrew.Core
             "dish", "soup",
             // The Supercargo's Cargo Load Direction policy (supercargo.policy.load.set): yes when aft to fore.
             "aft_first",
+            // A port's citizens on the player (Lines/citizens.txt; docs/Citizens.md): their ship (here at the port; damage
+            // and water in the hull, percent; small, medium or large), purse, standing in the region, and state.
+            "ship_here", "ship_damage", "ship_water", "ship_size", "purse", "reputation", "drunk", "weary", "crew_size",
         };
 
         /// <summary>Tokens the lines may use. Code that supplies a new token adds it here.</summary>
@@ -161,6 +164,8 @@ namespace SailwindVirtualCrew.Core
             "item", "price",
             // The galley (docs/Galley.md): the drink brewed and served, and why a brew was given up.
             "drink", "reason",
+            // A port's citizens: the region's coin ("lions").
+            "currency",
             // A measured oblivion (steward.brew.set): the hours of sleep the drink is poured for.
             "hours",
         };

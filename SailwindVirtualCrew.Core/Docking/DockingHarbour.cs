@@ -45,6 +45,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public readonly IReadOnlyList<float[]> Bollards;
         public readonly IReadOnlyList<MooredVessel> Vessels;
         private readonly DockingShip _ship;
+        private readonly IslandSurvey _around;
+        private readonly float _shore;
         private readonly float _x0, _z0;
         private readonly int _w, _h;
         private readonly float[] _clear;
@@ -55,7 +57,8 @@ namespace SailwindVirtualCrew.Core.Docking
             Bollards = input.Bollards;
             Vessels = input.Vessels;
             _ship = ship;
-            var around = input.Around;
+            var around = _around = input.Around;
+            _shore = input.SeaLevel + input.GroundLowered;
             float x1 = Survey.X0 + (Survey.Nx - 1) * Survey.Cell + Pad, z1 = Survey.Z0 + (Survey.Nz - 1) * Survey.Cell + Pad;
             _x0 = Survey.X0 - Pad;
             _z0 = Survey.Z0 - Pad;
@@ -95,10 +98,15 @@ namespace SailwindVirtualCrew.Core.Docking
             for (int j = j0; j <= j1; j++)
                 for (int i = i0; i <= i1; i++)
                 {
-                    float dx = _x0 + i - v.X, dz = _z0 + j - v.Z;
-                    if (Math.Abs(dx * sin + dz * cos) <= v.HalfLength && Math.Abs(dx * cos - dz * sin) <= v.HalfWidth)
+                    if (Covers(v, sin, cos, _x0 + i, _z0 + j))
                         _clear[j * _w + i] = 0f;
                 }
+        }
+
+        private static bool Covers(MooredVessel v, float sin, float cos, float x, float z)
+        {
+            float dx = x - v.X, dz = z - v.Z;
+            return Math.Abs(dx * sin + dz * cos) <= v.HalfLength && Math.Abs(dx * cos - dz * sin) <= v.HalfWidth;
         }
 
         // Two sweeps give each cell its distance to the nearest blocked one, within a few per cent.
@@ -133,6 +141,38 @@ namespace SailwindVirtualCrew.Core.Docking
                     }
                     c[k] = v;
                 }
+        }
+
+        /// <summary>
+        /// The harbour as a picture at most this many cells wide and high. A cell shows the worst of what it covers, so that a
+        /// narrow pier isn't lost.
+        /// </summary>
+        public HarbourPicture Picture(int most = 1024)
+        {
+            int cell = Math.Max(2, (Math.Max(_w, _h) + most - 1) / most);
+            // A spot of the grid stands for the metre round it.
+            var picture = new HarbourPicture(_x0 - 0.5f, _z0 - 0.5f, cell, (_w + cell - 1) / cell, (_h + cell - 1) / cell);
+            for (int j = 0, k = 0; j < _h; j++)
+                for (int i = 0; i < _w; i++, k++)
+                {
+                    if (_clear[k] > 0f) continue;
+                    int at = j / cell * picture.Width + i / cell;
+                    if (picture.Cells[at] == HarbourGround.Land) continue;
+                    var ground = GroundAt(_x0 + i, _z0 + j);
+                    if (ground > picture.Cells[at]) picture.Cells[at] = ground;
+                }
+            return picture;
+        }
+
+        // Of a blocked spot.
+        private HarbourGround GroundAt(float x, float z)
+        {
+            float height = Survey.Sample(x, z);
+            if (_around != null) height = Math.Max(height, _around.Sample(x, z));
+            if (height > _shore || Survey.TownAt(x, z) != 0) return HarbourGround.Land;
+            foreach (var v in Vessels)
+                if (Covers(v, (float)Math.Sin(v.Heading * Math.PI / 180), (float)Math.Cos(v.Heading * Math.PI / 180), x, z)) return HarbourGround.Vessel;
+            return HarbourGround.Shallow;
         }
 
         /// <summary>Metres from a spot to the nearest hazard. Off the grid, the sea is taken as open.</summary>

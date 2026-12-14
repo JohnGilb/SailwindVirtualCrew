@@ -136,6 +136,29 @@ namespace SailwindVirtualCrew
                 _nextCheckTime = 0f;
         }
 
+        // The port whose streets citizens walk (Citizens): baked while the player is about, boat held or not.
+        private static PortDude _townDude;
+        private static bool _bakedForTown;
+        private const float TownBakeRadius = 125f;
+        // A boat this close to the trader when the town is baked is taken in too, so mooring needn't bake again.
+        private const float TownBoatRadius = 160f;
+
+        /// <summary>
+        /// The town to have baked (null: none), once its scenery is there. A bake made before then (just after a load)
+        /// misses the buildings, so this one replaces it.
+        /// </summary>
+        internal static void SetTownWanted(PortDude dude)
+        {
+            if (_townDude == dude)
+                return;
+            _townDude = dude;
+            if (dude)
+                _nextCheckTime = 0f;
+        }
+
+        /// <summary>Ready, and taking in the streets around <paramref name="dude"/>.</summary>
+        internal static bool CoversTown(PortDude dude) => IsReady && _bakedForTown && dude && _dude == dude;
+
         // Set once a bake has taken in the scavenging targets: food beyond what one bake can cover isn't baked for again.
         private static bool _bakedForScavenge;
 
@@ -413,6 +436,33 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>
+        /// A walkable point at random about <paramref name="centre"/> and roughly level with it, so the streets rather
+        /// than the roofs and hilltops <see cref="TrySampleRandom"/> also finds; not necessarily reachable.
+        /// </summary>
+        internal static bool TrySampleNear(Vector3 centre, float radius, System.Random random, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (!IsReady)
+                return false;
+            float angle = (float)random.NextDouble() * Mathf.PI * 2f;
+            float distance = radius * Mathf.Sqrt((float)random.NextDouble());
+            if (!NavMesh.SamplePosition(centre + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance, out var hit, 6f, NavMesh.AllAreas))
+                return false;
+            point = hit.position;
+            return true;
+        }
+
+        /// <summary>The nearest edge of the walkable ground, where a wall, a step or a drop begins.</summary>
+        internal static bool TryFindEdge(Vector3 near, out Vector3 edge)
+        {
+            edge = near;
+            if (!IsReady || !NavMesh.FindClosestEdge(near, out var hit, NavMesh.AllAreas))
+                return false;
+            edge = hit.position;
+            return true;
+        }
+
         private static void AddPoint(List<Vector3> points, Vector3 point)
         {
             if ((points[points.Count - 1] - point).sqrMagnitude > 0.0025f)
@@ -429,10 +479,18 @@ namespace SailwindVirtualCrew
             // Sailed away: drop it. Past about a kilometre the game starts sinking the island with distance, so
             // keeping it would mean moving the NavMesh after the port every frame for a shore nobody can reach.
             // Not while moored or anchored, or a boat held far out would bake and discard over and over.
-            if (_state == State.Ready && !ShoreRoute.IsBoatHeld() && BoatFarOutside())
+            if (_state == State.Ready && !ShoreRoute.IsBoatHeld() && BoatFarOutside() && !CoversTown(_townDude))
             {
                 CrewDebugLog.Debug(Phase, "Boat left the port; discarding the shore NavMesh.");
                 Discard();
+            }
+
+            if (_townDude && !_forceBake && (!ShoreRoute.IsBoatHeld() || IsShipElsewhere()))
+            {
+                // Nobody aboard needs it, but the player is in town.
+                if (_townDude != _failedDude && !CoversTown(_townDude))
+                    BeginBake(_townDude);
+                return;
             }
 
             if (!ShoreRoute.IsBoatHeld() && !_forceBake)
@@ -447,12 +505,20 @@ namespace SailwindVirtualCrew
             if (!_forceBake && dude == _failedDude)
                 return;
 
-            if (_state == State.Ready && dude == _dude && BoatWellInside() && (!_leaveWanted || _bakedForLeave) && ScavengeSettled())
+            if (_state == State.Ready && dude == _dude && BoatWellInside() && (!_leaveWanted || _bakedForLeave) && ScavengeSettled()
+                && (_townDude != dude || _bakedForTown))
                 return;
 
             _forceBake = false;
             BeginBake(dude);
         }
+
+        // The ship lies at some other port than the town the player is in (they came in another boat), and her crew have
+        // nothing to do ashore.
+        private static bool IsShipElsewhere() =>
+            !_leaveWanted && !IsShipAt(_townDude) && !ScavengePoints().Any();
+
+        private static bool IsShipAt(PortDude dude) => SupercargoTradeService.TryFindNearestPortDude(out var nearest) && nearest == dude;
 
         // Anchored off land with no trader in reach: bake around the boat so the crew can go ashore on leave.
         private static void CheckWantedWild()
@@ -534,11 +600,12 @@ namespace SailwindVirtualCrew
             Report.Clear();
 
             var context = CrewBoatContextResolver.Resolve();
-            if (context == null)
+            if (context == null && (!dude || dude != _townDude))
                 return;
 
             _dude = dude;
-            _bakedForLeave = _leaveWanted;
+            _bakedForTown = dude && dude == _townDude;
+            _bakedForLeave = _leaveWanted && context != null;
             _bakedForScavenge = ScavengePoints().Any();
             if (dude)
             {
@@ -578,7 +645,7 @@ namespace SailwindVirtualCrew
             AddWaterlineModifier(worldBounds);
 
             AddReport("Baking " + worldBounds.size.x.ToString("0") + "x" + worldBounds.size.z.ToString("0") + "m around "
-                + _label + (_bakedForLeave ? " (shore leave)" : "") + ": " + _sources.Count + " of " + collected.Count + " colliders used, "
+                + _label + (_bakedForLeave ? " (shore leave)" : "") + (_bakedForTown ? " (town)" : "") + ": " + _sources.Count + " of " + collected.Count + " colliders used, "
                 + unreadable.Count + " to stand in for, collected in " + collectTimer.ElapsedMilliseconds + " ms.");
 
             _standIns = new ColliderStandInBuilder(unreadable, _frame, _localBounds);
@@ -668,6 +735,7 @@ namespace SailwindVirtualCrew
             _frame = null;
             _label = null;
             _bakedForLeave = false;
+            _bakedForTown = false;
             if (_state != State.None)
                 Version++;
             _state = State.None;
@@ -692,10 +760,20 @@ namespace SailwindVirtualCrew
 
         private static Bounds BuildWorldBounds(PortDude dude, CrewBoatContext context)
         {
-            Vector3 boat = context.WorldBoat.position;
+            bool held = ShoreRoute.IsBoatHeld() && (!_bakedForTown || IsShipAt(dude));
+            Vector3 boat = context != null ? context.WorldBoat.position : dude.transform.position;
+            // In town with the boat out of the way: only the town counts.
+            if (_bakedForTown && !held && Vector3.Distance(boat, dude.transform.position) > TownBoatRadius)
+                boat = dude.transform.position;
             var bounds = new Bounds(dude ? dude.transform.position : boat, Vector3.zero);
             bounds.Encapsulate(boat);
-            if (MooringLocator.TryFindActiveRoute(boat, out var route))
+            if (_bakedForTown)
+            {
+                foreach (var shop in Object.FindObjectsOfType<ShopArea>())
+                    if (shop && Flat(shop.transform.position - dude.transform.position).magnitude <= TownBakeRadius)
+                        bounds.Encapsulate(shop.transform.position);
+            }
+            if ((held || _forceBake || !_bakedForTown) && MooringLocator.TryFindActiveRoute(boat, out var route))
                 bounds.Encapsulate(route.DockWorld);
 
             var market = dude ? dude.GetPort()?.GetComponent<IslandMarket>() : null;
@@ -794,7 +872,7 @@ namespace SailwindVirtualCrew
             if (collider.GetComponent<RecruitPointer>())
                 return "recruit";
             var t = collider.transform;
-            if (t.IsChildOf(context.TopBoat) || t.IsChildOf(context.WorldBoat))
+            if (context != null && (t.IsChildOf(context.TopBoat) || t.IsChildOf(context.WorldBoat)))
                 return "own boat";
             if (collider.GetComponentInParent<ShipItem>() || collider.GetComponentInParent<ItemRigidbody>())
                 return "item";

@@ -206,7 +206,7 @@ namespace SailwindVirtualCrew.Tests
                     foreach (var p in route.Points)
                     {
                         float dx = p.X - route.Berth.ArriveX, dz = p.Z - route.Berth.ArriveZ;
-                        if (dx * dx + dz * dz < 160 * 160) continue; // coasting in, sails struck
+                        if (dx * dx + dz * dz < 180 * 180) continue; // coasting in, sails struck
                         Assert.That(Math.Abs(DockingHelm.Delta(p.Heading, from)), Is.GreaterThanOrEqualTo(wind.Limit - 0.1f), points + " points, wind " + from);
                     }
                 }
@@ -264,6 +264,163 @@ namespace SailwindVirtualCrew.Tests
             for (float t = 0; t < 60 && helm.Failure == DockingFailure.None; t += 0.5f)
                 helm.Step(t, p.X, p.Z, p.Heading, 0f);
             Assert.That(helm.Failure, Is.EqualTo(DockingFailure.StoppedShort));
+        }
+
+        [Test]
+        public void ThePictureShowsWhatBlocksHer()
+        {
+            var h = Harbour();
+            h.Vessels.Add(new MooredVessel { X = 100, Z = 60, Heading = 90, HalfLength = 12, HalfWidth = 3 });
+            // A shoal she can't cross, well under water.
+            for (int j = 140; j <= 144; j++)
+                for (int i = 60; i <= 70; i++)
+                    h.Survey.Heights[j * 241 + i] = -1f;
+            var harbour = new DockingHarbour(h, Ship);
+            foreach (int most in new[] { 1024, 100 })
+            {
+                var picture = harbour.Picture(most);
+                Assert.That(Math.Max(picture.Width, picture.Height), Is.LessThanOrEqualTo(most));
+                Assert.That(picture.At(0, 200), Is.EqualTo(HarbourGround.Open));
+                Assert.That(picture.At(0, -100), Is.EqualTo(HarbourGround.Land));
+                Assert.That(picture.At(0, -3), Is.EqualTo(HarbourGround.Land), "the quay");
+                Assert.That(picture.At(108, 60), Is.EqualTo(HarbourGround.Vessel), "lying east and west");
+                Assert.That(picture.At(100, 90), Is.EqualTo(HarbourGround.Open));
+                Assert.That(picture.At(-275, 110), Is.EqualTo(HarbourGround.Shallow));
+                Assert.That(picture.At(9000, 0), Is.EqualTo(HarbourGround.Open), "outside");
+            }
+        }
+
+        [Test]
+        public void TheRouteStartsWithTheTurnSheHasToMake()
+        {
+            // She heads away from the island: a route that began the other way would be one she isn't on.
+            var harbour = new DockingHarbour(Plain, Ship);
+            foreach (float heading in new[] { -60f, 60f, 100f })
+            {
+                var route = DockingPlanner.Plan(harbour, Ship, Wind(0, wear: true), 0, 500, 0, 0, out _, out _, heading);
+                Assert.That(route, Is.Not.Null, "heading " + heading);
+                var p = route.Points[0];
+                Assert.That(Math.Sqrt(p.X * p.X + (p.Z - 500) * (p.Z - 500)), Is.LessThan(26), "heading " + heading);
+                Assert.That(Math.Abs(DockingHelm.Delta(heading, p.Heading)), Is.LessThanOrEqualTo(20f), "heading " + heading);
+                for (int i = 1; i < route.Points.Count; i++)
+                    Assert.That(Math.Abs(DockingHelm.Delta(route.Points[i - 1].Heading, route.Points[i].Heading)), Is.LessThan(21f), "no turn on the spot, point " + i);
+            }
+        }
+
+        [Test]
+        public void ComingAboutForTheRouteIsNotBeingOffIt()
+        {
+            // A straight route west; she is on its first point heading east, as at Gold Rock on 2026-12-13.
+            var route = new DockingRoute { Ship = Ship, Wind = Wind(0), Berth = new DockingBerth { ArriveX = -2000, ArriveZ = 0, ArriveHeading = 270 } };
+            for (int i = 0; i <= 40; i++) route.Points.Add(new RoutePoint { X = -50f * i, Z = 0, Heading = 270 });
+            var helm = new DockingHelm(route);
+            float x = 0, z = 0, yaw = 80f;
+            for (float t = 0; t < 200 && helm.Failure == DockingFailure.None; t += 0.1f)
+            {
+                helm.Step(t, x, z, yaw, 4f);
+                if (t < 1f) Assert.That(helm.Joined, Is.False, "crossing the route isn't joining it");
+                yaw += Math.Max(-0.2f, Math.Min(0.2f, DockingHelm.Delta(yaw, helm.Order)));
+                x += 0.4f * (float)Math.Sin(yaw * Math.PI / 180);
+                z += 0.4f * (float)Math.Cos(yaw * Math.PI / 180);
+            }
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+            Assert.That(helm.Joined, Is.True);
+            Assert.That(helm.OffRoute, Is.LessThan(15f));
+        }
+
+        [Test]
+        public void CloseHauledSheKeepsRoomToLeeward()
+        {
+            // A rock to leeward of the straight way in, with a north wind and the berth far to the east: she could shave past.
+            var h = Harbour();
+            foreach (var (i0, i1, j0, j1) in new[] { (50, 70, 100, 135) })
+                for (int j = j0; j <= j1; j++)
+                    for (int i = i0; i <= i1; i++)
+                        h.Survey.Heights[j * 241 + i] = 4f;
+            var harbour = new DockingHarbour(h, Ship);
+            var wind = Wind(0, 4, wear: true);
+            var route = DockingPlanner.Plan(harbour, Ship, wind, -1100, -300, 0, 0, out var refusal, out _, 60);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            // Every close leg, sailed five degrees low from its start, still clears everything; a short one is made good after it.
+            float startX = route.Points[0].X, startZ = route.Points[0].Z;
+            for (int i = 1; i < route.Points.Count; i++)
+            {
+                var p = route.Points[i];
+                var q = route.Points[i - 1];
+                float run = (float)Math.Sqrt((p.X - startX) * (p.X - startX) + (p.Z - startZ) * (p.Z - startZ));
+                if (Math.Abs(DockingHelm.Delta(p.Heading, q.Heading)) > 1f) { startX = p.X; startZ = p.Z; continue; }
+                float off = DockingHelm.Delta(wind.From, p.Heading);
+                if (Math.Abs(off) > wind.Limit + 13f || run < 100f) continue;
+                double course = p.Heading * Math.PI / 180, low = Math.Sign(off) * Math.Min(run * 0.08f, 100f);
+                Assert.That(harbour.HullClearance(p.X + (float)(low * Math.Cos(course)), p.Z - (float)(low * Math.Sin(course)), (float)course),
+                    Is.GreaterThan(0f), "point " + i + " at " + p.X + ", " + p.Z);
+            }
+        }
+
+        [Test]
+        public void SeesThatSheStandsIntoDangerOffTheRoute()
+        {
+            var route = Plan(Plain, Wind(90), 0f, out _);
+            var helm = new DockingHelm(route);
+            var p = route.Points[0];
+            helm.Step(0, p.X, p.Z, p.Heading, 3f);
+            Assert.That(helm.Joined, Is.True);
+            Assert.That(helm.StandsIntoDanger(p.X, p.Z, p.Heading), Is.False, "on the route");
+            helm.Step(1, 400, 60, p.Heading, 3f);
+            Assert.That(helm.StandsIntoDanger(0, 100, 180), Is.True, "off it, heading for the quay");
+            Assert.That(helm.StandsIntoDanger(0, 300, 0), Is.False, "off it, heading out to sea");
+        }
+
+        // A straight route east with the wind just on its limit and a rock 20 m south of it, as at Gold Rock on 2026-12-13.
+        private static DockingHelm PastARock(out DockingHarbour harbour)
+        {
+            var h = Harbour();
+            for (int j = 142; j <= 146; j++)
+                for (int i = 100; i <= 140; i++)
+                    h.Survey.Heights[j * 241 + i] = 4f;
+            harbour = new DockingHarbour(h, Ship);
+            float z = h.Survey.Z0 + 146 * h.Survey.Cell + 25f, x0 = h.Survey.X0;
+            var route = new DockingRoute { Ship = Ship, Wind = Wind(0), Harbour = harbour, Berth = new DockingBerth { ArriveX = x0 + 2000, ArriveZ = z, ArriveHeading = 90 } };
+            for (int i = 0; i <= 40; i++) route.Points.Add(new RoutePoint { X = x0 + 50f * i, Z = z, Heading = 90 });
+            return new DockingHelm(route);
+        }
+
+        [Test]
+        public void ARouteSheNeverGotOntoIsWatchedToo()
+        {
+            var helm = PastARock(out var harbour);
+            float x = harbour.Survey.X0 + 100 * harbour.Survey.Cell - 200f, z = harbour.Survey.Z0 + 146 * harbour.Survey.Cell + 4f;
+            for (float t = 0; t < 1f; t += 0.1f) helm.Step(t, x, z, 90, 3f);
+            Assert.That(helm.Joined, Is.False);
+            Assert.That(helm.StandsIntoDanger(x, z, 70), Is.True, "she heads clear of it, but keeps as far to leeward");
+            Assert.That(helm.HeadsForDanger(x, z, 70), Is.False);
+            z += 21f;
+            helm.Step(1f, x, z, 90, 3f);
+            Assert.That(helm.StandsIntoDanger(x, z, 90), Is.False, "on the route");
+        }
+
+        [Test]
+        public void KnowsWhenSheIsAground()
+        {
+            var helm = PastARock(out var harbour);
+            float x = harbour.Survey.X0 + 120 * harbour.Survey.Cell, z = harbour.Survey.Z0 + 146 * harbour.Survey.Cell;
+            for (float t = 0; t < 15 && helm.Failure == DockingFailure.None; t += 0.1f) helm.Step(t, x, z, 90, 0.2f);
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.Aground));
+        }
+
+        [Test]
+        public void KeepsOffHerClosestCourseWhereItCostsLittle()
+        {
+            var harbour = new DockingHarbour(Plain, Ship);
+            var wind = Wind(0, 4, wear: true);
+            var route = DockingPlanner.Plan(harbour, Ship, wind, -1100, -300, 0, 0, out _, out _, 60);
+            Assert.That(route, Is.Not.Null);
+            foreach (var p in route.Points)
+            {
+                float dx = p.X - route.Berth.ArriveX, dz = p.Z - route.Berth.ArriveZ;
+                if (dx * dx + dz * dz < 190 * 190 || p.X < -900) continue; // the last stretch; still turning from the heading she was on
+                Assert.That(Math.Abs(DockingHelm.Delta(p.Heading, 0)), Is.GreaterThanOrEqualTo(wind.Limit + 5.9f), p.X + ", " + p.Z);
+            }
         }
 
         // A plain ship: turns towards the order, gains the speed of its point of sailing, and coasts as the rules assume.

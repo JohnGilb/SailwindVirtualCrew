@@ -193,6 +193,15 @@
     <Compile Include="CrewMovement\Shore\ShoreNavMeshProbe.cs" />
     <Compile Include="ShoreLeave\ShoreLeave.cs" />
     <Compile Include="ShoreLeave\ShoreLeaveSpots.cs" />
+    <Compile Include="Citizens\Citizen.cs" />
+    <Compile Include="Citizens\CitizenBody.cs" />
+    <Compile Include="Citizens\CitizenLooks.cs" />
+    <Compile Include="Citizens\CitizenProps.cs" />
+    <Compile Include="Citizens\CitizenRig.cs" />
+    <Compile Include="Citizens\CitizenSpeech.cs" />
+    <Compile Include="Citizens\CitizenSpots.cs" />
+    <Compile Include="Citizens\Citizens.cs" />
+    <Compile Include="Citizens\CitizensLife.cs" />
     <Compile Include="Requests\ShoreLeaveTask.cs" />
     <Compile Include="CrewMovement\CrewNavigationCoordinator.cs" />
     <Compile Include="CrewMovement\CrewSpaceMapper.cs" />
@@ -313,7 +322,10 @@
     <Compile Include="Requests\NavigateTask.cs" />
     <Compile Include="Requests\NavigatorMapTask.cs" />
     <Compile Include="Requests\CopyBoardTask.cs" />
+    <Compile Include="Docking\DockingChart.cs" />
     <Compile Include="Docking\DockingOrder.cs" />
+    <Compile Include="UI\Kit\KitDockingChart.cs" />
+    <Compile Include="Windows\DockingChartWindow.cs" />
     <Compile Include="Docking\DockingSurvey.cs" />
     <Compile Include="Docking\NeighbouringGround.cs" />
     <Compile Include="Docking\SailWatch.cs" />

@@ -22,6 +22,12 @@ namespace SailwindVirtualCrew
     {
         internal DockingRoute Route;
         internal DockingRefusal Refusal;
+        /// <summary>No way in now, but there would be with a little more wind, which lets her point higher: worth trying again.</summary>
+        internal bool WantsMoreWind;
+        /// <summary>With no way in: metres of clear water round her.</summary>
+        internal float Room;
+        /// <summary>The harbour it was planned in, for the docking chart; null when it couldn't be read.</summary>
+        internal HarbourPicture Harbour;
         /// <summary>For the log.</summary>
         internal string Note;
     }
@@ -40,12 +46,30 @@ namespace SailwindVirtualCrew
         /// <summary>A hull whose size can't be read: as large as a large dhow.</summary>
         private const float UnknownHalfLength = 15f, UnknownHalfWidth = 4.2f;
         private const float PlanningSeconds = 2f;
+        /// <summary>The wind's strength is averaged over about this many seconds: it wanders up and down every minute or so.</summary>
+        private const float SteadySeconds = 90f;
+        /// <summary>How much more wind may be hoped for.</summary>
+        private const float MoreWind = 1.35f;
         /// <summary>The solid hull of a vessel is a little smaller than the one to be seen.</summary>
         private const float HullOverhang = 1.2f, HullFlare = 0.5f;
         /// <summary>The crew's latest reading of an island. It doesn't change under them; everything round it is read each time.</summary>
         private static IslandSurvey _reading;
         private static string _readingOf;
         private static readonly FieldInfo OceanField = AccessTools.Field(typeof(RefsDirectory), "oceanRenderer");
+
+        private static float _steadyWind = -1f;
+
+        /// <summary>Forgets the wind's average strength, for a new order.</summary>
+        internal static void ForgetWind() => _steadyWind = -1f;
+
+        /// <summary>Every frame while there is an order to dock: keeps the wind's average strength.</summary>
+        internal static void WatchWind()
+        {
+            float now = Wind.currentWind.magnitude;
+            _steadyWind = _steadyWind < 0f ? now : Mathf.Lerp(_steadyWind, now, Time.deltaTime / SteadySeconds);
+        }
+
+        private static float SteadyWind => _steadyWind < 0f ? Wind.currentWind.magnitude : _steadyWind;
 
         internal static string PoiKind(DockingGoal goal) => goal == DockingGoal.Shipyard ? "shipyard_npc" : "port_trader";
 
@@ -141,6 +165,7 @@ namespace SailwindVirtualCrew
                 return Task.FromResult(Failed("couldn't read the harbour: " + e));
             }
             var wind = WindNow(ship);
+            var stronger = WindNow(ship, wind.Speed * MoreWind);
             // She sails on while the crew plan: from where she will be then, and no sharp turn if there is another way.
             var context = CrewBoatContextResolver.Resolve();
             float heading = context.TopBoat.eulerAngles.y;
@@ -166,7 +191,13 @@ namespace SailwindVirtualCrew
                         route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading);
                         note += "; with only " + ShallowDocks.ToString("0.0") + " m to spare for waves at the docks";
                     }
-                    return new DockingPlan { Route = route, Refusal = refusal, Note = note };
+                    var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture() };
+                    if (route == null && refusal == DockingRefusal.NoRoute)
+                    {
+                        plan.Room = harbour.Clearance(position.x, position.y);
+                        plan.WantsMoreWind = DockingPlanner.Plan(harbour, ship, stronger, position.x, position.y, goalX, goalZ, out _, out _, heading) != null;
+                    }
+                    return plan;
                 }
                 catch (Exception e)
                 {
@@ -175,14 +206,22 @@ namespace SailwindVirtualCrew
             });
         }
 
-        /// <summary>The true wind now, under the Captain's policies.</summary>
-        internal static DockingWind WindNow(DockingShip ship)
+        /// <summary>
+        /// The true wind under the Captain's policies, at its average strength: what a whole route is planned for. A lull of half
+        /// a minute would rule out courses she can hold the rest of the time.
+        /// </summary>
+        internal static DockingWind WindNow(DockingShip ship) => WindNow(ship, SteadyWind);
+
+        /// <summary>The true wind at this very moment, lulls and all: what she is steered by.</summary>
+        internal static DockingWind WindThisMoment(DockingShip ship) => WindNow(ship, Wind.currentWind.magnitude);
+
+        private static DockingWind WindNow(DockingShip ship, float speed)
         {
             var wind = Wind.currentWind;
             wind.y = 0f;
             float from = wind.sqrMagnitude > 0.001f ? Mathf.Repeat(Mathf.Atan2(-wind.x, -wind.z) * Mathf.Rad2Deg, 360f) : 0f;
             var manager = VirtualCrewManager.Instance;
-            return DockingWind.Under(ship, from, wind.magnitude, manager.FirstOfficerDestinationWindPoints,
+            return DockingWind.Under(ship, from, speed, manager.FirstOfficerDestinationWindPoints,
                 manager.PilotWindResponsePoints, manager.FirstOfficerDestinationWear);
         }
 
@@ -274,7 +313,7 @@ namespace SailwindVirtualCrew
                 if (model != null)
                 {
                     SailWatch.Current?.Correct(context.Rigidbody, model);
-                    ShipFigures.Work(model, Wind.currentWind.magnitude, ship);
+                    ShipFigures.Work(model, SteadyWind, ship);
                     CrewDebugLog.Info(Phase, "Her figures (" + clock.ElapsedMilliseconds + " ms): " + ship + "; sails against the formula: " + (SailWatch.Current?.Describe() ?? "not watched"));
                     return;
                 }

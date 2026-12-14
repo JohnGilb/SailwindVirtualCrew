@@ -26,8 +26,18 @@ namespace SailwindVirtualCrew
         private const float ShiftDegrees = 20f, ShiftSpeed = 4f, ShiftSeconds = 10f;
         /// <summary>No new plan on a wind shift nearer the berth than this, nor sooner after the last.</summary>
         private const float ReplanWithin = 350f, ReplanEvery = 30f;
+        /// <summary>A new plan when she has been this far off the route for this long.</summary>
+        private const float SetOffMetres = 25f, SetOffSeconds = 3f;
+        /// <summary>When she stands into danger she is planned for at once, again after this long.</summary>
+        private const float DangerEvery = 8f;
+        /// <summary>
+        /// With no way in only for want of wind, they stand on and look again this often, so many times, while there is this much
+        /// clear water round her: more than she sails meanwhile.
+        /// </summary>
+        private const float WaitForWind = 20f, RoomToWait = 250f;
+        private const int MostWaits = 3;
         private const float WithoutPilotSeconds = 30f;
-        private const float SlackLinesSeconds = 30f, LinesSeconds = 90f, SettledSeconds = 10f, SettledSpeed = 0.35f;
+        private const float SlackLinesSeconds = 30f, LinesSeconds = 90f, SettledSeconds = 10f, SettledSpeed = 0.35f, HeaveEvery = 1f;
 
         internal enum Stage
         {
@@ -51,15 +61,20 @@ namespace SailwindVirtualCrew
         /// <summary>She is being sailed in, so her sails are trimmed even if the First Officer's auto-trim is off.</summary>
         internal bool WantsTrim => Now == Stage.Sailing && !SailsStruck;
 
+        /// <summary>For the developers' docking chart: this order once it has been planned, until then the one before; null when there was none.</summary>
+        internal DockingChart Chart { get; private set; }
+        /// <summary>The rules she is being sailed in by; null when she isn't.</summary>
+        internal DockingHelm Helm => _helm;
+
         private string _key, _name;
         private Task<DockingPlan> _plan;
         private DockingHelm _helm;
         private DockingRoute _route;
         private Transform _island, _ship;
         private Rigidbody _body;
-        private int _looks, _runs;
-        private float _nextLook, _clock, _nextSteer, _nextTrack, _unmanned, _shifted, _plannedAt, _linesAt, _settled;
-        private bool _linesAgain;
+        private int _looks, _runs, _waits;
+        private float _nextLook, _clock, _nextSteer, _nextTrack, _unmanned, _shifted, _setOff, _plannedAt, _linesAt, _nextHeave, _settled;
+        private bool _linesAgain, _danger;
 
         // ------------------------------------------------------------------ the order
 
@@ -71,7 +86,8 @@ namespace SailwindVirtualCrew
             _key = islandKey;
             _name = name;
             Goal = goal.Value;
-            _looks = _runs = 0;
+            _looks = _runs = _waits = 0;
+            DockingSurvey.ForgetWind();
             _nextLook = 0f;
             Now = Stage.Underway;
             CrewDebugLog.Info(Phase, "Ordered to dock at " + name + " (" + Goal + ").");
@@ -84,6 +100,7 @@ namespace SailwindVirtualCrew
         {
             if (Enum.TryParse(saved, out DockingGoal goal)) Give(islandKey, name, goal);
             else End("a game was loaded");
+            Chart = null;
         }
 
         /// <summary>For the windows: "then dock near the trader", or null.</summary>
@@ -98,6 +115,7 @@ namespace SailwindVirtualCrew
         {
             if (Now == Stage.None) return;
             CrewDebugLog.Info(Phase, "Docking at " + _name + " ended (" + Now + "): " + why + ".");
+            if (Chart != null && !Chart.Ended) Chart.End("Ended: " + why);
             // A destination changed on passage is no docking to report.
             if (Now != Stage.Underway || _record != null || why.StartsWith("failed"))
             {
@@ -117,11 +135,13 @@ namespace SailwindVirtualCrew
             if (Now == Stage.None || Time.timeScale <= 0f || !GameState.playing) return;
             var ap = Autopilot.Instance;
             if (ap == null) return;
+            DockingSurvey.WatchWind();
             if (Now <= Stage.Sailing && (!ap.HasDestination || ap.destinationKey != _key))
             {
                 End("the Captain ordered otherwise");
                 return;
             }
+            Chart?.Follow();
             switch (Now)
             {
                 case Stage.Underway: TickUnderway(ap); break;
@@ -173,6 +193,15 @@ namespace SailwindVirtualCrew
             if (!_plan.IsCompleted) return;
             var plan = _plan.Result;
             _plan = null;
+            ShowPlan(plan);
+            if (plan.Route == null && plan.WantsMoreWind && plan.Room > RoomToWait && _waits < MostWaits)
+            {
+                _waits++;
+                CrewDebugLog.Info(Phase, "No way in with so little wind (" + plan.Note + "); looking again in " + F(WaitForWind, "0") + " s.");
+                Now = Stage.Underway;
+                _nextLook = Time.time + WaitForWind;
+                return;
+            }
             if (plan.Route == null)
             {
                 Fail(plan.Refusal + " (" + plan.Note + ")");
@@ -189,6 +218,7 @@ namespace SailwindVirtualCrew
             _body = context.Rigidbody;
             _island = island.transform;
             bool first = _runs++ == 0;
+            _waits = 0;
             Begin(plan);
             Now = Stage.Sailing;
             if (first)
@@ -196,11 +226,24 @@ namespace SailwindVirtualCrew
                     "The crew are taking her in to dock at " + _name + ".", ShipRole.Pilot, ShipRole.ChiefOfficer);
         }
 
+        private void ShowPlan(DockingPlan plan)
+        {
+            if (Chart == null || Chart.Ended)
+            {
+                var context = CrewBoatContextResolver.Resolve();
+                var island = DockingSurvey.FindIsland(_key);
+                Chart = new DockingChart(_name, island ? island.transform : null, context != null ? context.TopBoat : null);
+            }
+            Chart.Planned(plan, plan.Route == null ? "No way in: " + plan.Refusal + " (" + plan.Note + ")"
+                : "Planned " + F(plan.Route.Length, "0") + " m, " + plan.Route.Tacks + " tacks (" + plan.Note + ")");
+        }
+
         private void Begin(DockingPlan plan)
         {
             _route = plan.Route;
             _helm = new DockingHelm(_route);
-            _clock = _nextSteer = _nextTrack = _unmanned = _shifted = 0f;
+            _clock = _nextSteer = _nextTrack = _unmanned = _shifted = _setOff = 0f;
+            _danger = false;
             _plannedAt = Time.time;
             var berth = _route.Berth;
             string text = "Route " + F(_route.Length, "0") + " m, " + _route.Tacks + " tacks, least clearance " + F(_route.LeastClearance, "0.0")
@@ -244,7 +287,7 @@ namespace SailwindVirtualCrew
             if (_helm.StrikeNow) StrikeSail();
             if (_helm.LinesNow && ThrowLines())
             {
-                _linesAt = _clock;
+                _linesAt = _nextHeave = _clock;
                 _settled = 0f;
                 _linesAgain = false;
                 Now = Stage.Lines;
@@ -255,12 +298,20 @@ namespace SailwindVirtualCrew
             if (_helm.Failure != DockingFailure.None)
             {
                 RecordHelm();
+                if (_helm.Failure == DockingFailure.Aground)
+                {
+                    // Driving on only sets her harder on it.
+                    StrikeSail();
+                    Fail("aground, " + F(_helm.Remaining, "0") + " m short");
+                    return;
+                }
                 if (_helm.Struck || _runs >= MostRuns)
                 {
                     Fail(_helm.Failure + ", " + F(_helm.Remaining, "0") + " m short");
                     return;
                 }
                 CrewDebugLog.Info(Phase, "The run in went wrong (" + _helm.Failure + "); planning it again.");
+                Chart?.Tell("The run in went wrong (" + _helm.Failure + "); planning again");
                 _helm = null;
                 Now = Stage.Underway;
                 _nextLook = 0f;
@@ -306,7 +357,7 @@ namespace SailwindVirtualCrew
                 tack.PrepareAhead(_helm.TackSide);
         }
 
-        /// <summary>Keeps the rules up with the wind, and plans anew when it has shifted for good.</summary>
+        /// <summary>Keeps the rules up with the wind, and plans anew when it has shifted for good or has set her off the route.</summary>
         private void FollowTheWind()
         {
             if (_plan != null)
@@ -314,23 +365,51 @@ namespace SailwindVirtualCrew
                 if (!_plan.IsCompleted) return;
                 var plan = _plan.Result;
                 _plan = null;
+                if (plan.Route == null && _danger && Threatens(_helm.HeadsForDanger))
+                {
+                    Fail("set off the route into danger, and no other way in: " + plan.Note);
+                    return;
+                }
+                _danger = false;
                 // Too late, or no better way: the old one stands.
                 if (plan.Route == null || _helm.Struck || _helm.Tacking)
-                    Record("kept the old route: " + (plan.Route == null ? plan.Note : "too late for the new one"));
+                {
+                    string kept = "kept the old route: " + (plan.Route == null ? plan.Note : "too late for the new one");
+                    Record(kept);
+                    Chart?.Tell("Planned again, but " + kept);
+                }
                 else
+                {
+                    ShowPlan(plan);
                     Begin(plan);
+                }
                 return;
             }
             // (The route's own wind says "no tacking" wherever it needs none, so it is the tacks that count, not the policy.)
+            _helm.SetWind(DockingSurvey.WindThisMoment(_route.Ship));
             var wind = DockingSurvey.WindNow(_route.Ship);
-            _helm.SetWind(wind);
             bool shifted = Math.Abs(DockingHelm.Delta(_route.Wind.From, wind.From)) > ShiftDegrees || Math.Abs(wind.Speed - _route.Wind.Speed) > ShiftSpeed
                 || !wind.MayTack && _route.Tacks > 0 || wind.Limit > _route.Wind.Limit + 5f;
             _shifted = shifted ? _shifted + Time.deltaTime : 0f;
-            if (_shifted < ShiftSeconds || _helm.Struck || _helm.Tacking || _helm.Remaining < ReplanWithin || Time.time - _plannedAt < ReplanEvery) return;
+            _setOff = _helm.Following && _helm.OffRoute > SetOffMetres ? _setOff + Time.deltaTime : 0f;
+            if (Time.time - _plannedAt >= DangerEvery && Threatens(_helm.StandsIntoDanger))
+            {
+                _danger = true;
+                CrewDebugLog.Info(Phase, "Standing into danger, " + F(_helm.OffRoute, "0") + " m off the route; planning again.");
+            }
+            else if (_shifted < ShiftSeconds && _setOff < SetOffSeconds || _helm.Struck || _helm.Tacking || _helm.Remaining < ReplanWithin
+                || Time.time - _plannedAt < ReplanEvery) return;
+            else
+                CrewDebugLog.Info(Phase, F(_helm.OffRoute, "0") + " m off the route, wind now from " + F(wind.From, "0") + " at " + F(wind.Speed, "0.0")
+                    + " m/s; planning again.");
             _plannedAt = Time.time;
-            CrewDebugLog.Info(Phase, "The wind is now from " + F(wind.From, "0") + " at " + F(wind.Speed, "0.0") + " m/s; planning again.");
             _plan = DockingSurvey.Begin(_key, Goal, out _);
+        }
+
+        private bool Threatens(Func<float, float, float, bool> danger)
+        {
+            var at = _ship.position - _island.position;
+            return danger(at.x, at.z, _ship.eulerAngles.y);
         }
 
         // ------------------------------------------------------------------ the deck
@@ -372,13 +451,21 @@ namespace SailwindVirtualCrew
             var velocity = _body.velocity;
             velocity.y = 0f;
             float waited = _clock - _linesAt;
+            // Both lines fast: heave in at once, while she may still carry some way. When there is nothing to haul her in by yet, the
+            // crew try again until she lies still.
             _settled = fast >= 2 && velocity.magnitude < SettledSpeed ? _settled + Time.deltaTime : 0f;
+            bool giveUp = _settled >= SettledSeconds || waited >= LinesSeconds;
+            if (fast >= 2 && _clock >= _nextHeave)
+            {
+                _nextHeave = _clock + HeaveEvery;
+                if (CrewCommands.HeaveIn(Source)) giveUp = true;
+            }
             if (fast < 2 && waited > SlackLinesSeconds && !_linesAgain)
             {
                 _linesAgain = true;
                 VirtualCrewManager.Instance.AddMooringRequests(Side);
             }
-            if (_settled < SettledSeconds && waited < LinesSeconds) return;
+            if (!giveUp) return;
             RecordHelm();
             if (fast == 0)
             {
@@ -388,7 +475,7 @@ namespace SailwindVirtualCrew
             Record(fast + " lines fast after " + F(waited, "0") + " s");
             CrewCommands.DisengageAutopilot(Source);
             Now = Stage.HeavingIn;
-            CrewCommands.HeaveIn(Source);
+            if (HeaveInOperation.Current == null) CrewCommands.HeaveIn(Source);
         }
 
         // ------------------------------------------------------------------ how it ends

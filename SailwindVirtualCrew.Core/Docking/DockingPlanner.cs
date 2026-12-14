@@ -34,9 +34,13 @@ namespace SailwindVirtualCrew.Core.Docking
         public DockingBerth Berth;
         public List<RoutePoint> Points = new List<RoutePoint>();
         public float Length, LeastClearance;
+        /// <summary>Seconds, with what its dangers count for.</summary>
+        internal float Cost;
         public int Tacks;
         public DockingWind Wind;
         public DockingShip Ship;
+        /// <summary>The water it was planned in.</summary>
+        public DockingHarbour Harbour;
     }
 
     /// <summary>Why there is no route.</summary>
@@ -77,7 +81,7 @@ namespace SailwindVirtualCrew.Core.Docking
         // ---- what makes a route
         private const float Margin = 2.5f;
         /// <summary>Near the berth she is slow, and may turn and creep where she couldn't sail.</summary>
-        private const float NearBerth = 150f, NearSpeed = 1.2f;
+        private const float NearBerth = 170f, NearSpeed = 1.2f;
         /// <summary>No tack within this distance of the berth.</summary>
         private const float FinalRun = 250f;
         /// <summary>Sea room between tacks: three times the way round one.</summary>
@@ -88,7 +92,19 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The furthest off the wind a tack is worth making from.</summary>
         private const float WidestTack = 82.5f;
         /// <summary>Clearance below which water gets dear.</summary>
-        private const float Comfort = 12f;
+        private const float Comfort = 18f;
+        /// <summary>
+        /// Sailing close to the wind she may be set to leeward (a lull, a shift, leeway, a poor helmsman) and can't point higher to
+        /// make it good. So such a leg wants this much room to leeward for each metre sailed on it: five degrees. Where she may
+        /// point <see cref="Free"/> degrees higher than the course she makes it good again, at <see cref="Regain"/>.
+        /// </summary>
+        private const float Sag = 0.087f, Regain = 0.18f, Free = 14f;
+        /// <summary>Degrees a way in is kept off the closest she may point, if there is one like that.</summary>
+        private const float Spare = 6f;
+        /// <summary>What such a way may cost (seconds, danger counted in) against the best of all: so many times as much, and so much more.</summary>
+        private const float DearerForSpare = 1.2f, SlowerForSpare = 120f;
+        /// <summary>No more room to leeward than this counts; how dear it is to have none, and the shortage at which it is that dear.</summary>
+        private const float MostLee = 130f, NoLeeCost = 2f, ShortOfLee = 20f;
         /// <summary>The way she should still have on reaching the berth.</summary>
         private const float ArriveWay = 0.8f;
         private const float Unreachable = 9f;
@@ -99,6 +115,10 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The most way she can have when sail is struck.</summary>
         private readonly float _mostWay;
         private readonly float[] _offWind = new float[Headings], _speed = new float[Headings];
+        /// <summary>The headings too close to the wind to plan on, but for the last stretch.</summary>
+        private readonly bool[] _pinched = new bool[Headings];
+        /// <summary>The first of the headings, 0 to 15°: the steps need not start at north.</summary>
+        private readonly float _first;
         /// <summary>The closest headings she can hold either side of the wind: a tack runs between them. -1: none.</summary>
         private readonly int _tackLeft = -1, _tackRight = -1;
         /// <summary>The fastest she can make good in any direction, as half-planes.</summary>
@@ -122,42 +142,72 @@ namespace SailwindVirtualCrew.Core.Docking
         public static DockingRoute Plan(DockingHarbour harbour, DockingShip ship, DockingWind wind, float fromX, float fromZ,
             float goalX, float goalZ, out DockingRefusal refusal, out string note, float heading = float.NaN)
         {
-            DockingPlanner planner = null;
-            foreach (bool tack in wind.MayTack ? new[] { false, true } : new[] { false })
+            var route = Find(false, 0f, float.PositiveInfinity, out refusal, out note);
+            if (route == null)
             {
+                if (!wind.MayTack || refusal == DockingRefusal.NoBerth) return null;
+                return Find(true, 0f, float.PositiveInfinity, out refusal, out note);
+            }
+            // A way that points nowhere as close as she can is better: the next lull or shift would set her off it. But not at any price.
+            return Find(false, Spare, route.Cost * DearerForSpare + SlowerForSpare, out _, out _) ?? route;
+
+            DockingRoute Find(bool tack, float spare, float mostCost, out DockingRefusal why, out string berths)
+            {
+                why = DockingRefusal.NoRoute;
+                berths = null;
                 var sailed = wind;
                 sailed.MayTack = tack;
-                planner = new DockingPlanner(harbour, ship, sailed);
-                planner.FindBerths(goalX, goalZ, MostExtraWalk);
-                var route = planner.FindRoute(fromX, fromZ, heading);
-                if (route == null && planner.Refusal != DockingRefusal.NoBerth) continue;
-                refusal = planner.Refusal;
-                note = planner.BerthNote;
-                return route;
+                // In steps of 15° from north her closest course can fall just short of the wind limit, which costs her up to 15°.
+                // With no way in like that, the steps are laid from the closest course on either tack.
+                foreach (float first in new[] { 0f, StepsFrom(wind.From + wind.Limit + spare), StepsFrom(wind.From - wind.Limit - spare) })
+                {
+                    var planner = new DockingPlanner(harbour, ship, sailed, first, spare);
+                    planner.FindBerths(goalX, goalZ, MostExtraWalk);
+                    var found = planner.FindRoute(fromX, fromZ, heading, mostCost);
+                    // What is said about a failure is said of the plain steps.
+                    if (found != null || berths == null)
+                    {
+                        why = planner.Refusal;
+                        berths = planner.BerthNote;
+                    }
+                    if (found != null || planner.Refusal == DockingRefusal.NoBerth && first == 0f) return found;
+                }
+                return null;
             }
-            refusal = planner.Refusal;
-            note = planner.BerthNote;
-            return null;
         }
 
-        public DockingPlanner(DockingHarbour harbour, DockingShip ship, DockingWind wind)
+        private static float StepsFrom(float heading)
+        {
+            float first = heading % StepDegrees;
+            return first < 0 ? first + StepDegrees : first;
+        }
+
+        /// <param name="first">The first of the headings searched, 0 to 15°; the others follow in steps of 15°.</param>
+        /// <param name="spare">Degrees kept off the closest she may point, until near the berth.</param>
+        public DockingPlanner(DockingHarbour harbour, DockingShip ship, DockingWind wind, float first = 0f, float spare = 0f)
         {
             _harbour = harbour;
             _ship = ship;
             _wind = wind;
+            _first = first;
             BetweenTacks = (float)(3 * 2 * Math.PI * 0.9 * ship.TackRadius);
             float left = WidestTack, right = WidestTack;
             for (int h = 0; h < Headings; h++)
             {
-                float signed = SignedOffWind(h * StepDegrees);
+                float signed = SignedOffWind(Degrees(h));
                 _offWind[h] = Math.Abs(signed);
                 _speed[h] = ship.PlanningSpeed(_offWind[h], wind.Limit, wind.Speed);
+                _pinched[h] = _offWind[h] < wind.Limit + spare - 0.01f;
                 if (_speed[h] == 0 || !wind.MayTack) continue;
                 if (signed > 0 && signed < right) { right = signed; _tackRight = h; }
                 if (signed < 0 && -signed < left) { left = -signed; _tackLeft = h; }
             }
             _mostWay = 0.9f * ship.SteadySpeed(Math.Max(60f, wind.Limit), wind.Speed);
         }
+
+        /// <summary>The heading this many steps from the first, in degrees and in radians.</summary>
+        private float Degrees(float steps) => _first + steps * StepDegrees;
+        private float Course(float steps) => Degrees(steps) * Rad;
 
         /// <summary>How far this heading lies clockwise of the wind's eye, -180 to 180.</summary>
         private float SignedOffWind(float heading)
@@ -253,7 +303,7 @@ namespace SailwindVirtualCrew.Core.Docking
                 int turn = Cos(lie) * -nx - Sin(lie) * -nz > 0 ? 1 : -1;
                 for (int h = 0; h < Headings; h++)
                 {
-                    float d = turn * (h * Step - lie);
+                    float d = turn * (Course(h) - lie);
                     d = (float)Math.Atan2(Math.Sin(d), Math.Cos(d));
                     float degrees = d / Rad;
                     if (degrees < -7.6f || degrees > 90.1f) continue;
@@ -267,12 +317,12 @@ namespace SailwindVirtualCrew.Core.Docking
                     {
                         if (degrees <= 7.6f && back != 0) continue;
                         float ax = x + nx * centre - Sin(lie) * back, az = z + nz * centre - Cos(lie) * back;
-                        if (!SwingsIn(ax, az, h * Step, x, z, -d * turn)) continue;
+                        if (!SwingsIn(ax, az, Course(h), x, z, -d * turn)) continue;
                         any = true;
                         Berths.Add(new DockingBerth
                         {
                             LieX = x, LieZ = z, LieHeading = lie / Rad,
-                            ArriveX = ax, ArriveZ = az, ArriveHeading = h * StepDegrees, Grid = h,
+                            ArriveX = ax, ArriveZ = az, ArriveHeading = Degrees(h), Grid = h,
                             Starboard = (x - ax) * Cos(lie) - (z - az) * Sin(lie) > 0,
                             Angle = (int)Math.Round(degrees), Span = span, Walk = walk,
                             Penalty = penalty + gap * 10 + (span < 15 ? (15 - span) * 4 : 0) + Math.Max(0, back) * BehindCost,
@@ -308,22 +358,38 @@ namespace SailwindVirtualCrew.Core.Docking
             public int Next;
             /// <summary>Her heading here, and how many steps she turns from here to the next node.</summary>
             public sbyte Heading, Turn;
-            /// <summary>She is there: the route starts with this node.</summary>
-            public bool Start;
+            /// <summary>
+            /// How far to leeward of here she may be and still get in by this way; below 0 it takes better pointing than she can
+            /// be counted on for.
+            /// </summary>
+            public float Lee;
+            /// <summary>She is there: the route starts with this opening (an index into <see cref="_openings"/>) and then this node. 0: not yet.</summary>
+            public int Opening;
+        }
+
+        /// <summary>The turn from the heading she is on now to the route's first: where it brings her, and what it costs.</summary>
+        private struct Opening
+        {
+            public float X, Z, Cost, Radius;
+            /// <summary>Degrees, positive to the right; 0 when it is too little to count.</summary>
+            public float Turn;
         }
 
         private struct Reached
         {
-            public float Cost, Wait, Need;
+            public float Cost, Wait, Need, Lee;
         }
 
         private readonly List<Node> _nodes = new List<Node>(1 << 16);
         private readonly NodeQueue _queue = new NodeQueue();
         private readonly Dictionary<long, Reached> _reached = new Dictionary<long, Reached>(1 << 16);
-        private float _fromX, _fromZ, _midX, _midZ, _reach;
+        /// <summary>The openings, by the heading they end on; the first is none at all.</summary>
+        private readonly List<Opening> _openings = new List<Opening>();
+        private readonly List<int>[] _opensOnto = new List<int>[Headings];
+        private float _fromX, _fromZ, _fromHeading, _midX, _midZ, _reach;
 
         /// <summary>The best way from x, z to any of the berths; null when there is none (<see cref="Refusal"/>).</summary>
-        public DockingRoute FindRoute(float fromX, float fromZ, float fromHeading = float.NaN, int mostExpanded = 3000000)
+        public DockingRoute FindRoute(float fromX, float fromZ, float fromHeading = float.NaN, float mostCost = float.PositiveInfinity, int mostExpanded = 3000000)
         {
             if (Berths.Count == 0) return null;
             Refusal = DockingRefusal.None;
@@ -333,7 +399,9 @@ namespace SailwindVirtualCrew.Core.Docking
             _reached.Clear();
             _fromX = fromX;
             _fromZ = fromZ;
+            _fromHeading = fromHeading;
             Expanded = 0;
+            FindOpenings();
             // Standing off further than this gains her nothing; without a bound, a search with no way in would roam the sea.
             _midX = (fromX + Berths[0].ArriveX) / 2;
             _midZ = (fromZ + Berths[0].ArriveZ) / 2;
@@ -342,26 +410,38 @@ namespace SailwindVirtualCrew.Core.Docking
                 Add(new Node
                 {
                     X = b.ArriveX, Z = b.ArriveZ, Heading = (sbyte)b.Grid, Cost = b.Walk / WalkSpeed + b.Penalty,
-                    Wait = FinalRun, Need = ArriveWay, Next = -1,
+                    Wait = FinalRun, Need = ArriveWay, Next = -1, Lee = MostLee,
                 });
 
             while (_queue.TryTake(out int index))
             {
                 var n = _nodes[index];
-                if (n.Start) return Route(index);
-                float clear = _harbour.HullClearance(n.X, n.Z, n.Heading * Step);
+                if (n.Opening > 0) return Route(index);
+                if (n.Cost + LeastTime(n.X - fromX, n.Z - fromZ) > mostCost) break;
+                float clear = _harbour.HullClearance(n.X, n.Z, Course(n.Heading));
                 if (Beaten(n, clear)) continue;
                 if (++Expanded > mostExpanded) break;
                 float distance = Length(n.X - fromX, n.Z - fromZ);
-                if (distance < 25f)
+                if (float.IsNaN(fromHeading))
                 {
-                    if (float.IsNaN(fromHeading)) return Route(index);
-                    // She could start here, once round on this heading; the search goes on while another start may be better.
-                    var start = n;
-                    start.Start = true;
-                    start.Cost += TurnRound(fromHeading, n.Heading * StepDegrees);
-                    _nodes.Add(start);
-                    _queue.Add(_nodes.Count - 1, start.Cost);
+                    if (distance < StartWithin) return Route(index);
+                }
+                else if (n.Next >= 0)
+                {
+                    distance = float.PositiveInfinity;
+                    foreach (int o in _opensOnto[n.Heading])
+                    {
+                        var opening = _openings[o];
+                        float off = Length(n.X - opening.X, n.Z - opening.Z);
+                        distance = Math.Min(distance, off);
+                        if (off >= StartWithin || !Fetches(n, opening)) continue;
+                        // She could start here, once round on this heading; the search goes on while another start may be better.
+                        var start = n;
+                        start.Opening = o;
+                        start.Cost += opening.Cost;
+                        _nodes.Add(start);
+                        _queue.Add(_nodes.Count - 1, start.Cost);
+                    }
                 }
                 bool near = Near(n.X, n.Z);
                 TurnInto(n, index, clear, near, -1);
@@ -377,14 +457,85 @@ namespace SailwindVirtualCrew.Core.Docking
             return null;
         }
 
+        /// <summary>A route may start this near to where she is, or to where her opening turn brings her: the helm takes up the rest.</summary>
+        private const float StartWithin = 25f;
         /// <summary>
-        /// What turning from her heading onto the route's first costs, in seconds: nothing for the little the helm takes up, and
-        /// more than a turn on the route, which is kept clear of the shore.
+        /// She can get onto the route here from where her opening turn brings her: it doesn't lie further to windward than she may
+        /// be to leeward of it.
         /// </summary>
-        private static float TurnRound(float from, float to)
+        private bool Fetches(Node n, Opening opening)
         {
-            float turn = Math.Abs(DockingHelm.Delta(from, to));
-            return turn <= 20f ? 0f : turn * 1.5f;
+            if (_offWind[n.Heading] > 100f || Near(n.X, n.Z)) return true;
+            float course = Course(n.Heading), side = SignedOffWind(Degrees(n.Heading)) > 0 ? 1f : -1f;
+            float leeward = side * ((opening.X - n.X) * Cos(course) - (opening.Z - n.Z) * Sin(course));
+            return leeward <= Math.Max(Onto, n.Lee);
+        }
+
+        /// <summary>So far to leeward of the route's start she counts as on it.</summary>
+        private const float Onto = 4f;
+        /// <summary>A first heading this near to hers needs no turn.</summary>
+        private const float NoTurn = 20f;
+        /// <summary>With no room for a turn as wide as the route's, this share of it: about as tight as she really turns.</summary>
+        private const float TightTurn = 0.6f;
+
+        /// <summary>
+        /// Works out the turns from the heading she is on onto each the route may start on, either way round but never through the
+        /// wind, and clear of everything. She can't spin on the spot: going about takes her hundreds of metres, and the route
+        /// has to start where that leaves her.
+        /// </summary>
+        private void FindOpenings()
+        {
+            _openings.Clear();
+            _openings.Add(new Opening());
+            for (int h = 0; h < Headings; h++)
+            {
+                _opensOnto[h] = new List<int>();
+                if (float.IsNaN(_fromHeading)) continue;
+                float right = Degrees(h) - _fromHeading;
+                right -= 360f * (float)Math.Floor(right / 360f);
+                if (right <= NoTurn || right >= 360f - NoTurn)
+                {
+                    _opensOnto[h].Add(_openings.Count);
+                    _openings.Add(new Opening { X = _fromX, Z = _fromZ });
+                    continue;
+                }
+                float wind = _wind.From - _fromHeading;
+                wind -= 360f * (float)Math.Floor(wind / 360f);
+                // Turning right she meets the wind's eye after "wind" degrees, turning left after the rest of the circle.
+                if (wind > right) TryOpening(h, right);
+                if (wind < right) TryOpening(h, right - 360f);
+            }
+        }
+
+        private void TryOpening(int h, float turn)
+        {
+            foreach (float radius in new[] { _ship.TurnRadius, _ship.TurnRadius * TightTurn })
+            {
+                var o = new Opening { X = _fromX, Z = _fromZ, Radius = radius, Turn = turn };
+                int steps = TurnSteps(turn);
+                float least = float.PositiveInfinity;
+                for (int q = 0; q < steps && least >= Margin; q++)
+                {
+                    TurnOn(ref o.X, ref o.Z, radius, _fromHeading, turn, q, steps);
+                    least = Math.Min(least, _harbour.HullClearance(o.X, o.Z, (_fromHeading + turn * (q + 1) / steps) * Rad));
+                }
+                if (least < Margin) continue;
+                float arc = Math.Abs(turn) * Rad * radius;
+                o.Cost = arc / Math.Max(1f, _speed[h]) * (Dearness(least) + 0.15f);
+                _opensOnto[h].Add(_openings.Count);
+                _openings.Add(o);
+                return;
+            }
+        }
+
+        private static int TurnSteps(float turn) => Math.Max(1, (int)Math.Ceiling(Math.Abs(turn) / 10f));
+
+        /// <summary>One step of a turn cut into so many: along its chord.</summary>
+        private static void TurnOn(ref float x, ref float z, float radius, float from, float turn, int step, int steps)
+        {
+            float part = turn / steps, middle = (from + part * (step + 0.5f)) * Rad, chord = 2 * radius * Sin(Math.Abs(part) * Rad / 2);
+            x += Sin(middle) * chord;
+            z += Cos(middle) * chord;
         }
 
         private void Add(Node n)
@@ -403,26 +554,27 @@ namespace SailwindVirtualCrew.Core.Docking
                 | ((long)((int)Math.Floor(n.Z / cell) + 8192) << 8) | (long)(byte)n.Heading;
             if (!_reached.TryGetValue(key, out var r))
             {
-                _reached[key] = new Reached { Cost = n.Cost, Wait = n.Wait, Need = n.Need };
+                _reached[key] = new Reached { Cost = n.Cost, Wait = n.Wait, Need = n.Need, Lee = n.Lee };
                 return false;
             }
-            // A dearer way is worth keeping only if she may tack sooner from it or needs less speed.
-            if ((n.Wait >= r.Wait - BetweenTacks * 0.08f || n.Cost > r.Cost + 200f) && (level == 2 || n.Need >= r.Need * 0.85f))
+            // A dearer way is worth keeping only if she may tack sooner from it, needs less speed or has more room to leeward.
+            if ((n.Lee <= r.Lee + 15f || n.Cost > r.Cost + 200f) && (n.Wait >= r.Wait - BetweenTacks * 0.08f || n.Cost > r.Cost + 200f) && (level == 2 || n.Need >= r.Need * 0.85f))
                 return true;
             r.Wait = Math.Min(r.Wait, n.Wait);
             r.Need = Math.Min(r.Need, n.Need);
+            r.Lee = Math.Max(r.Lee, n.Lee);
             _reached[key] = r;
             return false;
         }
 
         private void Straight(Node n, int index, float clear, float distance, bool near)
         {
-            float heading = n.Heading * Step, sin = Sin(heading), cos = Cos(heading), sails = _speed[n.Heading];
+            float heading = Course(n.Heading), sin = Sin(heading), cos = Cos(heading), sails = _speed[n.Heading];
             float length = Math.Max(8f, Math.Min(90f, clear * 0.7f));
             if (distance > 25) length = Math.Min(length, Math.Max(20, distance));
             float px = n.X - sin * length, pz = n.Z - cos * length;
             near = near && Near(px, pz);
-            if (sails == 0 && !near) return;
+            if (_pinched[n.Heading] && !near) return;
             float speed = !near ? sails : sails == 0 ? 1f : Math.Min(NearSpeed, sails);
             float least = clear;
             for (float q = 4; q < length + 3.9f; q += Math.Max(4, least * 0.5f))
@@ -434,10 +586,11 @@ namespace SailwindVirtualCrew.Core.Docking
             if (_harbour.HullClearance(px, pz, heading) < Margin) return;
             float need = Coast(n.Need, length, 0, _offWind[n.Heading]);
             if (sails == 0 && need > _mostWay) return;
+            float lee = LeeBefore(n.Lee, px, pz, n.Heading, length, near, out float risk);
             Add(new Node
             {
-                X = px, Z = pz, Heading = n.Heading, Cost = n.Cost + length / speed * Dearness(least),
-                Wait = Math.Max(0, n.Wait - length), Need = need, Next = index,
+                X = px, Z = pz, Heading = n.Heading, Cost = n.Cost + length / speed * (Dearness(least) + risk),
+                Wait = Math.Max(0, n.Wait - length), Need = need, Next = index, Lee = lee,
             });
         }
 
@@ -445,22 +598,53 @@ namespace SailwindVirtualCrew.Core.Docking
         {
             int before = (n.Heading - turn + Headings) % Headings;
             float s0 = _speed[n.Heading], s1 = _speed[before];
-            float middle = (n.Heading - turn * 0.5f) * Step, chord = 2 * _ship.TurnRadius * Sin(Step / 2), arc = _ship.TurnRadius * Step;
+            float middle = Course(n.Heading - turn * 0.5f), chord = 2 * _ship.TurnRadius * Sin(Step / 2), arc = _ship.TurnRadius * Step;
             float px = n.X - Sin(middle) * chord, pz = n.Z - Cos(middle) * chord;
             near = near && Near(px, pz);
             bool coasting = s0 == 0 || s1 == 0;
-            if (coasting && !near || !_wind.MayTack && ThroughTheWind(before, n.Heading)) return;
+            if ((_pinched[before] || _pinched[n.Heading]) && !near || !_wind.MayTack && ThroughTheWind(before, n.Heading)) return;
             float speed = coasting ? 1f : near ? Math.Min(NearSpeed, (s0 + s1) / 2) : (s0 + s1) / 2;
-            float least = Math.Min(_harbour.HullClearance(px, pz, before * Step), _harbour.HullClearance((px + n.X) / 2, (pz + n.Z) / 2, middle));
+            float least = Math.Min(_harbour.HullClearance(px, pz, Course(before)), _harbour.HullClearance((px + n.X) / 2, (pz + n.Z) / 2, middle));
             if (least < Margin) return;
-            float need = Coast(n.Need, arc, StepDegrees, SignedOffWind((n.Heading - turn * 0.5f) * StepDegrees));
+            float need = Coast(n.Need, arc, StepDegrees, SignedOffWind(Degrees(n.Heading - turn * 0.5f)));
             if (coasting && need > _mostWay) return;
+            float lee = LeeBefore(n.Lee, px, pz, before, arc, near, out float risk);
             Add(new Node
             {
                 X = px, Z = pz, Heading = (sbyte)before, Turn = (sbyte)turn,
-                Cost = n.Cost + arc / speed * (Dearness(Math.Min(least, clear)) + 0.15f),
-                Wait = Math.Max(0, n.Wait - arc), Need = need, Next = index,
+                Cost = n.Cost + arc / speed * (Dearness(Math.Min(least, clear)) + 0.15f + risk),
+                Wait = Math.Max(0, n.Wait - arc), Need = need, Next = index, Lee = lee,
             });
+        }
+
+        /// <summary>
+        /// How far to leeward she may be at x, z, this many metres before a place where it was <paramref name="after"/>.
+        /// <paramref name="risk"/>: how much dearer that makes the stretch, for what she can't make good to windward.
+        /// </summary>
+        private float LeeBefore(float after, float x, float z, int heading, float length, bool near, out float risk)
+        {
+            risk = 0f;
+            float off = _offWind[heading];
+            // Running free she can go where she likes, and near the berth she creeps or coasts.
+            if (off > 100f || near) return MostLee;
+            float lee = off < _wind.Limit + Free ? after - Sag * length : Math.Min(MostLee, Math.Max(0f, after) + Regain * length);
+            if (lee < 0f) risk = NoLeeCost * Math.Min(1f, -lee / ShortOfLee);
+            return Math.Min(lee, RoomToLeeward(x, z, heading));
+        }
+
+        /// <summary>Metres she could lie further to leeward here before she touched anything.</summary>
+        private float RoomToLeeward(float x, float z, int heading)
+        {
+            float course = Course(heading);
+            // Off to the right when the wind comes from the left.
+            float side = SignedOffWind(Degrees(heading)) > 0 ? 1f : -1f, dx = side * Cos(course), dz = -side * Sin(course), room = 0f;
+            while (room < MostLee)
+            {
+                float clear = _harbour.HullClearance(x + dx * room, z + dz * room, course) - Margin;
+                if (clear <= 0f) return room;
+                room += Math.Max(3f, clear);
+            }
+            return MostLee;
         }
 
         /// <summary>Turning between these neighbouring headings, her bow meets or crosses the wind.</summary>
@@ -472,10 +656,10 @@ namespace SailwindVirtualCrew.Core.Docking
             float chord = 2 * _ship.TackRadius * Sin(Step / 2), x = n.X, z = n.Z, least = clear;
             for (int q = 0; q < steps; q++)
             {
-                float middle = (n.Heading - direction * (q + 0.5f)) * Step;
+                float middle = Course(n.Heading - direction * (q + 0.5f));
                 x -= Sin(middle) * chord;
                 z -= Cos(middle) * chord;
-                float c = _harbour.HullClearance(x, z, (n.Heading - direction * (q + 1)) * Step);
+                float c = _harbour.HullClearance(x, z, Course(n.Heading - direction * (q + 1)));
                 if (c < Margin) return;
                 least = Math.Min(least, c);
             }
@@ -483,7 +667,7 @@ namespace SailwindVirtualCrew.Core.Docking
             {
                 X = x, Z = z, Heading = (sbyte)(((n.Heading - direction * steps) % Headings + Headings) % Headings), Turn = (sbyte)(direction * steps),
                 Cost = n.Cost + steps * _ship.TackRadius * Step / _ship.TackSpeed * Dearness(least) + TackCost,
-                Wait = BetweenTacks, Need = Unreachable, Next = index,
+                Wait = BetweenTacks, Need = Unreachable, Next = index, Lee = MostLee,
             });
         }
 
@@ -518,7 +702,7 @@ namespace SailwindVirtualCrew.Core.Docking
         {
             var made = new List<float[]>();
             for (int h = 0; h < Headings; h++)
-                if (_speed[h] > 0) made.Add(new[] { Sin(h * Step) * _speed[h], Cos(h * Step) * _speed[h] });
+                if (_speed[h] > 0) made.Add(new[] { Sin(Course(h)) * _speed[h], Cos(Course(h)) * _speed[h] });
             _bounds = new List<float[]>();
             foreach (var a in made)
                 foreach (var b in made)
@@ -543,15 +727,16 @@ namespace SailwindVirtualCrew.Core.Docking
         {
             int last = start;
             while (_nodes[last].Next >= 0) last = _nodes[last].Next;
-            var r = new DockingRoute { Berth = Berths[last], Wind = _wind, Ship = _ship };
-            AddPoint(r, _nodes[start].X, _nodes[start].Z, _nodes[start].Heading * Step, false);
+            var r = new DockingRoute { Berth = Berths[last], Wind = _wind, Ship = _ship, Harbour = _harbour, Cost = _nodes[start].Cost };
+            AddOpening(r, _nodes[start]);
+            AddPoint(r, _nodes[start].X, _nodes[start].Z, Course(_nodes[start].Heading), false);
             for (int i = start; _nodes[i].Next >= 0; i = _nodes[i].Next)
             {
                 var a = _nodes[i];
                 if (a.Turn == 0)
                 {
                     var b = _nodes[a.Next];
-                    AddPoint(r, b.X, b.Z, b.Heading * Step, false);
+                    AddPoint(r, b.X, b.Z, Course(b.Heading), false);
                     continue;
                 }
                 // Every step of a turn gets its middle and its end; more than one step is a tack, marked on the middles.
@@ -562,15 +747,31 @@ namespace SailwindVirtualCrew.Core.Docking
                 float x = a.X, z = a.Z;
                 for (int q = 0; q < steps; q++)
                 {
-                    float quarter = (a.Heading + direction * (q + 0.25f)) * Step, middle = (a.Heading + direction * (q + 0.5f)) * Step;
+                    float quarter = Course(a.Heading + direction * (q + 0.25f)), middle = Course(a.Heading + direction * (q + 0.5f));
                     AddPoint(r, x + Sin(quarter) * half, z + Cos(quarter) * half, middle, tack);
                     x += Sin(middle) * whole;
                     z += Cos(middle) * whole;
-                    AddPoint(r, x, z, (a.Heading + direction * (q + 1)) * Step, false);
+                    AddPoint(r, x, z, Course(a.Heading + direction * (q + 1)), false);
                 }
             }
             r.LeastClearance = r.Points.Min(p => _harbour.HullClearance(p.X, p.Z, p.Heading * Rad));
             return r;
+        }
+
+        /// <summary>The turn from the heading she is on, pulled over a little on its way round so that it ends where the rest begins.</summary>
+        private void AddOpening(DockingRoute r, Node first)
+        {
+            var o = _openings[first.Opening];
+            if (o.Turn == 0f) return;
+            int steps = TurnSteps(o.Turn);
+            float x = _fromX, z = _fromZ, offX = first.X - o.X, offZ = first.Z - o.Z;
+            AddPoint(r, x, z, _fromHeading * Rad, false);
+            for (int q = 0; q < steps - 1; q++)
+            {
+                TurnOn(ref x, ref z, o.Radius, _fromHeading, o.Turn, q, steps);
+                float share = (q + 1f) / steps;
+                AddPoint(r, x + offX * share, z + offZ * share, (_fromHeading + o.Turn * share) * Rad, false);
+            }
         }
 
         private static void AddPoint(DockingRoute r, float x, float z, float heading, bool tack)

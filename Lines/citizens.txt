@@ -1,0 +1,219 @@
+# Virtual Crew lines: what the people of a port say (docs/Citizens.md). The format is described at the top of barks.txt.
+#
+# The speaker has a name and a sex but no role or stats. Facts they can test:
+#   time  weather  port  target       as for the crew ({target}: whoever they talk to)
+#   ship_here                         the Captain's ship lies at this port; then also:
+#   ship_damage  ship_water           percent of hull damage, and how full of water she is
+#   ship_size                         small, medium or large
+#   purse                             the Captain's: empty, poor, modest, comfortable or rich
+#   reputation                        the Captain's in this region: stranger, known, respected or famous
+#   crew_size  drunk  weary           the Captain's crew; the Captain has been drinking; hasn't slept
+# {currency} is the region's coin ("lions"). At a stall, {item} and {price} may be known.
+
+## ---------------------------------------------------------------- to each other
+[citizen.hail]
+# Passing someone in the street, with a wave.
+(time=morning) Morning, {target}!
+(time=morning) You're up early, {target}!
+(time=afternoon) Afternoon, {target}!
+(time=evening) Evening, {target}!
+(time=night) Still about, {target}?
+Good to see you, {target}!
+{target}! How's the family?
+Ho there, {target}!
+{target}! You still owe me a drink!
+(weather=windy) Hold on to your hat, {target}!
+(weather=storm) Get indoors, {target}!
+
+[citizen.hail.reply]
+And to you, {target}!
+Can't stop, {target}!
+Well met, {target}!
+Hah! Mind how you go.
+{target}! Come by later!
+(time=evening) See you at the tavern!
+(time=night) Off home, {target}.
+
+[citizen.talk]
+# One walks over to another for a word. A line ending #id is answered from the replies with (answers=id).
+Did you hear the price of grain today? #grain
+My cousin shipped out last week. Not a word since. #cousin
+They say there's good fishing off the point. #fish
+Somebody left a crate in the road again. #crate
+Have you eaten yet? #eaten
+My back's not what it was. #back
+You'll never guess who I saw at the tavern. #tavern
+I'm thinking of buying a boat. #boat
+Did you ever see so many gulls? #gulls
+The trader's in a foul mood today. #trader
+(weather=fair) Fine day, isn't it? #fine
+(weather=calm) Not a breath of wind. #calm
+(weather=windy) That wind's getting up. #wind
+(weather=storm) I don't like the look of that sky. #sky
+(time=morning) Did you sleep? I heard the bells all night. #bells
+(time=evening) That's another day done. #day
+(time=night) You're out late. #late
+(ship_here, ship_size=large) Seen the size of that ship in the harbour? #bigship
+(ship_here, ship_damage>=30) Seen the state of that ship in the harbour? #badship
+(reputation=famous) That captain's back in port. You know the one. #captain
+(reputation=respected) That captain's in again. Good for trade. #captain
+
+[citizen.talk.reply]
+(answers=grain) Don't. I nearly wept. #grain_2
+(answers=grain) Up again? I'm moving to fish. #grain_2
+(answers=grain_2) Somebody's getting rich, and it isn't us.
+(answers=cousin) He'll turn up. They always do. #cousin_2
+(answers=cousin) The sea's a big place. Give it time. #cousin_2
+(answers=cousin_2) He'd better. He took my good coat.
+(answers=fish) They say that every year. #fish_2
+(answers=fish) Then why's everyone selling eel? #fish_2
+(answers=fish_2) Ha! You may be right.
+(answers=crate) Again? I stubbed my toe on it. #crate_2
+(answers=crate) Leave it. Someone will carry it off. #crate_2
+(answers=crate_2) Someone always does.
+(answers=eaten) Twice. Don't tell anyone. #eaten_2
+(answers=eaten) Not since dawn. I could eat a sail. #eaten_2
+(answers=eaten_2) Come on then, I'll find us something.
+(answers=back) Then stop lifting things! #back_2
+(answers=back) Salt water. That's the cure. #back_2
+(answers=back_2) So my mother keeps saying.
+(answers=tavern) Not your brother again? #tavern_2
+(answers=tavern) Go on. Who? #tavern_2
+(answers=tavern_2) I promised not to say. Ask me again later.
+(answers=boat) You? You get sick on the jetty! #boat_2
+(answers=boat) With what money? #boat_2
+(answers=boat_2) It's only a thought.
+(answers=gulls) Somebody's been feeding them. #gulls_2
+(answers=gulls_2) Wasn't me. Not lately.
+(answers=trader) When isn't he? #trader_2
+(answers=trader) Somebody undercut him, I'll bet. #trader_2
+(answers=trader_2) Give it an hour before you haggle.
+(answers=fine) Too fine. It'll turn. #fine_2
+(answers=fine) Lovely. I should be working. #fine_2
+(answers=fine_2) Enjoy it while it lasts.
+(answers=calm) No ships in today, then. #calm_2
+(answers=calm_2) Peace and quiet, for once.
+(answers=wind) I'd better bring the washing in. #wind_2
+(answers=wind) Good sailing for some. #wind_2
+(answers=wind_2) Better them than me.
+(answers=sky) Best get under a roof. #sky_2
+(answers=sky_2) After you.
+(answers=bells) You get used to it. #bells_2
+(answers=bells_2) Eleven years, and I haven't.
+(answers=day) And nothing to show for it. #day_2
+(answers=day) Come for a drink? #day_2
+(answers=day_2) Don't tempt me.
+(answers=late) Couldn't sleep. You? #late_2
+(answers=late_2) The same. Pretty, though, all quiet.
+(answers=bigship) Seen it? It's blocking my view! #ship_2
+(answers=bigship) Imagine the crew she needs. #ship_2
+(answers=badship) I've seen straighter driftwood. #ship_2
+(answers=badship) I wouldn't cross a puddle in her. #ship_2
+(answers=ship_2) Still, it takes some nerve.
+(answers=captain) I saw. Standing just over there. #captain_2
+(answers=captain) Maybe prices will pick up. #captain_2
+(answers=captain_2) Hush. They'll hear you.
+
+## ---------------------------------------------------------------- to the Captain
+[citizen.pardon]
+# The Captain stands in their way.
+'Scuse me.
+Mind your back, Captain.
+Coming through!
+Pardon me.
+(reputation=famous) Sorry, Captain, I didn't see it was you!
+(reputation=stranger) You're in the road, friend.
+
+[citizen.greeting]
+# The Captain looks at them up close.
+(time=morning) Good morning, Captain.
+(time=afternoon) Good day, Captain.
+(time=evening) Good evening, Captain.
+(time=night) Late to be about, Captain.
+Welcome to {port}.
+Fair winds, Captain.
+Can I help you?
+(reputation=stranger) New in {port}, are you?
+(reputation=stranger) I don't know your face.
+(reputation=known) I've seen you about, haven't I?
+(reputation=respected) Good to have you back, Captain.
+(reputation=famous, weight=2) An honour, Captain. Truly.
+
+[citizen.browsing]
+# Looking over the goods at a stall when the Captain looks at them.
+Just looking.
+(weight=2) What do you make of this {item}?
+(weight=2) {price} for {item}? I ask you.
+I was here first, Captain.
+Don't buy the first thing you see here.
+
+[citizen.carrying]
+# With a crate in their arms.
+Can't talk. Heavy.
+Don't suppose you'd take the other end?
+It always has to go to the far side of town.
+If I put it down I'll never lift it again.
+
+[citizen.drinking]
+# In the tavern with a drink.
+Your health, Captain!
+Pull up a stool.
+First one today. Well, nearly.
+(reputation=famous) Let me buy you a drink, Captain!
+(purse=rich) I'll let you get the next one.
+
+[citizen.player.ship]
+# About the Captain's ship, lying here.
+(ship_here, ship_damage>=60, weight=3) Is that your ship? I took her for a wreck.
+(ship_here, ship_damage>=60, weight=3) You sailed here in that? Bless you.
+(ship_here, ship_damage>=25, ship_damage<60, weight=2) Your hull's seen better days, Captain.
+(ship_here, ship_damage>=25, ship_damage<60, weight=2) She wants some oakum, that ship of yours.
+(ship_here, ship_damage>=25, ship_damage<60) I'd see the shipyard before you go.
+(ship_here, ship_water>=25, weight=3) Captain, your ship's sitting awfully low.
+(ship_here, ship_water>=25, weight=3) Somebody ought to bail that ship out.
+(ship_here, ship_damage>=8, ship_damage<25) A few scrapes on her. She'll do.
+(ship_here, ship_damage<8, ship_water<10) Sound ship you've got there.
+(ship_here, ship_damage<8, ship_size=large) Now that's a ship. Look at her!
+(ship_here, ship_damage<8, ship_size=large) She must eat up a fortune, a ship that size.
+(ship_here, ship_damage<8, ship_size=medium) Tidy ship, yours. A good size.
+(ship_here, ship_damage<25, ship_size=small) You crossed the sea in that little thing?
+(ship_here, ship_damage<25, ship_size=small) Small boat, big heart. That's what I say.
+(ship_here, crew_size=0) You sail her all alone? You're braver than me.
+(ship_here, crew_size>=8) That's a lot of sailors you've brought us.
+
+[citizen.player.purse]
+# About the size of the Captain's purse.
+(purse=empty) Nothing in that purse but lint, I'd say.
+(purse=empty) No {currency}, Captain? There's always work at the trader's.
+(purse=poor) Counting every one of those {currency}, are you?
+(purse=poor) Mind the prices here, Captain. They bite.
+(purse=modest) You look like you can pay your way.
+(purse=comfortable) Business is good, I see.
+(purse=comfortable) Keep a hand on that purse in the crowd.
+(purse=rich) I can hear those {currency} from here.
+(purse=rich) With a purse like that, buy the whole street!
+(purse=rich) Don't let the stallkeepers see that purse. They'll double the price.
+
+[citizen.player.reputation]
+# About the name the Captain has made in the region.
+(reputation=stranger) Never seen that one before.
+(reputation=stranger) Nobody here's heard of you yet, Captain.
+(reputation=known) That's the one who's been running cargo here.
+(reputation=known) Folk say you deliver on time. Mostly.
+(reputation=respected) That captain keeps their word. So I hear.
+(reputation=respected) The trader speaks well of you, Captain.
+(reputation=famous) That's the Captain! The one from the stories!
+(reputation=famous) They'll name a street after you in {port}.
+(reputation=famous) My children play at being you, Captain.
+
+[citizen.player.self]
+# The state the Captain is in.
+(drunk, weight=4) Steady there, Captain. It's the sea that moves, not the land.
+(drunk, weight=4) Somebody's been at the rum.
+(weary, weight=3) You look dead on your feet, Captain.
+(weary, weight=3) Get some sleep, Captain. The sea will wait.
+(crew_size>=6) Are all those sailors yours?
+(weather=storm) You're not putting out in this, are you?
+(weather=windy) Good wind for leaving on, Captain.
+(weather=calm) You'll not get far today. No wind.
+(time=night) Do you ever sleep, Captain?

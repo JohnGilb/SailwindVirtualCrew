@@ -138,7 +138,7 @@ namespace SailwindVirtualCrew.Tests
                         .Set("sights", "sights").Set("day", "12").Set("here", "Gold Rock").Set("direction2", "west-southwest")
                         .Set("fixes_needed", "two islands fixed").Set("hint", "heading").Set("lookout", "Wren")
                         .Set("item", "a bolt of silk").Set("price", "40 Crowns")
-                        .Set("drink", "coffee").Set("reason", "the fire died").Set("hours", "12");
+                        .Set("currency", "lions").Set("drink", "coffee").Set("reason", "the fire died").Set("hours", "12");
                     foreach (var c in line.Conditions)
                         ctx.Set(c.Key, c.Op == LineOp.Truthy ? (c.Negate ? "false" : "true") : Satisfying(c));
                     Assert.That(LinePicker.Holds(line.Conditions, ctx), Is.True, line.ToString());

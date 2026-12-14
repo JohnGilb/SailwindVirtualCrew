@@ -62,7 +62,7 @@ namespace SailwindVirtualCrew
         {
             float height = 100f + 30f; // title bar + activate button
             if (DeveloperMode.IsEnabled)
-                height += 30f * (39 + (ShoreNavMeshProbe.Enabled ? ShoreNavMesh.Report.Count + ShoreNavMeshProbe.PathReport.Count : 0)); // developer actions, cargo painting, shore nav and instrumentation controls
+                height += 30f * (40 + (ShoreNavMeshProbe.Enabled ? ShoreNavMesh.Report.Count + ShoreNavMeshProbe.PathReport.Count : 0)); // developer actions, cargo painting, shore nav and instrumentation controls
             // The IMGUI window could run off the bottom of the screen; this one scrolls instead.
             return Mathf.Min(height, Mathf.Max(130f, Screen.height - 40f));
         }
@@ -93,6 +93,7 @@ namespace SailwindVirtualCrew
             body.Button("Add Steward", () =>
                 VirtualCrewManager.Instance.AddToRoster(VirtualCrewManager.Instance.CreateRandomCrewman(ShipRole.Steward)));
             body.Button("Reticulate Splines", () => _legendaryWindow?.ToggleRequested());
+            body.Button("Docking Chart", () => GetComponent<DockingChartWindow>()?.ToggleRequested());
             body.Button("Refresh Crew at Ports", () => VirtualCrewManager.Instance.RefreshPortCrewPools());
             // Picks up edits to the crew's lines files without restarting; problems go to the BepInEx log.
             body.Button("Reload Crew Lines", () =>

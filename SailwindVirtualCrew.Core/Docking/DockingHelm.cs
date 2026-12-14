@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew.Core.Docking
         NoHeadway,
         OffRoute,
         NeverReachedRoute,
+        /// <summary>Fast on the ground, or against something.</summary>
+        Aground,
         /// <summary>Past the berth without the lines ordered.</summary>
         Overshot,
     }
@@ -30,15 +32,20 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The lines are ordered this far before the spot where she should stop: the crew need a moment.</summary>
         private const float LinesAhead = 8f;
         private const float MostOffRoute = 40f, JoinedWithin = 15f;
+        /// <summary>She isn't on the route while she heads elsewhere: crossing it, or still coming about for it.</summary>
+        private const float JoinedHeading = 45f;
+        /// <summary>On the route, she is looked for no further ahead than this: it may cross itself.</summary>
+        private const float LookFor = 100f;
 
         private readonly RoutePoint[] _p;
         private readonly float[] _along;          // metres along the route at each point
         private readonly float[] _path;           // her heading every 2 m as she will really sail it: she cuts across small wiggles
         private readonly float _ax, _az, _ah, _fx, _fz, _arriveSpeed;
         private readonly DockingShip _ship;
+        private readonly DockingHarbour _harbour;
         private DockingWind _wind;
 
-        private float _tackHeading = float.NaN, _stuck, _best, _bestAt, _lost, _lastTime;
+        private float _tackHeading = float.NaN, _stuck, _at, _best, _bestAt, _lost, _aground, _lastTime;
         private int _tackEnd;
         private bool _gather, _joined;
 
@@ -55,6 +62,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public bool Struck { get; private set; }
         public bool Ordered { get; private set; }
         public bool Joined => _joined;
+        /// <summary>She is on the route, or heads along it: not still coming about for it. Only then does being off it mean anything.</summary>
+        public bool Following { get; private set; }
         public bool Tacking => !float.IsNaN(_tackHeading);
         public int Tacks { get; private set; }
         /// <summary>Metres to where the helm goes over for the next tack of the route; infinite when there is none to come.</summary>
@@ -80,6 +89,7 @@ namespace SailwindVirtualCrew.Core.Docking
         {
             _p = route.Points.ToArray();
             _ship = route.Ship;
+            _harbour = route.Harbour;
             _wind = route.Wind;
             _arriveSpeed = arriveSpeed;
             _along = new float[_p.Length];
@@ -100,6 +110,41 @@ namespace SailwindVirtualCrew.Core.Docking
             }
             Order = _p[0].Heading;
         }
+
+        /// <summary>Off the route and standing on to something she would hit.</summary>
+        private const float Astray = 15f, DangerAhead = 160f, DangerBeside = 240f;
+
+        /// <summary>
+        /// She is off the route, mostly set to leeward of it, and would run into something before long, standing on as she heads or
+        /// keeping as far off the route as she is now. The route can't be trusted to take her clear any more. (She may be off a
+        /// route she has never been on: one planned a little to windward of her.)
+        /// </summary>
+        public bool StandsIntoDanger(float x, float z, float yaw)
+        {
+            if (!MayStray) return false;
+            if (HeadsForDanger(x, z, yaw)) return true;
+            if (!Following) return false;
+            PointAt(_at, out float x0, out float z0);
+            for (float d = 0; d <= DangerBeside; d += 8f)
+            {
+                PointAt(_at + d, out float x1, out float z1);
+                int u = Index;
+                while (u < _p.Length - 1 && _along[u] < _at + d) u++;
+                if (_harbour.HullClearance(x1 + x - x0, z1 + z - z0, _p[u].Heading * (float)(Math.PI / 180)) < 1f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>She is off the route, and on the heading she is on she would run into something before long.</summary>
+        public bool HeadsForDanger(float x, float z, float yaw)
+        {
+            if (!MayStray) return false;
+            for (float d = 0; d <= DangerAhead; d += 8f)
+                if (_harbour.HullClearance(x + Sin(yaw) * d, z + Cos(yaw) * d, yaw * (float)(Math.PI / 180)) < 1f) return true;
+            return false;
+        }
+
+        private bool MayStray => _harbour != null && !Struck && !Tacking && OffRoute >= Astray && Remaining >= DangerAhead;
 
         /// <summary>The wind as it is now. The route stays; only the prediction and the closest course follow it.</summary>
         public void SetWind(DockingWind wind) => _wind = wind;
@@ -181,7 +226,8 @@ namespace SailwindVirtualCrew.Core.Docking
             // Where she is on the route: the nearest point, never going back.
             float off = 1e9f, at = 0;
             int nearest = Index;
-            for (int u = Index; u < Math.Min(_p.Length - 1, Index + 25); u++)
+            float furthest = _joined ? Math.Max(_at, _along[Index]) + LookFor : float.PositiveInfinity;
+            for (int u = Index; u < Math.Min(_p.Length - 1, Index + 25) && (u == Index || _along[u] < furthest); u++)
             {
                 float dx = _p[u + 1].X - _p[u].X, dz = _p[u + 1].Z - _p[u].Z, l = dx * dx + dz * dz;
                 float k = l < 1e-6f ? 0 : Math.Max(0, Math.Min(1, ((x - _p[u].X) * dx + (z - _p[u].Z) * dz) / l));
@@ -192,11 +238,12 @@ namespace SailwindVirtualCrew.Core.Docking
                 at = _along[u] + (float)Math.Sqrt(l) * k;
             }
             Index = nearest;
+            _at = at;
             OffRoute = off;
             Remaining = Total - at;
             Along = (x - _ax) * _fx + (z - _az) * _fz;
             OffLine = (x - _ax) * _fz - (z - _az) * _fx;
-            if (!_joined && off < JoinedWithin)
+            if (!_joined && off < JoinedWithin && Math.Abs(Delta(yaw, _p[nearest].Heading)) < JoinedHeading)
             {
                 _joined = true;
                 _best = at;
@@ -218,6 +265,10 @@ namespace SailwindVirtualCrew.Core.Docking
 
             // Give up as soon as it is plain she won't make it.
             _stuck = speed < 0.15f && !Ordered ? _stuck + dt : 0;
+            // Standing nearly still with no water under her, she won't get off by herself.
+            _aground = speed < 0.4f && !Ordered && _harbour != null && Remaining > 60 && _harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) < 1.5f
+                ? _aground + dt : 0;
+            Following = _joined || Math.Abs(Delta(yaw, _p[nearest].Heading)) < JoinedHeading;
             _lost = _joined && !Ordered && off > MostOffRoute ? _lost + dt : 0;
             if (at > _best + 10)
             {
@@ -225,6 +276,7 @@ namespace SailwindVirtualCrew.Core.Docking
                 _bestAt = time;
             }
             if (Along > 45 && Remaining < 30) Fail(DockingFailure.Overshot);
+            else if (_aground > 8) Fail(DockingFailure.Aground);
             else if (_stuck > 25) Fail(DockingFailure.StoppedShort);
             else if (!_joined && time > 240) Fail(DockingFailure.NeverReachedRoute);
             else if (_lost > 20) Fail(DockingFailure.OffRoute);

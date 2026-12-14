@@ -110,6 +110,46 @@ namespace SailwindVirtualCrew
             foreach (var claim in Claims)
                 if (claim.Key != who && Flat(claim.Value - world).magnitude < spacing)
                     return false;
+            // The port's own people keep their places in the port's frame (Citizens).
+            return !Citizens.IsTaken(who, world, spacing);
+        }
+
+        /// <summary>No crewman on leave has a place within <paramref name="spacing"/> of here.</summary>
+        internal static bool IsFreeOfCrew(Vector3 world, float spacing)
+        {
+            foreach (var claim in Claims)
+                if (Flat(claim.Value - world).magnitude < spacing)
+                    return false;
+            return true;
+        }
+
+        /// <summary>
+        /// A place in <paramref name="tavern"/> for one of the port's citizens (docs/Citizens.md), reachable from
+        /// <paramref name="from"/>; <paramref name="shops"/> are the port's, to find the bar among.
+        /// </summary>
+        internal static ShoreLeaveSpot TavernPlaceFor(object who, Vector3 from, Tavern tavern, List<ShopArea> shops, System.Random random) =>
+            ShoreNavMesh.IsReady && tavern ? TryTavern(who, from, tavern, BarOf(tavern, shops), random) : null;
+
+        /// <summary>Scenery stands between two points (the player, the crew, citizens and items don't count).</summary>
+        internal static bool IsBlocked(Vector3 a, Vector3 b) => Blocked(a, b);
+
+        /// <summary>The ground under a point, within a metre or so of it.</summary>
+        internal static bool TryGround(Vector3 point, out Vector3 floor) => TryFloor(point, out floor);
+
+        /// <summary>
+        /// Something flat to perch on under a point (a low wall, a step, a crate), not a boat; <paramref name="top"/> is
+        /// its surface there.
+        /// </summary>
+        internal static bool TryLedge(Vector3 point, out Vector3 top)
+        {
+            top = point;
+            if (!TryHit(point + Vector3.up * 1.2f, point - Vector3.up * 0.2f, out var hit) || hit.normal.y < 0.95f)
+                return false;
+            int layer = hit.collider.gameObject.layer;
+            if (layer == LayerMask.NameToLayer("OnlyPlayerCol+Paintable") || layer == LayerMask.NameToLayer("BoatCapsule")
+                || hit.collider.GetComponentInParent<BoatRefs>() || hit.collider.GetComponentInParent<ItemRigidbody>())
+                return false;
+            top = hit.point;
             return true;
         }
 
@@ -165,12 +205,14 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The tavern's bar: the nearest shop by the tavern that sells something to drink.</summary>
-        internal static ShopArea BarOf(Tavern tavern)
+        internal static ShopArea BarOf(Tavern tavern) => BarOf(tavern, _shops);
+
+        internal static ShopArea BarOf(Tavern tavern, List<ShopArea> shops)
         {
             if (!tavern)
                 return null;
-            return _shops
-                .Where(s => Flat(s.transform.position - tavern.transform.position).magnitude <= BarReach && Drinks(s).Any())
+            return shops
+                .Where(s => s && Flat(s.transform.position - tavern.transform.position).magnitude <= BarReach && Drinks(s).Any())
                 .OrderBy(s => Flat(s.transform.position - tavern.transform.position).magnitude)
                 .FirstOrDefault();
         }
@@ -259,7 +301,8 @@ namespace SailwindVirtualCrew
                 }
                 else if (roll < shopWeight + tavernWeight)
                 {
-                    spot = TryTavern(who, landing, taverns[random.Next(taverns.Count)], random);
+                    var tavern = taverns[random.Next(taverns.Count)];
+                    spot = TryTavern(who, landing, tavern, BarOf(tavern), random);
                     if (spot == null) tavernWeight *= 0.5f;
                 }
                 else
@@ -296,9 +339,8 @@ namespace SailwindVirtualCrew
             };
         }
 
-        private static ShoreLeaveSpot TryTavern(object who, Vector3 landing, Tavern tavern, System.Random random)
+        private static ShoreLeaveSpot TryTavern(object who, Vector3 landing, Tavern tavern, ShopArea bar, System.Random random)
         {
-            var bar = BarOf(tavern);
             var keeper = bar ? bar.GetShopkeeper() : null;
             Vector3 centre, outward;
             if (keeper)
