@@ -426,6 +426,19 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>Make for the land the lookout is tracking, whatever they see afterwards; <paramref name="name"/> is what to call it.</summary>
+        internal static bool SetDestinationMark(CommandSource source, string key, string name)
+        {
+            using (var cmd = Begin(source, "autopilot.destination_mark", name))
+            {
+                CrewRuntime.Current?.Docking?.Give(null, null, null);
+                if (!Ap.SetDestinationMark(key, name))
+                    return cmd.Reject("could not steer for " + name);
+                Ap.PublishOrderIfChanged();
+                return true;
+            }
+        }
+
         internal static bool ClearDestination(CommandSource source)
         {
             using (var cmd = Begin(source, "autopilot.clear_destination"))

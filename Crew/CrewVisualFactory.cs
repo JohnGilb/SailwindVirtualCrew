@@ -26,7 +26,8 @@ namespace SailwindVirtualCrew
             root.transform.localRotation = localRotation;
             root.transform.localScale = Vector3.one;
 
-            var animatedBody = TryCreateAnimatedBody(root.transform, id, crew);
+            // A dockhand brings their own body.
+            var animatedBody = Dockhands.BodyFor(crew, root.transform) ?? TryCreateAnimatedBody(root.transform, id, crew);
             if (animatedBody == null && !TryCreateNpcBody(root.transform, modelIndex))
                 CreateBody(root.transform);
 

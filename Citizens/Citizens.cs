@@ -87,6 +87,9 @@ namespace SailwindVirtualCrew
 
         internal static List<Citizen> Out => _out;
 
+        /// <summary>A port's people are about, or getting ready to be.</summary>
+        internal static bool Present => _root;
+
         internal static Dictionary<string, object> Describe() => new Dictionary<string, object>
         {
             ["port"] = ActivePort,
@@ -157,7 +160,8 @@ namespace SailwindVirtualCrew
             }
             Vector3 player = _camera.transform.position;
             PortDude nearest = NearestDude(player, out float distance);
-            if (_dude && (nearest != _dude && distance < ShowRange || Vector3.Distance(player, _dude.transform.position) > HideRange))
+            // Not while some of them carry the ship's cargo: their work is at the boat, wherever the Captain has gone.
+            if (_dude && !Dockhands.AtWork && (nearest != _dude && distance < ShowRange || Vector3.Distance(player, _dude.transform.position) > HideRange))
                 Leave();
             if (!_dude && nearest && distance < ShowRange)
                 Arrive(nearest);
@@ -210,6 +214,8 @@ namespace SailwindVirtualCrew
         {
             if (ReferenceEquals(_dude, null) && !_root)
                 return;
+            // First: those at work are under the boat, with the ship's cargo in their hands.
+            Dockhands.DismissAll("the port's people have gone");
             ShoreNavMesh.SetTownWanted(null);
             _speech?.Destroy();
             _speech = null;
@@ -303,6 +309,8 @@ namespace SailwindVirtualCrew
             for (int i = _out.Count - 1; i >= 0; i--)
             {
                 var c = _out[i];
+                if (c.Enlisted)
+                    continue;
                 c.Distance = Vector3.Distance(c.Position, _player);
                 // Near enough, and nobody to send home: no need to look.
                 if (spare <= 0 && c.Distance <= CullDistance)
@@ -427,6 +435,97 @@ namespace SailwindVirtualCrew
             c.Body.Object.SetActive(false);
             _resting.Add(c.Body);
             _out.Remove(c);
+        }
+
+        // ---------------------------------------------------------------- hired as dockhands
+
+        /// <summary>Those carrying a crate, or off to fetch one, within <paramref name="range"/> of a place; not the ones stooping for it just now.</summary>
+        internal static IEnumerable<Citizen> Haulers(Vector3 world, float range)
+        {
+            if (!_root || _spots == null)
+                return Enumerable.Empty<Citizen>();
+            Vector3 local = world - Origin;
+            return _out.Where(c => c.Hauling && !c.Enlisted && c.Doing != Citizen.Step.Lifting
+                && (c.Position - local).sqrMagnitude < range * range);
+        }
+
+        internal static Vector3 WorldPosition(Citizen c) => c.Position + Origin;
+        internal static Quaternion Facing(Citizen c) => Quaternion.Euler(0f, c.Yaw, 0f);
+
+        /// <summary>Takes them from their own affairs; what they carry they set down first (<see cref="Citizen.Step.Hired"/> once free).</summary>
+        internal static void Hire(Citizen c)
+        {
+            Part(c);
+            Let(c);
+            foreach (var crate in _crates)
+                if (crate.Wanted == c)
+                    crate.Wanted = null;
+            c.Enlisted = true;
+            c.Path = null;
+            c.WayOut = null;
+            // Where they're drawn, if they had stepped aside for someone.
+            c.Position = c.Body.Root.localPosition;
+            c.Aside = c.AsideWanted = 0f;
+            c.Body.Speed = c.Body.Running = 0f;
+            c.Body.LookAt = null;
+            if (c.Crate == null)
+            {
+                c.Doing = Citizen.Step.Hired;
+                return;
+            }
+            // Right where they are, for someone else to pick up.
+            Take(c, new CitizenSpot { Stand = c.Position, LookAt = c.Position + Forward(c), Activity = CitizenActivity.Haul });
+            Settle(c);
+        }
+
+        /// <summary>Back to their own affairs, from where they stand.</summary>
+        internal static void LetGo(Citizen c)
+        {
+            c.Enlisted = false;
+            c.Activity = CitizenActivity.None;
+            if (c.Doing != Citizen.Step.Lifting)
+            {
+                c.Doing = Citizen.Step.Idle;
+                c.Until = PlayClock.Now + Random(0.5f, 2f);
+            }
+        }
+
+        /// <summary>Where a dockhand is now, as their job has it (world).</summary>
+        internal static void SetPlace(Citizen c, Vector3 world, Quaternion facing)
+        {
+            if (!_root)
+                return;
+            c.Position = world - Origin;
+            Vector3 forward = Flat(facing * Vector3.forward);
+            if (forward.sqrMagnitude > 1e-4f)
+                c.Yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            c.Aside = c.AsideWanted = 0f;
+        }
+
+        /// <summary>A dockhand with no way back to the port: gone, as those left behind are.</summary>
+        internal static void Discard(Citizen c)
+        {
+            c.Enlisted = false;
+            if (!c.Out)
+                return;
+            if (c.Body.Object)
+            {
+                Remove(c);
+                return;
+            }
+            // The boat went, and their body under it.
+            c.Out = false;
+            _speech?.Forget(c);
+            _out.Remove(c);
+        }
+
+        /// <summary>A body that worked aboard, back under the port; with the port gone it goes too.</summary>
+        internal static void TakeBack(CitizenBody body)
+        {
+            if (_root)
+                body.Root.SetParent(_root.transform, true);
+            else
+                body.Destroy();
         }
 
         private static readonly float[] SeenHeights = { 1.6f, 0.8f };

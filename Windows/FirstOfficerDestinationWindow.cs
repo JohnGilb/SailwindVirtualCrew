@@ -5,8 +5,8 @@ using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    // Lists the Navigator's plotted islands; picking one has the First Officer send the Pilot
-    // a destination to steer for.
+    // Lists the Navigator's plotted islands, and the land the Lookout is tracking; picking one has the First
+    // Officer send the Pilot a destination to steer for.
     public sealed class FirstOfficerDestinationWindow : KitWindow
     {
         public override string WindowKey => "FirstOfficerDestinationWindow";
@@ -16,6 +16,7 @@ namespace SailwindVirtualCrew
 
         private KitPanel _currentRow;
         private KitLabel _current, _fix;
+        private KitButton _markButton;
         private readonly List<Core.ChartIsland> _builtIslands = new List<Core.ChartIsland>();
         private readonly List<KitButton> _islandButtons = new List<KitButton>();
 
@@ -25,21 +26,22 @@ namespace SailwindVirtualCrew
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
         // Rebuilt when the order becomes possible or impossible; Refresh rebuilds when the plotted islands change.
-        protected override int StructureVersion => (Manager.CanSetFirstOfficerDestination ? 1 : 0) + (_picked != null ? 2 : 0);
+        protected override int StructureVersion => (Manager.CanSetLookoutDestination ? 1 : 0) + (_picked != null ? 2 : 0) + (Manager.CanSetFirstOfficerDestination ? 4 : 0);
 
         protected override void Build(KitPanel body)
         {
             _currentRow = null;
             _current = _fix = null;
+            _markButton = null;
             _builtIslands.Clear();
             _islandButtons.Clear();
 
             body.Space(4);
             var manager = Manager;
 
-            if (!manager.CanSetFirstOfficerDestination)
+            if (!manager.CanSetLookoutDestination)
             {
-                body.Label("Requires a First Officer, a Navigator, and a Pilot.");
+                body.Label("Requires a First Officer, a Pilot, and a Navigator or a Lookout on watch.");
             }
             else if (_picked != null)
             {
@@ -62,10 +64,17 @@ namespace SailwindVirtualCrew
                     () => CrewCommands.ClearDestination(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination")), 60f);
                 _currentRow.Visible = false;
 
+                _markButton = body.Button("", SendToMark);
+
                 _fix = body.Label("");
 
-                _builtIslands.AddRange(manager.NavigatorLog.PlottedIslands());
-                if (_builtIslands.Count == 0)
+                if (manager.CanSetFirstOfficerDestination)
+                    _builtIslands.AddRange(manager.NavigatorLog.PlottedIslands());
+                if (!manager.CanSetFirstOfficerDestination)
+                {
+                    body.Label("Plotted islands require a Navigator.");
+                }
+                else if (_builtIslands.Count == 0)
                 {
                     body.Label("No islands plotted yet. The Navigator plots an island when taking a fix while moored or anchored there.");
                 }
@@ -93,7 +102,7 @@ namespace SailwindVirtualCrew
                 return;
             var manager = Manager;
 
-            var islands = manager.NavigatorLog.PlottedIslands();
+            var islands = manager.CanSetFirstOfficerDestination ? manager.NavigatorLog.PlottedIslands() : new List<Core.ChartIsland>();
             if (!SameIslands(islands))
             {
                 RequestRebuild();
@@ -109,6 +118,12 @@ namespace SailwindVirtualCrew
                 _current.Set("Current: " + pilotingWindow.DestinationName + (docking == null ? "" : ", " + docking));
             }
 
+            var mark = LookoutMark.Current();
+            _markButton.Interactable = mark != null;
+            _markButton.Set(mark != null ? "What the Lookout is tracking: " + mark.Description
+                : manager.Lookout != null ? "The Lookout isn't tracking any land" : "No Lookout on watch");
+
+            _fix.Visible = manager.CanSetFirstOfficerDestination;
             bool hasFix = manager.TryGetNavigatorPosition(out float fixLatitude, out float fixLongitude, out bool reckoned);
             _fix.Set(hasFix
                 ? (reckoned ? "Reckoned position: " : "Last fix: ") + NavigationResult.FormatLat(fixLatitude) + ", " + NavigationResult.FormatLon(fixLongitude)
@@ -134,6 +149,18 @@ namespace SailwindVirtualCrew
                 if (!ReferenceEquals(islands[i], _builtIslands[i]))
                     return false;
             return true;
+        }
+
+        private void SendToMark()
+        {
+            var mark = LookoutMark.Current();
+            if (mark == null)
+                return;
+            var source = SailwindVirtualCrew.Core.CommandSource.Player("Set Destination");
+            if (Manager.ActivePilotTask == null)
+                CrewCommands.PostPilot(source, Manager.FreshestCrewman(ShipRole.Pilot));
+            if (CrewCommands.SetDestinationMark(source, mark.Key, mark.DestinationName))
+                SetVisible(false);
         }
 
         // Where the Captain's soundings show a place to dock, they are asked when command is to come back.

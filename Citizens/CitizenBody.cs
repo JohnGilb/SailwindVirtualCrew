@@ -56,6 +56,11 @@ namespace SailwindVirtualCrew
         private Vector3 _crateFrom;
         private Quaternion _crateFromTurn, _crateTurn;
         private float _crateEase;
+        // Where the load is held now (body space): what the hands reach for.
+        private Vector3 _crateAt;
+        // A real piece of cargo in the arms (a dockhand's): posed each frame where it is, never made a child.
+        private Transform _cargo;
+        private Vector3 _cargoCentre;
         private Vector3 _itemCentre;
 
         private float _phase, _time, _speed, _run, _sit, _stoop, _talk, _browse, _sip, _lookYaw, _lookPitch;
@@ -146,6 +151,70 @@ namespace SailwindVirtualCrew
             HeldCrate = null;
             return crate;
         }
+
+        /// <summary>
+        /// Takes a real item in both arms, kept in the world and put there on each <see cref="Tick"/> until
+        /// <see cref="ReleaseCargo"/>. It eases from where it is, squared up to the body the nearest way round.
+        /// </summary>
+        internal void HoldCargo(Transform cargo)
+        {
+            if (_cargo == cargo || !cargo)
+                return;
+            _cargo = cargo;
+            var bounds = CargoBounds(cargo);
+            _cargoCentre = bounds.center;
+            _crateFrom = Root.InverseTransformPoint(cargo.position + cargo.rotation * _cargoCentre);
+            _crateFromTurn = Quaternion.Inverse(Root.rotation) * cargo.rotation;
+            Vector3 forward = NearestAxis(_crateFromTurn * Vector3.forward, Vector3.zero);
+            _crateTurn = Quaternion.LookRotation(forward, NearestAxis(_crateFromTurn * Vector3.up, forward));
+            Vector3 half = _crateTurn * bounds.extents;
+            _crateHalf = new Vector3(Mathf.Abs(half.x), Mathf.Abs(half.y), Mathf.Abs(half.z));
+            _crateEase = 0f;
+        }
+
+        internal void ReleaseCargo() => _cargo = null;
+
+        // The item's drawn size in its own turn, unscaled, about its pivot (its LOAD and SELL marks are text, not meshes).
+        private static Bounds CargoBounds(Transform cargo)
+        {
+            var toItem = Matrix4x4.TRS(cargo.position, cargo.rotation, Vector3.one).inverse;
+            var bounds = new Bounds();
+            bool any = false;
+            foreach (var filter in cargo.GetComponentsInChildren<MeshFilter>())
+            {
+                var renderer = filter.GetComponent<Renderer>();
+                if (!filter.sharedMesh || !renderer || !renderer.enabled)
+                    continue;
+                var mesh = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = mesh.center + Vector3.Scale(mesh.extents, new Vector3((i & 1) * 2 - 1, (i >> 1 & 1) * 2 - 1, (i >> 2 & 1) * 2 - 1));
+                    corner = toItem.MultiplyPoint3x4(filter.transform.TransformPoint(corner));
+                    if (any) bounds.Encapsulate(corner);
+                    else bounds = new Bounds(corner, Vector3.zero);
+                    any = true;
+                }
+            }
+            return any ? bounds : new Bounds(Vector3.zero, Vector3.one * 0.5f);
+        }
+
+        // The axis (either way along it) nearest a direction, at right angles to another axis when one is given.
+        private static Vector3 NearestAxis(Vector3 direction, Vector3 not)
+        {
+            var best = Vector3.zero;
+            float most = -1f;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (Mathf.Abs(not[axis]) > 0.5f || Mathf.Abs(direction[axis]) <= most)
+                    continue;
+                most = Mathf.Abs(direction[axis]);
+                best = Vector3.zero;
+                best[axis] = direction[axis] < 0f ? -1f : 1f;
+            }
+            return best;
+        }
+
+        private bool Loaded => HeldCrate || _cargo;
 
         /// <summary>Takes a small thing in the right hand; <paramref name="centre"/> is its middle in its own space.</summary>
         internal void HoldItem(Transform item, Vector3 centre)
@@ -249,7 +318,7 @@ namespace SailwindVirtualCrew
         {
             float breath = Mathf.Sin(_time * 1.7f);
             float sway = Mathf.Sin(_time * 0.55f) * (1f - walk) * (1f - sit);
-            bool crate = HeldCrate;
+            bool crate = Loaded;
             float lean = (3f + 9f * _run) * walk + 44f * _stoop + 5f * _browse - (crate ? 6f * (1f - _stoop) : 0f) + 3f * sit;
             float twist = Mathf.Sin(_phase) * walk;
 
@@ -283,16 +352,26 @@ namespace SailwindVirtualCrew
         {
             // How much lower than standing the body is, which lowers what the hands hold.
             float drop = hips - Joints[Hips].y;
-            if (HeldCrate)
+            if (Loaded)
             {
                 float half = _crateHalf.y / scale;
                 float high = Mathf.Max(0.90f, 0.74f + half) + drop * (1f - _stoop);
                 var at = new Vector3(0f, Mathf.Lerp(high, half, _stoop), Mathf.Lerp(0.20f, 0.30f, _stoop) + _crateHalf.z / scale);
                 // At the ground the crate stays where it is; its owner stands at the right distance.
                 _crateEase = Mathf.Min(1f, _crateEase + dt / CrateEaseSeconds);
-                HeldCrate.localPosition = Vector3.Lerp(_crateFrom, at, _crateEase);
-                HeldCrate.localRotation = Quaternion.Slerp(_crateFromTurn, _crateTurn, _crateEase);
-                HeldCrate.localScale = Vector3.one / scale;
+                _crateAt = Vector3.Lerp(_crateFrom, at, _crateEase);
+                Quaternion turn = Quaternion.Slerp(_crateFromTurn, _crateTurn, _crateEase);
+                if (_cargo)
+                {
+                    Quaternion rotation = Root.rotation * turn;
+                    _cargo.SetPositionAndRotation(Root.TransformPoint(_crateAt) - rotation * _cargoCentre, rotation);
+                }
+                else
+                {
+                    HeldCrate.localPosition = _crateAt;
+                    HeldCrate.localRotation = turn;
+                    HeldCrate.localScale = Vector3.one / scale;
+                }
             }
 
             for (int side = 0; side < 2; side++)
@@ -300,13 +379,13 @@ namespace SailwindVirtualCrew
                 float s = side == 0 ? -1f : 1f;
                 float want = 0f;
                 Vector3 target = _target[side];
-                if (HeldCrate || _stoop > 0.3f)
+                if (Loaded || _stoop > 0.3f)
                 {
                     want = 1f;
-                    Vector3 box = HeldCrate ? HeldCrate.localPosition : new Vector3(0f, 0.25f, 0.5f);
-                    float across = HeldCrate ? Mathf.Min(_crateHalf.x / scale + 0.02f, 0.30f) : 0.25f;
-                    float low = HeldCrate ? Mathf.Min(_crateHalf.y / scale * 0.7f, 0.22f) : 0f;
-                    float near = HeldCrate ? Mathf.Min(_crateHalf.z / scale * 0.5f, 0.16f) : 0f;
+                    Vector3 box = Loaded ? _crateAt : new Vector3(0f, 0.25f, 0.5f);
+                    float across = Loaded ? Mathf.Min(_crateHalf.x / scale + 0.02f, 0.30f) : 0.25f;
+                    float low = Loaded ? Mathf.Min(_crateHalf.y / scale * 0.7f, 0.22f) : 0f;
+                    float near = Loaded ? Mathf.Min(_crateHalf.z / scale * 0.5f, 0.16f) : 0f;
                     target = new Vector3(s * across, box.y - low, box.z - near - 0.10f);
                 }
                 else if (side == 1 && Waving)
@@ -336,7 +415,7 @@ namespace SailwindVirtualCrew
                     target = new Vector3(0.18f, 1.02f + drop, 0.42f);
                 }
                 _reach[side] = Mathf.Lerp(_reach[side], want, ease * 0.7f);
-                _target[side] = want > 0f && _reach[side] > 0.05f ? Vector3.Lerp(_target[side], target, HeldCrate ? 1f : ease) : target;
+                _target[side] = want > 0f && _reach[side] > 0.05f ? Vector3.Lerp(_target[side], target, Loaded ? 1f : ease) : target;
 
                 // Hanging, swinging against the legs.
                 float swing = -Mathf.Sin(_phase + (side == 0 ? 0f : Mathf.PI)) * Mathf.Lerp(24f, 42f, _run) * walk * Mathf.Deg2Rad;

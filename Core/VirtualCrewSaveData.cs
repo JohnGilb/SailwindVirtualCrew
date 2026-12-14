@@ -144,6 +144,8 @@ namespace SailwindVirtualCrew
         public float destinationLongitude;
         // The destination was standing with nobody at the helm; the next pilot posted engages for it.
         public bool destinationAwaitingPilot;
+        // The destination is the land the lookout was tracking, not a plotted island (no latitude or longitude).
+        [System.Runtime.Serialization.OptionalField] public bool destinationIsMark;
         // Dock at the destination before handing command back: "Trader" or "Shipyard" (DockingGoal); null if not.
         public string docking;
         // Crewman.Id of the pilot on the helm when saved; null if none (or a save from before this field).
@@ -217,8 +219,12 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int stewardHailMask = -1;
         // Supercargo policies: Cargo Load Direction (a CargoLoadDirection; 0, fore to aft, in older saves).
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
+        // Hire dockhands: off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool supercargoHireDockhands;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
+        // Lookout policies: ring the bell for ships; off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
         // Quartermaster policies: what a resupply buys (settings version 1; the defaults in older saves).
         [System.Runtime.Serialization.OptionalField] public int quartermasterSettingsVersion;
         [System.Runtime.Serialization.OptionalField] public int quartermasterKeptMask;

@@ -57,6 +57,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(people.All(c => CitizenKit.Root(c).GetComponentsInChildren<Collider>(true).Length == 0), "nobody has a collider");
             s.Check(people.All(c => CitizenKit.Root(c).GetComponentsInChildren<SkinnedMeshRenderer>().Length == 1), "each is one skinned mesh");
             s.Check(people.Select(c => CitizenKit.Root(c).GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh).Distinct().Count() == people.Count, "no two look the same");
+            // In the T-pose: arms out just under 2 m, the head below 2 m. A part off the rig makes it many metres.
+            s.Check(people.All(c => CitizenKit.Root(c).GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh.bounds.size.magnitude < 3.5f), "no body has a part far off");
 
             s.Step("two minutes of a working day");
             var seen = new HashSet<string>();

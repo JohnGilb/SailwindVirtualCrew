@@ -66,6 +66,11 @@ namespace SailwindVirtualCrew
         private Vector3 shiftFrameAt;
         // A haul walk that ended out of reach of the trader (see FinishHaulOutOfReach): how many times re-walked.
         private int sellRewalks;
+        // A dockhand hired ashore (Dockhands) walks to the mooring and aboard before going to the cargo.
+        private ShoreWalk boardingWalk;
+        // A dockhand stoops for the cargo first: when they began to.
+        private float liftStartedAt;
+        private const float LiftSeconds = 0.7f;
 
         private enum Phase
         {
@@ -90,7 +95,7 @@ namespace SailwindVirtualCrew
             : (double?)null;
 
         public override bool CanBeDoneBy(ICrewMember member) =>
-            member is Crewman c && VirtualCrewManager.IsDeckhand(c);
+            member is Crewman c && (VirtualCrewManager.IsDeckhand(c) || Dockhands.Is(c));
 
         public override double EstimateCost(ICrewMember member)
         {
@@ -118,11 +123,50 @@ namespace SailwindVirtualCrew
         {
             if (VirtualCrewManager.Instance.IsHaulSellSuspendedForSave || AbortIfPlayerLeftOriginBoat())
                 return;
-            if (Status == CrewTaskStatus.Positioning && (IsPositioningComplete() || IsPositioningTimedOut()))
+            if (Status != CrewTaskStatus.Positioning || boardingWalk != null || liftStartedAt > 0f || !IsPositioningComplete() && !IsPositioningTimedOut())
+                return;
+            if (Dockhands.Is(AssignedCrewman))
+                liftStartedAt = Time.time;
+            else
                 BeginHaul();
         }
 
-        protected override void OnFrame(double dtSeconds) => UpdateFrame();
+        protected override void OnFrame(double dtSeconds)
+        {
+            if (Status == CrewTaskStatus.Positioning)
+                UpdateDockhandFrame();
+            else
+                UpdateFrame();
+        }
+
+        // Before the haul: a dockhand comes aboard, and once at the cargo stoops to take hold of it.
+        private void UpdateDockhandFrame()
+        {
+            if (VirtualCrewManager.Instance.IsHaulSellSuspendedForSave)
+                return;
+            if (boardingWalk != null)
+            {
+                FollowWorldShift();
+                if (boardingWalk.TrySample(out var position, out var rotation, out _, out bool done))
+                    CrewNavigationCoordinator.Instance.TrySetPoseOverrideWorld(this, position, rotation);
+                if (!done)
+                    return;
+                boardingWalk = null;
+                positioningStartTime = Time.time;
+                if (item && IsOriginBoatActive())
+                    CrewNavigationCoordinator.Instance.TryRetargetRolePositioning(this,
+                        originBoat.InverseTransformPoint(item.transform.position),
+                        Quaternion.Inverse(originBoat.rotation) * item.transform.rotation, "haul sell cargo='" + item.name + "'");
+                return;
+            }
+            if (liftStartedAt <= 0f)
+                return;
+            float t = (Time.time - liftStartedAt) / LiftSeconds;
+            Dockhands.Stoop(AssignedCrewman, Mathf.SmoothStep(0f, 1f, t * 1.4f));
+            if (t >= 1f)
+                BeginHaul();
+        }
+
         public string CommandName => "Haul & Sell";
         public ShipItem Item => item;
         public string ItemName => item ? item.name : "cargo";
@@ -157,6 +201,19 @@ namespace SailwindVirtualCrew
 
             concretePositioning = false;
             ResolveOriginBoat();
+
+            // A dockhand ashore already has a body on this job, where they stand.
+            if (item && IsOriginBoatActive() && CrewNavigationCoordinator.Instance.IsTracking(this)
+                && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(crewman, out var from, out var facing)
+                && ShoreRoute.TryFind(item.transform.position, out var way, crewman, forLeave: false, quiet: true))
+            {
+                concretePositioning = true;
+                if (portDude)
+                    shiftFrameAt = portDude.transform.position;
+                boardingWalk = ShoreWalk.Aboard(from, facing, way.DockWorld, way.BoatAnchorWorld, ReturnSpeed);
+                boardingWalk.Start();
+                return;
+            }
 
             if (item && IsOriginBoatActive())
             {
@@ -307,6 +364,13 @@ namespace SailwindVirtualCrew
                 BeginCanceledCargoReturn();
                 return;
             }
+            if (Dockhands.Is(AssignedCrewman))
+            {
+                // Paid, and done: they're home. The next job is given to them from here.
+                Dockhands.Delivered(AssignedCrewman);
+                Done();
+                return;
+            }
             BeginReturn();
         }
 
@@ -325,6 +389,7 @@ namespace SailwindVirtualCrew
             haulStartPosition += delta;
             haulEndPosition += delta;
             route?.Translate(delta);
+            boardingWalk?.Translate(delta);
             CrewDebugLog.Debug("HaulSell", "World shifted by " + delta + "; moved " + AssignedCrewman?.Name + "'s haul of " + ItemName + " with it.");
         }
 
@@ -818,7 +883,8 @@ namespace SailwindVirtualCrew
             }
         }
 
-        private void AbortAndUnmark()
+        /// <summary>Ends the sale now, the cargo straight back where it was.</summary>
+        internal void AbortAndUnmark()
         {
             if (concretePositioning)
             {
@@ -874,6 +940,7 @@ namespace SailwindVirtualCrew
 
         protected override void OnFinished()
         {
+            Dockhands.OnJobOver(this);
             // Cancelled while still waiting for a deckhand: only the sale mark to take off.
             if (!cleanedUp)
             {

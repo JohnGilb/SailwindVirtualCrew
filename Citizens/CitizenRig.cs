@@ -176,6 +176,7 @@ namespace SailwindVirtualCrew
                 names[i] = sourceBones[i] ? sourceBones[i].name : "";
                 rest[i] = bind[i].inverse;
             }
+            PutOnRig(names, rest);
 
             EnsureHost(n);
             var bones = new Transform[n];
@@ -227,6 +228,20 @@ namespace SailwindVirtualCrew
                 part.Weights[v] = TopTwo(weight, v * CitizenRig.Count);
             }
             return part;
+        }
+
+        // One of the game's meshes (Chr_Torso_Female_20) was made 11 m to the side of the rig and 1.4 m under it, its own
+        // bones with it. The game's skinning hides that; ours would leave the torso over there.
+        private static void PutOnRig(string[] names, Matrix4x4[] rest)
+        {
+            int hips = Array.IndexOf(names, "Hips");
+            if (hips < 0)
+                return;
+            Vector3 off = (Vector3)rest[hips].GetColumn(3) - CitizenRig.Joints[CitizenRig.Hips] / CmToM;
+            if (off.sqrMagnitude < 1f)
+                return;
+            for (int i = 0; i < rest.Length; i++)
+                rest[i] = Matrix4x4.Translate(-off) * rest[i];
         }
 
         // The game skins with two bones a vertex.

@@ -446,6 +446,8 @@ namespace SailwindVirtualCrew
 
         private static string TrySayCore(Crewman crew, string key, LineContext ctx, double defaultChance, string family, double familyCooldown, bool force, bool loud)
         {
+            if (Dockhands.Is(crew))
+                return "a dockhand, not one of the crew";
             var section = CrewSpeech.Lines.Section(key);
             if (section == null)
                 return "no section [" + key + "]";

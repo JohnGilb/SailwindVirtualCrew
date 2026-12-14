@@ -326,7 +326,7 @@ namespace SailwindVirtualCrew
                 c.Body.DropItem();
             if (c.Activity != CitizenActivity.None)
                 c.LastActivity = c.Activity;
-            c.Doing = Citizen.Step.Idle;
+            c.Doing = c.Enlisted ? Citizen.Step.Hired : Citizen.Step.Idle;
             c.Until = 0f;
         }
 
@@ -345,6 +345,16 @@ namespace SailwindVirtualCrew
 
         private static void TickCitizen(Citizen c, float dt)
         {
+            if (c.Doing == Citizen.Step.Hired && c.Body.Root && c.Body.Root.parent != _root.transform)
+            {
+                // At work: the job moves and poses them; here only where that is.
+                SetPlace(c, c.Body.Root.position, c.Body.Root.rotation);
+                c.Distance = Vector3.Distance(c.Position, _player);
+                c.Unposed = 0f;
+                return;
+            }
+            if (!c.Body.Root)
+                return;   // the boat went with them aboard; Dockhands clears them away
             c.Distance = Vector3.Distance(c.Position, _player);
             switch (c.Doing)
             {

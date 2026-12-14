@@ -29,6 +29,7 @@ namespace SailwindVirtualCrew
                 destinationLatitude = destinationLatitude,
                 destinationLongitude = destinationLongitude,
                 destinationAwaitingPilot = holdDestination && destinationAwaitingPilot,
+                destinationIsMark = holdDestination && destinationIsMark,
                 docking = holdDestination ? DockingOrder.Current?.Saved : null,
                 pilotCrewId = VirtualCrewManager.Instance.ActivePilotTask?.AssignedCrewman?.Id,
                 windResponseArmed = windResponseArmed,
@@ -68,6 +69,7 @@ namespace SailwindVirtualCrew
             destinationBeating = false;
             destinationSighted = false;
             destinationAwaitingPilot = holdDestination && data.destinationAwaitingPilot;
+            destinationIsMark = holdDestination && data.destinationIsMark;
             nextDestinationEvalTime = 0f;
             autopilotEngaged = data.autopilotEngaged;
             ClearWindResponse();
@@ -125,6 +127,9 @@ namespace SailwindVirtualCrew
         internal string destinationName;
         internal float  destinationLatitude;
         internal float  destinationLongitude;
+        // The destination is the land the lookout was tracking when it was ordered (LookoutMark), not a plotted island:
+        // it has no charted position (latitude and longitude are 0), and the pilot steers for the land itself.
+        internal bool   destinationIsMark = false;
         internal bool   destinationBeating = false;
         // True while the Lookout has the island in sight and is calling its live position.
         internal bool   destinationSighted = false;
@@ -949,10 +954,30 @@ namespace SailwindVirtualCrew
                     && !manager.TryGetLookoutSightedIsland(key, out _)))
                 return false;
 
+            TakeDestination(key, name, latitude, longitude, isMark: false);
+            return true;
+        }
+
+        /// <summary>
+        /// Orders the active pilot to steer for the land the lookout is tracking and engages the autopilot. The lookout
+        /// needs to see it only now: having seen where it lies, the crew keep making for it (docs/LookoutDestination.md).
+        /// </summary>
+        internal bool SetDestinationMark(string key, string name)
+        {
+            SyncActivePilotTask();
+            if (VirtualCrewManager.Instance.ActivePilotTask == null || !DockingSurvey.FindIsland(key))
+                return false;
+            TakeDestination(key, name, 0f, 0f, isMark: true);
+            return true;
+        }
+
+        private void TakeDestination(string key, string name, float latitude, float longitude, bool isMark)
+        {
             destinationKey       = key;
             destinationName      = string.IsNullOrEmpty(name) ? "Island" : name;
             destinationLatitude  = latitude;
             destinationLongitude = longitude;
+            destinationIsMark    = isMark;
             holdDestination      = true;
             _dockingHeading      = null;
             NoteHelmOrder();
@@ -966,12 +991,12 @@ namespace SailwindVirtualCrew
 
             if (steeringWheel != null && holdDestination)
                 autopilotEngaged = true;
-            return true;
         }
 
         public void ClearDestination()
         {
             holdDestination = false;
+            destinationIsMark = false;
             _dockingHeading = null;
             destinationAwaitingPilot = false;
             destinationBeating = false;
@@ -1021,7 +1046,25 @@ namespace SailwindVirtualCrew
             var manager = VirtualCrewManager.Instance;
             Vector3 toDestination;
             Transform worldBoat = CrewBoatContextResolver.GetActiveWorldBoat();
-            if (worldBoat != null && manager.TryGetLookoutSightedIsland(destinationKey, out Vector3 islandWorld))
+            if (destinationIsMark)
+            {
+                destinationSighted = false;
+                var mark = DockingSurvey.FindIsland(destinationKey);
+                if (worldBoat == null || !mark || !GameState.playing || GameState.currentlyLoading)
+                {
+                    // Loading: the ship and the islands may not be in their places yet, and she could seem to have arrived.
+                    nextDestinationEvalTime = Time.time + 1f;
+                    return;
+                }
+                if (LookoutMark.Reached(mark, worldBoat.position))
+                {
+                    Arrive("within " + LookoutMark.ArrivalMetres.ToString("0") + " m of the shore");
+                    return;
+                }
+                toDestination = (mark.GetPosition() - worldBoat.position) / 9000f;
+                toDestination.y = 0f;
+            }
+            else if (worldBoat != null && manager.TryGetLookoutSightedIsland(destinationKey, out Vector3 islandWorld))
             {
                 // Once the Lookout has the island in sight, they call its bearing and range on each
                 // evaluation. Globe degrees are world units / 9000, so scale to match the fix path.
@@ -1051,18 +1094,14 @@ namespace SailwindVirtualCrew
             }
 
             // Under orders to dock there, the crew take over instead; until their plan is ready she stands on.
-            if (toDestination.magnitude <= DestinationArrivalDegrees && DockingOrder.Current != null && DockingOrder.Current.TakesOver(destinationKey))
+            bool near = !destinationIsMark && toDestination.magnitude <= DestinationArrivalDegrees;
+            if (near && DockingOrder.Current != null && DockingOrder.Current.TakesOver(destinationKey))
             {
                 if (!holdDestination) return;
             }
-            else if (toDestination.magnitude <= DestinationArrivalDegrees)
+            else if (near)
             {
-                // Arrived: hold the last course and leave the approach to the player.
-                CrewDebugLog.Debug("Piloting", "Arrived near destination '" + destinationName + "' ("
-                    + (destinationSighted ? "Lookout sighting" : "Navigator's fix") + ").");
-                string arrivedAt = destinationName;
-                ClearDestination();
-                CrewRuntime.Publish(new AutopilotArrived { Destination = arrivedAt });
+                Arrive(destinationSighted ? "Lookout sighting" : "Navigator's fix");
                 return;
             }
 
@@ -1099,6 +1138,15 @@ namespace SailwindVirtualCrew
             // heading error would otherwise put the bow inside the no-go zone.
             float helmHeading = PilotController.Normalize(playerSelectedHeading + (steerByWind ? 0f : pilotHeadingError));
             SteerTo(helmHeading, updateOnly);
+        }
+
+        /// <summary>Arrived: hold the last course and leave the approach to the player.</summary>
+        private void Arrive(string how)
+        {
+            CrewDebugLog.Debug("Piloting", "Arrived near destination '" + destinationName + "' (" + how + ").");
+            var arrived = new AutopilotArrived { Destination = destinationName, LookoutMark = destinationIsMark };
+            ClearDestination();
+            CrewRuntime.Publish(arrived);
         }
 
         // ------------------------------------------------------------------ the wind's say in a course

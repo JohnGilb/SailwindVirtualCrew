@@ -125,7 +125,9 @@
   <ItemGroup>
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutGroundingRisk.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutIslandKnowledge.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\LookoutMark.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutReport.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\LookoutShips.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\Autopilot.cs" />
@@ -134,6 +136,7 @@
     <Compile Include="Cargo\AutoResupply.cs" />
     <Compile Include="Cargo\BarrelKinds.cs" />
     <Compile Include="Cargo\CrateOwners.cs" />
+    <Compile Include="Cargo\Dockhands.cs" />
     <Compile Include="Cargo\CrateSlots.cs" />
     <Compile Include="Cargo\SuppliesMarket.cs" />
     <Compile Include="Cargo\SuppliesService.cs" />
@@ -195,6 +198,7 @@
     <Compile Include="ShoreLeave\ShoreLeaveSpots.cs" />
     <Compile Include="Citizens\Citizen.cs" />
     <Compile Include="Citizens\CitizenBody.cs" />
+    <Compile Include="Citizens\DockhandBody.cs" />
     <Compile Include="Citizens\CitizenLooks.cs" />
     <Compile Include="Citizens\CitizenProps.cs" />
     <Compile Include="Citizens\CitizenRig.cs" />
@@ -289,6 +293,7 @@
     <Compile Include="UI\StewardPoliciesDialog.cs" />
     <Compile Include="UI\SupercargoPoliciesDialog.cs" />
     <Compile Include="UI\PilotPoliciesDialog.cs" />
+    <Compile Include="UI\LookoutPoliciesDialog.cs" />
     <Compile Include="UI\FreeMouseMode.cs" />
     <Compile Include="UI\MissingDependencyNotice.cs" />
     <Compile Include="UI\IWindowPosition.cs" />

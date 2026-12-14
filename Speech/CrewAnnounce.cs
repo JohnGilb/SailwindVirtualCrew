@@ -45,7 +45,7 @@ namespace SailwindVirtualCrew
         /// <summary>Whether the Captain would see and hear <paramref name="c"/> say something now.</summary>
         internal static bool CanBeHeard(Crewman c)
         {
-            if (c == null || !CrewSpeech.Enabled || ChatterSystem.PlayerBusy) return false;
+            if (c == null || Dockhands.Is(c) || !CrewSpeech.Enabled || ChatterSystem.PlayerBusy) return false;
             var nav = CrewNavigationCoordinator.Instance;
             var cam = Camera.main;
             if (nav == null || !cam || !nav.TryGetCrewWorldPose(c, out var feet, out _)) return false;

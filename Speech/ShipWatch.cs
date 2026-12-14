@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -73,7 +74,12 @@ namespace SailwindVirtualCrew
             into.Add(events.Subscribe<CargoSold>(OnSold));
             into.Add(events.Subscribe<AutopilotOrderChanged>(e => CrewReactions.Queue(() => OnOrder(e), "OnOrder")));
             into.Add(events.Subscribe<AutopilotRerouted>(e => CrewReactions.Queue(() => OnRerouted(e), "OnRerouted")));
-            into.Add(events.Subscribe<AutopilotArrived>(e => CrewReactions.Queue(() => OnArrived(e), "OnArrived")));
+            into.Add(events.Subscribe<AutopilotArrived>(e =>
+            {
+                // The queue drops what comes up while the Captain sleeps, and this is what wakes them.
+                if (e.LookoutMark) OnReachedMark();
+                else CrewReactions.Queue(() => OnArrived(e), "OnArrived");
+            }));
         }
 
         private static void OnSold(CargoSold e)
@@ -141,7 +147,9 @@ namespace SailwindVirtualCrew
             var navigator = VirtualCrewManager.Instance?.Navigator;
             // (Not when the First Officer just ordered it in person: the navigator gave the heading then.)
             if (e.Mode == "destination" && !string.IsNullOrEmpty(e.Destination) && last != null && last.Destination != e.Destination && navigator != null
-                && !FirstOfficerDestinationDialog.JustOrdered(e.Destination))
+                && !FirstOfficerDestinationDialog.JustOrdered(e.Destination)
+                // (Nor for what the lookout is tracking: the navigator has no part in that.)
+                && !(Autopilot.Instance != null && Autopilot.Instance.destinationIsMark))
                 ChatterSystem.TrySay(navigator, "bark.nav.course", new LineContext().Set("port", e.Destination), 0.6, null, 0);
             // The Captain took the wheel from the pilot.
             if (!e.Engaged && e.Cause == "player_wheel" && last != null && last.Engaged && helm != null)
@@ -201,6 +209,36 @@ namespace SailwindVirtualCrew
             var facts = new LineContext();
             if (!string.IsNullOrEmpty(e.Destination)) facts.Set("destination", e.Destination);
             ChatterSystem.TrySay(pilot, HelmTurns.ArrivedKey, facts, 1.0, null, 0);
+        }
+
+        internal const string MarkArrivedKey = "bark.fo.mark_arrived";
+        private const string MarkArrivedNotice = "We've arrived where the lookout was pointing us, Captain!";
+
+        /// <summary>
+        /// She is close to the land the lookout pointed out: the Captain is woken (or their wait ended) and the First
+        /// Officer yells it, else the lookout or the pilot. With nobody free to, or crew speech off, a notice.
+        /// </summary>
+        private static void OnReachedMark()
+        {
+            PlayerWaitingState.Interrupt("reached the lookout's mark");
+            if (!CrewSpeech.Enabled)
+            {
+                CrewAnnounce.Banner(MarkArrivedNotice);
+                return;
+            }
+            CrewReactions.QueueAlarm(() =>
+            {
+                var mgr = VirtualCrewManager.Instance;
+                var speakers = mgr.FirstOfficers.Concat(new[] { mgr.Lookout, mgr.Pilot });
+                foreach (var c in speakers)
+                {
+                    if (!ChatterSystem.CanTalk(c)) continue;
+                    string said = ChatterSystem.TrySay(c, MarkArrivedKey, new LineContext(), 1.0, null, 0, force: true, loud: true);
+                    CrewDebugLog.Debug(Phase, MarkArrivedKey + " " + c.Name + ": " + said);
+                    if (said.StartsWith("said")) return;
+                }
+                CrewAnnounce.Banner(MarkArrivedNotice);
+            }, 60f);
         }
 
         // ---------------------------------------------------------------- the once-a-second check

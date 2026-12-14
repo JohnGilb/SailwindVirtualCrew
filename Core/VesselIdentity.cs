@@ -56,6 +56,16 @@ namespace SailwindVirtualCrew
             return saveable && saveable.extraSetting;
         }
 
+        /// <summary>The name the Captain gave one of their vessels; null for an unnamed one or someone else's.</summary>
+        internal static string GivenName(Transform topBoat)
+        {
+            if (!IsOwned(topBoat))
+                return null;
+            var saveable = topBoat.GetComponent<SaveableObject>();
+            return saveable && VirtualCrewManager.Instance.Vessels.All.TryGetValue(KeyPrefix + saveable.sceneIndex, out var record)
+                && !string.IsNullOrEmpty(record.friendlyName) ? record.friendlyName : null;
+        }
+
         /// <summary>The top boat of a world boat (the boat model the player stands in): its parent.</summary>
         internal static Transform TopBoatOf(Transform worldBoat) => worldBoat ? worldBoat.parent : null;
 

@@ -22,7 +22,7 @@ namespace SailwindVirtualCrew
 
         // Rebuilt when the number of officers changes or the destination order becomes possible.
         protected override int StructureVersion =>
-            Manager.FirstOfficers.Count * 2 + (Manager.CanSetFirstOfficerDestination ? 1 : 0);
+            Manager.FirstOfficers.Count * 2 + (Manager.CanSetLookoutDestination ? 1 : 0);
 
         protected override void Build(KitPanel body)
         {
@@ -55,7 +55,7 @@ namespace SailwindVirtualCrew
 
             _destination = null;
             _destinationButton = null;
-            if (manager.CanSetFirstOfficerDestination)
+            if (manager.CanSetLookoutDestination)
             {
                 _destination = body.Label("");
                 _destinationButton = body.Button("Set Destination", () => GetComponent<FirstOfficerDestinationWindow>()?.ToggleWindow());

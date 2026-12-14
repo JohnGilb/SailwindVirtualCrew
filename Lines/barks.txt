@@ -500,6 +500,34 @@ Say the wind heads us on your course, Captain. Hold it, or bear off?
 (changed=yes, closeness=free) {points} off the wind. I'll bear well off and keep her moving.
 (changed=yes, closeness=off, cha<=2) Hold the heading. Fine.
 
+## ---------------------------------------------------------------- lookout: policies (the Policies conversation)
+# Looking at a lookout and pressing the policies key (L). Ship Bell: whether they ring the bell, and wake the Captain,
+# for a new ship as they do for land.
+#   ship_bell      the answer, yes or no     changed: yes, or no when the Captain kept the standing one
+[lookout.policy.ask]
+@cooldown 0s
+Which policy, Captain?
+About the watch, Captain?
+(cha<=2) What about it?
+
+[lookout.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Aye, Captain. Nothing changes.
+
+[lookout.policy.bell.ask]
+@cooldown 0s
+Shall I ring the bell when I sight another ship?
+If I sight a sail, Captain, do you want the bell?
+
+[lookout.policy.bell.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, ship_bell=yes) Aye. Any new sail, and you'll hear the bell.
+(changed=yes, ship_bell=yes) I'll ring for ships as well as land, Captain.
+(changed=yes, ship_bell=no) Aye. The bell's for land, then.
+(changed=yes, ship_bell=no) No bell for ships. I'll let you sleep, Captain.
+
 ## ---------------------------------------------------------------- orders: failures, preemption, long jobs done
 [fail.no_path]
 # A job given up because they couldn't get there. {task}.
@@ -693,6 +721,54 @@ Initial heading {direction}. {distance} miles, give or take.
 (beating=no, cha<=2) {heading}. Fine.
 (beating=yes) Aye, but that's into the wind; I'll get us close for now and hope for better weather. For now, {heading}.
 (beating=yes) Aye, but she won't point that high; I'll get us as close as she'll go and hope the wind backs. For now, {heading}.
+
+# Making for the land the lookout is tracking instead of a charted island (docs/LookoutDestination.md). All yelled.
+#   {pilot}, {lookout}; {direction}: where it lies; named: yes or no, {island} when yes
+[fo.dest.ask.mark]
+# No charted island to offer, only what the lookout is tracking.
+@cooldown 0s
+Where to, Captain?
+(cha<=2) Where now?
+
+[fo.dest.mark.nothing]
+# No navigator aboard, and the lookout has nothing in sight.
+@cooldown 0s
+We've no navigator to lay a course, Captain, and {lookout|the lookout} has nothing in sight to steer for.
+
+[fo.dest.mark.close]
+@cooldown 0s
+We're all but on top of it already, Captain.
+
+[fo.dest.mark.nopilot]
+@cooldown 0s
+There's nobody fit to take the helm, Captain.
+
+[fo.dest.mark.order]
+@cooldown 0s
+(lookout_answers=yes) {pilot|Pilot}, we're making for what {lookout} has in sight. {lookout}, where away?
+(lookout_answers=yes) {lookout}! Point us at that land. {pilot|Pilot}, stand by to follow.
+(lookout_answers=yes, cha<=2) {lookout}, where is it? {pilot|Pilot}, listen.
+(lookout_answers=no) {pilot|Pilot}, make for the land {lookout|the lookout} sighted, to the {direction}.
+
+[fo.dest.mark.sighting]
+@cooldown 0s
+(named=yes) {island}, to the {direction}!
+(named=yes) There she lies, {island}! To the {direction}!
+(named=no) Land to the {direction}! Don't know it, but it's there!
+(named=no) That way, {direction}! I've got my eye on it!
+
+[fo.dest.mark.ack]
+# The pilot. {heading}: the course they take; beating: yes when the land lies upwind.
+@cooldown 0s
+(beating=no) Aye, coming to {heading}. Keep pointing, {lookout|lookout}.
+(beating=no) {heading} it is. I'll keep her on it.
+(beating=no, cha<=2) {heading}. Fine.
+(beating=yes) Aye, but that's into the wind. I'll work her up to it. For now, {heading}.
+
+[bark.fo.mark_arrived]
+# Close to the land the lookout pointed out. Wakes the Captain; always said, so one line only.
+@cooldown 0s
+We've arrived where the lookout was pointing us, Captain!
 
 ## ---------------------------------------------------------------- docking
 # The order to dock at the destination before handing command back. Everything here is yelled.
@@ -896,6 +972,19 @@ That's the last of it stowed.
 Cargo's aboard, Captain.
 All loaded and lashed.
 
+[bark.cargo.dockhands]
+# Every deckhand is busy with cargo, so the supercargo hires people off the quay to help. {count}: how many.
+(count=1) I've found us a spare pair of hands, Captain.
+(count>1) {count} dockhands to help us, Captain.
+Hired some help off the quay, Captain.
+(cha>=5) They'll carry for us, Captain. And at a good price, too.
+(cha<=2) I've hired some help, Captain. They drove a hard bargain.
+
+[bark.cargo.dockhands_cannot_pay]
+# The supercargo would hire dockhands, but there isn't the money in this port's coin.
+We can't pay for dockhands, Captain.
+No coin for dockhands, Captain. Our own will have to manage.
+
 [bark.cargo.no_dock_cargo]
 # Asked to load, but there's nothing of the Captain's on the dock.
 Nothing of ours on the dock, Captain.
@@ -989,11 +1078,13 @@ Land's gone, Captain. Haze swallowed it.
 Can't see it anymore.
 
 [bark.lookout.sail]
-# Another ship. {bearing16}; {side}: which side of our bow, port or starboard.
-Sail ho! To the {bearing16}!
-Ship off the {side} bow!
-Sail on the horizon, {bearing16}.
-(wis>=4) Sail to the {bearing16}. Trader, by her lines.
+# A new ship under way. {a_ship}: "a brig", or one of the Captain's own, "the Albatross"; {bearing16}; {course}: where she
+# seems to be heading, "southeast"; {side}: which side of our bow, port or starboard. When the lookout rings the bell for
+# it (the Ship Bell policy), this is yelled (loud) and always said.
+Sail ho! There's {a_ship} to the {bearing16}, heading {course}!
+Ship off the {side} bow! Looks like {a_ship}, heading {course}.
+Sail on the horizon, {bearing16}. Looks like {a_ship}.
+(wis>=4) Sail to the {bearing16}. That's {a_ship}, by her lines, making {course}.
 
 [bark.lookout.shoal]
 # The lookout's check sees ground ahead within a minute of sailing (but more than half a minute). {bearing16}, {island}.

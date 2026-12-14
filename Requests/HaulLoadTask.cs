@@ -35,6 +35,9 @@ namespace SailwindVirtualCrew
         private const float CarryHeight = 0.35f;
         private const float SetDownSeconds = 0.6f;
         private const float SetDownArc = 0.12f;
+        // A dockhand (Dockhands) stoops for the item before lifting it: the time down, and the time up.
+        private const float StoopSeconds = 0.6f;
+        private const float RiseSeconds = 0.5f;
         // How often a waiting deckhand checks whether their spot is ready.
         private const float ConfirmInterval = 0.5f;
         // Setting down, the crewman stands this far short of the spot, on the side they came from.
@@ -161,6 +164,9 @@ namespace SailwindVirtualCrew
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
         private bool placed;
         private bool cleanedUp;
+        // A dockhand hired ashore sets off from where they stand rather than from the boat.
+        private bool startsAshore;
+        private bool ByDockhand => Dockhands.Is(AssignedCrewman);
 
         public override string Label => StatusLabel;
         public override int Priority => PriorityHaulLoad;
@@ -172,7 +178,7 @@ namespace SailwindVirtualCrew
 
         // Not while its spot could not be planned (it is about to give up).
         public override bool CanBeDoneBy(ICrewMember member) =>
-            planFailure == null && member is Crewman c && VirtualCrewManager.IsDeckhand(c);
+            planFailure == null && member is Crewman c && (VirtualCrewManager.IsDeckhand(c) || Dockhands.Is(c));
 
         // Loads with a planned spot go out first, so deckhands don't carry cargo aboard only to wait for a plan; then in
         // the order they were requested (the order their spots are planned, bow first); each to the nearest free
@@ -299,6 +305,14 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            // A dockhand ashore already has a body on this job, where they stand.
+            startsAshore = CrewNavigationCoordinator.Instance.IsTracking(this);
+            if (startsAshore)
+            {
+                concretePositioning = true;
+                return;
+            }
+
             Quaternion facingDock = LookRotation(activeRoute.BoatAnchorWorld, activeRoute.DockWorld, Quaternion.identity);
             Quaternion localFacing = originBoat ? Quaternion.Inverse(originBoat.rotation) * facingDock : facingDock;
             concretePositioning = CrewNavigationCoordinator.Instance.TryBeginRolePositioning(
@@ -360,8 +374,14 @@ namespace SailwindVirtualCrew
 
             StartWorking();
             phase = Phase.Fetching;
-            var segments = new List<Segment> { CreateSegment(start, toDock, dock, toDock, JumpHeight, ReturnSpeed) };
-            AddShoreWalk(segments, dock, toItem, stand, backToDock, ReturnSpeed, 0f);
+            var segments = new List<Segment>();
+            if (startsAshore && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(AssignedCrewman, out var from, out var facing))
+                AddShoreWalk(segments, from, facing, stand, backToDock, ReturnSpeed, 0f);
+            else
+            {
+                segments.Add(CreateSegment(start, toDock, dock, toDock, JumpHeight, ReturnSpeed));
+                AddShoreWalk(segments, dock, toItem, stand, backToDock, ReturnSpeed, 0f);
+            }
             BeginRoute(segments.ToArray(), RouteMode.CrewOnly);
         }
 
@@ -454,10 +474,19 @@ namespace SailwindVirtualCrew
 
             phase = Phase.Lifting;
             Vector3 from = item.transform.position;
-            BeginRoute(new[]
+            var lift = CreateSegment(from, item.transform.rotation, from + Vector3.up * CarryHeight, toDock * carryRotation, 0f, 1f);
+            if (!ByDockhand)
             {
-                CreateSegment(from, item.transform.rotation, from + Vector3.up * CarryHeight, toDock * carryRotation, 0f, 1f)
-            }, RouteMode.ItemOnly);
+                BeginRoute(new[] { lift }, RouteMode.ItemOnly);
+                return;
+            }
+            // Down to it first; it stays put until they have hold of it.
+            lift.Duration = RiseSeconds;
+            var stoop = new Segment
+            {
+                Start = from, StartRotation = item.transform.rotation, End = from, EndRotation = item.transform.rotation, Duration = StoopSeconds
+            };
+            BeginRoute(new[] { stoop, lift }, RouteMode.ItemOnly);
         }
 
         private void BeginCarryAboard()
@@ -615,6 +644,7 @@ namespace SailwindVirtualCrew
             CargoLoadService.RemoveLoadStamp(item);
             CrewDebugLog.Debug("CargoLoad", "Stowed '" + ItemName + "' (" + reservation.PoseLabel + ") at " + reservation.Position);
             placed = true;
+            Dockhands.Delivered(AssignedCrewman);
             FinishLoad();
         }
 
@@ -693,6 +723,12 @@ namespace SailwindVirtualCrew
         {
             CargoLoadPlanner.Cancel(item);
             CargoLoadService.RemoveLoadStamp(item);
+            if (ByDockhand)
+            {
+                // They're home: no need to come aboard for nothing.
+                FinishLoad();
+                return;
+            }
 
             Vector3 dock = activeRoute.DockWorld;
             Vector3 anchor = GetBoatAnchorWorld();
@@ -796,6 +832,7 @@ namespace SailwindVirtualCrew
 
         protected override void OnFinished()
         {
+            Dockhands.OnJobOver(this);
             IslandScavengeService.ReleaseCrate(item);
             // Cancelled while still waiting for a deckhand: drop the plan and the LOAD mark.
             if (!cleanedUp)
@@ -876,7 +913,10 @@ namespace SailwindVirtualCrew
                     cargo.MoveTo(position, rotation);
                     // Held while lifting it; not while setting it down: a held item is posed into the crewman's hands
                     // after this, which would pull it off its spot (and a stowed item stays frozen wherever it's left).
-                    if (phase == Phase.Lifting)
+                    // A dockhand bends down for it, and takes hold on the way up; setting it down they only bend.
+                    bool rising = phase == Phase.Lifting && routeSegmentIndex == routeSegments.Length - 1;
+                    Dockhands.Stoop(AssignedCrewman, Mathf.SmoothStep(0f, 1f, rising ? 1f - rawT : rawT * 1.2f));
+                    if (rising)
                         CrewNavigationCoordinator.Instance.HoldItemThisFrame(this, item);
                     break;
                 case RouteMode.CarryWithCrew:

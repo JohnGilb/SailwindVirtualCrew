@@ -32,8 +32,8 @@ namespace SailwindVirtualCrew
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask",
-                    "supercargoLoadDirection",
-                    "pilotWindResponsePoints",
+                    "supercargoLoadDirection", "supercargoHireDockhands",
+                    "pilotWindResponsePoints", "lookoutRingBellForShips",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -145,7 +145,9 @@ namespace SailwindVirtualCrew
                 stewardSoupEnabled = mgr.Settings.Steward.PreferSoup,
                 stewardHailMask = mgr.Settings.Steward.HailMask,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
+                supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
+                lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
                 quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
                 quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
                 quartermasterFoodDays = mgr.Settings.Quartermaster.Amount(SupplyAmount.Food),
@@ -224,7 +226,9 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Steward.RestorePolicies(data.stewardSettingsVersion, data.stewardSoupEnabled,
                 data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
+            VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
+            VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
                 data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);
             VirtualCrewManager.Instance.Resupplies.Restore(data.quartermasterResupplyNextAllowedMinute);

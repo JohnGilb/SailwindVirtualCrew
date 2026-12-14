@@ -47,7 +47,8 @@ namespace SailwindVirtualCrew.Core
             return Number(whole) + (half ? " and a half" : "") + " points";
         }
 
-        private static string Number(int n)
+        /// <summary>"three"; digits past sixteen.</summary>
+        internal static string Number(int n)
         {
             string[] words = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                                "thirteen", "fourteen", "fifteen", "sixteen" };

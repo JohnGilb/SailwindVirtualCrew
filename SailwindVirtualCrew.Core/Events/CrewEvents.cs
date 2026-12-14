@@ -65,7 +65,8 @@ namespace SailwindVirtualCrew.Core
     public sealed class AutopilotArrived : ICrewEvent
     {
         public string Destination;
-        public override string ToString() => "autopilot arrived near " + Destination;
+        public bool LookoutMark;    // it was the land the lookout was tracking, not a plotted island
+        public override string ToString() => "autopilot arrived near " + Destination + (LookoutMark ? " (the lookout's mark)" : "");
     }
 
     /// <summary>

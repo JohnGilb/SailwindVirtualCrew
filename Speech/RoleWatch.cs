@@ -30,7 +30,8 @@ namespace SailwindVirtualCrew
         private const string Phase = "Chatter";
 
         // Lookout.
-        internal const float SailRangeMetres = 3000f, SailMinMetres = 150f, SailScanSeconds = 10f, SailRepeatSeconds = 1800f;
+        /// <summary>A new ship not worth a bell is still called this long after, once the lookout may talk.</summary>
+        internal const float SailHoldSeconds = 60f;
         // Navigator: too long without a fix, in game hours; and the pause before the ETA follows a fix.
         internal const double LostAfterHours = 36, LostRepeatHours = 24;
         internal const float EtaDelaySeconds = 9f;
@@ -43,11 +44,12 @@ namespace SailwindVirtualCrew
         internal const float SupplyScanSeconds = 60f, NutritionScanSeconds = 30f;
 
         private static readonly Dictionary<long, float> _workingSince = new Dictionary<long, float>();
-        private static readonly Dictionary<int, float> _sailsReported = new Dictionary<int, float>();
         private static readonly Dictionary<string, double> _gameCooldowns = new Dictionary<string, double>();
         private static readonly List<KeyValuePair<float, Action>> _later = new List<KeyValuePair<float, Action>>();
         private static readonly HeldLatch _irons = new HeldLatch(Irons.HoldSeconds, 5);
-        private static float _nextSailScan, _nextSupplyScan, _nextNutritionScan, _lastSellOrder = -999f;
+        private static float _nextSupplyScan, _nextNutritionScan, _lastSellOrder = -999f;
+        private static ShipSighting _sail;
+        private static float _sailUntil;
         private static string _bilgeBand;
         private static bool _fuelSeen;
         private static int? _fuelWarned;
@@ -322,35 +324,49 @@ namespace SailwindVirtualCrew
             PollMutter(mgr);
         }
 
-        // Another ship in sight: once per ship per half hour.
+        /// <summary>
+        /// The lookout sighted a new ship under way (<see cref="LookoutShips"/>). With the bell they yell it for the
+        /// Captain, always; without, it is a remark like any other, said when the crew may next talk.
+        /// </summary>
+        internal static void LookoutSail(ShipSighting ship, bool bell)
+        {
+            if (!bell)
+            {
+                _sail = ship;
+                _sailUntil = PlayClock.Now + SailHoldSeconds;
+                return;
+            }
+            CrewReactions.QueueAlarm(() =>
+            {
+                var lookout = VirtualCrewManager.Instance?.Lookout;
+                if (lookout == null) return;
+                string said = ChatterSystem.TrySay(lookout, "bark.lookout.sail", SailContext(LookoutShips.Instance?.Find(ship.Id) ?? ship),
+                    1, null, 0, force: true, loud: true);
+                CrewDebugLog.Debug(Phase, "ship bell: " + said);
+            });
+        }
+
+        // A new ship waiting to be called, while she is still in sight.
         private static void PollSails(VirtualCrewManager mgr, float now)
         {
-            if (now < _nextSailScan) return;
-            _nextSailScan = now + SailScanSeconds;
-            var lookout = mgr.Lookout;
-            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
-            if (lookout == null || !boat) return;
-            NPCBoatController nearest = null;
-            float best = SailRangeMetres;
-            foreach (var npc in UnityEngine.Object.FindObjectsOfType<NPCBoatController>())
+            if (_sail == null) return;
+            var ship = LookoutShips.Instance?.Find(_sail.Id);
+            if (now > _sailUntil || mgr.Lookout == null || ship == null)
             {
-                if (!npc || !npc.isActiveAndEnabled) continue;
-                Vector3 to = npc.transform.position - boat.position;
-                to.y = 0f;
-                float d = to.magnitude;
-                if (d < SailMinMetres || d >= best) continue;
-                if (_sailsReported.TryGetValue(npc.GetInstanceID(), out float at) && now - at < SailRepeatSeconds) continue;
-                nearest = npc;
-                best = d;
+                _sail = null;
+                return;
             }
-            if (nearest == null) return;
-            Vector3 dir = nearest.transform.position - boat.position;
-            dir.y = 0f;
-            double bearing = ShipWatch.Bearing(dir);
-            var ctx = new LineContext().Set("bearing16", CompassWords.Point16(bearing)).Set("bearing8", CompassWords.Point8(bearing))
-                .Set("side", Vector3.Dot(boat.right, dir) >= 0 ? "starboard" : "port");
-            string said = ChatterSystem.TrySay(lookout, "bark.lookout.sail", ctx, 1, "lookout.sail", 60);
-            if (said.StartsWith("said")) _sailsReported[nearest.GetInstanceID()] = now;
+            if (ChatterSystem.TrySay(mgr.Lookout, "bark.lookout.sail", SailContext(ship), 1, "lookout.sail", 60).StartsWith("said"))
+                _sail = null;
+        }
+
+        private static LineContext SailContext(ShipSighting ship)
+        {
+            var ctx = LookoutReports.Describe(new LineContext(), ship);
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (boat)
+                ctx.Set("side", CompassWords.Delta(ShipWatch.Bearing(boat.forward), ship.Bearing) >= 0 ? "starboard" : "port");
+            return ctx;
         }
 
         // The pilot steering head to wind with no way on.
@@ -546,7 +562,7 @@ namespace SailwindVirtualCrew
         {
             var mgr = VirtualCrewManager.Instance;
             var ap = Autopilot.Instance;
-            if (mgr == null || ap == null || !ap.HasDestination || !mgr.TryGetNavigatorPosition(out float lat, out float lon)) return;
+            if (mgr == null || ap == null || !ap.HasDestination || ap.destinationIsMark || !mgr.TryGetNavigatorPosition(out float lat, out float lon)) return;
             var body = ap.GetSailInfoBoatRigidbody(ap.GetSailInfoBoatTransform());
             if (body == null || Sun.sun == null) return;
             Vector3 v = body.velocity;
@@ -674,8 +690,8 @@ namespace SailwindVirtualCrew
         internal static void ResetForHarness()
         {
             _gameCooldowns.Clear();
-            _sailsReported.Clear();
-            _nextSailScan = _nextSupplyScan = _nextNutritionScan = 0f;
+            _sail = null;
+            _nextSupplyScan = _nextNutritionScan = 0f;
             _lastSellOrder = -999f;
             _fuelSeen = false;
             _fuelWarned = null;
@@ -684,11 +700,11 @@ namespace SailwindVirtualCrew
         internal static void Shutdown()
         {
             _workingSince.Clear();
-            _sailsReported.Clear();
+            _sail = null;
             _gameCooldowns.Clear();
             _later.Clear();
             _irons.Reset();
-            _nextSailScan = _nextSupplyScan = _nextNutritionScan = 0f;
+            _nextSupplyScan = _nextNutritionScan = 0f;
             _lastSellOrder = -999f;
             _bilgeBand = null;
             _fuelSeen = false;

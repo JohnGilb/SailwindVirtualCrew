@@ -47,6 +47,7 @@ namespace SailwindVirtualCrew
         internal SailWatch SailWatch { get; } = new SailWatch();
         internal NavigatorTools NavigatorTools { get; } = new NavigatorTools();
         internal LookoutReport LookoutReport { get; } = new LookoutReport();
+        internal LookoutShips LookoutShips { get; } = new LookoutShips();
         internal NavigatorMapService NavigatorMaps { get; } = new NavigatorMapService();
         internal bool IsTornDown { get; private set; }
 
@@ -89,6 +90,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<QuartermasterPoliciesDialog>();
             Host.AddComponent<SupercargoPoliciesDialog>();
             Host.AddComponent<PilotPoliciesDialog>();
+            Host.AddComponent<LookoutPoliciesDialog>();
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
             Host.AddComponent<ScrambledSeasCharting>();
@@ -114,10 +116,13 @@ namespace SailwindVirtualCrew
             Add("SailWatch.Tick", SailWatch.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
             Add("LookoutReport.Tick", LookoutReport.Tick);
+            Add("LookoutShips.Tick", LookoutShips.Tick);
             Add("NavigatorMaps.Tick", NavigatorMaps.Tick);
             Add("IslandLandings.Tick", IslandLandings.Tick);
             Add("Coastlines.Tick", Coastlines.Tick);
             Add("CrewDebugObjects.Tick", CrewDebugObjects.Tick, () => DeveloperMode.IsEnabled);
+            // Before crew movement: dockhands stepping ashore.
+            Add("Dockhands.Tick", Dockhands.Tick);
             // Before crew movement: the rescue line's loop and a Captain holding it move with the ship this frame.
             Add("ManOverboardRescue.Tick", ManOverboardRescue.Tick);
             Add("CrewNavigationCoordinator.Tick", () => CrewNavigationCoordinator.Instance.Tick());
@@ -381,6 +386,7 @@ namespace SailwindVirtualCrew
             Step(report, "stop diagnostic session", DiagnosticRecorder.Shutdown);
             Step(report, "stop lateen trim planning (restores nothing: sandboxes end within a frame)", LateenTrimPlanner.Clear);
             Step(report, "stop profiling session", PerformanceInstrumentation.StopSession);
+            Step(report, "send dockhands home", () => Dockhands.DismissAll("the mod is stopping"));
             Step(report, "release crew movement (proxy boat, NavMesh)", () => CrewNavigationCoordinator.Instance.Shutdown());
             Step(report, "remove crew waiting at the port trader", PortRecruits.Shutdown);
             Step(report, "send the port's citizens home", Citizens.Shutdown);

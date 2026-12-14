@@ -133,6 +133,7 @@ namespace SailwindVirtualCrew.Tests
                         .Set("distance", "84").Set("speed", "about 3½ knots").Set("northing", "north").Set("fixage", "yesterday")
                         .Set("report", "Gold Rock City: north-northeast.\nAl'Nilem: west-northwest.")
                         .Set("bearings", "west, southwest and north")
+                        .Set("ship", "brig").Set("a_ship", "a brig").Set("ships", "two dhows and a cog").Set("course", "southeast")
                         .Set("tack", "starboard").Set("wind_from", "east").Set("fo", "Brann").Set("navigator", "Ama")
                         .Set("pilot", "Tom").Set("region", "Al'Ankh").Set("degrees", "15°")
                         .Set("sights", "sights").Set("day", "12").Set("here", "Gold Rock").Set("direction2", "west-southwest")

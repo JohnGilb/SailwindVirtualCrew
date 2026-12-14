@@ -87,6 +87,117 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("tasks.dockhands", "goldrock_dhow_moored", Tags = "tasks,cargo,citizens")]
+    public sealed class DockhandsScenario : Scenario
+    {
+        public override string Description => "With Hire dockhands on and more crates to load than deckhands, citizens hauling on the quay put their crates down, load the rest and are paid the porters' price as the supercargo's charisma has it; they sell them again too, then go back among the citizens.";
+        public override float TimeoutSec => 900f;
+
+        private static int Hired => (int)H.Get("SailwindVirtualCrew.Dockhands.Count");
+        private static List<string> Hands() => (List<string>)TaskKit.Internal("Dockhands", "Describe");
+        private static bool IsHand(Crewman c) => c != null && c.Role == ShipRole.Other;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            s.Step("crew awake, the town out");
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 1);
+            yield return TaskKit.ReadyRole(s, ShipRole.Supercargo, 1);
+            yield return CitizenKit.WaitOut(s, 10f);
+            object area = TaskKit.Internal("CargoAreaPainter", "GetActiveArea");
+            s.Require(area != null && Convert.ToInt32(H.Get(area, "RunCount")) > 0, "the dhow has a painted cargo area");
+            PortDude dude = TaskKit.NearestPortDude(GameState.currentBoat.position, out _);
+            s.Require(dude != null, "a port trader near the boat");
+            int prefab = TaskKit.FindTradeCratePrefab();
+            s.Require(prefab >= 0, "a trade-good crate prefab in the PrefabsDirectory");
+
+            // The price, worked out apart from the mod: this port's own porters, times the share for the charisma.
+            var man = UnityEngine.Object.FindObjectsOfType<CargoTransportDude>().OrderBy(m => Vector3.Distance(m.transform.position, dude.transform.position)).FirstOrDefault();
+            s.Require(man != null, "the port's cargo service");
+            var porters = CargoCarrier.carriers[man.carrierIndex];
+            int currency = (int)porters.currency;
+            int charisma = mgr.Crew.Where(c => c.Role == ShipRole.Supercargo).Max(c => c.Charisma);
+            s.Note("supercargoCharisma", charisma);
+            int purse = PlayerGold.currency[currency];
+            PlayerGold.currency[currency] = 100000;
+
+            s.Step("crates on the dock, more than the deckhands can take");
+            int deckhands = mgr.Crew.Count(c => c.Role == ShipRole.Deckhand);
+            var items = new List<ShipItem>();
+            for (int i = 0; i < deckhands + 2; i++)
+            {
+                Vector3 spot = dude.transform.position + dude.transform.rotation * new Vector3(1f + 1.1f * (i % 4), 1.2f, 2.5f + 1.1f * (i / 4));
+                yield return s.Cmd("spawnItem", new { item = prefab.ToString(), position = spot });
+                var item = TaskKit.FindSpawned(prefab, spot, 1f);
+                s.Require(item != null, "crate " + i + " spawned");
+                var good = item.GetComponent<Good>();
+                if (good) good.RegisterAsMissionless();
+                items.Add(item);
+            }
+            yield return s.Seconds(2f);
+
+            s.Step("off by default: only the deckhands load");
+            s.Check(!mgr.Settings.Supercargo.HireDockhands, "Hire dockhands is off in a save from before it");
+            foreach (var item in items)
+                s.Require((bool)TaskKit.Internal("CargoLoadService", "TryToggleLoad", item), "TryToggleLoad queued a crate");
+            yield return s.Seconds(8f);
+            s.Check(Hired == 0, "nobody hired while it's off");
+
+            s.Step("hire dockhands");
+            mgr.Settings.Supercargo.HireDockhands = true;
+            var loads = mgr.HaulLoadTasks.Where(r => items.Contains(r.Item)).ToList();
+            var byHand = new Dictionary<SailwindVirtualCrew.Core.CrewTask, string>();
+            yield return s.WaitUntil(() => loads.Any(r => IsHand(r.AssignedCrewman)), 90f, "a load given to a dockhand", 1f);
+            s.Note("hands", Hands());
+            var first = loads.FirstOrDefault(r => IsHand(r.AssignedCrewman));
+            s.Check(mgr.Crew.Where(c => c.Role == ShipRole.Deckhand).All(c => c.IsOccupied), "every deckhand is busy first");
+            s.Check(!mgr.Crew.Any(IsHand), "dockhands aren't on the roster");
+            if (first != null)
+                yield return TaskKit.ShowCrew(s, first.AssignedCrewman, "dockhand");
+            int price = SailwindVirtualCrew.Core.DockhandRules.Price(porters.GetTransportPrice(items[0]), charisma);
+            s.Note("price", price + " (porters " + porters.GetTransportPrice(items[0]) + ")");
+
+            yield return s.WaitUntil(() =>
+            {
+                foreach (var r in loads)
+                    if (IsHand(r.AssignedCrewman)) byHand[r] = r.AssignedCrewman.Name;
+                return loads.All(r => r.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished);
+            }, 420f, "everything loaded", 1f);
+            int stowed = loads.Count(r => byHand.ContainsKey(r) && r.Result.HasValue && r.Result.Value.Outcome == SailwindVirtualCrew.Core.CrewTaskOutcome.Completed);
+            s.Note("loadedByDockhands", stowed);
+            s.Check(stowed > 0, "dockhands stowed some of it");
+            s.Check(items.All(i => i && i.currentActualBoat == GameState.currentBoat), "every crate is aboard");
+            int paid = 100000 - PlayerGold.currency[currency];
+            s.Check(paid == stowed * price, "paid for each one they stowed, and nothing else (" + paid + " = " + stowed + " x " + price + ")");
+
+            s.Step("they go home");
+            yield return s.WaitUntil(() => Hired == 0, 60f, "the dockhands ashore and let go", 1f);
+            var people = CitizenKit.People();
+            s.Check(byHand.Values.Distinct().All(n => people.Any(c => (string)H.Get(c, "Name") == n)), "they're still about the town");
+            s.Check(people.All(c => CitizenKit.Root(c).parent && CitizenKit.Root(c).parent.name == "VC_Citizens"), "every body is back under the port");
+
+            s.Step("selling");
+            foreach (var item in items)
+                s.Require((bool)TaskKit.Internal("SupercargoTradeService", "TryToggleSellAtPort", item), "TryToggleSellAtPort queued a crate");
+            var sales = mgr.HaulSellTasks.Where(r => items.Contains(r.Item)).ToList();
+            bool sold = false;
+            yield return s.WaitUntil(() =>
+            {
+                sold |= sales.Any(r => IsHand(r.AssignedCrewman));
+                return sales.All(r => r.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished);
+            }, 420f, "everything sold", 1f);
+            s.Check(sold, "a dockhand carried some of it");
+            s.Check(sales.All(r => r.Result.HasValue && r.Result.Value.Outcome == SailwindVirtualCrew.Core.CrewTaskOutcome.Completed), "every sale completed");
+            yield return s.WaitUntil(() => Hired == 0, 60f, "the dockhands let go", 1f);
+            yield return s.Screenshot("after", new { target = TaskKit.BoatTarget(), distance = 35, elevation = 35, azimuth = 120 });
+
+            mgr.Settings.Supercargo.HireDockhands = false;
+            PlayerGold.currency[currency] = purse;
+            foreach (var item in items)
+                if (item) item.DestroyItem();
+        }
+    }
+
     [Scenario("tasks.haul_load_warehouse", "goldrock_dhow_moored", Tags = "tasks,cargo")]
     public sealed class HaulLoadWarehouseScenario : Scenario
     {

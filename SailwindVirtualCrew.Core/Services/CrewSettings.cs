@@ -17,6 +17,7 @@ namespace SailwindVirtualCrew.Core
         public MaintenanceSettings Maintenance { get; } = new MaintenanceSettings();
         public SupercargoSettings Supercargo { get; } = new SupercargoSettings();
         public PilotSettings Pilot { get; } = new PilotSettings();
+        public LookoutSettings Lookout { get; } = new LookoutSettings();
         public QuartermasterSettings Quartermaster { get; } = new QuartermasterSettings();
 
         internal static float ClampPercent(float percent) => percent < 0f ? 0f : percent > 100f ? 100f : percent;
@@ -173,6 +174,12 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Saves from before the policy hold 0 (fore to aft); unknown values fall back to it too.</summary>
         public void RestorePolicies(int loadDirection) =>
             LoadDirection = loadDirection == (int)CargoLoadDirection.AftToFore ? CargoLoadDirection.AftToFore : CargoLoadDirection.ForeToAft;
+
+        /// <summary>
+        /// With every deckhand busy, pay people carrying crates about the port to load and unload too
+        /// (<see cref="DockhandRules"/>). Off by default, and in saves from before it.
+        /// </summary>
+        public bool HireDockhands { get; set; }
     }
 
     public sealed class PilotSettings
@@ -199,6 +206,15 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>Saves from before the policy hold 0: ignore the wind.</summary>
         public void RestorePolicies(int windResponsePoints) => SetWindResponsePoints(windResponsePoints);
+    }
+
+    public sealed class LookoutSettings
+    {
+        /// <summary>
+        /// Ship Bell (the Lookout's Policies conversation): ring the land-ho bell, which wakes the Captain, for a new ship
+        /// under way (<see cref="ShipBellRules"/>). Off by default, and in saves from before it.
+        /// </summary>
+        public bool RingBellForShips { get; set; }
     }
 
     /// <summary>Supplies the quartermaster keeps full, or leaves alone. The values are the bits of the saved mask.</summary>

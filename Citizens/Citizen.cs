@@ -19,6 +19,8 @@ namespace SailwindVirtualCrew
             Busy,
             /// <summary>Stooping for a crate, or to set one down.</summary>
             Lifting,
+            /// <summary>Working for the Supercargo (<see cref="Dockhands"/>), who says where they go.</summary>
+            Hired,
         }
 
         internal string Name;
@@ -44,6 +46,8 @@ namespace SailwindVirtualCrew
         internal float Pace;
         /// <summary>How they go about moving cargo.</summary>
         internal CitizenGait Gait;
+        /// <summary>Taken on as a dockhand: no plans of their own until let go. Still <see cref="Step.Lifting"/> while setting down what they carried.</summary>
+        internal bool Enlisted;
         internal bool Hauling => Crate != null || Activity == CitizenActivity.Haul;
         /// <summary>Back out the way they came in (the tavern, a seat) before the next walk.</summary>
         internal List<Vector3> WayOut;

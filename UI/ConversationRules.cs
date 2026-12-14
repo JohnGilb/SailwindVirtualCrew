@@ -25,7 +25,7 @@ namespace SailwindVirtualCrew
             NavigatorMapDialog.IsOpen || FirstOfficerDestinationDialog.IsOpen || FirstOfficerPoliciesDialog.IsOpen
             || IslandLogDialog.IsOpen || NameIslandDialog.IsOpen || StewardOrderDialog.IsOpen || StewardPoliciesDialog.IsOpen
             || QuartermasterSupplyDialog.IsOpen || QuartermasterPoliciesDialog.IsOpen
-            || SupercargoPoliciesDialog.IsOpen || PilotPoliciesDialog.IsOpen;
+            || SupercargoPoliciesDialog.IsOpen || PilotPoliciesDialog.IsOpen || LookoutPoliciesDialog.IsOpen;
 
         /// <summary>A look at a crewman may offer a conversation now.</summary>
         internal static bool CanOffer(VirtualCrewManager mgr) =>

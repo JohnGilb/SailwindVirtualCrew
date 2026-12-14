@@ -1079,6 +1079,9 @@ namespace SailwindVirtualCrew
             Crew.Any(c => c.Role == ShipRole.ChiefOfficer)
             && Crew.Any(c => c.Role == ShipRole.Navigator)
             && Crew.Any(c => c.Role == ShipRole.Pilot);
+        // ... or to the land the lookout on watch is tracking, with no navigator at all (docs/LookoutDestination.md).
+        public bool CanSetLookoutDestination =>
+            Crew.Any(c => c.Role == ShipRole.ChiefOfficer) && Crew.Any(c => c.Role == ShipRole.Pilot);
         public int FirstOfficerCount => Roster.FirstOfficerCount;
         public bool HasFirstOfficer => Roster.HasFirstOfficer;
         public IReadOnlyList<string> RecentNavigationResults => NavigatorLog.RecentResults;
@@ -1117,7 +1120,7 @@ namespace SailwindVirtualCrew
         // emergency work: sails and trim, the anchor, bailing and pumping, lanterns, stowing and restoring sails,
         // mooring and heaving in, sculling, and the man-overboard rescue line.
         internal bool IsDeckhandCapable(Crewman crewman) =>
-            crewman != null && (crewman.Role == ShipRole.Deckhand || IsPanicActive);
+            crewman != null && (crewman.Role == ShipRole.Deckhand || IsPanicActive && !Dockhands.Is(crewman));
 
         // Deckhand work a panic doesn't hand to the rest of the crew (loading and selling cargo, swabbing).
         internal static bool IsDeckhand(Crewman crewman) =>
@@ -5242,6 +5245,9 @@ namespace SailwindVirtualCrew
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.AssignOpenDeckhandTasksByDistance"))
                 AssignOpenDeckhandTasksByDistance();
+            // What cargo work is left over, with every deckhand busy, the supercargo may pay others to do.
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Dockhands"))
+                Dockhands.Assign();
 
             // Board tasks (bail, swab so far): tick running ones, prune finished ones. Assignment comes below.
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.TaskBoard"))

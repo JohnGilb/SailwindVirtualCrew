@@ -177,14 +177,19 @@ namespace SailwindVirtualCrew.Tests
                 "look.nav.tide.high", "look.nav.tide.low", "look.nav.tide.rising", "look.nav.tide.falling", "look.nav.tide.none",
                 "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
+                "lookout.policy.ask", "lookout.policy.cancel", "lookout.policy.bell.ask", "lookout.policy.bell.set",
+                "look.lookout.ships", "look.lookout.ship.underway", "look.lookout.ship.more", "look.lookout.ship.still",
                 "bark.lookout.shoal", "bark.lookout.collision", "bark.lookout.vessel", "bark.lookout.vessel_collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",
                 "bark.cargo.sell_order", "bark.steward.nutrition",
                 "bark.fo.shift_change", "bark.fo.station", "bark.fo.standing_order", "bark.fo.ready_about", "bark.fo.trim", "bark.fo.praise",
+                "fo.dest.ask.mark", "fo.dest.mark.nothing", "fo.dest.mark.close", "fo.dest.mark.nopilot", "fo.dest.mark.order",
+                "fo.dest.mark.sighting", "fo.dest.mark.ack", "bark.fo.mark_arrived", "look.pilot.dest.mark",
                 "status.sleep", "status.wake", "status.tired", "status.exhausted", "status.crash", "status.handover",
                 "idle.mutter", "react.night_watch", "react.crew_fired.farewell", "react.crew_fired.reply",
                 // News that used to be the game's banner.
                 "bark.qm.water_refill", "bark.cargo.load_plan", "bark.cargo.load_result", "bark.cargo.loaded",
+                "bark.cargo.dockhands", "bark.cargo.dockhands_cannot_pay",
                 "bark.cargo.no_dock_cargo", "bark.cargo.scavenge_plan", "bark.cargo.scavenge_result",
                 "bark.cargo.nothing_to_scavenge", "bark.cargo.not_moored", "bark.cargo.nothing_to_sell", "bark.cargo.not_full",
                 "fail.no_room", "fail.shore", "recruit.refused",
@@ -194,6 +199,41 @@ namespace SailwindVirtualCrew.Tests
             };
             foreach (var key in keys)
                 Assert.That(lib.Section(key)?.Lines.Count ?? 0, Is.GreaterThan(0), "[" + key + "] has lines");
+        }
+
+        /// <summary>
+        /// Making for what the lookout is tracking (docs/LookoutDestination.md): someone always has a line, whoever can
+        /// answer, whether or not the land has a name, and no line leaves a blank.
+        /// </summary>
+        [Test]
+        public void TheLookoutsMarkAlwaysHasALine()
+        {
+            var lib = new LineLibrary();
+            lib.LoadFolder(System.IO.Path.Combine(RepoRoot(), "Lines"));
+            string[] yesNo = { "yes", "no" };
+            foreach (string named in yesNo)
+                foreach (string answers in yesNo)
+                    foreach (string beating in yesNo)
+                        for (int seed = 0; seed < 8; seed++)
+                        {
+                            var picker = new LinePicker(lib, new SystemRandom(seed), new ManualClock());
+                            var ctx = new LineContext().Set("direction", "northeast").Set("heading", "north").Set("pilot", "Ann")
+                                .Set("named", named).Set("lookout_answers", answers).Set("beating", beating).Set("destination", "the lookout's mark");
+                            if (answers == "yes") ctx.Set("lookout", "Ben");
+                            if (named == "yes") ctx.Set("island", "Gold Rock City");
+                            var keys = new System.Collections.Generic.List<string> { "fo.dest.mark.order", "fo.dest.mark.ack", "bark.fo.mark_arrived", "look.pilot.dest.mark" };
+                            if (answers == "yes") keys.Add("fo.dest.mark.sighting");
+                            foreach (string key in keys)
+                            {
+                                var line = picker.Pick(key, ctx);
+                                Assert.That(line, Is.Not.Null, key + " named " + named + " answers " + answers + " beating " + beating);
+                                Assert.That(line.Text, Does.Not.Contain("{"), key);
+                                if (key == "fo.dest.mark.sighting")
+                                    Assert.That(line.Text.Contains("Gold Rock City"), Is.EqualTo(named == "yes"), line.Text);
+                            }
+                        }
+            Assert.That(lib.Section("bark.fo.mark_arrived").Lines.Count, Is.EqualTo(1));
+            Assert.That(SpeechRules.AllowedDuringPanic("bark.fo.mark_arrived"), Is.True, "called even in a panic");
         }
 
         private static string RepoRoot()

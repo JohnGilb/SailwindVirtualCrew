@@ -154,6 +154,22 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void LookoutsMarkRoundTripsAndOlderSavesHaveNone()
+        {
+            var data = new VirtualCrewSaveData { piloting = new PilotingSaveData { holdDestination = true, destinationKey = "scene:1", destinationIsMark = true } };
+            string json = ModSaveIO.ToJson(data);
+            Assert.That(ModSaveIO.FromJson(json).piloting.destinationIsMark, Is.True);
+
+            Assert.That(json, Does.Contain("destinationIsMark"));
+            string older = System.Text.RegularExpressions.Regex.Replace(json, "\"destinationIsMark\"\\s*:\\s*true\\s*,?", "");
+            older = System.Text.RegularExpressions.Regex.Replace(older, ",(\\s*})", "$1");
+            Assert.That(older, Does.Not.Contain("destinationIsMark"));
+            var back = ModSaveIO.FromJson(older);
+            Assert.That(back.piloting.holdDestination, Is.True);
+            Assert.That(back.piloting.destinationIsMark, Is.False);
+        }
+
+        [Test]
         public void NavigatorMapsRoundTripInTheirSections()
         {
             var data = new VirtualCrewSaveData

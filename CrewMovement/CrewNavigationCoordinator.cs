@@ -26,6 +26,7 @@ namespace SailwindVirtualCrew
         private readonly System.Random _random = new System.Random();
 
         private float _lastBellRealTime      = float.MinValue;
+        private float _lastBellSound         = float.MinValue;
         private float _lastLookoutStopReal   = float.MinValue;
         private bool  _landVisibleAtLastStop;
         private const float ShiftChangeWindow = 5f;
@@ -227,8 +228,27 @@ namespace SailwindVirtualCrew
         private void RingLookoutBell()
         {
             _lastBellRealTime = UnityEngine.Time.realtimeSinceStartup;
-            CrewSoundPlayer.Instance?.Play("shipbell");
+            PlayLookoutBell();
             PlayerWaitingState.Interrupt("lookout bell");
+        }
+
+        /// <summary>
+        /// The same bell for a ship sighted (<see cref="LookoutShips"/> spaces these). It leaves the land bell's own
+        /// spacing alone, so a ship never silences a landfall.
+        /// </summary>
+        internal void RingLookoutShipBell()
+        {
+            PlayLookoutBell();
+            PlayerWaitingState.Interrupt("lookout ship bell");
+        }
+
+        // Land and a ship sighted together are one ringing.
+        private void PlayLookoutBell()
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (now - _lastBellSound < 3f) return;
+            _lastBellSound = now;
+            CrewSoundPlayer.Instance?.Play("shipbell");
         }
 
         internal void RingLookoutGroundingBell()
@@ -1186,6 +1206,27 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>Where the crewman's walking agent is on deck (world); the drawn body may be elsewhere (<see cref="TryGetCrewWorldPose"/>).</summary>
+        internal bool TryGetCrewAgentPosition(Crewman crewman, out Vector3 world)
+        {
+            world = Vector3.zero;
+            if (crewman == null || !_actorsByCrew.TryGetValue(crewman, out var actor) || !actor.IsValid)
+                return false;
+            actor.GetWorldPose(out world, out _);
+            return true;
+        }
+
+        /// <summary>Takes away the crewman's body aboard, and whatever it was doing (a dockhand stepping ashore).</summary>
+        internal void DropActor(Crewman crewman)
+        {
+            if (crewman == null || !_actorsByCrew.TryGetValue(crewman, out var actor))
+                return;
+            foreach (var owner in _actorsByOwner.Where(p => p.Value == actor).Select(p => p.Key).ToList())
+                _actorsByOwner.Remove(owner);
+            _actorsByCrew.Remove(crewman);
+            actor.Destroy();
+        }
+
         internal void CancelAllActiveTasks()
         {
             foreach (object owner in _actorsByOwner.Keys.ToList())
@@ -1380,7 +1421,7 @@ namespace SailwindVirtualCrew
             {
                 List<Crewman> gone = null;
                 foreach (var pair in _actorsByCrew)
-                    if (!mgr.Crew.Contains(pair.Key))
+                    if (!mgr.Crew.Contains(pair.Key) && !Dockhands.Is(pair.Key))
                         (gone ?? (gone = new List<Crewman>())).Add(pair.Key);
                 if (gone != null)
                     foreach (var crewman in gone)
@@ -1662,6 +1703,8 @@ namespace SailwindVirtualCrew
                 }
 
                 Vector3 projectedLocal = _navMeshProvider.WorldToProxyLocal(destinationWorld);
+                // A walk now, even if they were put in place until then (a dockhand who came aboard at the rail).
+                _isTeleported = false;
                 ActiveOwner = owner;
                 ActiveStation = null;
                 _workingLogged = false;

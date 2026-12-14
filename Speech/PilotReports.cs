@@ -155,7 +155,8 @@ namespace SailwindVirtualCrew
             var ctx = CrewChats.Situation().Set("destination", ap.DestinationName);
             if (mgr?.FirstOfficer != null) ctx.Set("fo", mgr.FirstOfficer.Name);
             if (mgr?.Navigator != null) ctx.Set("navigator", mgr.Navigator.Name);
-            return Say(c, "look.pilot.dest", ctx, report);
+            if (mgr?.Lookout != null) ctx.Set("lookout", mgr.Lookout.Name);
+            return Say(c, ap.destinationIsMark ? "look.pilot.dest.mark" : "look.pilot.dest", ctx, report);
         }
 
         private static string Say(Crewman c, string key, LineContext ctx, YelledReport report = null)

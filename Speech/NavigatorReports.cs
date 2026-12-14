@@ -89,7 +89,7 @@ namespace SailwindVirtualCrew
             }
             if (_tier == 3)
                 SayCourse(lookedAt);
-            else if (_tier == 4 && Autopilot.Instance != null && Autopilot.Instance.HasDestination)
+            else if (_tier == 4 && HasChartedDestination)
                 SayDestination(lookedAt);
             else
                 Reset();
@@ -110,10 +110,14 @@ namespace SailwindVirtualCrew
             if (SimpleTidesBridge.TryNow(out var tide))
                 SayTide(c, tide, report);
             SayCourse(c, report);
-            if (Autopilot.Instance != null && Autopilot.Instance.HasDestination)
+            if (HasChartedDestination)
                 SayDestination(c, report);
             return report.Result;
         }
+
+        /// <summary>The pilot holds for an island on the chart: the lookout's mark has no position to work from.</summary>
+        private static bool HasChartedDestination =>
+            Autopilot.Instance != null && Autopilot.Instance.HasDestination && !Autopilot.Instance.destinationIsMark;
 
         internal static void Reset()
         {
@@ -254,7 +258,7 @@ namespace SailwindVirtualCrew
                 lat = fix.Latitude;
                 lon = fix.Longitude;
             }
-            if (ap == null || !ap.HasDestination || (fix == null && !reckoned))
+            if (!HasChartedDestination || (fix == null && !reckoned))
                 return "no destination or fix";
             var ctx = CrewChats.Situation();
             double miles = NavigatorMapRules.DistanceMiles(lat, lon, ap.destinationLatitude, ap.destinationLongitude);

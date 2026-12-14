@@ -36,10 +36,15 @@ namespace SailwindVirtualCrew
 
         private static void Postfix(LookUI __instance, GoPointerButton button)
         {
-            if (__instance == null || button == null || button.GetComponent<ShipItemFoldable>() == null)
+            if (__instance == null || button == null)
+                return;
+            // A map, or the one in a scroll case's slot.
+            Component map = button.GetComponent<ShipItemFoldable>();
+            if (!map) map = ScrollCaseSlotNamePatch.ChartIn(button);
+            if (!map)
                 return;
             RaiseName(__instance);
-            Place(__instance, button);
+            Place(__instance, map.transform);
         }
 
         /// <summary>Puts the name back where the game has it (also before a hot reload).</summary>
@@ -65,10 +70,10 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Lifts the look text clear of the pointed-at map, however far up that is.</summary>
-        private static void Place(LookUI __instance, GoPointerButton button)
+        private static void Place(LookUI __instance, Transform map)
         {
             var cam = Camera.main;
-            if (cam == null || !TryGetViewportTop(button.transform, cam, out float mapTop))
+            if (cam == null || !TryGetViewportTop(map, cam, out float mapTop))
                 return;
             if (!TryGetTextExtent(__instance, out float bottom, out _))
                 return;

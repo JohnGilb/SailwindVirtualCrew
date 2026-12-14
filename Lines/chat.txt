@@ -241,7 +241,7 @@ Thank you for the leave, Captain.
 ## ---------------------------------------------------------------- the lookout's report
 # Looking at the lookout on watch: after 2 seconds (or a right-click) the most immediate thing in sight; still looked
 # at, an offer of the full report when there is more than one landmass; still looked at (or right-clicked: "yes"),
-# the full report, one landmass to a line.
+# the full report, one landmass to a line; and still looked at, the other ships in sight.
 #   {island}     a landmass the lookout has identified and the Captain has visited   {bearing16} "north-northwest"
 #   {count}      how many other landmasses are in sight ("three")   {report} the report's lines, nearest first
 #   {bearings}   the unfamiliar landmasses' bearings in one ("west, southwest and north"); count: how many
@@ -262,10 +262,11 @@ I think I see something, but I'm not sure yet.
 Something out there, Captain. Can't make it out yet.
 
 [look.lookout.none]
+# No land. has_ships: yes when other ships are in sight, which the lookout tells of next.
 @cooldown 0s
 No land in sight, Captain.
-Nothing but water, Captain.
-(cha<=2) Sea. Lots of it.
+(has_ships=no) Nothing but water, Captain.
+(has_ships=no, cha<=2) Sea. Lots of it.
 
 [look.lookout.more]
 @cooldown 0s
@@ -290,6 +291,26 @@ Nothing but water, Captain.
 [look.lookout.item.unsure]
 @cooldown 0s
 Something, not sure yet: {bearing16}.
+
+# Last, with other ships in sight: one under way to a line, then all those lying still together.
+[look.lookout.ships]
+@cooldown 0s
+{report}
+
+[look.lookout.ship.underway]
+# {ship}: "brig", or "the Albatross" for one of the Captain's own; {course}: where she seems to be heading.
+@cooldown 0s
+{ship} to the {bearing16}, heading {course}.
+
+[look.lookout.ship.more]
+# Past five under way, the rest are counted.
+@cooldown 0s
+And {count} more under way.
+
+[look.lookout.ship.still]
+# {ships}: "two dhows and a cog"; {bearings}: "northeast and east".
+@cooldown 0s
+Lying still: {ships}, to the {bearings}.
 
 ## ---------------------------------------------------------------- the pilot's report
 # Looking at the pilot at the helm: after 2 seconds (or a right-click) the heading and point of sail; still looked at,
@@ -360,6 +381,12 @@ Something, not sure yet: {bearing16}.
 I'm aiming for {destination}; {fo|the First Officer} and {navigator|the navigator} are keeping me on track.
 Steering for {destination}, Captain. {fo|The First Officer} and {navigator|the navigator} are keeping me honest.
 (cha<=2) {destination}. {fo|The First Officer}'s orders. {navigator|The navigator}'s sums.
+
+[look.pilot.dest.mark]
+# Making for the land the lookout was tracking. {destination}: its name, or "the lookout's mark".
+@cooldown 0s
+Making for {destination}, Captain. {lookout|The lookout} pointed the way.
+Steering for {destination}, Captain, and watching for the shore.
 
 ## ---------------------------------------------------------------- shore leave (docs/ShoreLeave.md)
 # Started on purpose when two crew meet at a stall or at the tavern's bar; (ashore) keeps them out of chats at sea.

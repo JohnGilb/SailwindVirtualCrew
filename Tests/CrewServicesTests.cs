@@ -115,6 +115,10 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void HiringDockhandsIsOffByDefault() =>
+            Assert.That(new SupercargoSettings().HireDockhands, Is.False, "it costs money: the Captain's choice");
+
+        [Test]
         public void MaxHeelPolicyIsOffByDefaultAndSnapsToFiveDegrees()
         {
             var f = new FirstOfficerSettings();

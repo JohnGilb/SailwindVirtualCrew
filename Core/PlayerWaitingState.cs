@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew
         private static object owner;
         private static bool suspended;
         private static float settleLeft;
-        private static bool wakeWhenUnpaused;
+        private static bool wakePending;
         private static float previousTimeScale = 1f;
         private static float previousFixedDeltaTime = 0.02222f;
 
@@ -74,18 +74,15 @@ namespace SailwindVirtualCrew
         /// <summary>Restores time scale and physics step if a wait is running (mod teardown).</summary>
         internal static void ForceEnd()
         {
-            wakeWhenUnpaused = false;
+            wakePending = false;
             if (owner != null)
                 Release();
         }
 
         internal static void Interrupt(string reason)
         {
-            // Waking sets the time scale, which would run the game behind its menu: wait until the menu closes.
-            if (PlayClock.Paused)
-                wakeWhenUnpaused |= GameState.sleeping;
-            else if (GameState.sleeping && Sleep.instance != null)
-                Sleep.instance.WakeUp();
+            wakePending |= GameState.sleeping;
+            TryWake();
 
             if (owner != null)
                 Release();
@@ -100,12 +97,7 @@ namespace SailwindVirtualCrew
             if (PlayClock.Paused)
                 return;
 
-            if (wakeWhenUnpaused)
-            {
-                wakeWhenUnpaused = false;
-                if (GameState.sleeping && Sleep.instance != null)
-                    Sleep.instance.WakeUp();
-            }
+            TryWake();
 
             if (owner == null)
                 return;
@@ -124,6 +116,22 @@ namespace SailwindVirtualCrew
                 suspended = false;
                 SpeedUp();
             }
+        }
+
+        // Wakes the player if something asked for it, as soon as they can be woken. Not behind the game's menu: waking sets
+        // the time scale, which would run the game behind it. And not until their eyes have closed: the game refuses
+        // while they are still falling asleep (3 s), so a call that came then would be slept through.
+        private static void TryWake()
+        {
+            if (!wakePending || PlayClock.Paused)
+                return;
+            if (GameState.sleeping && Sleep.instance != null)
+            {
+                if (!GameState.eyesFullyClosed)
+                    return;
+                Sleep.instance.WakeUp();
+            }
+            wakePending = false;
         }
 
         private static bool IsShipFlooding()

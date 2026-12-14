@@ -9,8 +9,8 @@ namespace SailwindVirtualCrew
 
         public override string WindowKey => "SupercargoWindow";
         protected override string Title => "Supercargo";
-        // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40.
-        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 14 + 32f + 40f);
+        // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40; two more rows for the dockhands.
+        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 16 + 32f + 40f);
 
         private float _nextSnapshotRefreshTime;
         private int _keptCargoCount;
@@ -33,7 +33,10 @@ namespace SailwindVirtualCrew
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
         private KitSlider _brush, _stack;
-        private KitToggle _overlay, _keepStamps;
+        private KitToggle _overlay, _keepStamps, _hireDockhands;
+        private KitLabel _dockhands;
+
+        private static Core.SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
 
         protected override void Build(KitPanel body)
         {
@@ -67,6 +70,10 @@ namespace SailwindVirtualCrew
                 CargoLoadService.OrderLoadAll();
                 _nextSnapshotRefreshTime = 0f;
             });
+
+            // With every deckhand busy, townsfolk hauling crates nearby are paid to load and unload as well.
+            _hireDockhands = body.Toggle("Hire dockhands", Settings.HireDockhands, v => Settings.HireDockhands = v);
+            _dockhands = body.Label("");
 
             BuildCargoAreaControls(body);
         }
@@ -145,6 +152,9 @@ namespace SailwindVirtualCrew
             _loadAll.Set(loading
                 ? "Planning Cargo Loading..."
                 : "Load All Dock Cargo" + (_loadableDockCargoCount > 0 ? " (" + _loadableDockCargoCount + ")" : ""));
+
+            _hireDockhands.Value = Settings.HireDockhands;
+            _dockhands.Set(Dockhands.StatusLabel());
 
             RefreshCargoAreaControls();
         }

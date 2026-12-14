@@ -276,7 +276,8 @@ namespace SailwindVirtualCrew
         private static bool Within(IslandSurvey s, Vector2 p) =>
             p.x >= s.X0 && p.y >= s.Z0 && p.x <= s.X0 + (s.Nx - 1) * s.Cell && p.y <= s.Z0 + (s.Nz - 1) * s.Cell;
 
-        private static float SeaNow()
+        /// <summary>The height of the sea at rest now, tide included.</summary>
+        internal static float SeaNow()
         {
             var ocean = RefsDirectory.instance != null ? OceanField?.GetValue(RefsDirectory.instance) as Component : null;
             return ocean ? ocean.transform.position.y : SimpleTidesBridge.DefaultSeaLevel();

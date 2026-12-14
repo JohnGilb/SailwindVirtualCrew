@@ -188,6 +188,36 @@ namespace SailwindVirtualCrew
         }
     }
 
+    /// <summary>Pointing at a chart in an open case shows its name; the game's slots have none (placed by <see cref="MapLookTextPlacementPatch"/>).</summary>
+    [HarmonyPatch(typeof(LookUI), "ShowLookText")]
+    internal static class ScrollCaseSlotNamePatch
+    {
+        private static readonly AccessTools.FieldRef<CrateInventoryButton, ShipItem> ItemIn = AccessTools.FieldRefAccess<CrateInventoryButton, ShipItem>("currentItem");
+        private static readonly AccessTools.FieldRef<LookUI, TextMesh> HintText = AccessTools.FieldRefAccess<LookUI, TextMesh>("hintText");
+
+        /// <summary>The chart in the open case's slot this button is, or null.</summary>
+        internal static ShipItem ChartIn(GoPointerButton button)
+        {
+            var slot = button as CrateInventoryButton;
+            if (!slot || !CrateInventoryUI.instance || !ScrollCaseService.CaseOf(CrateInventoryUI.instance.currentCrate))
+                return null;
+            var chart = ItemIn(slot);
+            return chart && !chart.held ? chart : null;
+        }
+
+        private static void Postfix(LookUI __instance, GoPointerButton button)
+        {
+            if (!Settings.hintTextEnabled)
+                return;
+            var chart = ChartIn(button);
+            if (!chart)
+                return;
+            // The pointer may come straight from the case, whose lines ("pick up", "open") would stay.
+            __instance.ClearText();
+            HintText(__instance).text = chart.description;
+        }
+    }
+
     /// <summary>What a click and the activate key do to a case, on the game's own two control lines.</summary>
     [HarmonyPatch(typeof(LookUI), "ShowLookText")]
     internal static class ScrollCaseLookTextPatch

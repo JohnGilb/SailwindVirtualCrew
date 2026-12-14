@@ -15,6 +15,10 @@ namespace SailwindVirtualCrew
     /// or the island in the lookout's sight). Where the Captain's soundings show a place to dock, they also ask when to hand
     /// command back: near the island, or only once docked there. Then the First Officer calls the pilot and the
     /// navigator by name, the navigator gives the initial heading, and the pilot acknowledges it.
+    /// <para>
+    /// While the lookout on watch is tracking land, the first question also offers to make for that
+    /// (docs/LookoutDestination.md), navigator or not: the lookout then points it out in the navigator's place.
+    /// </para>
     /// </summary>
     internal sealed class FirstOfficerDestinationDialog : MonoBehaviour, IConversationView
     {
@@ -41,6 +45,8 @@ namespace SailwindVirtualCrew
         private List<Choice> _choices = new List<Choice>();
         private List<ChartRegion> _regions = new List<ChartRegion>();
         private ChartRegion? _region;
+        /// <summary>What the lookout was tracking when the Captain was asked: the last answer to the first question. Null when nothing.</summary>
+        private LookoutMark _mark;
         /// <summary>The island picked, while the First Officer asks when to hand command back.</summary>
         private ChartIsland _island;
         private int _choice;
@@ -115,20 +121,24 @@ namespace SailwindVirtualCrew
             var mgr = VirtualCrewManager.Instance;
             if (officer == null || _officer != null || !ConversationRules.CanBegin)
                 return "busy";
-            if (!mgr.Crew.Any(c => c.Role == ShipRole.Navigator) || !mgr.Crew.Any(c => c.Role == ShipRole.Pilot))
-                return Say(officer, "fo.dest.nocrew", CrewChats.Situation()
-                    .Set("missing", !mgr.Crew.Any(c => c.Role == ShipRole.Navigator) ? "navigator" : "pilot"));
+            bool navigator = mgr.Crew.Any(c => c.Role == ShipRole.Navigator), pilot = mgr.Crew.Any(c => c.Role == ShipRole.Pilot);
+            var mark = LookoutMark.Current();
+            if (pilot && !navigator && mark == null && mgr.Lookout != null)
+                return Say(officer, "fo.dest.mark.nothing", CrewChats.Situation().Set("lookout", mgr.Lookout.Name));
+            if (!pilot || !navigator && mark == null)
+                return Say(officer, "fo.dest.nocrew", CrewChats.Situation().Set("missing", !navigator && mark == null ? "navigator" : "pilot"));
 
-            var plotted = mgr.NavigatorLog.PlottedIslands();
-            if (plotted.Count == 0)
+            var plotted = navigator ? mgr.NavigatorLog.PlottedIslands() : new List<ChartIsland>();
+            if (plotted.Count == 0 && mark == null)
                 return Say(officer, "fo.dest.nofix", CrewChats.Situation());
             bool hasFix = mgr.TryGetNavigatorPosition(out _, out _);
             _choices = plotted
                 .Where(i => hasFix || mgr.TryGetLookoutSightedIsland(i.Key, out _))
                 .Select(i => new Choice { Island = i, Region = RegionOf(i) })
                 .ToList();
-            if (_choices.Count == 0)
+            if (_choices.Count == 0 && mark == null)
                 return Say(officer, "fo.dest.noposition", CrewChats.Situation());
+            _mark = mark;
             _regions = ChartRegions.Present(_choices, ch => ch.Region);
 
             _officer = officer;
@@ -137,9 +147,9 @@ namespace SailwindVirtualCrew
             _choice = 0;
             _controls.Take();
             Changed();
-            Say(officer, "fo.dest.ask.region", CrewChats.Situation());
+            Say(officer, _regions.Count > 0 ? "fo.dest.ask.region" : "fo.dest.ask.mark", CrewChats.Situation());
             CrewDebugLog.Debug(Phase, "Asking " + officer.Name + " for a destination (" + _choices.Count + " islands in "
-                + _regions.Count + " regions).");
+                + _regions.Count + " regions" + (mark != null ? ", and the lookout's " + mark.Key + ", " + mark.Description : "") + ").");
             return "asking region";
         }
 
@@ -148,6 +158,7 @@ namespace SailwindVirtualCrew
             _controls.GiveBack();
             _officer = null;
             _region = null;
+            _mark = null;
             _island = null;
             _choices = new List<Choice>();
             _regions = new List<ChartRegion>();
@@ -171,12 +182,13 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private string Question => _region == null ? "Which region, Captain?"
+        private string Question => _region == null ? (_regions.Count > 0 ? "Which region, Captain?" : "Where to, Captain?")
             : _island == null ? "Which island?"
             : "When shall we return command to you, Captain?";
 
         private List<string> Options => _region == null
-            ? _regions.Select(ChartRegions.Name).ToList()
+            ? _regions.Select(ChartRegions.Name)
+                .Concat(_mark != null ? new[] { "Let's aim for what the lookout is tracking (" + _mark.Description + ")" } : new string[0]).ToList()
             : _island == null ? Islands(_region.Value).Select(ch => ch.Island.DisplayName).ToList()
             : DockingSurvey.HandBacks(_island.Key).Select(DockingSurvey.HandBackName).ToList();
 
@@ -199,6 +211,14 @@ namespace SailwindVirtualCrew
         {
             if (_region == null)
             {
+                if (_mark != null && choice == _regions.Count)
+                {
+                    var officer = _officer;
+                    var mark = _mark;
+                    Close();
+                    OrderMark(officer, mark);
+                    return;
+                }
                 if (choice < 0 || choice >= _regions.Count) return;
                 _region = _regions[choice];
                 _choice = 0;
@@ -284,29 +304,73 @@ namespace SailwindVirtualCrew
             float at = Speak(officer, "fo.dest.order", ctx, 0f, said);
             if (navigatorAnswers)
                 at = Speak(navigator, "fo.dest.heading", ctx, at + TurnPause, said);
-            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island, dock, ctx));
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island.DisplayName, () =>
+            {
+                Ordered = island.DisplayName;
+                _orderedAt = Time.unscaledTime;
+                if (CrewCommands.SetDestination(source, island.Key, island.DisplayName, island.Latitude, island.Longitude, dock))
+                    return true;
+                Ordered = null;
+                return false;
+            }, "fo.dest.noposition", "fo.dest.ack", ctx));
             string text = "order: " + string.Join(" | ", said.ToArray());
             CrewDebugLog.Debug(Phase, text);
             return text;
         }
 
-        /// <summary>Once the heading has been given: the destination is set and the pilot acknowledges it.</summary>
-        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, ChartIsland island, DockingGoal? dock, LineContext ctx)
+        /// <summary>
+        /// The First Officer orders the course for the land the lookout is tracking: they call the pilot and the lookout,
+        /// the lookout points it out, and only then is it the destination and the pilot acknowledges it. The mark is the
+        /// one the Captain chose, whatever the lookout has seen since.
+        /// </summary>
+        private string OrderMark(Crewman officer, LookoutMark mark)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var source = CommandSource.Player("First Officer");
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (boat != null && LookoutMark.Reached(DockingSurvey.FindIsland(mark.Key), boat.position))
+                return Say(officer, "fo.dest.mark.close", CrewChats.Situation());
+            if (mgr.ActivePilotTask == null)
+                CrewCommands.PostPilot(source, mgr.FreshestCrewman(ShipRole.Pilot));
+
+            var pilot = mgr.Pilot ?? mgr.FreshestCrewman(ShipRole.Pilot);
+            var lookout = mgr.Lookout;
+            bool lookoutAnswers = lookout != null && ChatterSystem.CanTalk(lookout);
+
+            var ctx = CrewChats.Situation().Set("direction", mark.Direction).Set("named", mark.Named ? "yes" : "no")
+                .Set("lookout_answers", lookoutAnswers ? "yes" : "no");
+            if (mark.Named) ctx.Set("island", mark.Name);
+            if (pilot != null) ctx.Set("pilot", pilot.Name);
+            if (lookout != null) ctx.Set("lookout", lookout.Name);
+
+            var said = new List<string>();
+            float at = Speak(officer, "fo.dest.mark.order", ctx, 0f, said);
+            if (lookoutAnswers)
+                at = Speak(lookout, "fo.dest.mark.sighting", ctx, at + TurnPause, said);
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, mark.DestinationName,
+                () => CrewCommands.SetDestinationMark(source, mark.Key, mark.DestinationName), "fo.dest.mark.nopilot", "fo.dest.mark.ack", ctx));
+            string text = "order: " + string.Join(" | ", said.ToArray());
+            CrewDebugLog.Debug(Phase, text);
+            return text;
+        }
+
+        /// <summary>
+        /// Once the heading has been given: <paramref name="give"/> sets the destination and the pilot acknowledges it
+        /// (<paramref name="ackKey"/>); if it can't be set, the First Officer says why not (<paramref name="failKey"/>).
+        /// </summary>
+        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, string destination, Func<bool> give,
+            string failKey, string ackKey, LineContext ctx)
         {
             yield return new WaitForSecondsRealtime(seconds);
             var mgr = VirtualCrewManager.Instance;
             if (mgr == null)
                 yield break;
-            var source = CommandSource.Player("First Officer");
-            Ordered = island.DisplayName;
-            _orderedAt = Time.unscaledTime;
-            if (!CrewCommands.SetDestination(source, island.Key, island.DisplayName, island.Latitude, island.Longitude, dock))
+            if (!give())
             {
-                Ordered = null;
-                Say(officer, "fo.dest.noposition", CrewChats.Situation());
+                Say(officer, failKey, CrewChats.Situation());
                 yield break;
             }
-            CrewDebugLog.Debug(Phase, officer.Name + " set destination '" + island.DisplayName + "'.");
+            CrewDebugLog.Debug(Phase, officer.Name + " set destination '" + destination + "'.");
 
             // The heading the pilot actually takes: the island's bearing, or the close-hauled course when it's upwind.
             var ap = Autopilot.Instance;
@@ -318,7 +382,7 @@ namespace SailwindVirtualCrew
             if (pilot != null && ChatterSystem.CanTalk(pilot))
             {
                 var said = new List<string>();
-                Speak(pilot, "fo.dest.ack", ctx, 0f, said);
+                Speak(pilot, ackKey, ctx, 0f, said);
                 CrewDebugLog.Debug(Phase, "order: " + string.Join(" | ", said.ToArray()));
             }
         }

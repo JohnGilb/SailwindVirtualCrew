@@ -130,7 +130,9 @@ Tools:
   - Can scan for and use spyglasses on board or in player inventory
 - Via the Lookout menu, you can set a "lookout position" that lookouts on duty will go to - a good choice would be someplace high, like a crow's nest.
 - Will also issue a four bells alarm if they think the vessel is going to crash in under a minute.
-- Has a report you can access via the right-click-hold wheel where they update you on nearby landmasses.
+- Also spots other ships, by the same rule as land: Wisdom, daylight and a spyglass all count. They call out each new ship under way.
+  - "Ring the bell for ships" in the Lookout window (off by default) has them ring the bell for a new ship as they do for land, waking you if you're asleep. At most one ship bell per game hour, and none while moored. You can also set this by looking at a Lookout and pressing L.
+- Has a report you can access via the right-click-hold wheel, or by looking at them, where they update you on nearby landmasses and then other ships: what she is, where she lies, and which way she seems to be heading.
 
 #### Quartermaster
 
@@ -154,6 +156,9 @@ Tools:
 - Grants access to the "Load" command for cargo in port - deckhands will load cargo for you.
   - For this to work, you need to have painted parts of your ship as "cargo areas" to designate where cargo should be loaded; this is accessed via the Supercargo window.
   - You can configure front-to-back or back-to-front loading.
+- Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
+  - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.
+  - You still need at least one deckhand, and the port's citizens switched on.
 
 #### Steward
 - Keeps the captain healthy and can pass the time in philosophical discussion.
@@ -175,6 +180,7 @@ Tools:
   - A reefed sail is left alone unless its standing order also sets the sail. When a sail starts to deploy, it is given the orders for the current heading.
   - Special triggers fire once when the boat heels past 20° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
 - With a First Officer, Pilot, and Navigator aboard, the First Officer can "Set Destination" to one of the Navigator's plotted islands. The Pilot steers for it, re-checking every 5 seconds, and bears away to a close-hauled course when the island lies dead upwind.
+- With a First Officer, Pilot, and a Lookout on watch, "Set Destination" also offers "Let's aim for what the lookout is tracking", with no Navigator or chart needed. The target stays the same whatever the Lookout sees next, and the First Officer calls out (waking you if you're asleep) within 300 m of its shore.
 - Their Charisma acts as a buff (or detriment) to the statistics of other crew members.
 - Their Wisdom lets them analyze the crew and reduce their bluster, although this process require them to share a shift with that crew for quite some time. More discerning First Officers can detect more bluster.
 
