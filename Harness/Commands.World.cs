@@ -41,6 +41,7 @@ namespace SailwindVirtualCrew.Harness
                     {
                         H.Set(VirtualCrewManager.Instance, "_lastGlobalTime", -1f);
                         ((SailwindVirtualCrew.Core.WatchClock)H.Get(VirtualCrewManager.Instance, "_watchClock")).Reset();
+                        ((SailwindVirtualCrew.Core.DailyAlarm)H.Get(VirtualCrewManager.Instance, "_rouseAlarm")).Reset();
                     }
                     catch (Exception e) { HarnessPlugin.Log.LogWarning("time: could not reset the mod's time baseline: " + e.Message); }
                 }

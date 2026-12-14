@@ -31,7 +31,7 @@ namespace SailwindVirtualCrew
                     "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
-                    "stewardSoupEnabled", "stewardHailMask",
+                    "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
                     "supercargoLoadDirection", "supercargoHireDockhands",
                     "pilotWindResponsePoints", "lookoutRingBellForShips",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
@@ -144,6 +144,8 @@ namespace SailwindVirtualCrew
                 stewardSettingsVersion = StewardSettings.CurrentVersion,
                 stewardSoupEnabled = mgr.Settings.Steward.PreferSoup,
                 stewardHailMask = mgr.Settings.Steward.HailMask,
+                stewardRouseEnabled = mgr.Settings.Steward.RouseEnabled,
+                stewardRouseHour = mgr.Settings.Steward.RouseHour,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
@@ -225,6 +227,8 @@ namespace SailwindVirtualCrew
                 data.stewardTuckInEnabled);
             VirtualCrewManager.Instance.Settings.Steward.RestorePolicies(data.stewardSettingsVersion, data.stewardSoupEnabled,
                 data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
+            VirtualCrewManager.Instance.Settings.Steward.RestoreRouse(data.stewardSettingsVersion, data.stewardRouseEnabled,
+                data.stewardRouseHour);
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);

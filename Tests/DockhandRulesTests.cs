@@ -32,12 +32,5 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(DockhandRules.Price(0, 3), Is.EqualTo(1));
             Assert.That(DockhandRules.Price(0, 7), Is.EqualTo(1));
         }
-
-        [TestCase(1, "50% over the porters' price")]
-        [TestCase(3, "the porters' price")]
-        [TestCase(6, "75% under the porters' price")]
-        [TestCase(7, "1 coin an item")]
-        public void ThePriceIsPutInWords(int charisma, string words) =>
-            Assert.That(DockhandRules.Describe(charisma), Is.EqualTo(words));
     }
 }

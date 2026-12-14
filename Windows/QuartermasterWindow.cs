@@ -330,7 +330,7 @@ namespace SailwindVirtualCrew
             body.Slider(label, 0f, 24f, hour, setter, FormatHour);
 
         // 18.5 -> "6:30 PM"; whole hours drop the minutes, e.g. "6 AM".
-        private static string FormatHour(float hour)
+        internal static string FormatHour(float hour)
         {
             int totalMinutes = Mathf.RoundToInt(hour * 60f) % (24 * 60);
             int h24 = totalMinutes / 60;

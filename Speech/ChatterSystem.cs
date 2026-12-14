@@ -81,6 +81,8 @@ namespace SailwindVirtualCrew
                     return "bark.steward.food";
                 case StewardTuckInTask _:
                     return "bark.steward.tuck_in";
+                case StewardRouseTask _:
+                    return null; // says its own line at the bedside (bark.steward.rouse), once the Captain is awake
                 case GalleyTask g:
                     ctx.Set("drink", g.DrinkName).Set("dish", g.DishKind).Set("oblivion", g.OblivionHours > 0 ? "yes" : "no");
                     return g.BarkKey; // the serving says its own lines, loud

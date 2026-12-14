@@ -488,16 +488,14 @@ namespace SailwindVirtualCrew
             CargoLoadService.Announce("bark.cargo.dockhands_cannot_pay", null, "Not enough money for dockhands");
         }
 
-        /// <summary>The line under the toggle in the Supercargo window.</summary>
+        /// <summary>The line under the toggle in the Supercargo window. Not what they charge: that would give away the supercargo's charisma.</summary>
         internal static string StatusLabel()
         {
-            int charisma = SupercargoCharisma();
-            if (charisma <= 0)
+            if (SupercargoCharisma() <= 0)
                 return "Dockhands: no supercargo awake";
             if (!Citizens.Enabled)
                 return "Dockhands: citizens are switched off";
-            string price = DockhandRules.Describe(charisma);
-            return _hands.Count > 0 ? "Dockhands: " + _hands.Count + " at work, " + price : "Dockhands ask " + price;
+            return "Dockhands: " + (_hands.Count > 0 ? _hands.Count + " at work" : "none at work");
         }
 
         /// <summary>For the harness.</summary>

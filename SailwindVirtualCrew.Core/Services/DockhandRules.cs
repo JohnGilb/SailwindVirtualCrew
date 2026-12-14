@@ -30,14 +30,5 @@ namespace SailwindVirtualCrew.Core
             charisma >= CharismaForOneCoin
                 ? 1
                 : Math.Max(1, (int)Math.Round(porterPrice * PriceFactor(charisma), MidpointRounding.AwayFromZero));
-
-        /// <summary>The price as the Supercargo's window puts it.</summary>
-        public static string Describe(int charisma)
-        {
-            if (charisma >= CharismaForOneCoin)
-                return "1 coin an item";
-            int percent = (int)Math.Round((PriceFactor(charisma) - 1.0) * 100.0);
-            return percent == 0 ? "the porters' price" : Math.Abs(percent) + "% " + (percent > 0 ? "over" : "under") + " the porters' price";
-        }
     }
 }

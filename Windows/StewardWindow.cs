@@ -10,7 +10,7 @@ namespace SailwindVirtualCrew
     {
         public override string WindowKey => "StewardWindow";
         protected override string Title => "Steward";
-        protected override Rect DefaultRect => new Rect(880, 520, 320, 310);
+        protected override Rect DefaultRect => new Rect(880, 520, 320, 370);
         // The galley survey looks over the whole vessel: not every frame.
         private const float GalleySurveySeconds = 2f;
 
@@ -23,6 +23,8 @@ namespace SailwindVirtualCrew
         private KitLabel _steward;
         private KitSlider _thirst, _hunger;
         private KitToggle _tuckIn;
+        private KitToggle _rouse;
+        private KitSlider _rouseHour;
         private KitButton _philosophize;
         private KitLabel _galley;
         private KitButton[] _brews;
@@ -46,6 +48,10 @@ namespace SailwindVirtualCrew
 
             _tuckIn = body.Toggle("Tuck In (carry me to bed below 5% energy)", manager.StewardTuckInEnabled,
                 v => Manager.SetStewardTuckInEnabled(v));
+            _rouse = body.Toggle("Rouse (get me out of bed at this local time)", manager.Settings.Steward.RouseEnabled,
+                v => Manager.SetStewardRouseEnabled(v));
+            _rouseHour = body.Slider("Rouse At", 0f, 23.75f, manager.Settings.Steward.RouseHour,
+                v => Manager.Settings.Steward.SetRouseHour(v), QuartermasterWindow.FormatHour);
 
             _philosophize = body.Button("Philosophize with Steward",
                 () => CrewCommands.StewardPhilosophy(SailwindVirtualCrew.Core.CommandSource.Player("Steward")));
@@ -104,6 +110,9 @@ namespace SailwindVirtualCrew
             _thirst.Value = manager.StewardThirstLimitPercent;
             _hunger.Value = manager.StewardHungerLimitPercent;
             _tuckIn.Value = manager.StewardTuckInEnabled;
+            _rouse.Value = manager.Settings.Steward.RouseEnabled;
+            _rouseHour.Value = manager.Settings.Steward.RouseHour;
+            _rouseHour.Interactable = manager.Settings.Steward.RouseEnabled;
             _soupMaking.Value = manager.Settings.Steward.PreferSoup;
             _philosophize.Interactable = manager.CanStartStewardPhilosophy();
             RefreshGalley();

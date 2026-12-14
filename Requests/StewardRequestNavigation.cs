@@ -36,6 +36,28 @@ namespace SailwindVirtualCrew
             return CrewNavigationCoordinator.Instance.TrySetPoseOverrideWorld(owner, position, rotation);
         }
 
+        // The controller lives in the walk-collider copy of the boat and the observer mirrors its local position
+        // onto the real boat, so move the controller by the observer's local position.
+        internal static void PlacePlayer(Vector3 observerWorld)
+        {
+            if (Refs.observerMirror == null || Refs.charController == null)
+                return;
+
+            Transform observer = Refs.observerMirror.transform;
+            Transform controller = Refs.charController.transform;
+            if (observer.parent)
+                controller.localPosition = observer.parent.InverseTransformPoint(observerWorld);
+            else
+                controller.position = observerWorld;
+            observer.position = observerWorld;
+        }
+
+        internal static Vector3 GetBoatUp()
+        {
+            var context = CrewBoatContextResolver.Resolve();
+            return context != null && context.WorldBoat ? context.WorldBoat.up : Vector3.up;
+        }
+
         private static bool TryGetNearPlayerLocalPose(out Vector3 localPosition, out Quaternion localRotation)
         {
             localPosition = Vector3.zero;

@@ -99,7 +99,7 @@ namespace SailwindVirtualCrew.Core
 
     public sealed class StewardSettings
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
         public const float DefaultLimitPercent = 50f;
 
         // ---- policies (the Steward's Policies conversation; docs/Galley.md)
@@ -149,6 +149,25 @@ namespace SailwindVirtualCrew.Core
             ThirstLimitPercent = version <= 0 ? DefaultLimitPercent : CrewSettings.ClampPercent(thirstLimitPercent);
             HungerLimitPercent = version <= 0 ? DefaultLimitPercent : CrewSettings.ClampPercent(hungerLimitPercent);
             TuckInEnabled = version >= 2 && tuckInEnabled;
+        }
+
+        // ---- Rouse
+
+        public const float DefaultRouseHour = 6f;
+
+        /// <summary>Rouse: at <see cref="RouseHour"/> the steward wakes the Captain and gets them out of bed.</summary>
+        public bool RouseEnabled { get; set; }
+
+        /// <summary>The local hour the Captain is roused at, in quarter hours.</summary>
+        public float RouseHour { get; private set; } = DefaultRouseHour;
+
+        public void SetRouseHour(float hour) => RouseHour = MaintenanceSettings.SnapQuarterHour(hour);
+
+        /// <summary>Versions before 4 predate Rouse: off, at the default hour.</summary>
+        public void RestoreRouse(int version, bool enabled, float hour)
+        {
+            RouseEnabled = version >= 4 && enabled;
+            SetRouseHour(version >= 4 ? hour : DefaultRouseHour);
         }
     }
 
@@ -337,11 +356,11 @@ namespace SailwindVirtualCrew.Core
                 BailOneDeckhandPercent = BailTwoDeckhandsPercent;
         }
 
-        public void SetLanternLightHour(float hour) => LanternLightHour = SnapLanternHour(hour);
-        public void SetLanternExtinguishHour(float hour) => LanternExtinguishHour = SnapLanternHour(hour);
+        public void SetLanternLightHour(float hour) => LanternLightHour = SnapQuarterHour(hour);
+        public void SetLanternExtinguishHour(float hour) => LanternExtinguishHour = SnapQuarterHour(hour);
 
         /// <summary>Quarter-hour steps; 24:00 is the same as 00:00.</summary>
-        public static float SnapLanternHour(float hour)
+        public static float SnapQuarterHour(float hour)
         {
             float clamped = hour < 0f ? 0f : hour > 24f ? 24f : hour;
             return WatchClock.NormalizeHour((float)Math.Round(clamped * 4f) / 4f);

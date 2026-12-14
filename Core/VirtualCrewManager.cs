@@ -43,6 +43,7 @@ namespace SailwindVirtualCrew
         public IEnumerable<StewardFoodTask> StewardFoodTasks => Tasks?.OfType<StewardFoodTask>() ?? Enumerable.Empty<StewardFoodTask>();
         public StewardPhilosophyTask ActiveStewardPhilosophyTask => Tasks?.OfType<StewardPhilosophyTask>().FirstOrDefault();
         public StewardTuckInTask ActiveStewardTuckInTask => Tasks?.OfType<StewardTuckInTask>().FirstOrDefault();
+        public StewardRouseTask ActiveStewardRouseTask => Tasks?.OfType<StewardRouseTask>().FirstOrDefault();
         public int ActiveSwabDecksRequestCount => Tasks?.OfType<SwabDecksTask>().Count() ?? 0;
         public int SwabDecksRequestCapacity => Crew.Count(IsDeckhand);
         public Dictionary<GPButtonRopeWinch, WinchTarget> crewWinchInstructions;
@@ -71,6 +72,11 @@ namespace SailwindVirtualCrew
         private float _nextStewardFoodSourceScanRealtime;
         private float _nextStewardTuckInBedScanRealtime;
         private float _stewardTuckInSuppressedUntilGameHours = -1f;
+        private readonly DailyAlarm _rouseAlarm = new DailyAlarm();
+        // The hour came while the player was in bed: the first free steward rouses them.
+        private bool _rousePending;
+        // Where the steward picked up the player now in bed; null if they went to bed on their own.
+        private TuckInOrigin _tuckInOrigin;
         private float _nextLanternAutoScanRealtime;
         private float _lastLanternRefillScanGameHours = -1f;
         private float _nextCaulkScanRealtime;
@@ -1028,6 +1034,9 @@ namespace SailwindVirtualCrew
             allSails = new List<ICommonSailActions>();
             _stewardTuckInSuppressedUntilGameHours = -1f;
             _nextStewardTuckInBedScanRealtime = 0f;
+            _rouseAlarm.Reset();
+            _rousePending = false;
+            _tuckInOrigin = null;
             crewWinchInstructions = new Dictionary<GPButtonRopeWinch, WinchTarget>();
             AnchorWinches = new List<GPButtonRopeWinch>();
             _lastGlobalTime = -1f;
@@ -2064,6 +2073,15 @@ namespace SailwindVirtualCrew
             Settings.Steward.TuckInEnabled = enabled;
             if (!enabled)
                 CancelStewardTuckIn(suppress: false);
+        }
+
+        public void SetStewardRouseEnabled(bool enabled)
+        {
+            Settings.Steward.RouseEnabled = enabled;
+            if (enabled)
+                return;
+            _rousePending = false;
+            CancelBoardTasks<StewardRouseTask>("stopped");
         }
 
         public void RestoreStewardSettings(int settingsVersion, float thirstLimitPercent, float hungerLimitPercent,
@@ -3596,6 +3614,31 @@ namespace SailwindVirtualCrew
                 _stewardTuckInSuppressedUntilGameHours = GetCurrentGameHours() + StewardRules.TuckInSuppressGameMinutes / 60f;
         }
 
+        /// <summary>The steward is putting the player to bed: where to walk them back to when they are roused.</summary>
+        internal void NoteTuckedIn(TuckInOrigin origin) => _tuckInOrigin = origin;
+
+        /// <summary>The steward got the player up: no carrying them straight back to bed, tired as they may be.</summary>
+        internal void NoteRoused()
+        {
+            _rousePending = false;
+            _tuckInOrigin = null;
+            _stewardTuckInSuppressedUntilGameHours = GetCurrentGameHours() + StewardRules.RousedTuckInSuppressGameMinutes / 60f;
+        }
+
+        // Rouse: the hour passing with the player in bed calls for it, once; it stands until a steward is free to do it or
+        // the player gets up. The hour is followed whatever the player does, so lying down after it waits for tomorrow.
+        private void TickRouseAlarm()
+        {
+            bool passed = Sun.sun != null && _rouseAlarm.Advance(Sun.sun.localTime, Settings.Steward.RouseHour);
+            if (!GameState.inBed)
+            {
+                _rousePending = false;
+                _tuckInOrigin = null;
+            }
+            else if (passed && Settings.Steward.RouseEnabled)
+                _rousePending = true;
+        }
+
         // Frame on which carried haul-sell cargo was put back for a save; -1 when not suspended. The game
         // captures item state at the end of that frame, so a few frames is ample; after that, hauls resume
         // on their own even if the save never ran.
@@ -3624,6 +3667,7 @@ namespace SailwindVirtualCrew
 
             CancelStewardPhilosophy();
             CancelStewardTuckIn(suppress: false);
+            CancelBoardTasks<StewardRouseTask>("the game is saving");
         }
 
         // Called once the game has captured item state for the save.
@@ -3638,6 +3682,8 @@ namespace SailwindVirtualCrew
 
         private void TickSteward()
         {
+            TickRouseAlarm();
+
             if (!IsPlayerEmbarkedOnActiveVessel())
             {
                 CancelStewardSurvivalRequests();
@@ -3650,6 +3696,14 @@ namespace SailwindVirtualCrew
             var steward = FreshestCrewman(ShipRole.Steward);
             if (steward == null)
                 return;
+
+            if (_rousePending && Tasks != null && ActiveStewardRouseTask == null && !GameState.recovering)
+            {
+                var rouse = Tasks.Submit(new StewardRouseTask(_tuckInOrigin), Core.CommandSource.Crew("steward"));
+                if (!Tasks.AssignNow(rouse, steward))
+                    Tasks.Cancel(rouse, "the steward is busy");
+                return;
+            }
 
             if (Tasks != null && ShouldStartStewardTuckIn() && TryFindStewardTuckInBed(out var tuckInBed))
             {
@@ -3729,6 +3783,7 @@ namespace SailwindVirtualCrew
 
         private bool ShouldStartStewardTuckIn() =>
             ActiveStewardTuckInTask == null
+            && ActiveStewardRouseTask == null
             && Time.realtimeSinceStartup >= _nextStewardTuckInBedScanRealtime
             && StewardRules.ShouldTuckIn(Settings.Steward, PlayerNeeds.sleep, GetCurrentGameHours(),
                 _stewardTuckInSuppressedUntilGameHours, CanPlayerBeCarriedToBed());
@@ -3778,6 +3833,7 @@ namespace SailwindVirtualCrew
         private void CancelStewardSurvivalRequests()
         {
             CancelStewardTuckIn(suppress: false);
+            CancelBoardTasks<StewardRouseTask>("the player is not aboard");
 
             CancelBoardTasks<StewardWaterTask>("the player is not aboard");
             CancelBoardTasks<StewardFoodTask>("the player is not aboard");
@@ -5400,6 +5456,9 @@ namespace SailwindVirtualCrew
                 // Moving refuses the tuck-in (the per-frame carry itself runs on the board).
                 if (ActiveStewardTuckInTask != null && PlayerWaitingState.HasMotionInput())
                     CancelStewardTuckIn(suppress: true);
+                // Roused and on their feet, moving means they need no walking back.
+                if ((ActiveStewardRouseTask?.PlayerIsUp ?? false) && PlayerWaitingState.HasMotionInput())
+                    CancelBoardTasks<StewardRouseTask>("the player moved off");
             }
         }
     }

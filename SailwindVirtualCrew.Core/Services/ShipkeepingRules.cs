@@ -32,6 +32,8 @@ namespace SailwindVirtualCrew.Core
         public const float TuckInEnergyPercent = 5f;
         /// <summary>After the player gets up from being tucked in, no tuck-in for this long.</summary>
         public const float TuckInSuppressGameMinutes = 10f;
+        /// <summary>After the steward rouses the player, no tuck-in for this long, however tired they still are.</summary>
+        public const float RousedTuckInSuppressGameMinutes = 120f;
         /// <summary>After a search for water, food or a bed finds nothing, the next waits this long.</summary>
         public const float SourceScanCooldownSeconds = 10f;
         /// <summary>Below this much of a nutrient, food with it comes first.</summary>

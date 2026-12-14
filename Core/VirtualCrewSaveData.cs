@@ -217,6 +217,9 @@ namespace SailwindVirtualCrew
         // Steward policies (settings version 3): Meals (soup first when true), Dining Style.
         [System.Runtime.Serialization.OptionalField] public bool stewardSoupEnabled;
         [System.Runtime.Serialization.OptionalField] public int stewardHailMask = -1;
+        // Rouse (settings version 4): wake the Captain at this local hour.
+        [System.Runtime.Serialization.OptionalField] public bool stewardRouseEnabled;
+        [System.Runtime.Serialization.OptionalField] public float stewardRouseHour;
         // Supercargo policies: Cargo Load Direction (a CargoLoadDirection; 0, fore to aft, in older saves).
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
         // Hire dockhands: off in older saves.

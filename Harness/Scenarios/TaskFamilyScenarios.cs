@@ -732,6 +732,72 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("tasks.steward_rouse", "goldrock_dhow_crewed", Tags = "tasks,steward,board", Dirties = true)]
+    public sealed class StewardRouseScenario : Scenario
+    {
+        public override string Description => "The steward tucks the exhausted player in; with Rouse set to 06:00 and the night run to 05:45 local, the steward comes as the hour passes, wakes the player, stands them up and walks them back to where they were picked up, close to the hour although a moored ship's sleep skips time. They are not tucked in again at once.";
+        public override float TimeoutSec => 420f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            var steward = mgr.Settings.Steward;
+            s.Step("a free steward");
+            yield return s.ReadyCrew(ShipRole.Steward, c => { });
+            s.Require(GameState.currentBoat != null, "player aboard");
+            var boat = GameState.currentBoat;
+            bool prevTuck = mgr.StewardTuckInEnabled, prevRouse = steward.RouseEnabled;
+            float prevHour = steward.RouseHour, prevSleep = PlayerNeeds.sleep;
+            try
+            {
+                s.Step("tuck-in");
+                mgr.SetStewardRouseEnabled(false);
+                Vector3 before = boat.InverseTransformPoint(Refs.observerMirror.transform.position);
+                mgr.SetStewardTuckInEnabled(true);
+                PlayerNeeds.sleep = 2f;
+                yield return s.WaitUntil(() => GameState.inBed, 220f, "the steward put the player to bed");
+                float carried = Vector3.Distance(before, boat.InverseTransformPoint(GameState.inBed.position));
+                s.Note("bedDistance", carried);
+                yield return s.WaitUntil(() => GameState.sleeping && GameState.eyesFullyClosed, 40f, "asleep");
+
+                s.Step("the hour comes");
+                yield return s.Cmd("time", new { hour = 5.75f, rate = 1f });
+                steward.SetRouseHour(6f);
+                mgr.SetStewardRouseEnabled(true);
+                yield return s.WaitUntil(() => mgr.ActiveStewardRouseTask != null, 60f, "a steward set off to rouse the player");
+                var rouse = mgr.ActiveStewardRouseTask;
+                s.Check(Sun.sun.localTime >= 6f, "not before the hour (" + Sun.sun.localTime + ")");
+                yield return s.WaitUntil(() => rouse.PlayerIsUp || rouse.Status == CrewTaskStatus.Finished, 60f, "the player was got up");
+                s.Check(!GameState.inBed && !GameState.sleeping, "out of bed and awake");
+                s.Check(Sun.sun.localTime >= 6f && Sun.sun.localTime < 6.75f, "near the hour (" + Sun.sun.localTime + ")");
+                s.Near(1f, Time.timeScale, 0.01f, "normal speed");
+
+                s.Step("walked back");
+                yield return s.WaitUntil(() => rouse.IsEscorting || rouse.Status == CrewTaskStatus.Finished, 20f, "the steward walks the player back");
+                yield return s.WaitUntil(() => rouse.Status == CrewTaskStatus.Finished, 90f, "rouse finished");
+                s.Check(rouse.Result.HasValue && rouse.Result.Value.Outcome == CrewTaskOutcome.Completed, "completed (" + rouse.Result + ")");
+                yield return s.Seconds(2f);
+                float off = Vector3.Distance(before, boat.InverseTransformPoint(Refs.observerMirror.transform.position));
+                s.Check(off < 0.75f, "back where they were (" + off.ToString("0.00") + " m off)");
+                s.Check(Refs.charController.enabled, "the player has control");
+
+                s.Step("not tucked in again");
+                PlayerNeeds.sleep = 2f;
+                yield return s.Seconds(5f);
+                s.Check(mgr.ActiveStewardTuckInTask == null, "left on their feet, tired as they are");
+            }
+            finally
+            {
+                mgr.CancelBoardTasks<StewardRouseTask>("scenario cleanup");
+                mgr.CancelBoardTasks<StewardTuckInTask>("scenario cleanup");
+                mgr.SetStewardTuckInEnabled(prevTuck);
+                mgr.SetStewardRouseEnabled(prevRouse);
+                steward.SetRouseHour(prevHour);
+                PlayerNeeds.sleep = Mathf.Max(PlayerNeeds.sleep, prevSleep);
+            }
+        }
+    }
+
     [Scenario("tasks.steward", "goldrock_dhow_crewed", Tags = "tasks,steward")]
     public sealed class StewardScenario : Scenario
     {

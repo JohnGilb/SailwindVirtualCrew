@@ -204,6 +204,16 @@ I've brought you some {food|food}.
 Captain, you've been on your feet some time; let's get you rested and hale.
 Off to your bunk, Captain. The ship will keep.
 
+# The steward rousing the Captain at the hour set (time: the time of day it is).
+[bark.steward.rouse]
+@cooldown 0s
+Time to rise, Captain.
+It's the hour you asked for, Captain. Up you get.
+On your feet, Captain. The ship's waiting.
+(time=morning) Good morning, Captain. Time to be up.
+(time=night) It's still dark, Captain, but you said to wake you.
+(cha<=2) Up, Captain.
+
 [bark.steward.brew]
 @chance 70%
 Putting the kettle on, Captain.
@@ -974,11 +984,10 @@ All loaded and lashed.
 
 [bark.cargo.dockhands]
 # Every deckhand is busy with cargo, so the supercargo hires people off the quay to help. {count}: how many.
+# Nothing about the price: it would give away the supercargo's charisma.
 (count=1) I've found us a spare pair of hands, Captain.
 (count>1) {count} dockhands to help us, Captain.
 Hired some help off the quay, Captain.
-(cha>=5) They'll carry for us, Captain. And at a good price, too.
-(cha<=2) I've hired some help, Captain. They drove a hard bargain.
 
 [bark.cargo.dockhands_cannot_pay]
 # The supercargo would hire dockhands, but there isn't the money in this port's coin.

@@ -29,6 +29,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         public readonly Rigidbody Boat, AnchorBody;
         public readonly GPButtonRopeWinch Winch;
         public readonly BoatDamage Damage;
+        public readonly GPButtonSteeringWheel Helm;
+        public readonly Rudder Blade;
         private readonly Transform ocean;
 
         public KedgeLab(ScenarioContext s)
@@ -46,6 +48,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Winch = top.GetComponentsInChildren<GPButtonRopeWinch>(true).FirstOrDefault(w => w.rope == Rope);
             s.Require(Boat && AnchorBody && Winch, "her anchor winch");
             Damage = top.GetComponentInChildren<BoatDamage>();
+            Helm = top.GetComponentInChildren<GPButtonSteeringWheel>(true);
+            Blade = top.GetComponentInChildren<Rudder>(true);
             ocean = ((Component)H.Get(RefsDirectory.instance, "oceanRenderer")).transform;
             s.Note("ship", Boat.name + ", " + F(Boat.mass) + " kg");
             s.Note("anchor", "rope " + F(Rope.maxLength) + " m, " + F(AnchorBody.mass) + " kg, pull limit " + F(Anchor.resistancePullLimit)
@@ -266,6 +270,34 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
         // ------------------------------------------------------------------ the haul
 
+        /// <summary>How hard the sea alone moves her, lying to a slack rope: what a haul's peaks are to be read against.</summary>
+        public IEnumerator Idle(string name, float seconds = 30f)
+        {
+            var speeds = new Queue<KeyValuePair<float, Vector3>>();
+            float start = Time.time, peak = 0f, load = 0f, heel = 0f;
+            while (Time.time - start < seconds)
+            {
+                yield return new WaitForFixedUpdate();
+                peak = Mathf.Max(peak, Jolt(speeds, Time.time - start));
+                load = Mathf.Max(load, Rope.joint.currentForce.magnitude);
+                heel = Mathf.Max(heel, Vector3.Angle(Boat.transform.up, Vector3.up));
+            }
+            s.Note(name + "Idle", "before the haul, over " + F(seconds) + " s: peak acceleration " + F(peak) + " m/s2, heel " + F(heel) + " deg, load " + F(load)
+                + "; now " + F(Distance) + " m off, rudder " + F(Blade ? Blade.currentAngle : 0f) + " deg");
+        }
+
+        // Change of her level velocity over the last quarter second, per second.
+        private float Jolt(Queue<KeyValuePair<float, Vector3>> speeds, float t)
+        {
+            const float window = 0.25f;
+            Vector3 v = Boat.velocity;
+            v.y = 0f;
+            speeds.Enqueue(new KeyValuePair<float, Vector3>(t, v));
+            while (speeds.Count > 2 && t - speeds.Peek().Key > window) speeds.Dequeue();
+            var old = speeds.Peek();
+            return t - old.Key >= window * 0.5f ? (v - old.Value).magnitude / (t - old.Key) : 0f;
+        }
+
         public sealed class Haul
         {
             public string End;
@@ -274,13 +306,17 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             /// <summary>While the rope was not coming in, over the last of a stall.</summary>
             public float StallForceMin = float.MaxValue, StallForceMax, StallForceMean, StallPulling, ZeroReadings;
             public float FirstStallAt = -1f;
+            /// <summary>When the hardest jolt came, the rope's pull per kg within the half second before, the hardest with the rope slack, and steps over 1 m/s2.</summary>
+            public float PeakAt, PullAtPeak, PeakSlack;
+            public int Jolts;
 
             public float Assured => KedgeRules.AssuredHaul(StartDistance, Height);
 
             public override string ToString() =>
                 End + " after " + F(Seconds) + " s: gained " + F(Gained) + " m of " + F(Assured) + " assured (" + F(StartDistance) + " -> " + F(EndDistance)
                 + " m, sure to hold to " + F(KedgeRules.HoldDistance(Height)) + "), rope " + F(EndAngle) + " deg from vertical, " + F(EndRope) + " m out; peaks: load "
-                + F(PeakForce) + ", speed " + F(PeakSpeed) + " m/s, acceleration " + F(PeakAcceleration) + " m/s2, heel " + F(PeakHeel) + " deg; turned "
+                + F(PeakForce) + ", speed " + F(PeakSpeed) + " m/s, acceleration " + F(PeakAcceleration) + " m/s2 (at " + F(PeakAt) + " s, when the rope pulled " + F(PullAtPeak) + " at most; " + F(PeakSlack)
+                + " with it slack; " + Jolts + " steps over 1), heel " + F(PeakHeel) + " deg; turned "
                 + F(YawTurned) + " deg, damage +" + DamageAdded.ToString("0.0000", CultureInfo.InvariantCulture)
                 + "; load read as zero " + F(ZeroReadings * 100f) + "% of steps"
                 + (FirstStallAt < 0f ? "; never stalled" : "; first stalled at " + F(FirstStallAt) + " s")
@@ -292,12 +328,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         /// Winds the rope in, as a deckhand of ordinary strength would, until the anchor lets go, the rope is home,
         /// she has stopped coming for <paramref name="stallSeconds"/>, or <paramref name="limit"/> seconds of game time.
         /// </summary>
-        public IEnumerator HaulIn(string name, Haul h, float stallSeconds = 45f, float limit = 300f, Func<string> extra = null)
+        public IEnumerator HaulIn(string name, Haul h, float stallSeconds = 45f, float limit = 300f, Func<string> extra = null, bool helmAmidships = false)
         {
-            const float window = 0.25f, lastOfStall = 20f;
+            const float lastOfStall = 20f;
             var instructions = s.Mgr.crewWinchInstructions;
             var target = new WinchTarget(Winch, 0f);
-            var csv = new StringBuilder("t,rope_m,distance_m,height_m,angle_deg,load,resistance,can_pull,set,speed,accel,heel_deg,yaw_deg,ship_x,ship_z" + (extra != null ? ",extra" : "") + "\n");
+            var csv = new StringBuilder("t,rope_m,distance_m,height_m,angle_deg,load,resistance,can_pull,set,speed,accel,heel_deg,yaw_deg,ship_x,ship_z,rudder_deg,under_m" + (extra != null ? ",extra" : "") + "\n");
             float start = Time.time, next = 0f, damage = Damage ? Damage.hullDamage : 0f, yaw = Boat.rotation.eulerAngles.y;
             h.StartDistance = h.EndDistance = Distance;
             h.Height = BowPoint.y - Anchor.transform.position.y;
@@ -306,6 +342,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             float stalledRope = RopeOut, stalledSince = 0f;
             var loads = new Queue<KeyValuePair<float, Vector2>>(); // time, (load, winch free to pull)
             var speeds = new Queue<KeyValuePair<float, Vector3>>();
+            var recent = new Queue<KeyValuePair<float, float>>(); // time, load
             float accel = 0f;
             try
             {
@@ -318,10 +355,14 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                     bool set = Anchor.IsSet();
                     Vector3 v = Boat.velocity;
                     v.y = 0f;
-                    speeds.Enqueue(new KeyValuePair<float, Vector3>(t, v));
-                    while (speeds.Count > 2 && t - speeds.Peek().Key > window) speeds.Dequeue();
-                    var old = speeds.Peek();
-                    accel = t - old.Key >= window * 0.5f ? (v - old.Value).magnitude / (t - old.Key) : 0f;
+                    accel = Jolt(speeds, t);
+                    if (helmAmidships && Helm) Helm.currentInput = 0f;
+                    recent.Enqueue(new KeyValuePair<float, float>(t, load));
+                    while (t - recent.Peek().Key > 0.5f) recent.Dequeue();
+                    float pull = recent.Max(x => x.Value) / Boat.mass;
+                    if (accel > 1f) h.Jolts++;
+                    if (accel > h.PeakAcceleration) { h.PeakAt = t; h.PullAtPeak = pull; }
+                    if (pull < 0.05f) h.PeakSlack = Mathf.Max(h.PeakSlack, accel);
                     float heel = Vector3.Angle(Boat.transform.up, Vector3.up);
 
                     h.Seconds = t;
@@ -349,6 +390,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                             F(KedgeRules.RopeAngle(Distance, BowPoint.y - Anchor.transform.position.y)), F(load), F(Rope.currentResistance),
                             Rope.canPull ? "1" : "0", set ? "1" : "0", F(v.magnitude), F(accel), F(heel), F(Boat.rotation.eulerAngles.y),
                             F(Boat.position.x - IslandRoot().position.x), F(Boat.position.z - IslandRoot().position.z),
+                            F(Blade ? Blade.currentAngle : 0f), F(DepthAt(Boat.position.x, Boat.position.z)),
                         }) + (extra != null ? "," + extra() : ""));
                     }
 
@@ -428,9 +470,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Require(distance > 0f, "a haul worth having in 7 m of water");
             var track = lab.OpenWater(7f, distance);
 
-            foreach (float wind in new[] { 0f, 8f })
+            foreach (string name in new[] { "calm", "amidships", "headwind" })
             {
-                string name = wind > 0f ? "headwind" : "calm";
+                float wind = name == "headwind" ? 8f : 0f;
                 s.Step(name + ": into place");
                 yield return lab.MoveTo(track, distance);
                 var drop = new KedgeLab.Drop();
@@ -440,10 +482,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Check(drop.Seconds <= KedgeLab.SetWithin, name + ": it set within " + KedgeLab.SetWithin + " s (" + drop.Seconds + ")");
                 yield return s.Screenshot(name + "-start", new { target = TaskKit.BoatTarget(), distance = 60, elevation = 35, azimuth = 120 });
 
+                yield return lab.Idle(name);
+
                 s.Step(name + ": haul");
                 yield return s.Cmd("wind", new { from = lab.Boat.rotation.eulerAngles.y, speed = wind });
                 var haul = new KedgeLab.Haul();
-                yield return lab.HaulIn(name, haul);
+                yield return lab.HaulIn(name, haul, helmAmidships: name == "amidships");
                 lab.Judge(name, haul);
                 yield return s.Screenshot(name + "-end", new { target = TaskKit.BoatTarget(), distance = 60, elevation = 35, azimuth = 120 });
                 yield return s.Cmd("wind", new { from = 0f, speed = 0f });

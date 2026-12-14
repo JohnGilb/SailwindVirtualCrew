@@ -24,11 +24,11 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void LanternHoursSnapToQuarterHoursAndMidnightWraps()
         {
-            Assert.That(MaintenanceSettings.SnapLanternHour(18.1f), Is.EqualTo(18f));
-            Assert.That(MaintenanceSettings.SnapLanternHour(18.2f), Is.EqualTo(18.25f));
-            Assert.That(MaintenanceSettings.SnapLanternHour(24f), Is.EqualTo(0f));
-            Assert.That(MaintenanceSettings.SnapLanternHour(-3f), Is.EqualTo(0f));
-            Assert.That(MaintenanceSettings.SnapLanternHour(30f), Is.EqualTo(0f));
+            Assert.That(MaintenanceSettings.SnapQuarterHour(18.1f), Is.EqualTo(18f));
+            Assert.That(MaintenanceSettings.SnapQuarterHour(18.2f), Is.EqualTo(18.25f));
+            Assert.That(MaintenanceSettings.SnapQuarterHour(24f), Is.EqualTo(0f));
+            Assert.That(MaintenanceSettings.SnapQuarterHour(-3f), Is.EqualTo(0f));
+            Assert.That(MaintenanceSettings.SnapQuarterHour(30f), Is.EqualTo(0f));
         }
 
         [Test]
@@ -58,6 +58,10 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((s.ThirstLimitPercent, s.HungerLimitPercent, s.TuckInEnabled), Is.EqualTo((100f, 30f, false)), "tuck-in came with version 2");
             s.Restore(2, 20f, 30f, true);
             Assert.That(s.TuckInEnabled, Is.True);
+            s.RestoreRouse(3, true, 9f);
+            Assert.That((s.RouseEnabled, s.RouseHour), Is.EqualTo((false, 6f)), "rouse came with version 4");
+            s.RestoreRouse(4, true, 4.6f);
+            Assert.That((s.RouseEnabled, s.RouseHour), Is.EqualTo((true, 4.5f)), "quarter hours");
 
             var f = new FirstOfficerSettings();
             f.Restore(0, false, true);

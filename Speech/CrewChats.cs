@@ -396,7 +396,7 @@ namespace SailwindVirtualCrew
                 case "LanternTask": case "LanternRefillTask": return "lantern";
                 case "SkullingTask": return "oars";
                 case "SwabDecksTask": return "swab";
-                case "StewardWaterTask": case "StewardFoodTask": case "StewardTuckInTask": case "GalleyTask": return "steward";
+                case "StewardWaterTask": case "StewardFoodTask": case "StewardTuckInTask": case "StewardRouseTask": case "GalleyTask": return "steward";
                 case "ShoreLeaveTask": return "shore";
                 case null: return "none";
                 default: return "other";

@@ -166,6 +166,7 @@ Tools:
   - Can cook soups or prepare stimulating drinks (e.g. coffee) if you have the right supplies.
   - Discussing philosophy keeps you distracted, accelerating time until WASD is pressed. 
   - Optional "Tuck In": once your energy falls below 5%, the steward carries you to a free bed on the ship and puts you to bed. Pressing WASD or Space cancels it, and the steward leaves you be for 10 in-game minutes.
+  - Optional "Rouse": at the local time you set, the steward comes to your bed, wakes you and gets you on your feet. If the steward tucked you in, they then walk you back to where they picked you up (WASD or Space to go your own way). Needs a steward who is awake; a busy one comes as soon as they're free.
 
 #### First Officer
 

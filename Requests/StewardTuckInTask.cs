@@ -27,6 +27,8 @@ namespace SailwindVirtualCrew
         // Height of the player's observer above the deck they stand on, measured against the steward's feet.
         private float standHeight = DefaultStandHeight;
         private bool playerControlTaken;
+        // Where the player was picked up: a rouse walks them back there.
+        private TuckInOrigin origin;
 
         private enum Phase
         {
@@ -90,8 +92,8 @@ namespace SailwindVirtualCrew
             if (!IsCarrying || !CrewNavigationCoordinator.Instance.TryGetOwnerWorldPose(this, out var crewPosition, out var crewRotation))
                 return;
 
-            Vector3 up = GetBoatUp();
-            PlacePlayer(crewPosition + crewRotation * Vector3.forward * CarryForwardDistance + up * (standHeight - CarryHeightDrop));
+            Vector3 up = StewardRequestNavigation.GetBoatUp();
+            StewardRequestNavigation.PlacePlayer(crewPosition + crewRotation * Vector3.forward * CarryForwardDistance + up * (standHeight - CarryHeightDrop));
         }
 
         private void GiveUp(string reason) => Finish(CrewTaskResult.Abandoned(reason));
@@ -100,7 +102,7 @@ namespace SailwindVirtualCrew
         {
             // Not put to bed (cancelled, refused, lost): set the player back down on their feet where the steward stands.
             if (playerControlTaken && CrewNavigationCoordinator.Instance.TryGetOwnerWorldPose(this, out var crewPosition, out _))
-                PlacePlayer(crewPosition + GetBoatUp() * standHeight);
+                StewardRequestNavigation.PlacePlayer(crewPosition + StewardRequestNavigation.GetBoatUp() * standHeight);
             RestorePlayerControl();
             CrewNavigationCoordinator.Instance.Complete(this);
         }
@@ -119,7 +121,7 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            float measured = Vector3.Dot(Refs.observerMirror.transform.position - crewPosition, GetBoatUp());
+            float measured = Vector3.Dot(Refs.observerMirror.transform.position - crewPosition, StewardRequestNavigation.GetBoatUp());
             standHeight = measured > 0f && measured < MaxStandHeight ? measured : DefaultStandHeight;
 
             DropHeldItems();
@@ -132,6 +134,7 @@ namespace SailwindVirtualCrew
                 GiveUp("no boat");
                 return;
             }
+            origin = new TuckInOrigin(context.WorldBoat, Refs.observerMirror.transform, standHeight);
 
             CrewNavigationCoordinator.GetBedsideWorldPose(bed, context.WorldBoat.up, out var standWorld, out var standWorldRotation);
             Vector3 standLocal = context.WorldBoat.InverseTransformPoint(standWorld);
@@ -147,31 +150,18 @@ namespace SailwindVirtualCrew
         {
             // Leave the player standing beside the bed, where the steward is; the game gets them up there.
             if (CrewNavigationCoordinator.Instance.TryGetOwnerWorldPose(this, out var crewPosition, out _))
-                PlacePlayer(crewPosition + GetBoatUp() * standHeight);
+                StewardRequestNavigation.PlacePlayer(crewPosition + StewardRequestNavigation.GetBoatUp() * standHeight);
 
             // Complete first: entering a bed can autosave, and settling requests for that save cancels this one.
             playerControlTaken = false;
             Complete();
             if (Sleep.instance != null && bed && !GameState.inBed)
+            {
+                VirtualCrewManager.Instance.NoteTuckedIn(origin);
                 Sleep.instance.EnterBed(bed.transform);
+            }
             else
                 Refs.SetPlayerControl(state: true);
-        }
-
-        // The controller lives in the walk-collider copy of the boat and the observer mirrors its local position
-        // onto the real boat, so move the controller by the observer's local position.
-        private static void PlacePlayer(Vector3 observerWorld)
-        {
-            if (Refs.observerMirror == null || Refs.charController == null)
-                return;
-
-            Transform observer = Refs.observerMirror.transform;
-            Transform controller = Refs.charController.transform;
-            if (observer.parent)
-                controller.localPosition = observer.parent.InverseTransformPoint(observerWorld);
-            else
-                controller.position = observerWorld;
-            observer.position = observerWorld;
         }
 
         private static void DropHeldItems()
@@ -185,12 +175,6 @@ namespace SailwindVirtualCrew
                 item.OnDrop();
                 pointer.DropItem();
             }
-        }
-
-        private static Vector3 GetBoatUp()
-        {
-            var context = CrewBoatContextResolver.Resolve();
-            return context != null && context.WorldBoat ? context.WorldBoat.up : Vector3.up;
         }
 
         private void RestorePlayerControl()
