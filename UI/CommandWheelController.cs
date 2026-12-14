@@ -677,10 +677,16 @@ namespace SailwindVirtualCrew.UI
                 case WheelAction.FurlAll:
                     using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
                     {
-                        foreach (var sail in mgr.AllSails.ToList())
-                            if (!(sail is StowedSail) && sail.getRealSail() != null && sail.getHalyardWinch() != null
-                                && HalyardSet(sail) > SailSetThreshold)
+                        foreach (var sail in WorkableSails(mgr))
+                            if (HalyardSet(sail) > SailSetThreshold)
                                 mgr.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0f)));
+                    }
+                    return true;
+                case WheelAction.DeployAll:
+                    using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
+                    {
+                        foreach (var sail in WorkableSails(mgr))
+                            mgr.AddWorkRequest(new SailWorkTask(sail, "Halyard Full", new WinchTarget(sail.getHalyardWinch(), 1f)));
                     }
                     return true;
                 case WheelAction.SellCargo:
@@ -729,9 +735,13 @@ namespace SailwindVirtualCrew.UI
             }
         }
 
+        /// <summary>The sails on their masts with a halyard to work (not those stowed in the locker).</summary>
+        private static List<ICommonSailActions> WorkableSails(VirtualCrewManager mgr) =>
+            mgr.AllSails.Where(s => !(s is StowedSail) && s.getRealSail() != null && s.getHalyardWinch()?.rope != null).ToList();
+
         private static Transform _scavengeIsland;
 
-        /// <summary>What the open-view wheel can offer now: lines to work, the anchor, sails to furl, cargo to trade.</summary>
+        /// <summary>What the open-view wheel can offer now: lines to work, the anchor, sails to furl or deploy, cargo to trade.</summary>
         private static OpenViewState ReadOpenViewState(VirtualCrewManager mgr)
         {
             var state = new OpenViewState();
@@ -749,8 +759,9 @@ namespace SailwindVirtualCrew.UI
             if (anchors != null && anchors.Count > 0)
                 state.Anchor = anchors.Any(w => w.rope.currentLength > AnchorDownThreshold) ? WheelAnchor.Raise : WheelAnchor.Drop;
 
-            state.AnySailSet = mgr.AllSails.Any(s => !(s is StowedSail) && s.getRealSail() != null && s.getHalyardWinch() != null
-                && HalyardSet(s) > SailSetThreshold);
+            var sails = WorkableSails(mgr);
+            state.AnySailSet = sails.Any(s => HalyardSet(s) > SailSetThreshold);
+            state.AllSailsFurled = sails.Count > 0 && !state.AnySailSet;
             // As the Supercargo window: Sell when some unmarked cargo has a buyer, Load when the player's cargo is on the dock.
             if (MooringLocator.IsCurrentBoatMooredFast() && mgr.Crew.Any(c => c.Role == ShipRole.Supercargo))
             {

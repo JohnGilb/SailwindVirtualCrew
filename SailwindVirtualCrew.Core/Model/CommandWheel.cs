@@ -60,6 +60,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Drop the anchor (<see cref="WheelOption.Target"/> 1) or raise it (0).</summary>
         Anchor,
         FurlAll,
+        /// <summary>Every sail is furled: set them all full.</summary>
+        DeployAll,
         SellCargo,
         LoadCargo,
         /// <summary>The quartermaster has the deckhands bring the food on a Terra Incognita island aboard.</summary>
@@ -133,6 +135,8 @@ namespace SailwindVirtualCrew.Core
         public bool CanHeaveIn;
         /// <summary>Any sail is set at all (partly or fully).</summary>
         public bool AnySailSet;
+        /// <summary>There are sails aboard to set, and every one is furled.</summary>
+        public bool AllSailsFurled;
         /// <summary>Moored with a supercargo aboard, and cargo aboard the trader nearby would buy.</summary>
         public bool CanSell;
         /// <summary>Moored with a supercargo aboard, and the player's cargo on the dock to load.</summary>
@@ -292,7 +296,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// Orders when the player is looking at nothing in particular, in priority order (the first placed first when
         /// <see cref="Arrange"/> settles a clash): Take My Heading on top; mooring each side on its own side; the
-        /// anchor on the left when no line can be tied or cast off; Furl All Sail at the bottom when any sail is set;
+        /// anchor on the left when no line can be tied or cast off; Furl All Sail at the bottom when any sail is set,
+        /// or Deploy All Sails there when every sail is furled;
         /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
         /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
         /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room;
@@ -335,6 +340,12 @@ namespace SailwindVirtualCrew.Core
                 {
                     Id = "furl_all", Top = "FURL ALL", Sub = "SAIL", EvenLines = true, Order = "Furl all sail", Short = "Reef",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.FurlAll, Place = WheelPlace.Bottom,
+                });
+            else if (state.AllSailsFurled && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "deploy_all", Top = "DEPLOY", Sub = "ALL SAILS", EvenLines = true, Order = "Deploy all sails", Short = "Full",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.DeployAll, Place = WheelPlace.Bottom,
                 });
             if (state.CanHeaveIn && !ashore)
                 list.Add(new WheelOption

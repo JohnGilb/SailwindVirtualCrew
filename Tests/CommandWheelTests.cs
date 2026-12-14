@@ -354,6 +354,15 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void DeployAllTakesFurlAllsPlaceWhenEverySailIsFurled()
+        {
+            var furled = new OpenViewState { Anchor = WheelAnchor.Raise, AllSailsFurled = true };
+            Assert.That(OpenWheel(furled), Is.EqualTo(new[] { "heading", "deploy_all", "anchor_raise" }));
+            Assert.That(OpenWheel(furled, deckhand: false), Has.No.Member("deploy_all"));
+            Assert.That(OpenWheel(new OpenViewState { AllSailsFurled = true, ShoreLeave = WheelShoreLeave.Recall }), Has.No.Member("deploy_all"));
+        }
+
+        [Test]
         public void NoSailSetMeansNoFurlAll()
         {
             Assert.That(OpenWheel(new OpenViewState()), Is.EqualTo(new[] { "heading" }));

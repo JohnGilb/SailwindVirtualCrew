@@ -199,6 +199,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Boat.position = p;
             Boat.rotation = rot;
             PutAnchor(JointPoint);
+            if (Helm) Helm.currentInput = 0f;
             Physics.SyncTransforms();
             GameState.recovering = true;
             try
@@ -356,7 +357,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                     Vector3 v = Boat.velocity;
                     v.y = 0f;
                     accel = Jolt(speeds, t);
-                    if (helmAmidships && Helm) Helm.currentInput = 0f;
+                    if (helmAmidships) HoldHelm(true);
                     recent.Enqueue(new KeyValuePair<float, float>(t, load));
                     while (t - recent.Peek().Key > 0.5f) recent.Dequeue();
                     float pull = recent.Max(x => x.Value) / Boat.mass;
@@ -406,6 +407,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             }
             finally
             {
+                if (helmAmidships) HoldHelm(false);
                 if (instructions.TryGetValue(Winch, out var held) && held == target) instructions.Remove(Winch);
                 File.WriteAllText(System.IO.Path.Combine(s.Dir, "haul-" + name + ".csv"), csv.ToString());
             }
@@ -421,6 +423,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 h.StallPulling = loads.Average(x => x.Value.y);
             }
             s.Note(name, h.ToString());
+            s.Check(!PilotSteers, name + ": the autopilot stayed off");
         }
 
         /// <summary>The doc's reasons to stop and think again: she gains too little, or is thrown about.</summary>
@@ -431,9 +434,24 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(h.DamageAdded < 0.001f, name + ": unhurt");
         }
 
-        /// <summary>No wind, no orders to the crew that would touch the ship.</summary>
+        // Left alone the rudder swings hard over, and the wheel follows it: only a locked wheel holds it.
+        private void HoldHelm(bool hold)
+        {
+            if (!Helm) return;
+            if (hold) Helm.currentInput = 0f;
+            H.Set(Helm, "locked", hold);
+        }
+
+        private static bool PilotSteers => (bool)Services.Read(Services.Get("Autopilot"), "autopilotEngaged");
+
+        /// <summary>No wind, no orders to the crew that would touch the ship, and nobody steering: the fixtures load with the pilot holding a course.</summary>
         public IEnumerator Quiet()
         {
+            yield return null;
+            s.Note("autopilot", PilotSteers ? "was steering; disengaged" : "already off");
+            Services.Call(Services.Get("Autopilot"), "Disengage");
+            yield return s.WaitUntil(() => !PilotSteers, 5f, "the autopilot off");
+            if (Helm) Helm.currentInput = 0f;
             s.Mgr.SetFirstOfficerAutoTrimEnabled(false);
             s.Mgr.SetFirstOfficerStandingOrdersEnabled(false);
             yield return s.Cmd("weather", new { preset = "clear" });
@@ -515,7 +533,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return lab.Quiet();
             var hull = lab.Boat.GetComponent<CapsuleCollider>();
             s.Require(hull, "the capsule she grounds on");
-            yield return TaskKit.GameSeconds(s, 10f, 30f);
+            // Measured off Gold Rock, in deep enough water: out where the fixture loads, she read 1.5 m lower than here.
+            float offing = lab.PlanDistance(8f);
+            s.Require(offing > 0f, "a haul worth having");
+            yield return lab.MoveTo(lab.OpenWater(8f, offing), offing);
+            float clear = lab.DepthAt(lab.Boat.position.x, lab.Boat.position.z);
             float draft = 0f, afloat = 0f;
             const int samples = 100;
             for (int i = 0; i < samples; i++)
@@ -524,11 +546,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 draft += (lab.Sea - hull.bounds.min.y) / samples;
                 afloat += (lab.Boat.position.y - lab.Sea) / samples;
             }
-            s.Note("draft", draft);
+            s.Note("draft", KedgeLab.F(draft) + " m, in " + KedgeLab.F(clear) + " m of water; she floats " + KedgeLab.F(afloat) + " m above the sea's level");
+            s.Require(clear > draft + 1f, "she was afloat when measured");
 
             float length = hull.bounds.size.x > hull.bounds.size.z ? hull.bounds.size.x : hull.bounds.size.z;
-            float distance = lab.PlanDistance(8f);
-            s.Require(distance > 0f, "a haul worth having");
+            float distance = offing;
             // Shoal under the hull, never shoaler on the way out, and water to float in by the anchor.
             var track = lab.FindTrack(distance, at =>
             {
@@ -615,7 +637,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
             s.Step("all but the stern line cast off");
             var line = moored.OrderBy(r => lab.Boat.transform.InverseTransformPoint(HeaveKit.Fairlead(r)).z).First();
-            foreach (var r in moored.Where(r => r != line)) r.Unmoor();
+            foreach (var r in moored.Where(r => r != line))
+            {
+                r.Unmoor();
+                r.ResetRopePos(); // left at its bollard, the game makes it fast again at once
+            }
             TaskKit.Internal("MooringLineTender", "Clear");
             if (Tended) TaskKit.Internal("MooringLineTender", "Tend", line);
             s.Check(HeaveKit.TendedCount() == (Tended ? 1 : 0), "the last line is " + (Tended ? "" : "not ") + "tended");
@@ -646,6 +672,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return lab.LetGo(spot.Value, drop);
             s.Note("drop", drop.ToString());
             s.Require(drop.Set, "the anchor set");
+            s.Require(lab.Ropes.ropes.Count(r => r && r.IsMoored()) == 1 && line.IsMoored(), "only the stern line made fast");
             yield return s.Screenshot("before", new { target = TaskKit.BoatTarget(), distance = 60, elevation = 60, azimuth = 150 });
 
             s.Step("haul");
