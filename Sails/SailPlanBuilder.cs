@@ -86,8 +86,11 @@ namespace SailwindVirtualCrew
             routine = Run(captainFurled);
         }
 
-        /// <summary>The default test of a Captain-furled sail: below 1/8 hoist (phase 4 adds the struck set).</summary>
-        internal static bool FurledNow(ICommonSailActions s) => s.getRealSail() == null || s.getRealSail().currentUnroll < 0.05f;
+        /// <summary>A sail (or a halyard order) below this hoist is furled.</summary>
+        internal const float FurledUnroll = 0.05f;
+
+        /// <summary>The default test of a Captain-furled sail (phase 4 adds the struck set).</summary>
+        internal static bool FurledNow(ICommonSailActions s) => s.getRealSail() == null || s.getRealSail().currentUnroll < FurledUnroll;
 
         /// <summary>Work for up to budgetMs (at least one evaluation); true when done.</summary>
         public bool Step(float budget)

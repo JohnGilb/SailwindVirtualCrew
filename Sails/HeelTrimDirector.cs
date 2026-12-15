@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew
     /// standing orders replace them).</item>
     /// </list>
     /// Any sail the Captain left set may be set higher, up to full hoist, while the heel allows: a sail the Captain
-    /// furled is never set. A halyard the Captain works while auto-trim runs makes that sail's hoist its ceiling until
+    /// furled is never set. A halyard the Captain works, by hand or by an order to the crew, while auto-trim runs makes that sail's hoist its ceiling until
     /// auto-trim is switched on again. A sail the First Officer struck is not the Captain's furl and may be set again,
     /// unless the Captain works its halyard (it is then the Captain's). The Captain's hands on any of a sail's ropes,
     /// or a Captain's order on it, keep the plan off that sail for <see cref="HandsOffSeconds"/>.
@@ -195,6 +195,31 @@ namespace SailwindVirtualCrew
         internal static void NoteCaptainHands(GPButtonRopeWinch winch)
         {
             if (winch) TouchedAt[winch] = Time.time;
+        }
+
+        /// <summary>
+        /// Someone else ordered this sail's halyard worked (VirtualCrewManager.AddWorkRequest). The Captain's order counts
+        /// as the Captain's hands on the winch. Any order to furl (a standing order, all stop, striking sail to dock)
+        /// makes the furl not ours to undo.
+        /// </summary>
+        internal void OnSailOrder(ICommonSailActions sail, WinchTarget target, CommandSource issuer)
+        {
+            if (sail == null || target?.Winch == null || issuer.Kind == CommandSourceKind.AutoTrim) return;
+            var halyard = sail.getHalyardWinch();
+            if (!halyard || target.Winch != halyard) return;
+            bool captain = issuer.Kind == CommandSourceKind.Player || issuer.Kind == CommandSourceKind.Harness;
+            if (captain) TouchedAt[halyard] = Time.time;
+            else if (target.TargetLength >= SailPlanBuilder.FurledUnroll) return;
+
+            string id = sail.getDefaultIdentifier();
+            // Neither a raise still waiting its turn nor a later "take it back" may undo the order.
+            pendingRaises.RemoveAll(o => o.Sail.getDefaultIdentifier() == id);
+            raisedAt.Remove(id);
+            raisedFrom.Remove(id);
+            var reefed = ReefedFrom();
+            if (!reefed.Remove(id)) return;
+            SaveReefed(reefed);
+            CrewDebugLog.Info("HeelTrim", sail.getSailName() + ": halyard ordered by " + issuer + "; no longer ours to set.");
         }
 
         /// <summary>The Max heel policy changed (degrees, 0 off).</summary>
@@ -596,12 +621,19 @@ namespace SailwindVirtualCrew
             var reefed = ReefedFrom();
             bool changed = false;
             foreach (var sail in mgr.AllSails)
-                if (reefed.ContainsKey(sail.getDefaultIdentifier()) && CaptainWorkedSince(sail.getHalyardWinch(), lastBuildStartedAt))
-                {
-                    reefed.Remove(sail.getDefaultIdentifier());
-                    changed = true;
+            {
+                string id = sail.getDefaultIdentifier();
+                if (!reefed.TryGetValue(id, out int from)) continue;
+                var real = sail.getRealSail();
+                if (CaptainWorkedSince(sail.getHalyardWinch(), lastBuildStartedAt))
                     CrewDebugLog.Info("HeelTrim", sail.getSailName() + ": the Captain worked its halyard; no longer ours to set.");
-                }
+                // Back where we found it, whoever set it: our reef is over, and a later furl is not ours.
+                else if (real != null && from > 0 && Mathf.RoundToInt(real.currentUnroll * SailPlanner.Steps) >= from)
+                    CrewDebugLog.Debug("HeelTrim", sail.getSailName() + ": back at " + from + "/" + SailPlanner.Steps + "; its reef is forgotten.");
+                else continue;
+                reefed.Remove(id);
+                changed = true;
+            }
             if (changed) SaveReefed(reefed);
 
             lastBuildStartedAt = Time.time;

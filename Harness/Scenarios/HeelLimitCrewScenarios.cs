@@ -20,7 +20,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     /// steady wind does not keep replanning;</item>
     /// <item>back to 12 m/s: the sails the First Officer reefed go back up to where they were;</item>
     /// <item>36 m/s again, the Captain works one reefed sail's halyard: back at 12 m/s that sail is the Captain's and
-    /// stays as it is.</item>
+    /// stays as it is;</item>
+    /// <item>36 m/s once more, the Captain orders the crew to furl a sail the First Officer reefed: back at 12 m/s it stays
+    /// furled.</item>
     /// </list>
     /// The jib stays furled throughout. Times are game seconds.
     /// </summary>
@@ -174,6 +176,29 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Note("after", Status());
                 s.Check(highest <= takenStep, taken.getSailName() + ": left at the Captain's " + takenStep + "/4 (highest " + highest + "/4)");
                 s.Check(!SailPlanDiagnostics.HeelReefed().ContainsKey(taken.getDefaultIdentifier()), taken.getSailName() + ": off the First Officer's reefed list");
+
+                // ---------------------------------------------------------- the Captain's order to the crew
+                s.Step("36 m/s once more, then the Captain orders the crew to furl a reefed sail");
+                yield return s.Cmd("wind", new { from = windFrom, speed = Strong });
+                ICommonSailActions struck = null;
+                yield return Watch(240f, () =>
+                {
+                    if (!SailPlanDiagnostics.SailsQuiet()) return false;
+                    var now = SailPlanDiagnostics.HeelReefed();
+                    struck = sails.FirstOrDefault(x => x != taken && now.ContainsKey(x.getDefaultIdentifier()));
+                    return struck != null;
+                });
+                s.Require(struck != null, "another sail reefed at 36 m/s");
+                s.Note("captainOrdersFurled", struck.getSailName() + " at " + Step(struck) + "/4");
+                mgr.AddWorkRequest(new SailWorkTask(struck, "Halyard Reef", new WinchTarget(struck.getHalyardWinch(), 0f)));
+                s.Check(!SailPlanDiagnostics.HeelReefed().ContainsKey(struck.getDefaultIdentifier()), struck.getSailName() + ": off the First Officer's reefed list when ordered furled");
+                yield return Watch(60f, () => struck.getRealSail().currentUnroll < 0.05f);
+                s.Check(struck.getRealSail().currentUnroll < 0.05f, struck.getSailName() + ": furled by the crew");
+                yield return s.Cmd("wind", new { from = windFrom, speed = Light });
+                float struckMax = 0f;
+                yield return Watch(150f, () => { struckMax = Mathf.Max(struckMax, struck.getRealSail().currentUnroll); return false; });
+                s.Note("afterOrder", Status());
+                s.Check(struckMax < 0.05f, struck.getSailName() + ": stayed furled (most " + struckMax.ToString("F2", CultureInfo.InvariantCulture) + ")");
 
                 s.Check(furledMax < 0.05f, furled.getSailName() + ": the Captain's furled sail stayed furled (most " + furledMax.ToString("F2", CultureInfo.InvariantCulture) + ")");
                 yield return s.Screenshot("sails", new { target = TaskKit.BoatTarget(), distance = 45, elevation = 20, azimuth = 210 });

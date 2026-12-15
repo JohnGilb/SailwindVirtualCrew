@@ -2477,10 +2477,16 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        public void AddWorkRequest(SailWorkTask request)
+        /// <param name="given">Who ordered it, when that is neither the running command, a standing order nor the Captain.</param>
+        public void AddWorkRequest(SailWorkTask request, Core.CommandSource? given = null)
         {
             if (request == null || request.Targets == null)
                 return;
+
+            var issuer = IssuerFor(IsStandingOrderRequest(request), given);
+            // Before the no-op check: "reef" on a sail the First Officer already struck still makes the furl the Captain's.
+            foreach (var target in request.Targets)
+                HeelTrim.OnSailOrder(request.Sail, target, issuer);
 
             // Already there, and no other order on these ropes to replace: nothing to do.
             if (IsNoOpSailWorkRequest(request) && !HasPendingOrderFor(request.Dimensions))
@@ -2511,10 +2517,18 @@ namespace SailwindVirtualCrew
             if (Tasks == null)
                 return;
             FoldRelativeTargets(request);
-            if (!SubmitOrder(request, request.Sail, request.CommandName, request.Targets))
+            if (!SubmitOrder(request, request.Sail, request.CommandName, request.Targets, issuer))
                 return;
             LogStandingOrderQueued(request);
         }
+
+        /// <summary>
+        /// Who a sail order is from: <paramref name="given"/> if the caller said, a standing order, the running command's
+        /// source, or else the Captain (a button in the crew windows, a favorite).
+        /// </summary>
+        private static Core.CommandSource IssuerFor(bool standingOrder, Core.CommandSource? given) =>
+            given ?? (standingOrder ? Core.CommandSource.StandingOrders
+                : CrewRuntime.Current?.Core.Commands.Current?.Source ?? Core.CommandSource.Player("Crew windows"));
 
         /// <summary>
         /// Puts an order on the board, one order per dimension: it replaces older orders on its dimensions unless one of
@@ -2727,7 +2741,7 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Debug("Sails", "Skipped " + request.Label + ": already ordered");
                 return false;
             }
-            return SubmitOrder(request, request.Sail, request.CommandName, null, issuer);
+            return SubmitOrder(request, request.Sail, request.CommandName, null, IssuerFor(IsStandingOrderWork(request), issuer));
         }
 
         /// <summary>
@@ -4868,6 +4882,7 @@ namespace SailwindVirtualCrew
             var winchTarget = new WinchTarget(winch, target);
             if (winchTarget.IsAtTarget())
             {
+                HeelTrim.OnSailOrder(sail, winchTarget, Core.CommandSource.StandingOrders);
                 LogStandingOrderSuppressed(sail, commandName, "already at target", winchTarget);
                 return;
             }

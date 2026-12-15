@@ -434,7 +434,7 @@ namespace SailwindVirtualCrew
             foreach (var sail in manager.AllSails.ToList())
             {
                 if (sail is StowedSail || sail.getRealSail() == null || sail.getHalyardWinch() == null) continue;
-                manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0f)));
+                manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0f)), Source);
             }
         }
 
