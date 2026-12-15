@@ -420,5 +420,50 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(ids, Is.EquivalentTo(new[] { "hard", "pitch_v", "ease_1" }));
             Assert.That(CommandWheel.CurrentOptionIds(options, 0.4f, -10f, float.NaN, 0.4f), Is.Empty);
         }
+
+        [Test]
+        public void KedgeHereShowsOnlyWhenOfferedWithADeckhandAboard()
+        {
+            Assert.That(OpenWheel(new OpenViewState()), Has.No.Member("kedge"));
+            Assert.That(OpenWheel(new OpenViewState { CanKedge = true, Anchor = WheelAnchor.Drop }), Has.Member("kedge").And.Member("anchor_drop"));
+            Assert.That(OpenWheel(new OpenViewState { CanKedge = true, PortMooring = WheelMooring.Unmoor }), Has.Member("kedge"), "with lines tied too");
+            Assert.That(OpenWheel(new OpenViewState { CanKedge = true }, deckhand: false), Has.No.Member("kedge"));
+            Assert.That(OpenWheel(new OpenViewState { CanKedge = true, ShoreLeave = WheelShoreLeave.Recall }), Has.No.Member("kedge"), "not with the crew ashore");
+        }
+
+        [Test]
+        public void StopKedgingTakesThePlaceOfKedgeHereAndTheAnchor()
+        {
+            foreach (var port in new[] { WheelMooring.None, WheelMooring.Unmoor })
+            {
+                var ids = OpenWheel(new OpenViewState { Kedging = true, CanKedge = true, Anchor = WheelAnchor.Raise, PortMooring = port });
+                Assert.That(ids, Has.Member("kedge_stop"));
+                Assert.That(ids, Has.No.Member("kedge").And.No.Member("anchor_raise"));
+            }
+        }
+
+        [Test]
+        public void TheKedgeCaptionGivesTheDistanceAndWhyNot()
+        {
+            Assert.That(CommandWheel.KedgeCaption(37.6f, KedgeRefusal.None), Is.EqualTo("Kedge here, 38 m"));
+            Assert.That(CommandWheel.KedgeCaption(120f, KedgeRefusal.TooFar), Is.EqualTo("Kedge here, 120 m (out of reach)"));
+        }
+
+        [Test]
+        public void AFullWheelIsSeatedQuickly()
+        {
+            var state = new OpenViewState
+            {
+                PortMooring = WheelMooring.Unmoor, StarboardMooring = WheelMooring.Moor, AnySailSet = true, CanHeaveIn = true, CanSell = true,
+                CanLoad = true, CanScavenge = true, LookoutOnWatch = true, PilotOnDuty = true, NavigatorAwake = true, LookingAtSea = true,
+                CanKedge = true, ShoreLeave = WheelShoreLeave.Give,
+            };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var ids = OpenWheel(state);
+            clock.Stop();
+            Assert.That(ids.Length, Is.EqualTo(12));
+            Assert.That(ids[0], Is.EqualTo("heading"));
+            Assert.That(clock.ElapsedMilliseconds, Is.LessThan(50), "the game waits for it");
+        }
     }
 }

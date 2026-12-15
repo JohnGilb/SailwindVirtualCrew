@@ -81,6 +81,17 @@ namespace SailwindVirtualCrew.Core
         public static float RopeToLetGo(float distance, float height, float ropeLength) =>
             Math.Min(ropeLength * UsableRopeShare, (float)Math.Sqrt(distance * distance + height * height) + SlackMeters);
 
+        /// <summary>Coming in faster than this she has broken free on a stretched rope, and the crew let it run.</summary>
+        public const float SurgeSpeed = 1.5f;
+
+        /// <summary>
+        /// The rope to have out, given what is out now. Held fast by the ground she stretches the rope several metres
+        /// before she comes free, and would shoot off on it: past <see cref="SurgeSpeed"/> it is let out to its straight
+        /// run, which takes the pull off her. Never shortened here: the winch does that.
+        /// </summary>
+        public static float EaseSurge(float ropeOut, float run, float closingSpeed, float ropeLength) =>
+            closingSpeed > SurgeSpeed && run > ropeOut ? Math.Min(run, Math.Max(ropeOut, ropeLength * UsableRopeShare)) : ropeOut;
+
         /// <summary>The rope's angle from the vertical in degrees, as the game measures it: 0 straight down, 90 level.</summary>
         public static float RopeAngle(float distance, float height) =>
             (float)(Math.Atan2(Math.Max(0f, distance), height) * 180.0 / Math.PI);

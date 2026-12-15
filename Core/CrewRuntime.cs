@@ -379,6 +379,7 @@ namespace SailwindVirtualCrew
             Step(report, "release frozen cargo", FrozenCargo.ReleaseAll);
             Step(report, "end player waiting (time scale)", PlayerWaitingState.ForceEnd);
             Step(report, "stow the man-overboard line", () => ManOverboardRescue.Abort("teardown"));
+            Step(report, "end kedging (the anchor back at the bow if it was being carried)", () => KedgeOperation.Current?.Abort("teardown"));
             Step(report, "free mouse off", FreeMouseMode.Disable);
             Step(report, "restore the game's rudder spring", Autopilot.RestoreRudderSpring);
             Step(report, "close the command wheel", UI.CommandWheelController.Shutdown);

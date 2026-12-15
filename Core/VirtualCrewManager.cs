@@ -3333,7 +3333,12 @@ namespace SailwindVirtualCrew
             if (mooringRopes == null && context.WorldBoat)
                 mooringRopes = context.WorldBoat.GetComponentInParent<BoatMooringRopes>();
 
-            return mooringRopes != null && mooringRopes.AnyRopeMoored();
+            if (mooringRopes == null)
+                return false;
+            // Being hauled on her anchor she isn't lying to it: only her lines count.
+            return KedgeOperation.IsKedge(mooringRopes.anchor)
+                ? mooringRopes.ropes != null && mooringRopes.ropes.Any(r => r && r.IsMoored())
+                : mooringRopes.AnyRopeMoored();
         }
 
         public void AddNavigationMessage(string text)
@@ -5447,6 +5452,7 @@ namespace SailwindVirtualCrew
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.Mooring"))
             {
                 HeaveInOperation.Frame(Time.deltaTime);
+                KedgeOperation.Frame(Time.deltaTime);
                 MooringLineTender.Frame();
             }
 

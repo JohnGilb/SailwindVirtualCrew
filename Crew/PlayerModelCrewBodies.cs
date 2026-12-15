@@ -57,6 +57,9 @@ namespace SailwindVirtualCrew
         void SetLyingCurve(HammockProfile profile);
         // Sits on the deck: hip joints at hipsWorld, facing forwardWorld, over a floor at floorWorldY.
         void SetSeat(Vector3 hipsWorld, Vector3 forwardWorld, CrewSeatPose pose, float floorWorldY);
+        // Swims, the root upright below the surface, moving at velocityWorld (zero: treading water). False when this
+        // body can't; the caller then poses it some other way.
+        bool SetSwimming(Vector3 velocityWorld);
         // Re-dresses the body in place in another look (a PlayerAppearance string).
         void RefreshAppearance(string appearance);
         void Tick(float deltaTime);
@@ -498,6 +501,18 @@ namespace SailwindVirtualCrew
                 return;
             _body.SetSeat(hipsWorld, forwardWorld, ToSeatPose(pose), floorWorldY);
             _boundThisFrame = true;
+        }
+
+        public bool SetSwimming(Vector3 velocityWorld)
+        {
+            if (_faulted)
+                return false;
+            try
+            {
+                _body.SetSwimming(false, velocityWorld);
+                return true;
+            }
+            catch (Exception e) { Fault("SetSwimming", e); return false; }
         }
 
         private static SeatPose ToSeatPose(CrewSeatPose pose)

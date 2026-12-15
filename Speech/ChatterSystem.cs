@@ -27,6 +27,9 @@ namespace SailwindVirtualCrew
                 case MooringTask m:
                     ctx.Set("side", m.Side == MooringSide.Port ? "port" : "starboard");
                     return m.Kind == MooringRequestKind.Moor ? "bark.mooring" : "bark.unmooring";
+                case KedgeSwimTask _:
+                case KedgeHaulTask _:
+                    return null; // the kedge says its own lines (KedgeOperation)
                 case BailTask b:
                     if (b.UsesPump)
                         return "bark.bail.pump";

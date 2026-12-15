@@ -40,6 +40,7 @@ namespace SailwindVirtualCrew
         [HarmonyPatch("LoadModData")]
         static void DoLoad()
         {
+            KedgeOperation.Forget();
             // Before the early return, so a save without mod data doesn't keep the previous game's painted areas.
             CargoAreaPainter.OnGameLoaded();
             CargoLoadPlanner.Clear();

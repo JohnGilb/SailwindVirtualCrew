@@ -86,6 +86,9 @@ namespace SailwindVirtualCrew.Core
         Reports,
         /// <summary>On a secondary wheel: back to the wheel it came from.</summary>
         Back,
+        /// <summary>A deckhand swims the anchor out to the water looked at, and the crew haul her to it (docs/Kedging.md).</summary>
+        KedgeHere,
+        StopKedging,
     }
 
     /// <summary>Where an option asks to sit on a wheel that is arranged (<see cref="CommandWheel.Arrange"/>).</summary>
@@ -163,6 +166,14 @@ namespace SailwindVirtualCrew.Core
         public string HeadingName;
         /// <summary>Shore leave: offered, under way (orders that need crew aboard are not offered then), or neither.</summary>
         public WheelShoreLeave ShoreLeave;
+        /// <summary>The anchor is stowed and the ship still, and the Captain is looking at water: the anchor can be taken out there.</summary>
+        public bool CanKedge;
+        /// <summary>How far off that water is, from the bow (metres).</summary>
+        public float KedgeDistance;
+        /// <summary>Why the anchor can't be taken there, as far as range and depth go; the order is still offered, and says so.</summary>
+        public KedgeRefusal KedgeRefusal;
+        /// <summary>The ship is being kedged (or the anchor is on its way out).</summary>
+        public bool Kedging;
     }
 
     /// <summary>One slice of the command wheel and the order it gives.</summary>
@@ -305,7 +316,9 @@ namespace SailwindVirtualCrew.Core
         /// or the report itself when there is only one (<see cref="Available"/>);
         /// looking down at the sea, "I'm going for a swim" wherever there is room (it needs no crew role: it tells the
         /// crew not to fish the Captain out); Shore Leave, when the crew can go ashore, wherever there is room, or All
-        /// Hands Return on top while they are ashore (then only mooring, the anchor and the swim are offered besides).
+        /// Hands Return on top while they are ashore (then only mooring, the anchor and the swim are offered besides);
+        /// looking at the sea with the anchor stowed and the ship still, Kedge Here wherever there is room, and while she
+        /// is being kedged Stop Kedging instead, in place of the anchor too.
         /// </summary>
         public static List<WheelOption> OpenViewOptions(OpenViewState state)
         {
@@ -325,7 +338,7 @@ namespace SailwindVirtualCrew.Core
                 list.Add(Mooring(state.PortMooring, starboard: false));
             if (state.StarboardMooring != WheelMooring.None)
                 list.Add(Mooring(state.StarboardMooring, starboard: true));
-            if (state.PortMooring == WheelMooring.None && state.StarboardMooring == WheelMooring.None && state.Anchor != WheelAnchor.None)
+            if (state.PortMooring == WheelMooring.None && state.StarboardMooring == WheelMooring.None && state.Anchor != WheelAnchor.None && !state.Kedging)
             {
                 bool drop = state.Anchor == WheelAnchor.Drop;
                 list.Add(new WheelOption
@@ -402,6 +415,20 @@ namespace SailwindVirtualCrew.Core
                     Id = "swim", Top = "GOING FOR", Sub = "A SWIM", EvenLines = true, Order = "I'm going for a swim",
                     Action = WheelAction.GoForSwim,
                 });
+            if (state.Kedging)
+                list.Add(new WheelOption
+                {
+                    Id = "kedge_stop", Top = "STOP", Sub = "KEDGING", EvenLines = true, Order = "Stop kedging",
+                    Action = WheelAction.StopKedging,
+                    // The anchor's own place, when no line wants it.
+                    Place = state.PortMooring == WheelMooring.None ? WheelPlace.Left : WheelPlace.Anywhere,
+                });
+            else if (state.CanKedge && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "kedge", Top = "KEDGE", Sub = "HERE", EvenLines = true, Order = KedgeCaption(state.KedgeDistance, state.KedgeRefusal),
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.KedgeHere,
+                });
             if (state.ShoreLeave == WheelShoreLeave.Give)
                 list.Add(new WheelOption
                 {
@@ -415,6 +442,19 @@ namespace SailwindVirtualCrew.Core
                     Action = WheelAction.AllHandsReturn, Place = WheelPlace.Top,
                 });
             return list;
+        }
+
+        /// <summary>"Kedge here, 38 m", and why not when the anchor can't go there.</summary>
+        public static string KedgeCaption(float distance, KedgeRefusal refusal)
+        {
+            string text = "Kedge here, " + Math.Round(distance).ToString(System.Globalization.CultureInfo.InvariantCulture) + " m";
+            switch (refusal)
+            {
+                case KedgeRefusal.TooFar: return text + " (out of reach)";
+                case KedgeRefusal.TooClose: return text + " (too close)";
+                case KedgeRefusal.TooDeep: return text + " (too deep)";
+                default: return text;
+            }
         }
 
         /// <summary>Tack (on the left) and Wear, for a heading across the wind.</summary>

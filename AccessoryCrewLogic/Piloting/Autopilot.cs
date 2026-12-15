@@ -535,6 +535,27 @@ namespace SailwindVirtualCrew
             ResetPilotingOrder();
         }
 
+        /// <summary>
+        /// Keeps the rudder amidships with nobody steering, while she is hauled on her anchor (KedgeOperation): call every
+        /// frame, then ReleaseWheel. False once the Captain takes the wheel or the autopilot is engaged: they have it then.
+        /// </summary>
+        internal bool HoldAmidships()
+        {
+            if (steeringWheel == null || autopilotEngaged)
+                return false;
+            if (steeringWheel.IsCliked() || steeringWheel.IsStickyClicked())
+            {
+                ReleaseWheel();
+                return false;
+            }
+            WheelHeld(steeringWheel) = true;
+            steeringWheel.currentInput = Mathf.MoveTowards(steeringWheel.currentInput, 0f, WheelReturnRate * Time.deltaTime);
+            return true;
+        }
+
+        // Degrees of wheel a second.
+        private const float WheelReturnRate = 180f;
+
         internal void ReleaseWheel()
         {
             RestoreRudderSpring();

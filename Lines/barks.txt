@@ -106,6 +106,63 @@ Weighing anchor!
 Heave! Anchor's coming up!
 (str<=2) Heave... heave... it's a heavy one.
 
+## ---------------------------------------------------------------- kedging
+# A deckhand swims the anchor out and the crew haul the ship to it.
+[bark.kedge.start]
+# The deckhand who'll swim, on being given the order.
+Aye, I'll swim the anchor out!
+Over the side with the kedge, aye!
+(dex<=2) Me? Swim? With that? ...Aye, Captain.
+
+[bark.kedge.letgo]
+# In the water at the spot, letting go of the anchor. Loud: the Captain is a long way off.
+Anchor's away! Haul, boys!
+Letting go! Take her up!
+She's down! Heave away!
+
+[bark.kedge.set]
+# At the winch, the anchor has bitten.
+She's biting! Hauling!
+Anchor's holding. Heave!
+
+[bark.kedge.stalled]
+# Hauling with all they have and she won't come. Said again every minute and a half while it lasts.
+She won't come, Captain! We're holding what we've got!
+She's stuck fast! Can we lighten her, or wait on the tide?
+That's all I've got, Captain. She's not moving!
+(str<=2) I'm heaving... she's just... not... coming!
+
+[bark.kedge.home]
+Anchor's up, Captain. She's where you wanted her.
+That's the anchor home!
+All hauled in, Captain.
+
+[bark.kedge.dragged]
+# The anchor let go well before she was over it.
+The anchor dragged, Captain. She didn't get all the way.
+It's torn out of the bottom! That's as far as she'll come.
+
+[bark.kedge.no_hold]
+# The anchor never set.
+It won't bite, Captain. The bottom's no good there.
+Anchor never held. We hauled in nothing but rope.
+
+[bark.kedge.stopped]
+# Told to stop.
+Avast hauling, aye.
+Aye, belay that.
+
+[fail.kedge]
+# The anchor can't be taken there. reason: too_far (past the end of the rope), too_close, too_deep, blocked (land, a dock
+# or a ship there or on the way).
+(reason=too_far) The rope won't reach that far, Captain.
+(reason=too_far) That's past the end of our rope.
+(reason=too_close) That's too close to haul on, Captain.
+(reason=too_close) We'd be hauling on nothing. Further out!
+(reason=too_deep) It's too deep there, Captain. She'd never hold.
+(reason=blocked) There's no taking the anchor there, Captain.
+(reason=blocked) I can't swim it there. There's something in the way.
+
 ## ---------------------------------------------------------------- man overboard
 # Said loud (heard wherever the Captain is), always, by the deckhand on the rescue line.
 [bark.rescue.throw]

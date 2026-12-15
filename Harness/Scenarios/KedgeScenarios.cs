@@ -229,6 +229,39 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Boat.angularVelocity = Vector3.zero;
         }
 
+        /// <summary>How she floats: her draft and how far her origin stands above the sea's level, once neither changes.</summary>
+        public sealed class Floating
+        {
+            public float Draft, Afloat;
+            public bool Steady;
+        }
+
+        /// <summary>
+        /// Measures how she floats here and now. After a move she can take a good while to find her level, and a figure
+        /// taken too early made every shoal run read as aground when she never was (docs/Kedging.md, section 13).
+        /// </summary>
+        public IEnumerator MeasureFloating(Floating f)
+        {
+            var hull = Boat.GetComponent<CapsuleCollider>();
+            float last = float.NaN;
+            for (int window = 0; window < 20 && !f.Steady; window++)
+            {
+                float draft = 0f, afloat = 0f;
+                const int samples = 200;
+                for (int i = 0; i < samples; i++)
+                {
+                    yield return new WaitForFixedUpdate();
+                    draft += (Sea - hull.bounds.min.y) / samples;
+                    afloat += (Boat.position.y - Sea) / samples;
+                }
+                f.Steady = Mathf.Abs(afloat - last) < 0.04f;
+                last = afloat;
+                f.Draft = draft;
+                f.Afloat = afloat;
+            }
+            if (!f.Steady) s.Note("unsteady", "still " + F(last) + " m above the sea's level and changing");
+        }
+
         public static Vector3 SpotOf(Track t) => IslandRoot().position + new Vector3(t.Anchor.x, 0f, t.Anchor.y);
 
         /// <summary>How far out to take the anchor from here, less a metre for the swell; 0 when it wouldn't be taken.</summary>
@@ -458,6 +491,20 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Cmd("wind", new { from = 0f, speed = 0f });
         }
 
+        /// <summary>
+        /// No waves at all, till the game is loaded anew: in the swell left over from the wind she heaves by a metre, more
+        /// the further from land, and whether she is aground can't be told.
+        /// </summary>
+        public IEnumerator FlattenSea()
+        {
+            object updater = H.Get("OceanUpdaterCrest.instance");
+            s.Require(updater != null, "the sea's wave updater");
+            H.Set(updater, "inertiaWindScale", 0f);
+            H.Set(updater, "windWindScale", 0f);
+            H.Set(H.Get(updater, "windWaves"), "_weight", 0f);
+            yield return TaskKit.GameSeconds(s, 5f, 20f);
+        }
+
         /// <summary>Clear, level water for a haul: as near <paramref name="depth"/> as it comes, from past the anchor to past the ship's stern.</summary>
         public Track OpenWater(float depth, float distance) => FindTrack(distance, at =>
         {
@@ -531,6 +578,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("ship and shoal");
             var lab = new KedgeLab(s);
             yield return lab.Quiet();
+            yield return lab.FlattenSea();
             var hull = lab.Boat.GetComponent<CapsuleCollider>();
             s.Require(hull, "the capsule she grounds on");
             // Measured off Gold Rock, in deep enough water: out where the fixture loads, she read 1.5 m lower than here.
@@ -538,14 +586,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Require(offing > 0f, "a haul worth having");
             yield return lab.MoveTo(lab.OpenWater(8f, offing), offing);
             float clear = lab.DepthAt(lab.Boat.position.x, lab.Boat.position.z);
-            float draft = 0f, afloat = 0f;
-            const int samples = 100;
-            for (int i = 0; i < samples; i++)
-            {
-                yield return new WaitForFixedUpdate();
-                draft += (lab.Sea - hull.bounds.min.y) / samples;
-                afloat += (lab.Boat.position.y - lab.Sea) / samples;
-            }
+            var floating = new KedgeLab.Floating();
+            yield return lab.MeasureFloating(floating);
+            s.Require(floating.Steady, "she found her level");
+            float draft = floating.Draft, afloat = floating.Afloat;
             s.Note("draft", KedgeLab.F(draft) + " m, in " + KedgeLab.F(clear) + " m of water; she floats " + KedgeLab.F(afloat) + " m above the sea's level");
             s.Require(clear > draft + 1f, "she was afloat when measured");
 
@@ -564,7 +608,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                         least = Mathf.Min(least, d);
                         most = Mathf.Max(most, d);
                     }
-                if (!(least > draft + 0.3f && least < draft + 3f)) return float.PositiveInfinity;
+                if (!(least > draft + 1f && least < draft + 3.5f)) return float.PositiveInfinity;
                 for (float along = 0f; along < distance; along += 10f)
                     if (!(at(along, 0f) >= least - 0.3f)) return float.PositiveInfinity;
                 return most - least + (least - draft);
@@ -584,6 +628,14 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                         if (!float.IsNaN(d)) under = Mathf.Min(under, d);
                     }
                 s.Require(under < float.MaxValue, "ground under the hull");
+                // Here, not where she was first measured: what counts is how far she is lifted out of this water.
+                floating = new KedgeLab.Floating();
+                yield return lab.MeasureFloating(floating);
+                s.Require(floating.Steady, name + ": she found her level");
+                draft = floating.Draft;
+                afloat = floating.Afloat;
+                s.Note(name + "Floating", "draws " + KedgeLab.F(draft) + " m, floats " + KedgeLab.F(afloat) + " m above the sea's level, " + KedgeLab.F(under) + " m under her");
+                s.Require(under > draft, name + ": afloat before the sea falls");
                 var drop = new KedgeLab.Drop();
                 yield return lab.LetGo(KedgeLab.SpotOf(track), drop);
                 s.Note(name + "Drop", drop.ToString());
@@ -610,6 +662,27 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return HeaveKit.ShiftSea(fall, 10f);
             }
             lab.Stow();
+        }
+    }
+
+    /// <summary>Leaves her lying to a set anchor, for docs/kedging/saveload.mjs to save and load.</summary>
+    [Scenario("kedge.lay_out", "at_sea_crewed", Tags = "kedge,kedgelab,long", Dirties = true)]
+    public sealed class KedgeLayOutProbe : Scenario
+    {
+        public override string Description => "Puts the anchor out to the rope's reach in 7 m of water and leaves it set, so that a real save and load can be tried on it.";
+        public override float TimeoutSec => 300f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var lab = new KedgeLab(s);
+            yield return lab.Quiet();
+            float distance = lab.PlanDistance(7f);
+            var track = lab.OpenWater(7f, distance);
+            yield return lab.MoveTo(track, distance);
+            var drop = new KedgeLab.Drop();
+            yield return lab.LetGo(KedgeLab.SpotOf(track), drop);
+            s.Note("drop", drop.ToString());
+            s.Require(drop.Set, "the anchor set");
         }
     }
 

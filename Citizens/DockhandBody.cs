@@ -82,6 +82,7 @@ namespace SailwindVirtualCrew
         public void SetLying(Vector3 headWorld, Vector3 alongWorld, Vector3 upWorld) { }
         public void SetLyingCurve(HammockProfile profile) { }
         public void SetSeat(Vector3 hipsWorld, Vector3 forwardWorld, CrewSeatPose pose, float floorWorldY) { }
+        public bool SetSwimming(Vector3 velocityWorld) => false;
         public void RefreshAppearance(string appearance) { }
     }
 }

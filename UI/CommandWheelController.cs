@@ -665,6 +665,13 @@ namespace SailwindVirtualCrew.UI
                     // A command of its own (mooring.heave_in), as the crew window's button.
                     CrewCommands.HeaveIn(source);
                     return true;
+                case WheelAction.KedgeHere:
+                    // Commands of their own (kedge.start / kedge.stop).
+                    CrewCommands.Kedge(source, KedgeOperation.FromShifting(_kedgeSpot));
+                    return true;
+                case WheelAction.StopKedging:
+                    CrewCommands.StopKedging(source);
+                    return true;
                 case WheelAction.Anchor:
                     using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
                     {
@@ -740,6 +747,25 @@ namespace SailwindVirtualCrew.UI
             mgr.AllSails.Where(s => !(s is StowedSail) && s.getRealSail() != null && s.getHalyardWinch()?.rope != null).ToList();
 
         private static Transform _scavengeIsland;
+        // The spot on the water looked at when the wheel opened, in the shifting world's own space.
+        private static Vector3 _kedgeSpot;
+
+        private static void ReadKedge(OpenViewState state)
+        {
+            state.Kedging = KedgeOperation.Current != null && !KedgeOperation.Current.Over;
+            var cam = Camera.main;
+            if (state.Kedging || !state.LookingAtSea || cam == null || !KedgeOperation.CanStart(out var survey, out _)
+                || !KedgeSurvey.TrySeaSpot(new Ray(cam.transform.position, cam.transform.forward), out var spot))
+                return;
+            var refusal = survey.Preview(spot, out float distance);
+            // Far out of reach nobody is thinking of the anchor.
+            if (distance > 2f * survey.Rope.maxLength)
+                return;
+            _kedgeSpot = KedgeOperation.ToShifting(spot);
+            state.CanKedge = true;
+            state.KedgeDistance = distance;
+            state.KedgeRefusal = refusal;
+        }
 
         /// <summary>What the open-view wheel can offer now: lines to work, the anchor, sails to furl or deploy, cargo to trade.</summary>
         private static OpenViewState ReadOpenViewState(VirtualCrewManager mgr)
@@ -776,6 +802,7 @@ namespace SailwindVirtualCrew.UI
             var navigator = mgr.Navigator;
             state.NavigatorAwake = navigator != null && !(navigator.CurrentTask is SleepTask);
             state.LookingAtSea = IsLookingAtSea();
+            ReadKedge(state);
             // The camera's facing is a true world direction; the helm measures from the world boat's model forward,
             // which on most hulls is 90 degrees off the bow. Convert as the wind-angle hold does.
             var ap = Autopilot.Instance;
@@ -808,37 +835,7 @@ namespace SailwindVirtualCrew.UI
             if (!Physics.Raycast(cam.transform.position, forward, out RaycastHit hit, SeaLookRange,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 return true;
-            return TryGetSeaLevel(out float seaLevel) && hit.point.y < seaLevel;
-        }
-
-        private static System.Reflection.PropertyInfo _crestInstance, _crestSeaLevel;
-        private static bool _crestLooked;
-
-        /// <summary>The ocean's resting height (Crest's OceanRenderer.SeaLevel), by reflection: the mod doesn't reference Crest.</summary>
-        private static bool TryGetSeaLevel(out float seaLevel)
-        {
-            seaLevel = 0f;
-            try
-            {
-                if (!_crestLooked)
-                {
-                    _crestLooked = true;
-                    var type = AccessTools.TypeByName("Crest.OceanRenderer");
-                    _crestInstance = type?.GetProperty("Instance", AccessTools.all);
-                    _crestSeaLevel = type?.GetProperty("SeaLevel", AccessTools.all);
-                }
-                var ocean = _crestInstance?.GetValue(null, null);
-                if (ocean == null || _crestSeaLevel == null)
-                    return false;
-                seaLevel = (float)_crestSeaLevel.GetValue(ocean, null);
-                return true;
-            }
-            catch (System.Exception e)
-            {
-                CrewDebugLog.Warn("CommandWheel", "Crest sea level unavailable: " + e.Message);
-                _crestSeaLevel = null;
-                return false;
-            }
+            return WaveSampler.TryGetSeaLevel(out float seaLevel) && hit.point.y < seaLevel;
         }
 
         // As the crew window's mooring buttons: tied lines on a side are cast off, else free lines that reach a cleat are tied.

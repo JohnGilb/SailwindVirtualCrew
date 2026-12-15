@@ -247,6 +247,10 @@
     <Compile Include="Requests\HaulSellTask.cs" />
     <Compile Include="Requests\LookoutTask.cs" />
     <Compile Include="Requests\HeaveInTask.cs" />
+    <Compile Include="Requests\KedgeHaulTask.cs" />
+    <Compile Include="Requests\KedgeSwimTask.cs" />
+    <Compile Include="Kedging\KedgeOperation.cs" />
+    <Compile Include="Kedging\KedgeSurvey.cs" />
     <Compile Include="Requests\MooringTask.cs" />
     <Compile Include="Requests\OverboardLineTask.cs" />
     <Compile Include="Requests\PilotTask.cs" />
@@ -314,6 +318,7 @@
     <Compile Include="Utilities\BedReservations.cs" />
     <Compile Include="Utilities\LocatorUtils.cs" />
     <Compile Include="Utilities\ShoreProximity.cs" />
+    <Compile Include="Utilities\WaveSampler.cs" />
     <Compile Include="Utilities\WeatherUtils.cs" />
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />

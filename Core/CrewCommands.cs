@@ -247,6 +247,32 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// A deckhand swims the anchor out to a spot on the water, and the crew haul the ship to it (docs/Kedging.md). When
+        /// the anchor can't go there, the deckhand says why.
+        /// </summary>
+        internal static bool Kedge(CommandSource source, UnityEngine.Vector3 spotWorld)
+        {
+            using (var cmd = Begin(source, "kedge.start"))
+            {
+                if (KedgeOperation.TryStart(source, spotWorld, out string reason, out string why)) return true;
+                if (reason != null) KedgeOperation.Refuse(null, reason);
+                return cmd.Reject(why);
+            }
+        }
+
+        /// <summary>Stops kedging: an anchor on its way out comes back, one that is down stays down.</summary>
+        internal static bool StopKedging(CommandSource source)
+        {
+            using (var cmd = Begin(source, "kedge.stop"))
+            {
+                var op = KedgeOperation.Current;
+                if (op == null || op.Over) return cmd.Reject("she isn't being kedged");
+                op.StopByOrder();
+                return true;
+            }
+        }
+
+        /// <summary>
         /// All stop (man overboard): the autopilot lets go, every set sail is furled and the anchor dropped. Returns
         /// the tasks it put on the board (none for sails already furled or winches already being worked).
         /// </summary>
@@ -264,6 +290,7 @@ namespace SailwindVirtualCrew
 
                 if (Ap != null && Ap.autopilotEngaged)
                     Ap.Disengage();
+                KedgeOperation.Current?.DropEverything("all stop");
 
                 foreach (var sail in mgr.AllSails.ToList())
                 {

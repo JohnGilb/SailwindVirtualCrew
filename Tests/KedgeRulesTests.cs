@@ -96,5 +96,50 @@ namespace SailwindVirtualCrew.Tests
         {
             Assert.That(KedgeRules.RopeToLetGo(48f, 10f, GameRope), Is.EqualTo(48.5f).Within(0.001f));
         }
+
+        [Test]
+        public void RopeRunsOnlyWhenSheShootsForwardOnAStretchedOne()
+        {
+            Assert.That(KedgeRules.EaseSurge(40f, 47f, 3f, 100f), Is.EqualTo(47f), "let out to its straight run");
+            Assert.That(KedgeRules.EaseSurge(40f, 47f, 1f, 100f), Is.EqualTo(40f), "coming steadily");
+            Assert.That(KedgeRules.EaseSurge(48f, 47f, 3f, 100f), Is.EqualTo(48f), "slack already");
+            Assert.That(KedgeRules.EaseSurge(48f, 55f, 3f, 50f), Is.EqualTo(48.5f).Within(0.01f), "no more than there is");
+        }
+
+        // Runs a haul at 10 steps a second, the anchor rope strained; returns the news with the second it came.
+        private static string Haul(KedgeStrain strain, float seconds, ref float distance, float speed, float stretch = 5f)
+        {
+            string news = "";
+            for (int i = 0; i < seconds * 10f; i++)
+            {
+                distance -= speed * 0.1f;
+                var n = strain.Update(0.1f, distance, distance, distance - stretch);
+                if (n != KedgeHaulNews.None) news += n + " ";
+            }
+            return news.Trim();
+        }
+
+        [Test]
+        public void AStallIsToldOnceThenNowAndThenAndEndsWhenSheComes()
+        {
+            var strain = new KedgeStrain();
+            float distance = 40f;
+            Assert.That(Haul(strain, 30f, ref distance, 0.4f), Is.Empty);
+            Assert.That(Haul(strain, 7f, ref distance, 0f), Is.Empty);
+            Assert.That(Haul(strain, 4f, ref distance, 0f), Is.EqualTo("Stalled"));
+            Assert.That(Haul(strain, 60f, ref distance, 0f), Is.Empty);
+            Assert.That(Haul(strain, 40f, ref distance, 0f), Is.EqualTo("StillStalled"));
+            Assert.That(Haul(strain, 2f, ref distance, 0.4f), Is.Empty, "not a metre yet");
+            Assert.That(Haul(strain, 2f, ref distance, 0.4f), Is.EqualTo("Moving"));
+            Assert.That(Haul(strain, 10f, ref distance, 0f), Is.EqualTo("Stalled"), "and told again");
+        }
+
+        [Test]
+        public void TakingInSlackIsNoStall()
+        {
+            var strain = new KedgeStrain();
+            float distance = 40f;
+            Assert.That(Haul(strain, 60f, ref distance, 0f, stretch: -1f), Is.Empty);
+        }
     }
 }

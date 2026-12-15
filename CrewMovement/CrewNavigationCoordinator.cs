@@ -1007,10 +1007,15 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal void HoldItemThisFrame(object owner, ShipItem item)
         {
-            if (owner == null || !item || !_actorsByOwner.TryGetValue(owner, out var actor))
-                return;
+            if (item)
+                HoldItemThisFrame(owner, item.transform, item.big);
+        }
 
-            actor.HoldItemThisFrame(item.transform, item.big);
+        /// <summary>As above, for something carried that is no ship item: the anchor.</summary>
+        internal void HoldItemThisFrame(object owner, Transform item, bool big)
+        {
+            if (owner != null && item && _actorsByOwner.TryGetValue(owner, out var actor))
+                actor.HoldItemThisFrame(item, big);
         }
 
         /// <summary>

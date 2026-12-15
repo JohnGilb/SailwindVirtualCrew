@@ -98,12 +98,12 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Whether leave can be given now: crew aboard, the boat moored or anchored where they can land, nothing
-        /// else under way that needs them (a heave, a panic). Quiet: nobody says why not.
+        /// else under way that needs them (a heave, a kedge, a panic). Quiet: nobody says why not.
         /// </summary>
         internal static bool CanGive()
         {
             var mgr = VirtualCrewManager.Instance;
-            if (Active || mgr == null || mgr.Crew.Count == 0 || mgr.IsPanicActive || HeaveInOperation.Current != null)
+            if (Active || mgr == null || mgr.Crew.Count == 0 || mgr.IsPanicActive || HeaveInOperation.Current != null || KedgeOperation.Current != null)
                 return false;
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             return boat && ShoreRoute.IsBoatHeld()

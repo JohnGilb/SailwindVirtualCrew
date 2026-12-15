@@ -1000,67 +1000,9 @@ namespace SailwindVirtualCrew
 
         private static Vector3 Horizontal(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
-        // The waves as drawn: Crest's own sampler (OceanHeight.GetHeight, as the game's oars and splashes use). The old
-        // Ocean.GetWaterHeightAtLocation2 is a rough model the loop visibly sank under and floated above. Crest
-        // answers queries a frame late, so one helper per thing tracked: the loop moves smoothly.
-        private static object _crestHelper;
-        private static MethodInfo _crestGetHeight;
-        private static bool _crestTried;
-        private static float _lastWaterHeight;
-        private static bool _hasLastWaterHeight;
+        private static readonly WaveSampler LoopWaves = new WaveSampler();
 
-        private static float WaterHeight(Vector3 position)
-        {
-            if (!_crestTried)
-            {
-                _crestTried = true;
-                try
-                {
-                    var helperType = AccessTools.TypeByName("Crest.SampleHeightHelper");
-                    var oceanHeightType = AccessTools.TypeByName("OceanHeight");
-                    if (helperType != null && oceanHeightType != null)
-                    {
-                        _crestHelper = Activator.CreateInstance(helperType);
-                        _crestGetHeight = oceanHeightType.GetMethod("GetHeight", BindingFlags.Public | BindingFlags.Static,
-                            null, new[] { helperType, typeof(Vector3), typeof(float) }, null);
-                    }
-                }
-                catch (Exception e)
-                {
-                    CrewDebugLog.Warn(Phase, "Crest height sampler unavailable: " + e.Message);
-                }
-            }
-
-            if (_crestHelper != null && _crestGetHeight != null)
-            {
-                try
-                {
-                    // 0 means no answer yet (OceanHeight.GetHeight's fallback): keep the last good height.
-                    float h = (float)_crestGetHeight.Invoke(null, new object[] { _crestHelper, position, 0.2f });
-                    if (h != 0f)
-                        _lastWaterHeight = h;
-                    else if (_hasLastWaterHeight)
-                        return _lastWaterHeight;
-                    _hasLastWaterHeight = true;
-                    return h;
-                }
-                catch (Exception e)
-                {
-                    CrewDebugLog.Warn(Phase, "Crest height sample failed: " + e.Message);
-                    _crestHelper = null;
-                }
-            }
-
-            try
-            {
-                if (Ocean.Singleton != null)
-                    return Ocean.Singleton.GetWaterHeightAtLocation2(position.x, position.z);
-            }
-            catch (Exception)
-            {
-            }
-            return 0f;
-        }
+        private static float WaterHeight(Vector3 position) => LoopWaves.Height(position);
 
         // ------------------------------------------------------------------ the player
         // Swimming beside a small boat the game may keep the Captain embarked, with the controller on the boat's

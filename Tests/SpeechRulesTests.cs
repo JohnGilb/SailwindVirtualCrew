@@ -193,6 +193,8 @@ namespace SailwindVirtualCrew.Tests
                 "bark.cargo.no_dock_cargo", "bark.cargo.scavenge_plan", "bark.cargo.scavenge_result",
                 "bark.cargo.nothing_to_scavenge", "bark.cargo.not_moored", "bark.cargo.nothing_to_sell", "bark.cargo.not_full",
                 "fail.no_room", "fail.shore", "recruit.refused",
+                "bark.kedge.start", "bark.kedge.letgo", "bark.kedge.set", "bark.kedge.stalled", "bark.kedge.home",
+                "bark.kedge.dragged", "bark.kedge.no_hold", "bark.kedge.stopped", "fail.kedge",
                 "qm.supply.quote", "qm.supply.cannot_pay", "qm.supply.none_here", "qm.supply.nothing", "qm.supply.bought",
                 "bark.qm.resupply.bought", "bark.qm.resupply.cannot_pay", "bark.qm.resupply.none_here",
                 "qm.supply.declined", "qm.policy.ask", "qm.policy.cancel", "qm.policy.set",
