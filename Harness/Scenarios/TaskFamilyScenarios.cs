@@ -243,6 +243,73 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("tasks.winch_asleep", "at_sea_crewed", Tags = "tasks,sails")]
+    public sealed class WinchAsleepScenario : Scenario
+    {
+        public override string Description => "At the speed and step the game runs at while the Captain sleeps (16x, low frame rate), an ordered sheet is eased and hauled to its target and never moves away from it (a winch used to turn past half a turn a frame and go the other way).";
+        public override float TimeoutSec => 300f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            s.Step("deckhands awake");
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 1);
+            var sail = mgr.AllSails.OfType<SimpleSail>().FirstOrDefault(x => x.getSheetWinch() != null && x.getSheetWinch().rope != null);
+            s.Require(sail != null, "the vessel has a sail with one sheet");
+            GPButtonRopeWinch sheet = sail.getSheetWinch();
+            s.Note("sail", sail.getDefaultIdentifier());
+
+            float scale = Time.timeScale, step = Time.fixedDeltaTime;
+            int vSync = QualitySettings.vSyncCount, rate = Application.targetFrameRate;
+            try
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 20;
+                foreach (float target in new[] { 0.1f, 0.6f, 0.1f })
+                {
+                    s.Step("sheet to " + target.ToString("P0") + " at 16x");
+                    var order = new SailWorkTask(sail, "Sheet", new WinchTarget(sheet, target));
+                    mgr.AddWorkRequest(order);
+                    if (!mgr.SailWorkTasks.Contains(order))
+                    {
+                        s.Check(Mathf.Abs(sheet.rope.currentLength - target) <= WinchTarget.TargetTolerance, "not queued: already there");
+                        continue;
+                    }
+                    // The strongest hand there is: they turned it furthest past the half turn.
+                    yield return s.WaitUntil(() => order.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working, 60f, "deckhand at the winch", timeScale: 3f);
+                    order.Targets[0].MaxPower = 35f;
+
+                    Time.fixedDeltaTime = step * 10f;
+                    Time.timeScale = 16f;
+                    float error = Mathf.Abs(sheet.rope.currentLength - target), worst = 0f, longest = 0f;
+                    float end = Time.realtimeSinceStartup + 15f;
+                    while (order.Status != SailwindVirtualCrew.Core.CrewTaskStatus.Finished && Time.realtimeSinceStartup < end)
+                    {
+                        yield return null;
+                        float now = Mathf.Abs(sheet.rope.currentLength - target);
+                        worst = Mathf.Max(worst, now - error);
+                        longest = Mathf.Max(longest, Time.deltaTime);
+                        error = now;
+                    }
+                    Time.timeScale = scale;
+                    Time.fixedDeltaTime = step;
+
+                    s.Note("longestFrameGameSeconds", longest);
+                    s.Check(order.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished, "the order finishes while time is sped up");
+                    s.Near(target, sheet.rope.currentLength, WinchTarget.TargetTolerance * 2f, "sheet at its target");
+                    s.Check(worst <= WinchTarget.TargetTolerance, "the sheet never runs away from its target (worst frame " + worst.ToString("F3") + ")");
+                }
+            }
+            finally
+            {
+                Time.timeScale = scale;
+                Time.fixedDeltaTime = step;
+                QualitySettings.vSyncCount = vSync;
+                Application.targetFrameRate = rate;
+            }
+        }
+    }
+
     [Scenario("tasks.bail", "goldrock_dhow_crewed", Tags = "tasks,maintenance")]
     public sealed class BailScenario : Scenario
     {
@@ -727,6 +794,55 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 mgr.CancelBoardTasks<StewardPhilosophyTask>("scenario cleanup");
                 mgr.CancelBoardTasks<StewardTuckInTask>("scenario cleanup");
                 mgr.SetStewardTuckInEnabled(prevTuck);
+                PlayerNeeds.sleep = Mathf.Max(PlayerNeeds.sleep, prevSleep);
+            }
+        }
+    }
+
+    [Scenario("tasks.steward_cold_pillow", "goldrock_dhow_crewed", Tags = "tasks,steward", Dirties = true)]
+    public sealed class StewardColdPillowScenario : Scenario
+    {
+        public override string Description => "With Cold Pillow on, the player sleeps in a moored ship's bed past the game's 4.5 hour limit and wakes by themselves at full energy.";
+        public override float TimeoutSec => 420f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            var steward = mgr.Settings.Steward;
+            s.Step("a free steward");
+            yield return s.ReadyCrew(ShipRole.Steward, c => { });
+            bool prevTuck = mgr.StewardTuckInEnabled, prevRouse = steward.RouseEnabled, prevPillow = steward.ColdPillowEnabled;
+            float prevSleep = PlayerNeeds.sleep;
+            try
+            {
+                s.Step("to bed");
+                mgr.SetStewardRouseEnabled(false);
+                steward.ColdPillowEnabled = true;
+                mgr.SetStewardTuckInEnabled(true);
+                PlayerNeeds.sleep = 2f;
+                yield return s.WaitUntil(() => GameState.inBed, 220f, "the steward put the player to bed");
+                yield return s.WaitUntil(() => GameState.sleeping && GameState.eyesFullyClosed, 40f, "asleep");
+                PlayerNeeds.sleep = 40f;
+                PlayerNeeds.sleepDebt = PlayerNeeds.water = PlayerNeeds.food = PlayerNeeds.foodDebt = 100f;
+                PlayerNeeds.protein = PlayerNeeds.vitamins = 100f;
+
+                s.Step("sleeps until rested");
+                float slept = 0f;
+                yield return s.WaitUntil(() =>
+                {
+                    if (GameState.sleeping) slept += Time.deltaTime * Sun.sun.timescale;
+                    return !GameState.sleeping;
+                }, 120f, "the player woke");
+                s.Note("sleptHours", slept);
+                s.Check(slept > 5f, "past the game's limit (" + slept + " h)");
+                s.Check(PlayerNeeds.sleep > 99f, "fully rested (" + PlayerNeeds.sleep + ")");
+            }
+            finally
+            {
+                mgr.CancelBoardTasks<StewardTuckInTask>("scenario cleanup");
+                mgr.SetStewardTuckInEnabled(prevTuck);
+                mgr.SetStewardRouseEnabled(prevRouse);
+                steward.ColdPillowEnabled = prevPillow;
                 PlayerNeeds.sleep = Mathf.Max(PlayerNeeds.sleep, prevSleep);
             }
         }

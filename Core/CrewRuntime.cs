@@ -91,8 +91,10 @@ namespace SailwindVirtualCrew
             Host.AddComponent<SupercargoPoliciesDialog>();
             Host.AddComponent<PilotPoliciesDialog>();
             Host.AddComponent<LookoutPoliciesDialog>();
+            Host.AddComponent<NavigatorPoliciesDialog>();
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
+            Host.AddComponent<ScrollCaseNameDialog>();
             Host.AddComponent<ScrambledSeasCharting>();
 
             // -vcNoWindows: run the mod with no windows at all, to prove nothing depends on them (validation harness).

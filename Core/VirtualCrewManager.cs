@@ -3117,11 +3117,7 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            string coords = "";
-            if (result.HasLatitude) coords += result.LatitudeText;
-            if (result.HasLatitude && result.HasLongitude) coords += "  ";
-            if (result.HasLongitude) coords += result.LongitudeText;
-            AddNavigationResult(result.Header + "\n" + coords);
+            NavigatorLog.AddFix(result);
             string plotted = RecordNavigatorMapMeasurement(result);
             RecordLastNavigatorFix(result);
             NavigatorMapService.Instance?.Reckoning.OnFix(result);
@@ -4930,16 +4926,21 @@ namespace SailwindVirtualCrew
             }
         }
 
+        // The navigator's Allowed Instruments policy binds the First Officer's readings only: the Captain's own orders
+        // (the Navigator window) go straight to TryAddNavigateRequest.
+        private bool MayFirstOfficerUse(NavigationMethod method) =>
+            Settings.Navigator.IsAllowed(method) && HasNavigationTool(method);
+
         private void CommandMidnightNavigation()
         {
-            if (HasNavigationTool(NavigationMethod.Quadrant))
+            if (MayFirstOfficerUse(NavigationMethod.Quadrant))
                 TryAddNavigateRequest(NavigationMethod.Quadrant, out _, requireTool: true, allowQueue: true);
         }
 
         private void CommandNoonNavigation()
         {
             foreach (var method in NavigationRules.NoonMethods)
-                if (HasNavigationTool(method))
+                if (MayFirstOfficerUse(method))
                     TryAddNavigateRequest(method, out _, requireTool: true, allowQueue: true);
         }
 
@@ -4948,7 +4949,7 @@ namespace SailwindVirtualCrew
         private void CommandChipLogReading()
         {
             var navigator = Navigator;
-            if (!HasNavigationTool(NavigationMethod.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
+            if (!MayFirstOfficerUse(NavigationMethod.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
                 || NavigateTasks.Any(t => t.Method == NavigationMethod.ChipLog))
                 return;
             TryAddNavigateRequest(NavigationMethod.ChipLog, out _, requireTool: true, allowQueue: true);

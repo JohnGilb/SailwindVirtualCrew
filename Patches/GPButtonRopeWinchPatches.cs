@@ -1,4 +1,5 @@
 using HarmonyLib;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew.Patches
@@ -8,18 +9,18 @@ namespace SailwindVirtualCrew.Patches
         private static void InvokeMethod(object obj, string methodName)
             => AccessTools.Method(obj.GetType(), methodName).Invoke(obj, null);
 
-        private static void ApplyWinchMotion(GPButtonRopeWinch instance, LineRenderer ropeEffect)
+        // One of the frame's steps: the game turns by the whole frame's time, so the input is shared between them.
+        private static void ApplyWinchStep(GPButtonRopeWinch instance, ref float currentInput, int steps)
         {
             InvokeMethod(instance, "LimitInput");
             InvokeMethod(instance, "ApplyWindResistance");
             InvokeMethod(instance, "LimitTurning");
             InvokeMethod(instance, "AddQuickReleaseInput");
+            currentInput /= steps;
             InvokeMethod(instance, "ApplyRotation");
             InvokeMethod(instance, "GetRotationDelta");
             InvokeMethod(instance, "DeltaToLength");
             InvokeMethod(instance, "SendLengthToRope");
-            if ((bool)ropeEffect)
-                InvokeMethod(instance, "UpdateMaterial");
         }
 
         // The VR grab handle; IsGrabbed throws while its grabbable isn't set up yet.
@@ -38,12 +39,19 @@ namespace SailwindVirtualCrew.Patches
                 var manager = VirtualCrewManager.Instance;
 
                 // Crew work requests drive specific winches, leaving every other winch to the player.
-                // GetPower() is called every frame so the P controller output updates
-                // continuously rather than being held fixed between ticks.
+                // GetPower() is called every step so the P controller output updates
+                // continuously rather than being held fixed between ticks. One step a frame
+                // at normal speed; several while time is sped up (WinchSteps).
                 if (manager.crewWinchInstructions.TryGetValue(__instance, out WinchTarget target))
                 {
-                    ___currentInput = target.GetPower();
-                    ApplyWinchMotion(__instance, ___ropeEffect);
+                    int steps = WinchSteps.For(Time.deltaTime, __instance.rotationSpeed);
+                    for (int i = 0; i < steps; i++)
+                    {
+                        ___currentInput = target.GetPower();
+                        ApplyWinchStep(__instance, ref ___currentInput, steps);
+                    }
+                    if ((bool)___ropeEffect)
+                        InvokeMethod(__instance, "UpdateMaterial");
                     return false;
                 }
 

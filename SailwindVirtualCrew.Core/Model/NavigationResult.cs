@@ -3,6 +3,7 @@ using SailwindVirtualCrew.Core;
 
 namespace SailwindVirtualCrew
 {
+    // The values are the bits of the saved NavigatorSettings.DisallowedMask: add new ones at the end.
     public enum NavigationMethod { Quadrant, SunCompass, Chronometer, Chronocompass, ChipLog }
 
     /// <summary>What the navigator reports from one reading (architecture step 6: model in the core).</summary>

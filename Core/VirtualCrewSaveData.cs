@@ -220,6 +220,8 @@ namespace SailwindVirtualCrew
         // Rouse (settings version 4): wake the Captain at this local hour.
         [System.Runtime.Serialization.OptionalField] public bool stewardRouseEnabled;
         [System.Runtime.Serialization.OptionalField] public float stewardRouseHour;
+        // Cold Pillow: sleep until fully rested; off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool stewardColdPillowEnabled;
         // Supercargo policies: Cargo Load Direction (a CargoLoadDirection; 0, fore to aft, in older saves).
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
         // Hire dockhands: off in older saves.
@@ -228,6 +230,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
         // Lookout policies: ring the bell for ships; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
+        // Navigator policies: the instruments not used for the First Officer, a bit per NavigationMethod (0, all allowed, in older saves).
+        [System.Runtime.Serialization.OptionalField] public int navigatorDisallowedInstruments;
         // Quartermaster policies: what a resupply buys (settings version 1; the defaults in older saves).
         [System.Runtime.Serialization.OptionalField] public int quartermasterSettingsVersion;
         [System.Runtime.Serialization.OptionalField] public int quartermasterKeptMask;
@@ -283,6 +287,8 @@ namespace SailwindVirtualCrew
         // Island surveys for depth charts (docs/NavigatorMaps.md 12.3), by island key: base64 of IslandSurveyCodec's
         // format. Null in older saves.
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, string> islandSurveys;
+        // Baked island coastlines (docs/NavigatorMaps.md 5.4), this game's own; null in older saves.
+        [System.Runtime.Serialization.OptionalField] public List<CoastlineSaveData> coastlines;
         // The navigators' dead reckoning (docs/DeadReckoning.md); null in older saves.
         [System.Runtime.Serialization.OptionalField] public DeadReckoningSaveData navigatorReckoning;
         // Real-time seconds left on an active All Hands on Deck panic; 0 when inactive.

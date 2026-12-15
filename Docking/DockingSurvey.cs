@@ -22,10 +22,14 @@ namespace SailwindVirtualCrew
     {
         internal DockingRoute Route;
         internal DockingRefusal Refusal;
+        /// <summary>With no way in: what is to blame, as the crew tell the Captain.</summary>
+        internal DockingTrouble Trouble;
         /// <summary>No way in now, but there would be with a little more wind, which lets her point higher: worth trying again.</summary>
         internal bool WantsMoreWind;
         /// <summary>With no way in: metres of clear water round her.</summary>
         internal float Room;
+        /// <summary>No bollards were to be seen at all: they may not have been loaded yet, so it is worth looking again.</summary>
+        internal bool NoBollards;
         /// <summary>The harbour it was planned in, for the docking chart; null when it couldn't be read.</summary>
         internal HarbourPicture Harbour;
         /// <summary>For the log.</summary>
@@ -152,6 +156,7 @@ namespace SailwindVirtualCrew
             DockingShip ship;
             Vector2 position;
             float goalX, goalZ;
+            TideForecast tide;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -159,6 +164,7 @@ namespace SailwindVirtualCrew
                     return Task.FromResult(Failed(why));
                 if (!reading.TryPoi(PoiKind(goal), out goalX, out goalZ))
                     return Task.FromResult(Failed("there is no " + goal));
+                tide = Tide(reading);
             }
             catch (Exception e)
             {
@@ -170,8 +176,11 @@ namespace SailwindVirtualCrew
             var context = CrewBoatContextResolver.Resolve();
             float heading = context.TopBoat.eulerAngles.y;
             if (context.Rigidbody) position += Flat(context.Rigidbody.velocity) * PlanningSeconds;
+            // The tide is planned for as it will be, at its lowest until she is tied up. Where it can't be told, for low water.
+            float lowWater = input.SeaLevel, seaNow = SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), hoursASecond = Sun.sun ? Sun.sun.timescale : 0f;
+            float SeaFor(float seconds) => tide == null ? lowWater : Mathf.Max(lowWater, Mathf.Min(seaNow, tide.Lowest(seconds * hoursASecond)));
             CrewDebugLog.Debug(Phase, "Planning for " + islandKey + " (" + goal + ") from " + position.x.ToString("0") + ", " + position.y.ToString("0")
-                + ": sea " + input.SeaLevel.ToString("0.00") + " m, ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
+                + ": low water " + input.SeaLevel.ToString("0.00") + " m, " + (tide == null ? "no tide to go by" : tide.ToString()) + ", ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
                 + " bollards, " + input.Vessels.Count + " other vessels, " + (input.Around == null ? "no" : "other") + " land near; read in "
                 + clock.ElapsedMilliseconds + " ms; hull " + ship.Bow.ToString("0.0") + " m ahead, " + ship.Stern.ToString("0.0")
                 + " m astern, half beam " + ship.HalfBeam.ToString("0.0") + " m, draft " + ship.Draft.ToString("0.00") + " m; wind from "
@@ -181,22 +190,46 @@ namespace SailwindVirtualCrew
             {
                 try
                 {
-                    var harbour = new DockingHarbour(input, ship);
-                    var route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out var refusal, out string note, heading);
-                    if (route == null && ShallowDocks < input.Trough)
+                    DockingHarbour harbour = null;
+                    DockingRoute route = null;
+                    var refusal = DockingRefusal.None;
+                    string note = null;
+                    void PlanAt(float sea)
                     {
-                        // No way in with water to spare for the waves everywhere: allow less of it at the docks.
-                        input.TroughAtDocks = ShallowDocks;
+                        input.SeaLevel = sea;
+                        input.TroughAtDocks = input.Trough;
                         harbour = new DockingHarbour(input, ship);
                         route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading);
-                        note += "; with only " + ShallowDocks.ToString("0.0") + " m to spare for waves at the docks";
+                        if (route == null && ShallowDocks < input.Trough)
+                        {
+                            // No way in with water to spare for the waves everywhere: allow less of it at the docks.
+                            input.TroughAtDocks = ShallowDocks;
+                            harbour = new DockingHarbour(input, ship);
+                            route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading);
+                            note += "; with only " + ShallowDocks.ToString("0.0") + " m to spare for waves at the docks";
+                        }
+                        note += "; sea " + sea.ToString("0.00") + " m";
                     }
-                    var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture() };
+
+                    // How long she takes is only known with a route; a first guess will mostly do.
+                    float seconds = GuessedSeconds(Mathf.Sqrt((goalX - position.x) * (goalX - position.x) + (goalZ - position.y) * (goalZ - position.y)));
+                    PlanAt(SeaFor(seconds));
+                    for (int again = 0; route != null && route.SecondsToTieUp() > seconds; again++)
+                    {
+                        seconds = route.SecondsToTieUp();
+                        float sea = again < 2 ? SeaFor(seconds) : lowWater;
+                        if (sea > input.SeaLevel - 0.02f) break;
+                        PlanAt(sea);
+                    }
+                    var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture(), NoBollards = input.Bollards.Count == 0 };
                     if (route == null && refusal == DockingRefusal.NoRoute)
                     {
                         plan.Room = harbour.Clearance(position.x, position.y);
                         plan.WantsMoreWind = DockingPlanner.Plan(harbour, ship, stronger, position.x, position.y, goalX, goalZ, out _, out _, heading) != null;
                     }
+                    if (route == null)
+                        plan.Trouble = plan.WantsMoreWind ? DockingTrouble.LittleWind
+                            : DockingDiagnosis.Explain(harbour, ship, wind, position.x, position.y, goalX, goalZ, refusal);
                     return plan;
                 }
                 catch (Exception e)
@@ -204,6 +237,23 @@ namespace SailwindVirtualCrew
                     return Failed("planning failed: " + e);
                 }
             });
+        }
+
+        /// <summary>Seconds to a berth this far off as the crow flies, before there is a route.</summary>
+        private static float GuessedSeconds(float distance) => 240f + distance / 2f;
+
+        /// <summary>The tide to come at an island; null when there is none or it can't be told.</summary>
+        private static TideForecast Tide(IslandSurvey survey) => SimpleTidesBridge.Forecast(SimpleTidesBridge.For(survey.Meta));
+
+        /// <summary>
+        /// Game hours until the tide leaves her too little water where she now lies afloat, at x, z from the island; null when it won't.
+        /// </summary>
+        internal static double? HoursAfloat(string islandKey, DockingRoute route, float x, float z, float heading)
+        {
+            if (route == null || _reading == null || _readingOf != islandKey) return null;
+            var tide = Tide(_reading);
+            // She floats as it is, whatever was reckoned with to spare.
+            return tide?.HoursUntilBelow(Mathf.Min(route.SeaNeededAt(x, z, heading), tide.At(0)));
         }
 
         /// <summary>
@@ -241,13 +291,17 @@ namespace SailwindVirtualCrew
             var origin = island.transform.position;
             position = Flat(context.TopBoat.position - origin);
             var tides = SimpleTidesBridge.For(survey.Meta);
-            // Plan for low water: the tide may fall on the way in.
+            // Low water, until whoever plans knows how long she has.
             float sea = SeaNow() - SimpleTidesBridge.DefaultSeaLevel();
             if (tides.On) sea = Mathf.Min(sea, DepthChartRules.Datum(DepthChartTide.Low, true, tides.Magnitude, tides.Offset));
             input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered };
+            if (tides.On) input.HighWater = DepthChartRules.Datum(DepthChartTide.High, true, tides.Magnitude, tides.Offset);
 
             input.Around = NeighbouringGround.Read(island, survey, position, tides.GroundLowered);
 
+            // An island's bollards are only switched on as she comes near. With time sped up (the Captain asleep) she can be here
+            // within seconds of that, sooner than the known docks are looked up again.
+            MooringLocator.InvalidateDockCache();
             foreach (var dock in MooringLocator.KnownDocks())
             {
                 if (!dock || dock.GetComponentInParent<BoatMooringRopes>()) continue; // a vessel's own cleats

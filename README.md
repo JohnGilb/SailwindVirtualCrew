@@ -110,7 +110,8 @@ TLDR:
 - Can collaborate with a lookout under certain conditions to get some more hints as to where islands are in relation to each other.
 - Can create depth charts of islands, showing hazards. Integrates with Simple Tides if you have it.
 - Charts can be named when they are made.
-- Can give you a scroll case (V): it holds 8 of their charts, sorted by how close they are to where the navigator thinks you are. Click it with a chart in hand to put the chart in. Nail it down, and clicking it takes out the closest chart.
+- Can give you a scroll case (V): it holds 8 of their charts, sorted by how close they are to where the navigator thinks you are. Click it with a chart in hand to put the chart in. Nail it down, and clicking it takes out the closest chart. Look at it and press U to rename it.
+- Look at a navigator and press O for their policies. Allowed Instruments sets which of the instruments you have they'll use when the First Officer asks for a reading. They'll still use any of them when you order it yourself in the Navigator window.
 
 Tools:
 - Quadrant: Can only be used between 20:00-04:00 local time. Gets latitude.
@@ -167,6 +168,7 @@ Tools:
   - Discussing philosophy keeps you distracted, accelerating time until WASD is pressed. 
   - Optional "Tuck In": once your energy falls below 5%, the steward carries you to a free bed on the ship and puts you to bed. Pressing WASD or Space cancels it, and the steward leaves you be for 10 in-game minutes.
   - Optional "Rouse": at the local time you set, the steward comes to your bed, wakes you and gets you on your feet. If the steward tucked you in, they then walk you back to where they picked you up (WASD or Space to go your own way). Needs a steward who is awake; a busy one comes as soon as they're free.
+  - Optional "Cold Pillow": in a bed aboard, you sleep until you reach 100% energy instead of waking every few hours. Crew alarms, "Rouse", collisions, flooding, and hunger or thirst still wake you. Needs a steward in your crew, awake or not.
 
 #### First Officer
 

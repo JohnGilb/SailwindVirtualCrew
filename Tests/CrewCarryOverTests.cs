@@ -112,6 +112,17 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void CoastlinesStayWithTheirOwnGame()
+        {
+            var data = new VirtualCrewSaveData { coastlines = new List<CoastlineSaveData> { new CoastlineSaveData { index = 1, positionKey = "old" } } };
+            var after = Prepare(data, new CrewCarryOver.Request { navigatorData = true });
+            Assert.That(after.coastlines, Is.Null, "the new game bakes its own");
+
+            var live = new VirtualCrewSaveData { coastlines = new List<CoastlineSaveData> { new CoastlineSaveData { index = 2, positionKey = "new" } } };
+            Assert.That(CrewCarryOver.MergeInto(live, after).coastlines.Single().positionKey, Is.EqualTo("new"));
+        }
+
+        [Test]
         public void ItemRecordsFollowTheItemsAndOldShipKeysAreFound()
         {
             var data = new VirtualCrewSaveData

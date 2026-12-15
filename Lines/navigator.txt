@@ -301,6 +301,37 @@ Bringing the reckoning up to date.
 Redrawing the chart from the log.
 Fresh chart coming up.
 
+## ---------------------------------------------------------------- policies (the Policies conversation)
+[nav.policy.ask]
+# Looking at a navigator and pressing their policies key (O). Allowed Instruments: which instruments they use when the
+# First Officer asks for a reading; the Captain's own orders use any. .tools.ask: instruments are aboard; .tools.none:
+# none are; .set: the conversation ends with something changed; .cancel: with nothing changed.
+@cooldown 0s
+Which policy, Captain?
+About the navigating, Captain?
+(cha<=2) What about it?
+
+[nav.policy.cancel]
+@cooldown 0s
+As you were, Captain.
+Very good, Captain. Nothing changes.
+
+[nav.policy.tools.ask]
+@cooldown 0s
+Which instruments shall I use when the First Officer wants a reading?
+When the First Officer calls for a fix, Captain, what may I take it with?
+
+[nav.policy.tools.none]
+@cooldown 0s
+We've no instruments aboard, Captain.
+I'd need an instrument first, Captain. There's none aboard.
+
+[nav.policy.set]
+@cooldown 0s
+Understood, Captain. I'll keep to that when the First Officer asks.
+Very good, Captain. Anything else, I'll wait for your word.
+(cha<=2) Fine. I'll remember.
+
 ## ---------------------------------------------------------------- island log
 # THE ISLAND LOG (docs/ScrambledSeasCharting.md 9). Looking at a navigator, the log key (L): which waters, which
 # island, then a report and the island's sights, which the Captain may strike out.

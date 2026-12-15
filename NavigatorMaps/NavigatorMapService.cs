@@ -82,6 +82,7 @@ namespace SailwindVirtualCrew
             data.navigatorLastPort = _lastPort == null ? null : new NavigatorLastPortSaveData { portName = _lastPort.portName, gameHours = _lastPort.gameHours };
             data.navigatorMaps = _maps.Values.ToList();
             data.islandSurveys = _surveys.Count > 0 ? new Dictionary<string, string>(_surveys) : null;
+            data.coastlines = Coastlines.Capture();
             Reckoning.Capture(data);
             Cases.Capture(data);
         }
@@ -105,6 +106,7 @@ namespace SailwindVirtualCrew
                 foreach (var kv in data.islandSurveys)
                     if (!string.IsNullOrEmpty(kv.Key) && !string.IsNullOrEmpty(kv.Value))
                         _surveys[kv.Key] = kv.Value;
+            Coastlines.Restore(data.coastlines);
             Reckoning.Restore(data);
             _reckoningLegWaiting = false;
             _maps.Clear();

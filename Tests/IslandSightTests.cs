@@ -91,6 +91,59 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(island.Sights.Last().Latitude, Is.EqualTo(3f));
         }
 
+        private static IslandSight By(string method, double hours, float? lat, float? lon, string who = "Eadric", int claimed = 5)
+        {
+            var s = Sight(hours, lat, lon, claimed);
+            s.Method = method;
+            s.Navigator = who;
+            return s;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ChronometerAndSunCompassTakenTogetherAreOneSight(bool chronometerFirst)
+        {
+            var island = new ChartIsland("k");
+            var chronometer = By("Chronometer", chronometerFirst ? 12.0 : 12.5, null, -5.9f);
+            var sun = By("Sun Compass", chronometerFirst ? 12.5 : 12.0, 42.3f, null, claimed: 4);
+            island.Add(By("Chronocompass", 11.9, 42f, -6f));
+            island.Add(chronometerFirst ? chronometer : sun);
+            island.Add(chronometerFirst ? sun : chronometer);
+            Assert.That(island.Sights.Count, Is.EqualTo(2), "the chronocompass' own sight stays");
+            var s = island.Sights[0];
+            Assert.That((s.Method, s.Latitude, s.Longitude, s.Hours, s.Navigator, s.ClaimedIntelligence),
+                Is.EqualTo((NavigationRules.PairedLabel, 42.3f, -5.9f, 12.5, "Eadric", 4)));
+            Assert.That(island.Latitude, Is.EqualTo((42.3f + 0.65f * 42f) / 1.65f).Within(1e-4f), "weighed as before");
+
+            island.Add(By("Sun Compass", 12.6, 42.4f, null));
+            Assert.That(island.Sights.Count, Is.EqualTo(3), "a pair takes no third");
+        }
+
+        [Test]
+        public void SightsApartOrByOthersOrOfOneAxisStaySeparate()
+        {
+            var island = new ChartIsland("k");
+            island.Add(By("Chronometer", 12, null, -5.9f));
+            island.Add(By("Sun Compass", 12.52, 42.3f, null));
+            island.Add(By("Sun Compass", 12.1, 42.3f, null, who: "Aldric"));
+            island.Add(By("Quadrant", 12.2, 42.3f, null));
+            Assert.That(island.Sights.Count, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void PairsInAnOlderSaveAreJoinedOnLoad()
+        {
+            var log = new NavigatorLog(() => 0f);
+            log.RestoreIsland("k", "Twin Peaks", new[]
+            {
+                By("Sun Compass", 492.53, 42.337f, null), By("Chronometer", 492.49, null, -5.912f),
+                By("Chronocompass", 492.44, 42.337f, -5.912f), By("Dead reckoning", 482.04, 41.98f, -5.981f, "Aldric", 1),
+            });
+            Assert.That(log.Islands["k"].Sights.Select(s => s.Method),
+                Is.EqualTo(new[] { NavigationRules.PairedLabel, "Chronocompass", "Dead reckoning" }));
+            Assert.That(log.Islands["k"].Latitude, Is.EqualTo(42.264f).Within(0.001f), "the island doesn't move");
+        }
+
         [Test]
         public void OldSumsLoadAsOneEarlierSight()
         {

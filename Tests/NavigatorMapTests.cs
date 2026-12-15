@@ -33,6 +33,16 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void AScrollCaseGoesByItsNameElseScrollCase()
+        {
+            Assert.That(ScrollCaseRules.CaseName(new ScrollCaseSaveData()), Is.EqualTo("scroll case"));
+            Assert.That(ScrollCaseRules.CaseName(new ScrollCaseSaveData { name = "Al'Ankh Charts" }), Is.EqualTo("Al'Ankh Charts"));
+            Assert.That(ScrollCaseRules.GivenName("  Al'Ankh   Charts "), Is.EqualTo("Al'Ankh Charts"));
+            Assert.That(ScrollCaseRules.GivenName("  "), Is.Null);
+            Assert.That(ScrollCaseRules.GivenName(" scroll case "), Is.Null, "its own name is no name");
+        }
+
+        [Test]
         public void ChartsAreSortedByDistanceFromWhereTheShipIsKnownToBe()
         {
             KnownPlace At(double lat, double lon) => new KnownPlace { HasPosition = true, Latitude = lat, Longitude = lon };

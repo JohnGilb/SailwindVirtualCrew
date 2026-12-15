@@ -27,6 +27,17 @@ namespace SailwindVirtualCrew.Core
         public const int Slots = Columns * Rows;
         /// <summary>Its size against the charting kit it looks like.</summary>
         public const float Scale = 0.75f;
+        public const string DefaultName = "scroll case";
+
+        /// <summary>What a case goes by: the Captain's name for it, else <see cref="DefaultName"/>.</summary>
+        public static string CaseName(ScrollCaseSaveData scrollCase) => GivenName(scrollCase?.name) ?? DefaultName;
+
+        /// <summary>A typed name made fit to keep. Null for nothing typed, or what it goes by anyway.</summary>
+        public static string GivenName(string typed)
+        {
+            string name = IslandNames.CleanGivenName(typed);
+            return name == DefaultName ? null : name;
+        }
 
         /// <summary>Degrees from the ship to the middle of a chart, or null when the navigators can't tell.</summary>
         public static double? Distance(KnownPlace ship, KnownPlace chart, IslandOffset between = null)

@@ -18,7 +18,6 @@ namespace SailwindVirtualCrew
     /// </summary>
     internal sealed class ScrollCaseService
     {
-        internal const string ItemName = "scroll case";
         private const string Phase = "ScrollCase";
         private const float SweepSeconds = 5f, SlowSweepSeconds = 30f, PruneAfterSeconds = 60f;
 
@@ -47,7 +46,7 @@ namespace SailwindVirtualCrew
 
         internal void Capture(VirtualCrewSaveData data) =>
             data.scrollCases = _records.Count == 0 ? null
-                : _records.Values.Select(r => new ScrollCaseSaveData { instanceId = r.instanceId, charts = r.charts.ToList() }).ToList();
+                : _records.Values.Select(r => new ScrollCaseSaveData { instanceId = r.instanceId, charts = r.charts.ToList(), name = r.name }).ToList();
 
         internal void Restore(VirtualCrewSaveData data)
         {
@@ -298,7 +297,7 @@ namespace SailwindVirtualCrew
                 return;
             InstanceId = record.instanceId;
             Item = GetComponent<ShipItem>();
-            Item.name = ScrollCaseService.ItemName;
+            Item.name = ScrollCaseRules.DefaultName;
             Item.value = 0;
             Item.inventoryScale = ScrollCaseService.KitInventoryScale() * ScrollCaseRules.Scale;
             var inventory = GetComponent<CrateInventory>();
@@ -310,7 +309,14 @@ namespace SailwindVirtualCrew
         private void Describe()
         {
             int n = Inventory.containedItems.Count;
-            Item.description = ScrollCaseService.ItemName + "\n" + (n == 0 ? "empty" : n == 1 ? "1 chart" : n + " charts");
+            Item.description = ScrollCaseRules.CaseName(Record) + "\n" + (n == 0 ? "empty" : n == 1 ? "1 chart" : n + " charts");
+        }
+
+        /// <summary>Names the case; nothing usable typed puts its own name back.</summary>
+        internal void Rename(string typed)
+        {
+            Record.name = ScrollCaseRules.GivenName(typed);
+            Describe();
         }
 
         // ------------------------------------------------------------------ contents

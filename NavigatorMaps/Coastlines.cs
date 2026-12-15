@@ -18,16 +18,16 @@ namespace SailwindVirtualCrew
     /// Island coastlines for navigator maps (docs/NavigatorMaps.md 5.4). Island meshes can't be read on the CPU, so
     /// the outline comes from a grid of downward raycasts over a loaded island scene: cells whose ground stands
     /// above the sea are land, the edges between land and sea are traced into loops, simplified and smoothed.
-    /// Shapes are cached on disk (BepInEx/config/SailwindVirtualCrew/Coastlines.json) by island index and real
-    /// position, so an island a mod moved (Scrambled Seas) is baked again. Islands the navigators have charted are
-    /// baked whenever they are loaded; knowing the shape is not knowing the island (maps draw charted ones only).
+    /// Shapes are kept in the save, by island index and real position: another game may place, turn or scale an
+    /// island differently (Scrambled Seas moves them), and an island that moved is baked again. Islands the
+    /// navigators have charted are baked whenever they are loaded; knowing the shape is not knowing the island
+    /// (maps draw charted ones only).
     ///
     /// The anchor is the island's port (where the navigator's readings there are taken), else its centre.
     /// </summary>
     internal static class Coastlines
     {
         private const string Phase = "Coastlines";
-        private const int Version = 2;
         private const int RaysPerFrame = 1500;
         private const float SeaLevel = 0.35f;
         private const float MaxColliderSize = 6000f;
@@ -43,37 +43,25 @@ namespace SailwindVirtualCrew
         /// <summary>A rock mesh off the terrain layer rises at least this far above the sea, and is this wide.</summary>
         private const float RockMinRise = 10f, RockMinSize = 40f;
 
+        /// <summary>The one cache every game shared before shapes went into the save; read only by <see cref="ImportLegacy"/>.</summary>
         [Serializable]
-        public class CoastlineRecord
+        public class LegacyFile
         {
-            public int index;
-            public string positionKey;
-            public float[] anchorOffset; // anchor minus island centre, metres (x, z): diagnostic only
-            public List<float[]> polygons = new List<float[]>(); // x0, y0, x1, y1, ... degrees from the anchor
-            public int groundRule; // GroundRule it was baked under (0: before the rule existed)
+            public int version;
+            public List<CoastlineSaveData> islands = new List<CoastlineSaveData>();
         }
+        private const int LegacyVersion = 2;
 
-        [Serializable]
-        public class CoastlineFile
-        {
-            public int version = Version;
-            public List<CoastlineRecord> islands = new List<CoastlineRecord>();
-        }
-
-        private static readonly Dictionary<int, CoastlineRecord> _records = new Dictionary<int, CoastlineRecord>();
+        private static readonly Dictionary<int, CoastlineSaveData> _records = new Dictionary<int, CoastlineSaveData>();
         private static readonly Dictionary<int, CoastlineShape> _shapes = new Dictionary<int, CoastlineShape>();
         private static readonly HashSet<int> _wanted = new HashSet<int>();
-        private static bool _loaded;
         private static Bake _bake;
         private static float _scanTimer;
 
-        internal static string FilePath => Path.Combine(Path.Combine(BepInEx.Paths.ConfigPath, "SailwindVirtualCrew"), "Coastlines.json");
+        internal static string LegacyFilePath => Path.Combine(Path.Combine(BepInEx.Paths.ConfigPath, "SailwindVirtualCrew"), "Coastlines.json");
 
-        internal static bool Has(int index)
-        {
-            EnsureLoaded();
-            return index >= 0 && _records.ContainsKey(index) && IsCurrent(index);
-        }
+        internal static bool Has(int index) =>
+            index >= 0 && _records.ContainsKey(index) && IsCurrent(index);
 
         internal static CoastlineShape Get(int index)
         {
@@ -104,8 +92,7 @@ namespace SailwindVirtualCrew
         /// <summary>Status for the harness: known shapes, wanted, the bake in progress.</summary>
         internal static string Status()
         {
-            EnsureLoaded();
-            return "known " + _records.Count + " [" + string.Join(",", _records.Keys.OrderBy(k => k).Select(k => k.ToString()).ToArray()) + "]"
+            return "known " + _records.Count + " [" + string.Join(",", _records.Keys.OrderBy(k => k).Select(k => k.ToString() + (IsCurrent(k) ? "" : " (moved)")).ToArray()) + "]"
                 + " wanted [" + string.Join(",", _wanted.OrderBy(k => k).Select(k => k.ToString()).ToArray()) + "]"
                 + (_bake != null ? " baking " + _bake.Index + " " + (_bake.Progress * 100f).ToString("0") + "%" : "");
         }
@@ -150,7 +137,6 @@ namespace SailwindVirtualCrew
         {
             if (!GameState.playing)
                 return;
-            EnsureLoaded();
             if (_bake != null)
             {
                 try
@@ -201,7 +187,6 @@ namespace SailwindVirtualCrew
         /// <summary>Harness: bake a loaded island now (all at once). Returns a summary.</summary>
         internal static string BakeNow(int index)
         {
-            EnsureLoaded();
             var island = FindIsland(index);
             if (island == null) return "no island " + index;
             if (!IsEmerged(island)) return "island " + index + " is not fully up (" + island.currentDistance.ToString("0") + " m away)";
@@ -223,7 +208,6 @@ namespace SailwindVirtualCrew
             var record = bake.Result();
             _records[bake.Index] = record;
             _shapes.Remove(bake.Index);
-            Save();
             string summary = "island " + bake.Index + ": " + record.polygons.Count + " polygon(s), "
                 + record.polygons.Sum(p => p.Length / 2) + " points, grid " + bake.Cols + "x" + bake.Rows + " at " + bake.Cell.ToString("0.0") + " m, "
                 + bake.LandCells + " land cells, " + bake.Colliders;
@@ -231,42 +215,65 @@ namespace SailwindVirtualCrew
             return summary;
         }
 
-        // ------------------------------------------------------------------ file
+        // ------------------------------------------------------------------ save
 
-        private static void EnsureLoaded()
+        /// <summary>This game's shapes, for its save; null when there are none.</summary>
+        internal static List<CoastlineSaveData> Capture() =>
+            _records.Count > 0 ? _records.Values.OrderBy(r => r.index).ToList() : null;
+
+        /// <summary>A game loading (or a hot reload): its own shapes replace the last game's.</summary>
+        internal static void Restore(List<CoastlineSaveData> records)
         {
-            if (_loaded)
-                return;
-            _loaded = true;
-            try
-            {
-                if (!File.Exists(FilePath))
-                    return;
-                var file = JsonData.Deserialize<CoastlineFile>(File.ReadAllText(FilePath));
-                if (file == null || file.version != Version || file.islands == null)
-                    return;
-                foreach (var r in file.islands)
+            _bake = null;
+            _records.Clear();
+            _shapes.Clear();
+            _wanted.Clear();
+            if (records != null)
+                foreach (var r in records)
                     if (r != null && r.index > 0 && r.polygons != null)
                         _records[r.index] = r;
-            }
-            catch (Exception e)
-            {
-                CrewDebugLog.Warn(Phase, "Couldn't read " + FilePath + ": " + e.Message);
-            }
         }
 
-        private static void Save()
+        /// <summary>
+        /// Harness, by hand only: takes shapes from the cache every game shared before shapes went into the save, for
+        /// the islands this game has no current shape of, and re-keys each to where its island stands now. That is
+        /// right only when the island has merely been moved (not turned or scaled) since that bake: the shapes are
+        /// relative to the island's anchor. <paramref name="index"/> 0 takes every island the file has.
+        /// </summary>
+        internal static string ImportLegacy(int index)
         {
-            try
+            if (!File.Exists(LegacyFilePath))
+                return "no " + LegacyFilePath;
+            var file = JsonData.Deserialize<LegacyFile>(File.ReadAllText(LegacyFilePath));
+            if (file == null || file.version != LegacyVersion || file.islands == null)
+                return "can't read " + LegacyFilePath;
+            var done = new List<string>();
+            var skipped = new List<string>();
+            foreach (var r in file.islands)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                var file = new CoastlineFile { islands = _records.Values.OrderBy(r => r.index).ToList() };
-                File.WriteAllText(FilePath, JsonData.Serialize(file));
+                if (r == null || r.index <= 0 || r.polygons == null || (index > 0 && r.index != index))
+                    continue;
+                if (Has(r.index))
+                {
+                    skipped.Add(r.index + " (has one)");
+                    continue;
+                }
+                var island = FindIsland(r.index);
+                if (island == null)
+                {
+                    skipped.Add(r.index + " (no island)");
+                    continue;
+                }
+                string key = PositionKey(island);
+                done.Add(r.index + (r.positionKey == key ? "" : " (moved " + r.positionKey + " -> " + key + ")"));
+                r.positionKey = key;
+                _records[r.index] = r;
+                _shapes.Remove(r.index);
+                _wanted.Remove(r.index);
             }
-            catch (Exception e)
-            {
-                CrewDebugLog.Warn(Phase, "Couldn't write " + FilePath + ": " + e.Message);
-            }
+            if (done.Count > 0)
+                CrewDebugLog.Info(Phase, "Imported coastlines from " + LegacyFilePath + ": " + string.Join(", ", done.ToArray()));
+            return "imported [" + string.Join(", ", done.ToArray()) + "] skipped [" + string.Join(", ", skipped.ToArray()) + "]";
         }
 
         internal static void Shutdown()
@@ -396,10 +403,10 @@ namespace SailwindVirtualCrew
                 return _next >= _land.Length;
             }
 
-            internal CoastlineRecord Result()
+            internal CoastlineSaveData Result()
             {
                 var loops = TraceLoops();
-                var record = new CoastlineRecord
+                var record = new CoastlineSaveData
                 {
                     index = Index,
                     positionKey = PositionKeyFromReal(_islandReal),

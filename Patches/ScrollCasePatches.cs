@@ -188,6 +188,19 @@ namespace SailwindVirtualCrew
         }
     }
 
+    /// <summary>The rename key on a case that is looked at with empty hands asks what to call it.</summary>
+    [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
+    internal static class ScrollCaseRenamePatch
+    {
+        private static void Postfix(GoPointer __instance)
+        {
+            if (__instance.type != GoPointer.PointerType.crosshairMouse || !ScrollCaseNameDialog.KeyDown || BoatCamera.on || __instance.GetHeldItem())
+                return;
+            var box = ScrollCaseService.CaseOf(__instance.GetPointedAtItem());
+            if (box) ScrollCaseNameDialog.OpenFor(box);
+        }
+    }
+
     /// <summary>Pointing at a chart in an open case shows its name; the game's slots have none (placed by <see cref="MapLookTextPlacementPatch"/>).</summary>
     [HarmonyPatch(typeof(LookUI), "ShowLookText")]
     internal static class ScrollCaseSlotNamePatch
@@ -251,6 +264,8 @@ namespace SailwindVirtualCrew
             if (left != null) ShowLeft(__instance);
             if (right != null) ShowRight(__instance);
             ControlsText(__instance).text = left == null && right == null ? "" : left + "\n" + right;
+            if (!held && ScrollCaseNameDialog.KeyName != null)
+                LookControlLines.Append(__instance, ControlsText(__instance), ScrollCaseNameDialog.KeyName, "rename");
         }
     }
 }

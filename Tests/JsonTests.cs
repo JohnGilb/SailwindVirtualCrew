@@ -194,7 +194,7 @@ namespace SailwindVirtualCrew.Tests
                         sketchReference = "scene:1",
                     },
                 },
-                scrollCases = new List<ScrollCaseSaveData> { new ScrollCaseSaveData { instanceId = 7, charts = { 123456, 8 } } },
+                scrollCases = new List<ScrollCaseSaveData> { new ScrollCaseSaveData { instanceId = 7, charts = { 123456, 8 }, name = "Al'Ankh Charts" } },
             };
             string json = ModSaveIO.ToJson(data);
             Assert.That(json, Does.Contain("\"navigatorMaps\":{"), "maps have a section of their own");
@@ -210,6 +210,9 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(map.sketchReference, Is.EqualTo("scene:1"));
             Assert.That(map.name, Is.EqualTo("Home waters"));
             Assert.That(back.scrollCases.Single().charts, Is.EqualTo(new[] { 123456, 8 }));
+            Assert.That(back.scrollCases.Single().name, Is.EqualTo("Al'Ankh Charts"));
+
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { stewardColdPillowEnabled = true })).stewardColdPillowEnabled, Is.True);
 
             // A save from before navigator maps has none of them: the track is built from the vessel logs on load.
             var old = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData()));

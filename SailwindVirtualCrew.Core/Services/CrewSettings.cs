@@ -18,6 +18,7 @@ namespace SailwindVirtualCrew.Core
         public SupercargoSettings Supercargo { get; } = new SupercargoSettings();
         public PilotSettings Pilot { get; } = new PilotSettings();
         public LookoutSettings Lookout { get; } = new LookoutSettings();
+        public NavigatorSettings Navigator { get; } = new NavigatorSettings();
         public QuartermasterSettings Quartermaster { get; } = new QuartermasterSettings();
 
         internal static float ClampPercent(float percent) => percent < 0f ? 0f : percent > 100f ? 100f : percent;
@@ -169,6 +170,14 @@ namespace SailwindVirtualCrew.Core
             RouseEnabled = version >= 4 && enabled;
             SetRouseHour(version >= 4 ? hour : DefaultRouseHour);
         }
+
+        // ---- Cold Pillow
+
+        /// <summary>
+        /// Cold Pillow: the Captain sleeps until fully rested, an alarm or Rouse, not just the few hours the game allows.
+        /// Off by default, and in saves from before it.
+        /// </summary>
+        public bool ColdPillowEnabled { get; set; }
     }
 
     /// <summary>Which end of the hold cargo is stowed from first.</summary>
@@ -234,6 +243,25 @@ namespace SailwindVirtualCrew.Core
         /// under way (<see cref="ShipBellRules"/>). Off by default, and in saves from before it.
         /// </summary>
         public bool RingBellForShips { get; set; }
+    }
+
+    public sealed class NavigatorSettings
+    {
+        /// <summary>
+        /// Allowed Instruments (the Navigator's Policies conversation): one bit per <see cref="NavigationMethod"/>, set for
+        /// an instrument the navigator leaves alone when the First Officer asks for a reading. The Captain's own orders
+        /// use it all the same. 0 (the default, and in saves from before the policy) allows them all.
+        /// </summary>
+        public int DisallowedMask { get; private set; }
+
+        public bool IsAllowed(NavigationMethod method) => (DisallowedMask & Bit(method)) == 0;
+
+        public void SetAllowed(NavigationMethod method, bool allowed) =>
+            DisallowedMask = allowed ? DisallowedMask & ~Bit(method) : DisallowedMask | Bit(method);
+
+        public void RestorePolicies(int disallowedMask) => DisallowedMask = disallowedMask;
+
+        private static int Bit(NavigationMethod method) => 1 << (int)method;
     }
 
     /// <summary>Supplies the quartermaster keeps full, or leaves alone. The values are the bits of the saved mask.</summary>

@@ -28,6 +28,24 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(TideRules.State(After(hoursAfterHigh), 0, 0, 1.8f), Is.EqualTo(expected));
         }
 
+        private static TideForecast Tide(double hoursAfterHigh) => new TideForecast
+        {
+            LunarAngle = After(hoursAfterHigh), LunarRate = Math.PI / 6, SolarRate = Math.PI / 6, Magnitude = 2f, Offset = 0.5f,
+        };
+
+        [Test]
+        public void TheForecastKnowsTheLowestWaterToCome()
+        {
+            Assert.That(Tide(0).At(0), Is.EqualTo(0.5f).Within(0.001f));
+            Assert.That(Tide(0).At(6), Is.EqualTo(-1.5f).Within(0.001f));
+            Assert.That(Tide(0).Lowest(3), Is.EqualTo(-0.5f).Within(0.001f), "falling: at the end");
+            Assert.That(Tide(6).Lowest(3), Is.EqualTo(-1.5f).Within(0.001f), "rising: now");
+            Assert.That(Tide(5).Lowest(3), Is.EqualTo(-1.5f).Within(0.01f), "low water on the way");
+            Assert.That(Tide(0).HoursUntilBelow(-0.5f), Is.EqualTo(3).Within(0.11));
+            Assert.That(Tide(3.5).HoursUntilBelow(-0.5f), Is.EqualTo(0));
+            Assert.That(Tide(0).HoursUntilBelow(-1.6f), Is.Null);
+        }
+
         [Test]
         public void NoTideWorthTheNameIsNone()
         {

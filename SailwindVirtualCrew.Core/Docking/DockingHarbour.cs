@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SailwindVirtualCrew.Core.Docking
 {
@@ -15,6 +16,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public IslandSurvey Survey;
         /// <summary>The sea level to plan for, above the default sea level the survey's heights are measured from.</summary>
         public float SeaLevel;
+        /// <summary>The sea level at high water, the same way; not a number where there is no tide. Only to tell why there is no way in.</summary>
+        public float HighWater = float.NaN;
         /// <summary>How far the ground lies below where it was surveyed (Simple Tides' island offsets).</summary>
         public float GroundLowered;
         /// <summary>How far a wave trough drops her below the tide.</summary>
@@ -46,7 +49,9 @@ namespace SailwindVirtualCrew.Core.Docking
         public readonly IReadOnlyList<MooredVessel> Vessels;
         private readonly DockingShip _ship;
         private readonly IslandSurvey _around;
-        private readonly float _shore;
+        private readonly float _shore, _trough, _troughAtDocks, _docksReach;
+        /// <summary>The sea level it was drawn for, and the one at high water (<see cref="HarbourInput"/>).</summary>
+        public readonly float SeaLevel, HighWater;
         private readonly float _x0, _z0;
         private readonly int _w, _h;
         private readonly float[] _clear;
@@ -59,6 +64,11 @@ namespace SailwindVirtualCrew.Core.Docking
             _ship = ship;
             var around = _around = input.Around;
             _shore = input.SeaLevel + input.GroundLowered;
+            SeaLevel = input.SeaLevel;
+            HighWater = input.HighWater;
+            _trough = input.Trough;
+            _troughAtDocks = input.TroughAtDocks;
+            _docksReach = input.DocksReach;
             float x1 = Survey.X0 + (Survey.Nx - 1) * Survey.Cell + Pad, z1 = Survey.Z0 + (Survey.Nz - 1) * Survey.Cell + Pad;
             _x0 = Survey.X0 - Pad;
             _z0 = Survey.Z0 - Pad;
@@ -184,6 +194,128 @@ namespace SailwindVirtualCrew.Core.Docking
             int ci = Math.Max(0, Math.Min(_w - 1, i)), cj = Math.Max(0, Math.Min(_h - 1, j));
             float off = (float)Math.Sqrt((double)(i - ci) * (i - ci) + (double)(j - cj) * (j - cj)) + 60f;
             return Math.Max(off, _clear[cj * _w + ci]);
+        }
+
+        /// <summary>
+        /// Is there water from x, z to any of these places, with this much clearance all the way? Where a ship that wide can't
+        /// pass, none can be sailed; where she can, she may still not have room to turn. <paramref name="throughVessels"/>: as if
+        /// the other vessels weren't there.
+        /// </summary>
+        public bool Joins(float x, float z, IEnumerable<float[]> places, float room, bool throughVessels = false)
+        {
+            // The sea off the grid is all one, and touches every cell of its edge.
+            bool Off(int i, int j) => i < 0 || j < 0 || i >= _w || j >= _h;
+            var seen = new bool[_clear.Length];
+            var queue = new Queue<int>();
+            bool sea = false;
+            void Visit(int i, int j)
+            {
+                if (Off(i, j)) { sea = true; return; }
+                int k = j * _w + i;
+                if (seen[k] || _clear[k] < room && !(throughVessels && OnlyVesselsNear(_x0 + i, _z0 + j, room))) return;
+                seen[k] = true;
+                queue.Enqueue(k);
+            }
+            void Flood()
+            {
+                while (queue.Count > 0)
+                {
+                    int k = queue.Dequeue(), i = k % _w, j = k / _w;
+                    Visit(i - 1, j);
+                    Visit(i + 1, j);
+                    Visit(i, j - 1);
+                    Visit(i, j + 1);
+                }
+            }
+
+            // She may lie a little nearer to something than that just now.
+            const int about = 25;
+            int ci = (int)Math.Round(x - _x0), cj = (int)Math.Round(z - _z0);
+            for (int dj = -about; dj <= about; dj++)
+                for (int di = -about; di <= about; di++)
+                    if (di * di + dj * dj <= about * about) Visit(ci + di, cj + dj);
+            Flood();
+            if (sea)
+            {
+                for (int i = 0; i < _w; i++) { Visit(i, 0); Visit(i, _h - 1); }
+                for (int j = 0; j < _h; j++) { Visit(0, j); Visit(_w - 1, j); }
+                Flood();
+            }
+            foreach (var p in places)
+            {
+                int i = (int)Math.Round(p[0] - _x0), j = (int)Math.Round(p[1] - _z0);
+                if (Off(i, j) ? sea : seen[j * _w + i]) return true;
+            }
+            return false;
+        }
+
+        private bool OnlyVesselsNear(float x, float z, float room)
+        {
+            bool vessel = false;
+            foreach (var v in Vessels)
+            {
+                var wide = v;
+                wide.HalfLength += room;
+                wide.HalfWidth += room;
+                vessel |= Covers(wide, (float)Math.Sin(v.Heading * Math.PI / 180), (float)Math.Cos(v.Heading * Math.PI / 180), x, z);
+            }
+            if (!vessel) return false;
+            int r = (int)Math.Ceiling(room);
+            for (int dj = -r; dj <= r; dj++)
+                for (int di = -r; di <= r; di++)
+                    if (Apart(di, dj) < room && (Survey.TownAt(x + di, z + dj) != 0 || Ground(x + di, z + dj) > HighestGround(x + di, z + dj))) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// The sea level she needs to float at x, z on this heading (radians), with the usual to spare; infinite where the town is
+        /// in the way, unless <paramref name="bottomOnly"/>. Counts the same ground as <see cref="HullClearance"/> does for a hull this much clear of everything.
+        /// </summary>
+        public float SeaNeeded(float x, float z, float heading, float clear, out bool vessel, bool bottomOnly = false)
+        {
+            vessel = false;
+            float sin = (float)Math.Sin(heading), cos = (float)Math.Cos(heading), reach = _ship.HalfBeam + clear, most = float.NegativeInfinity;
+            int r = (int)Math.Ceiling(reach);
+            for (float o = -_ship.Stern + 2.6f; o <= _ship.Bow - 2.5f + 3f; o += 3.1f)
+            {
+                float at = Math.Min(o, _ship.Bow - 2.5f);
+                // On the grid's own spots.
+                float cx = _x0 + (float)Math.Round(x + sin * at - _x0), cz = _z0 + (float)Math.Round(z + cos * at - _z0);
+                for (int dj = -r; dj <= r; dj++)
+                    for (int di = -r; di <= r; di++)
+                    {
+                        if (Apart(di, dj) >= reach) continue;
+                        float px = cx + di, pz = cz + dj;
+                        if (!bottomOnly && Survey.TownAt(px, pz) != 0) return float.PositiveInfinity;
+                        most = Math.Max(most, SeaLevel + Ground(px, pz) - HighestGround(px, pz));
+                        foreach (var v in Vessels)
+                            vessel |= Covers(v, (float)Math.Sin(v.Heading * Math.PI / 180), (float)Math.Cos(v.Heading * Math.PI / 180), px, pz);
+                    }
+            }
+            return most;
+        }
+
+        // As the sweeps measure it.
+        private static float Apart(int di, int dj)
+        {
+            int a = Math.Abs(di), b = Math.Abs(dj);
+            return Math.Max(a, b) + (Diagonal - 1f) * Math.Min(a, b);
+        }
+
+        /// <summary>Land, or the town, at the sea level it was drawn for.</summary>
+        public bool Dry(float x, float z) => Survey.TownAt(x, z) != 0 || Ground(x, z) > _shore;
+
+        private float Ground(float x, float z)
+        {
+            float height = Survey.Sample(x, z);
+            return _around == null ? height : Math.Max(height, _around.Sample(x, z));
+        }
+
+        /// <summary>The highest the ground may reach here for her to float over it.</summary>
+        private float HighestGround(float x, float z)
+        {
+            bool docks = _troughAtDocks < _trough && Bollards.Any(b => (b[0] - x) * (b[0] - x) + (b[1] - z) * (b[1] - z) < _docksReach * _docksReach);
+            return _shore - _ship.Draft - (docks ? _troughAtDocks : _trough);
         }
 
         /// <summary>Metres between her hull and the nearest hazard, lying at x, z on this heading (radians). Below 0 she touches.</summary>

@@ -32,6 +32,22 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
+        /// <summary>How a chronometer's longitude and a sun compass' latitude taken together are entered.</summary>
+        public const string PairedLabel = "Chronometer+Sun Compass";
+        /// <summary>Game hours a chronometer and a sun compass reading may be apart to count as one sight.</summary>
+        public const double PairedHours = 0.5;
+
+        /// <summary>
+        /// Whether two readings (by tool label, game hours and taker) make one sight: a chronometer's and a sun
+        /// compass', in either order, within <see cref="PairedHours"/>, by the same navigator.
+        /// </summary>
+        public static bool IsPair(string labelA, double hoursA, string takerA, string labelB, double hoursB, string takerB)
+        {
+            string sun = ToolLabel(NavigationMethod.SunCompass), chronometer = ToolLabel(NavigationMethod.Chronometer);
+            return ((labelA == sun && labelB == chronometer) || (labelA == chronometer && labelB == sun))
+                && Math.Abs(hoursA - hoursB) <= PairedHours + 1e-6 && takerA == takerB;
+        }
+
         /// <summary>The game item the instrument is.</summary>
         public static string ToolItemName(NavigationMethod method)
         {
@@ -83,7 +99,7 @@ namespace SailwindVirtualCrew.Core
         public static float MaxErrorDegrees(int intelligence) =>
             intelligence == 1 ? 5f : Math.Max(0f, (6 - intelligence) * 0.25f);
 
-        /// <summary>The noon readings, best first, that the first officer orders with whatever instruments are aboard.</summary>
+        /// <summary>The noon readings, best first, that the first officer orders with whatever instruments are aboard and allowed (<see cref="NavigatorSettings"/>).</summary>
         public static readonly NavigationMethod[] NoonMethods =
             { NavigationMethod.Chronocompass, NavigationMethod.Chronometer, NavigationMethod.SunCompass };
 

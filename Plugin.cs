@@ -69,11 +69,13 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> NavigatorMapKey;
         internal static ConfigEntry<KeyboardShortcut> FirstOfficerDestinationKey;
         internal static ConfigEntry<KeyboardShortcut> FirstOfficerPoliciesKey;
+        internal static ConfigEntry<KeyboardShortcut> NavigatorPoliciesKey;
         internal static ConfigEntry<KeyboardShortcut> StewardOrderKey;
         internal static ConfigEntry<KeyboardShortcut> QuartermasterSupplyKey;
         internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
         internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
         internal static ConfigEntry<KeyboardShortcut> ScrollCaseKey;
+        internal static ConfigEntry<KeyboardShortcut> RenameScrollCaseKey;
         internal static ConfigEntry<string> NavigatorMajorPorts;
         internal static ConfigEntry<bool> ShowNavigatorMapWindow;
 
@@ -351,11 +353,15 @@ namespace SailwindVirtualCrew
             IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
                 "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
                 + "from there), and strike out sights you don't trust. Needs no charting kit.");
+            NavigatorPoliciesKey = Config.Bind("CrewHotkeys", "NavigatorPolicies", new KeyboardShortcut(KeyCode.O),
+                "Looking at a navigator: set their standing policies (Allowed Instruments: which ones they use when the First Officer asks for a reading).");
             NameIslandKey = Config.Bind("CrewHotkeys", "NameIsland", new KeyboardShortcut(KeyCode.U),
                 "Looking at a navigator while land you have set foot on is still uncharted (Terra Incognita): "
                 + "name it. The name is used on charts, by the lookout and by the crew from then on.");
             ScrollCaseKey = Config.Bind("CrewHotkeys", "ScrollCase", new KeyboardShortcut(KeyCode.V),
                 "Looking at a navigator with your hands empty: ask for a scroll case, which holds 8 of their charts, the closest first.");
+            RenameScrollCaseKey = Config.Bind("CrewHotkeys", "RenameScrollCase", new KeyboardShortcut(KeyCode.U),
+                "Looking at a scroll case with your hands empty: give it a name of your own.");
             ScrambledSeasCharting.BindConfig(Config);
             NavigatorMajorPorts = Config.Bind("NavigatorMaps", "MajorPorts", "",
                 "Port names (comma separated) a navigator's chart letters under \"Major ports\". Empty: the game's regional capitals (hub ports).");

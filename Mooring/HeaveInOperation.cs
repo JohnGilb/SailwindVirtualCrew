@@ -68,6 +68,8 @@ namespace SailwindVirtualCrew
         internal IReadOnlyList<HeaveLine> Lines => _lines;
         internal float TargetGap { get; }
         internal string Outcome { get; private set; }
+        /// <summary>She was stopped by the bottom before she was alongside.</summary>
+        internal bool TouchedBottom { get; private set; }
 
         private readonly HeaveInSurvey _survey;
         private readonly List<HeaveLine> _lines = new List<HeaveLine>();
@@ -265,6 +267,7 @@ namespace SailwindVirtualCrew
             {
                 foreach (var line in _lines.Where(l => l.Hauled && !l.Done))
                 {
+                    TouchedBottom |= ground;
                     HeaveInSurvey.SetLength(line.Rope, HeaveInSurvey.Length(line.Rope) + ContactEase);
                     line.Finish(ground ? "she touched bottom" : "she's touching " + contact);
                 }

@@ -158,6 +158,8 @@ namespace SailwindVirtualCrew
 
         public static string BakeCoast(int index) => Coastlines.BakeNow(index);
         public static string CoastStatus() => Coastlines.Status();
+        /// <summary>Takes shapes from the old shared cache for islands this game lacks (0: all); see Coastlines.ImportLegacy.</summary>
+        public static string ImportLegacyCoasts(int index) => Coastlines.ImportLegacy(index);
 
         /// <summary>Writes a map's face (or the framing preview when 0) to a PNG; returns the path.</summary>
         public static string SaveFace(int instanceId, string path)

@@ -32,8 +32,9 @@ namespace SailwindVirtualCrew
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
+                    "stewardColdPillowEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands",
-                    "pilotWindResponsePoints", "lookoutRingBellForShips",
+                    "pilotWindResponsePoints", "lookoutRingBellForShips", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -46,7 +47,7 @@ namespace SailwindVirtualCrew
             { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
-            { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases" } },
+            { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "vessels", new[] { "vessels" } },
             { "piloting", new[] { "piloting" } },
@@ -146,10 +147,12 @@ namespace SailwindVirtualCrew
                 stewardHailMask = mgr.Settings.Steward.HailMask,
                 stewardRouseEnabled = mgr.Settings.Steward.RouseEnabled,
                 stewardRouseHour = mgr.Settings.Steward.RouseHour,
+                stewardColdPillowEnabled = mgr.Settings.Steward.ColdPillowEnabled,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
+                navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
                 quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
                 quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
                 quartermasterFoodDays = mgr.Settings.Quartermaster.Amount(SupplyAmount.Food),
@@ -229,10 +232,12 @@ namespace SailwindVirtualCrew
                 data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
             VirtualCrewManager.Instance.Settings.Steward.RestoreRouse(data.stewardSettingsVersion, data.stewardRouseEnabled,
                 data.stewardRouseHour);
+            VirtualCrewManager.Instance.Settings.Steward.ColdPillowEnabled = data.stewardColdPillowEnabled;
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
+            VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
                 data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);
             VirtualCrewManager.Instance.Resupplies.Restore(data.quartermasterResupplyNextAllowedMinute);

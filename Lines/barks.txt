@@ -854,12 +854,128 @@ That's {destination}. I've marked our way in, Captain!
 We're tied up at {destination}. She's yours, Captain!
 Lines fast, and alongside! Command is yours, Captain.
 
+[fo.dock.done.dries]
+# The same, where the tide will leave her too little water.
+#   {hours}  until then: "about 3 hours", "less than an hour"
+@cooldown 0s
+We're tied up at {destination}, Captain, but she may touch bottom when the tide goes out! We've {hours}!
+Alongside, Captain! Mind the tide, though: in {hours} there won't be water enough for her here!
+
+[fo.dock.done.shallow]
+# The same, where she touched bottom on the lines before she was right alongside.
+@cooldown 0s
+We're tied up at {destination}, Captain, but she touched bottom short of the quay! Heave in again when the tide's higher!
+Lines fast, Captain, but there isn't water enough to bring her right alongside! We can haul her closer on a higher tide!
+
 [fo.dock.fail]
-# No way in, or the run in went wrong: the Captain has command.
+# No way in, or the run in went wrong: the Captain has command. This one when the crew can't say why; the sections below when they can.
 @cooldown 0s
 Can't figure out how to get into port, Captain! We need you to guide us in!
 We can't find a way into port, Captain! You'll have to guide us in!
 (cha<=2) This harbour's beyond us, Captain! Take over and guide us in!
+
+[fo.dock.fail.no_quay]
+# No quay with bollards that suit the ship.
+@cooldown 0s
+I see no quay at {destination} that'll take a ship like ours, Captain! You'll have to find us a spot!
+There's nowhere to tie her up that I can see, Captain! We need you to guide us in!
+
+[fo.dock.fail.taken]
+# Other vessels lie in every berth that would do.
+@cooldown 0s
+No berth free for us, Captain! Other ships have taken them! Where do you want her?
+Every berth's taken, Captain! You'll have to squeeze us in yourself!
+(cha<=2) Some fool's parked in our berth, Captain! You deal with it!
+
+[fo.dock.fail.shallow]
+# The quay is too shallow for her at any tide.
+@cooldown 0s
+There isn't water enough at the quay for us, Captain! She draws too much!
+She's too deep for the docks here, Captain! We'd be sitting on the bottom!
+
+[fo.dock.fail.low_water]
+# Too little water at the quay by the time she would be there, but enough at high tide: the Captain may order it again then.
+@cooldown 0s
+There isn't water enough at the quay on this tide, Captain! Try again at high water, or guide us in!
+The tide's too low for those berths, Captain! We could wait for it to come up, or you could guide us in!
+
+[fo.dock.fail.low_water_taken]
+# The same, and other vessels lie where there is water at high tide.
+@cooldown 0s
+The quay's too shallow for us on this tide, Captain, and there's a ship in the deeper water! You'll have to guide us in!
+No berth for us, Captain! Too shallow on this tide, and the best of it's taken!
+
+[fo.dock.fail.shoals]
+# There are berths, but shallows or land all the way across.
+@cooldown 0s
+There are berths, Captain, but shallows all across the way in! We need you to guide us!
+I can't find a channel deep enough to reach the docks, Captain! You'll have to guide us in!
+
+[fo.dock.fail.vessels]
+# There are berths, but other vessels close the way to them.
+@cooldown 0s
+Other ships are blocking the way to the berths, Captain! We need you to guide us in!
+I can see a berth, Captain, but there are ships in the way! You'll have to take her through!
+
+[fo.dock.fail.no_room]
+# Water all the way, but too narrow to work her through, or no room to swing in to the berth.
+@cooldown 0s
+It's too tight in there for us, Captain! There's no room to turn her! You'll have to guide us in!
+I can't see how to work her through a gap that narrow, Captain! We need you to guide us in!
+
+[fo.dock.fail.little_wind]
+# She could sail in with a little more wind.
+@cooldown 0s
+There's not enough wind to bring her in, Captain! You'll have to guide us!
+Too little wind to work her up to the berth, Captain! We need you to guide us in!
+
+[fo.dock.fail.policies]
+# She can't sail in with this wind, and the Captain's wind and tacking policies ask more than she needs.
+@cooldown 0s
+We can't get in with this wind, Captain, not under your orders on wind and tacking! You'll have to guide us in!
+The wind's wrong for getting in, Captain! Ease your sailing orders and we might manage it, or take her in yourself!
+
+[fo.dock.fail.wind]
+# Water enough all the way, but she can't sail it with this wind.
+@cooldown 0s
+The wind's all wrong for getting in, Captain! You'll have to guide us!
+We can't reach a berth with the wind where it is, Captain! We need you to guide us in!
+
+[fo.dock.fail.aground]
+# She ran aground on the way in.
+@cooldown 0s
+We've run aground, Captain! We need you to get her off!
+She's touched bottom and stuck fast, Captain! Take over!
+
+[fo.dock.fail.stopped]
+# She stopped short of the berth.
+@cooldown 0s
+She's lost her way short of the berth, Captain! You'll have to bring her the rest!
+We've stopped short, Captain! I can't get her moving! Take over!
+
+[fo.dock.fail.astray]
+# She couldn't be kept on the way in.
+@cooldown 0s
+I can't keep her on the way in, Captain! Take over and guide us!
+She's been set off our course in, Captain! We need you to guide us!
+
+[fo.dock.fail.no_pilot]
+# Nobody took the helm on the way in.
+@cooldown 0s
+There's nobody at the helm, Captain! We can't bring her in!
+We've no pilot to take her in, Captain! The helm needs you!
+
+[fo.dock.fail.no_lines]
+# She is at the berth, but no mooring line was made fast.
+@cooldown 0s
+We can't get a line ashore, Captain! We need you to bring her closer!
+No lines fast, Captain! We couldn't make her fast to the dock!
+
+[fo.dock.fail.not_there]
+# By the reckoning they are there, but the island isn't.
+@cooldown 0s
+We should be at {destination} by now, Captain, but I can't see it! We need you to find the way!
+{destination} isn't where we reckoned, Captain! You'll have to guide us!
 
 [fo.dock.captain]
 # The Captain took the wheel on the way in.

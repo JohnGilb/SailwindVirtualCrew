@@ -360,6 +360,27 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void CoastlinesRoundTripInTheSave()
+        {
+            var data = new VirtualCrewSaveData
+            {
+                coastlines = new List<CoastlineSaveData>
+                {
+                    new CoastlineSaveData { index = 1, positionKey = "-1171,1463", anchorOffset = new[] { 12.5f, -3f }, groundRule = 1,
+                        polygons = { new[] { 0f, 0f, 0.01f, 0f, 0.01f, 0.02f }, new[] { -0.05f, 0.1f, 0f, 0.1f, 0f, 0.125f } } },
+                },
+            };
+            string json = ModSaveIO.ToJson(data);
+            var back = ModSaveIO.FromJson(json);
+            Assert.That(ModSaveIO.ToJson(back), Is.EqualTo(json), "lossless");
+            var coast = back.coastlines.Single();
+            Assert.That((coast.index, coast.positionKey, coast.groundRule), Is.EqualTo((1, "-1171,1463", 1)));
+            Assert.That(coast.polygons.Count, Is.EqualTo(2));
+            Assert.That(coast.polygons[1], Is.EqualTo(new[] { -0.05f, 0.1f, 0f, 0.1f, 0f, 0.125f }));
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData())).coastlines, Is.Null, "a save without any");
+        }
+
+        [Test]
         public void VesselLabel_ReadsTheGamesObjectNames()
         {
             Assert.That(DepthChartRules.VesselLabel("BOAT dhow large (30)"), Is.EqualTo("Large dhow"));

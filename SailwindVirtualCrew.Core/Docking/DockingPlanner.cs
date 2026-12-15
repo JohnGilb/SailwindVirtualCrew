@@ -41,6 +41,31 @@ namespace SailwindVirtualCrew.Core.Docking
         public DockingShip Ship;
         /// <summary>The water it was planned in.</summary>
         public DockingHarbour Harbour;
+
+        /// <summary>Slower than this she creeps in, whatever the sails would give; the last stretch is sailed so, and the lines take a while.</summary>
+        private const float Creep = 1f, LastStretch = 170f, LinesSeconds = 150f;
+        /// <summary>Lulls, turns and tacks, over steady sailing.</summary>
+        private const float Delays = 1.25f;
+
+        /// <summary>Seconds until she is tied up, reckoned generously: what the tide may do meanwhile depends on it.</summary>
+        public float SecondsToTieUp()
+        {
+            float seconds = LinesSeconds, left = Length;
+            for (int i = 1; i < Points.Count; i++)
+            {
+                var p = Points[i];
+                float dx = p.X - Points[i - 1].X, dz = p.Z - Points[i - 1].Z, run = (float)Math.Sqrt(dx * dx + dz * dz);
+                float off = (p.Heading - Wind.From) % 360f;
+                off = Math.Abs(off > 180f ? off - 360f : off < -180f ? off + 360f : off);
+                float speed = left < LastStretch ? Creep : Math.Max(Creep, Ship.SteadySpeed(off, Wind.Speed));
+                seconds += Delays * run / speed;
+                left -= run;
+            }
+            return seconds;
+        }
+
+        /// <summary>The sea level below which she may touch bottom lying here, on this heading (degrees): by the berth, but hove in closer.</summary>
+        public float SeaNeededAt(float x, float z, float heading) => Harbour.SeaNeeded(x, z, heading * (float)(Math.PI / 180), 0f, out _, true);
     }
 
     /// <summary>Why there is no route.</summary>
@@ -68,8 +93,13 @@ namespace SailwindVirtualCrew.Core.Docking
 
         // ---- what makes a berth
         private const float LeastSpan = 8f, MostSpan = 45f;
-        /// <summary>The most water left between hull and quay for the sake of depth.</summary>
-        private const float MostGap = 3f;
+        /// <summary>
+        /// The most water left between hull and quay for the sake of depth: as far off as she arrives, where the lines are thrown.
+        /// They then bring her in as far as the water lets them.
+        /// </summary>
+        private const float MostGap = ArriveGap;
+        /// <summary>Nothing dry may stand between the quay and a berth further off than this.</summary>
+        private const float QuayEdge = 3.5f;
         /// <summary>How far off the quay she arrives.</summary>
         private const float ArriveGap = 8f;
         /// <summary>Room kept between her ends and a moored vessel's: bowsprits reach past the hulls.</summary>
@@ -230,6 +260,7 @@ namespace SailwindVirtualCrew.Core.Docking
         public void FindBerths(float goalX, float goalZ, float extraWalk = float.PositiveInfinity)
         {
             Berths = new List<DockingBerth>();
+            _spots.Clear();
             var bollards = _harbour.Bollards;
             int pairs = 0, noQuay = 0, shallow = 0, taken = 0, noRoom = 0;
             for (int i = 0; i < bollards.Count; i++)
@@ -249,11 +280,13 @@ namespace SailwindVirtualCrew.Core.Docking
                         float gap = 0f;
                         while (gap <= MostGap && _harbour.HullClearance(mx + nx * (_ship.HalfBeam + gap), mz + nz * (_ship.HalfBeam + gap), along) < 0.3f)
                             gap += 0.5f;
-                        if (gap > MostGap) { shallow++; continue; }
+                        var spot = new Spot { X = mx, Z = mz, Ux = ux, Uz = uz, Nx = nx, Nz = nz, Along = along };
+                        if (gap > MostGap) { shallow++; _spots.Add(spot); continue; }
+                        if (DryBetween(spot, gap, span)) { noQuay++; continue; }
                         float x = mx + nx * (_ship.HalfBeam + gap), z = mz + nz * (_ship.HalfBeam + gap);
-                        if (Taken(x, z, ux, uz)) { taken++; continue; }
+                        if (Taken(x, z, ux, uz, nx, nz, gap)) { taken++; _spots.Add(spot); continue; }
                         float walk = Length(x - goalX, z - goalZ);
-                        if (!AddArrivals(x, z, along, nx, nz, gap, span, walk)) noRoom++;
+                        if (!AddArrivals(x, z, along, nx, nz, gap, span, walk)) { noRoom++; _spots.Add(spot); }
                     }
                 }
             if (Berths.Count > 0 && !float.IsInfinity(extraWalk))
@@ -281,11 +314,52 @@ namespace SailwindVirtualCrew.Core.Docking
             return quay >= samples * 0.7f && open == samples;
         }
 
-        private bool Taken(float x, float z, float ux, float uz)
+        /// <summary>Land or another quay between the line of bollards and a berth this far off it.</summary>
+        private bool DryBetween(Spot s, float gap, float span)
+        {
+            for (float off = QuayEdge; off <= gap; off += 0.5f)
+                for (float o = -span / 2; o <= span / 2 + 0.01f; o += span / 8)
+                    if (_harbour.Dry(s.X + s.Ux * o + s.Nx * off, s.Z + s.Uz * o + s.Nz * off)) return true;
+            return false;
+        }
+
+        /// <summary>A quay side that was turned down: the middle of its line of bollards, along it and out to the water.</summary>
+        private struct Spot
+        {
+            public float X, Z, Ux, Uz, Nx, Nz, Along;
+        }
+
+        private readonly List<Spot> _spots = new List<Spot>();
+
+        /// <summary>
+        /// What <see cref="FindBerths"/> found wrong with the quays, when it found no berth: the least of the troubles there. Looks
+        /// only under the places she would lie.
+        /// </summary>
+        public DockingTrouble WhyNoBerth()
+        {
+            bool noRoom = false, taken = false, dry = false, dryTaken = false, shallow = false;
+            foreach (var s in _spots)
+                for (float gap = 0f; gap <= MostGap; gap += 0.5f)
+                {
+                    float off = _ship.HalfBeam + gap, x = s.X + s.Nx * off, z = s.Z + s.Nz * off;
+                    float sea = _harbour.SeaNeeded(x, z, s.Along, 0.3f, out bool vessel);
+                    if (float.IsPositiveInfinity(sea)) continue;
+                    vessel |= Taken(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap);
+                    if (sea <= _harbour.SeaLevel) { if (vessel) taken = true; else noRoom = true; }
+                    else if (sea <= _harbour.HighWater) { if (vessel) dryTaken = true; else dry = true; }
+                    else shallow = true;
+                }
+            return taken ? DockingTrouble.BerthsTaken : noRoom ? DockingTrouble.NoRoom : dry ? DockingTrouble.BerthsDry
+                : dryTaken ? DockingTrouble.BerthsDryAndTaken : shallow ? DockingTrouble.BerthsShallow : DockingTrouble.NoQuay;
+        }
+
+        /// <summary>Another vessel lies where she would. One across the quay, beyond the line of bollards, is in nobody's way.</summary>
+        private bool Taken(float x, float z, float ux, float uz, float nx, float nz, float gap)
         {
             foreach (var v in _harbour.Vessels)
             {
                 float dx = v.X - x, dz = v.Z - z;
+                if (dx * nx + dz * nz < -_ship.HalfBeam - gap) continue;
                 if (Math.Abs(dx * ux + dz * uz) < _ship.Stern + v.HalfLength + EndRoom && Math.Abs(dx * uz - dz * ux) < 15f)
                     return true;
             }

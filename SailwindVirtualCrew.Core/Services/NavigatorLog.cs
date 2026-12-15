@@ -140,17 +140,42 @@ namespace SailwindVirtualCrew.Core
         public float TrustDegrees => Math.Max(IslandSightRules.TrustDegrees(_sights, true), IslandSightRules.TrustDegrees(_sights, false));
         public bool SightsDisagree => IslandSightRules.Disagree(_sights);
 
-        /// <summary>Adds a sight as the newest (or in order of its hours, for a restore), keeping the newest few.</summary>
+        /// <summary>
+        /// Adds a sight as the newest (or in order of its hours, for a restore), keeping the newest few. A chronometer
+        /// and a sun compass sight taken together (<see cref="NavigationRules.IsPair"/>) are kept as one.
+        /// </summary>
         public void Add(IslandSight sight)
         {
             if (sight == null || (!sight.HasLatitude && !sight.HasLongitude))
                 return;
+            int pair = _sights.FindIndex(s => NavigationRules.IsPair(s.Method, s.Hours, s.Navigator, sight.Method, sight.Hours, sight.Navigator));
+            if (pair >= 0)
+            {
+                sight = Combine(_sights[pair], sight);
+                _sights.RemoveAt(pair);
+            }
             int at = 0;
             while (at < _sights.Count && _sights[at].Hours > sight.Hours) at++;
             _sights.Insert(at, sight);
             if (_sights.Count > IslandSightRules.MaxSights)
                 _sights.RemoveRange(IslandSightRules.MaxSights, _sights.Count - IslandSightRules.MaxSights);
             Changed();
+        }
+
+        // One measured the latitude, the other the longitude; dated by the later, trusted as the less sure of the two.
+        private static IslandSight Combine(IslandSight a, IslandSight b)
+        {
+            var later = a.Hours > b.Hours ? a : b;
+            var lat = a.HasLatitude ? a : b;
+            var lon = a.HasLongitude ? a : b;
+            return new IslandSight
+            {
+                Day = later.Day, Hours = later.Hours, Navigator = later.Navigator,
+                HasLatitude = lat.HasLatitude, Latitude = lat.Latitude,
+                HasLongitude = lon.HasLongitude, Longitude = lon.Longitude,
+                ClaimedIntelligence = Math.Min(a.ClaimedIntelligence, b.ClaimedIntelligence),
+                Method = NavigationRules.PairedLabel,
+            };
         }
 
         /// <summary>Strikes out the sight at <paramref name="index"/> (newest first).</summary>
@@ -225,6 +250,36 @@ namespace SailwindVirtualCrew.Core
             if (replaces != null)
                 _recent.RemoveAll(r => replaces(r));
             AddResult(text);
+        }
+
+        // The last position fix in the results and its line, for pairing the next one with it.
+        private NavigationResult _lastFix;
+        private double _lastFixHours;
+        private string _lastFixText;
+
+        /// <summary>
+        /// Adds a position fix. A chronometer and a sun compass reading taken together
+        /// (<see cref="NavigationRules.IsPair"/>) share one line, with both coordinates.
+        /// </summary>
+        public void AddFix(NavigationResult fix)
+        {
+            double hours = _gameHours();
+            string label = NavigationRules.ToolLabel(fix.Method);
+            var last = _lastFix;
+            string replaced = null, header = fix.Header, lat = fix.LatitudeText, lon = fix.LongitudeText;
+            if (last != null && _recent.Contains(_lastFixText)
+                && NavigationRules.IsPair(NavigationRules.ToolLabel(last.Method), _lastFixHours, last.TakenBy, label, hours, fix.TakenBy))
+            {
+                replaced = _lastFixText;
+                header = header.Substring(0, header.Length - label.Length) + NavigationRules.PairedLabel;
+                lat = lat ?? last.LatitudeText;
+                lon = lon ?? last.LongitudeText;
+            }
+            string text = header + "\n" + string.Join("  ", new[] { lat, lon }.Where(c => c != null));
+            AddResultReplacing(text, r => r == replaced);
+            _lastFix = replaced == null ? fix : null; // a pair is complete
+            _lastFixHours = hours;
+            _lastFixText = text;
         }
 
         // ------------------------------------------------------------------ tools

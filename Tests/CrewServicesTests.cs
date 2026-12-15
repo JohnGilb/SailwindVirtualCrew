@@ -62,6 +62,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((s.RouseEnabled, s.RouseHour), Is.EqualTo((false, 6f)), "rouse came with version 4");
             s.RestoreRouse(4, true, 4.6f);
             Assert.That((s.RouseEnabled, s.RouseHour), Is.EqualTo((true, 4.5f)), "quarter hours");
+            Assert.That(s.ColdPillowEnabled, Is.False, "cold pillow is off by default");
 
             var f = new FirstOfficerSettings();
             f.Restore(0, false, true);
@@ -103,6 +104,27 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(p.WindResponsePoints, Is.EqualTo(5));
             p.RestorePolicies(0);
             Assert.That(p.WindResponseEnabled, Is.False, "saves from before the policy");
+        }
+
+        [Test]
+        public void NavigatorInstrumentsAreAllAllowedByDefaultAndToggleAlone()
+        {
+            var methods = (NavigationMethod[])System.Enum.GetValues(typeof(NavigationMethod));
+            var n = new NavigatorSettings();
+            Assert.That(methods.All(n.IsAllowed), Is.True);
+            n.SetAllowed(NavigationMethod.Quadrant, false);
+            n.SetAllowed(NavigationMethod.ChipLog, false);
+            n.SetAllowed(NavigationMethod.ChipLog, false);
+            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EquivalentTo(new[] { NavigationMethod.Quadrant, NavigationMethod.ChipLog }));
+            n.SetAllowed(NavigationMethod.Quadrant, true);
+            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EqualTo(new[] { NavigationMethod.ChipLog }));
+
+            string json = ModSaveIO.ToJson(new VirtualCrewSaveData { navigatorDisallowedInstruments = n.DisallowedMask });
+            var restored = new NavigatorSettings();
+            restored.RestorePolicies(ModSaveIO.FromJson(json).navigatorDisallowedInstruments);
+            Assert.That(methods.Where(m => !restored.IsAllowed(m)), Is.EqualTo(new[] { NavigationMethod.ChipLog }));
+            restored.RestorePolicies(0);
+            Assert.That(methods.All(restored.IsAllowed), Is.True, "saves from before the policy");
         }
 
         [Test]
@@ -220,6 +242,25 @@ namespace SailwindVirtualCrew.Tests
             log.AddResultReplacing("log 5", r => r.StartsWith("log"));
             log.AddResultReplacing("log 6", r => r.StartsWith("log"));
             Assert.That(log.RecentResults, Is.EqualTo(new[] { "log 6", "fix B", "fix A" }), "the fixes stay");
+        }
+
+        [Test]
+        public void ChronometerAndSunCompassFixesShareALine()
+        {
+            var log = NewLog();
+            NavigationResult Lon() => new NavigationResult(NavigationMethod.Chronometer, 2, 12f, false, 0f, true, -6f) { TakenBy = "Eadric" };
+            NavigationResult Lat() => new NavigationResult(NavigationMethod.SunCompass, 2, 12.4f, true, 42.25f, false, 0f, true) { TakenBy = "Eadric" };
+            log.AddFix(Lon());
+            log.AddResult("chip log");
+            _hours += 0.4f;
+            log.AddFix(Lat());
+            Assert.That(log.RecentResults, Is.EqualTo(new[] { "D2 H12:24 Chronometer+Sun Compass\n42° 15' N  6° 00' W", "chip log" }));
+            _hours += 0.4f;
+            log.AddFix(Lon());
+            Assert.That(log.RecentResults.Count, Is.EqualTo(3), "the pair is complete: a new line");
+            _hours += 0.6f;
+            log.AddFix(Lat());
+            Assert.That(log.RecentResults[0], Is.EqualTo("D2 H12:24 Sun Compass\n42° 15' N"), "too long after");
         }
 
         [Test]

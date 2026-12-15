@@ -299,6 +299,7 @@
     <Compile Include="UI\SupercargoPoliciesDialog.cs" />
     <Compile Include="UI\PilotPoliciesDialog.cs" />
     <Compile Include="UI\LookoutPoliciesDialog.cs" />
+    <Compile Include="UI\NavigatorPoliciesDialog.cs" />
     <Compile Include="UI\FreeMouseMode.cs" />
     <Compile Include="UI\MissingDependencyNotice.cs" />
     <Compile Include="UI\IWindowPosition.cs" />
@@ -348,6 +349,7 @@
     <Compile Include="NavigatorMaps\IslandLogDialog.cs" />
     <Compile Include="NavigatorMaps\IslandLandings.cs" />
     <Compile Include="NavigatorMaps\NameIslandDialog.cs" />
+    <Compile Include="NavigatorMaps\ScrollCaseNameDialog.cs" />
     <Compile Include="NavigatorMaps\ScrambledSeasCharting.cs" />
     <Compile Include="NavigatorMaps\LookoutBearings.cs" />
     <Compile Include="NavigatorMaps\NavigatorMapItem.cs" />

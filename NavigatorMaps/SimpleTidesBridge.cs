@@ -130,6 +130,34 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>The tide to come in a region with these limits; null without the mod, or when it can't be read.</summary>
+        internal static TideForecast Forecast(DepthChartTides tides)
+        {
+            if (!tides.On || !Installed || Sun.sun == null || Moon.instance == null)
+                return null;
+            try
+            {
+                double period = Figure("periodPI"), cycles = Figure("phaseMult");
+                // The moon goes round in 28 days.
+                double moon = cycles * Math.PI;
+                return new TideForecast
+                {
+                    LunarAngle = Sun.sun.localTime / period - Moon.instance.currentPhase * moon,
+                    LunarRate = 1 / period - moon / (24 * 28),
+                    SolarAngle = Sun.sun.localTime / period + moon / 2,
+                    SolarRate = 1 / period,
+                    SolarInfluence = Figure("solarComp") < 1f ? Figure("solarInfluence") : 0.0,
+                    Magnitude = tides.Magnitude,
+                    Offset = tides.Offset,
+                };
+            }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn(Phase, "Couldn't read Simple Tides' tide: " + e.Message);
+                return null;
+            }
+        }
+
         private static float Figure(string name)
         {
             var field = Tides.GetField(name, Statics);

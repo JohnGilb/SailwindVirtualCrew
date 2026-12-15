@@ -147,6 +147,7 @@ namespace SailwindVirtualCrew
             carried.navigatorReckoning = live.navigatorReckoning;
             carried.navigatorMaps = live.navigatorMaps;
             carried.scrollCases = live.scrollCases;
+            carried.coastlines = live.coastlines;
             if (carried.shipCrew == null) carried.shipCrew = live.shipCrew;
             if (carried.visitedPorts == null)
             {
@@ -225,6 +226,8 @@ namespace SailwindVirtualCrew
             data.navigatorVoyageTrack = new List<NavigatorShipLogEntrySaveData>();
             data.navigatorLastPort = null;
             data.navigatorReckoning = null;
+            // The new game may place, turn or scale its islands differently: it bakes its own.
+            data.coastlines = null;
 
             if (!request.navigatorData)
             {

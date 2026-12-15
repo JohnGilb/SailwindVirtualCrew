@@ -175,6 +175,7 @@ namespace SailwindVirtualCrew.Tests
                 "bark.nav.noon_sight", "bark.nav.star_sight", "bark.nav.blocked", "bark.nav.plot_island", "bark.nav.fix",
                 "bark.nav.eta", "bark.nav.lost", "bark.nav.course",
                 "look.nav.tide.high", "look.nav.tide.low", "look.nav.tide.rising", "look.nav.tide.falling", "look.nav.tide.none",
+                "nav.policy.ask", "nav.policy.cancel", "nav.policy.set", "nav.policy.tools.ask", "nav.policy.tools.none",
                 "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
                 "lookout.policy.ask", "lookout.policy.cancel", "lookout.policy.bell.ask", "lookout.policy.bell.set",

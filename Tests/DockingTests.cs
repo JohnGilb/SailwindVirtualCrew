@@ -241,6 +241,168 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(refusal, Is.EqualTo(DockingRefusal.NoBerth));
         }
 
+        private static DockingTrouble Trouble(HarbourInput h, DockingWind? inWind = null)
+        {
+            var wind = inWind ?? Wind(0);
+            Assert.That(Plan(h, wind, 0f, out var refusal), Is.Null);
+            return DockingDiagnosis.Explain(_drawn, Ship, wind, 0, 800, 0, -20, refusal);
+        }
+
+        private static void Raise(HarbourInput h, float height, float x0, float x1, float z0, float z1)
+        {
+            for (int j = 0; j < 241; j++)
+                for (int i = 0; i < 241; i++)
+                {
+                    float x = -600 + i * Cell, z = -600 + j * Cell;
+                    if (x >= x0 && x <= x1 && z >= z0 && z <= z1) h.Survey.Heights[j * 241 + i] = height;
+                }
+        }
+
+        [Test]
+        public void SaysWhatIsWrongWithTheBerths()
+        {
+            var none = Harbour();
+            none.Bollards.Clear();
+            Assert.That(Trouble(none), Is.EqualTo(DockingTrouble.NoQuay));
+
+            Assert.That(Trouble(Harbour(seabed: -2f)), Is.EqualTo(DockingTrouble.BerthsShallow));
+
+            // She needs 2.5 m: there at high water only.
+            var dry = Harbour(seabed: -2f);
+            dry.HighWater = 1f;
+            Assert.That(Trouble(dry), Is.EqualTo(DockingTrouble.BerthsDry));
+
+            var dhow = new MooredVessel { X = 0, Z = 5, Heading = 90, HalfLength = 40, HalfWidth = 4 };
+            var taken = Harbour();
+            taken.Vessels.Add(dhow);
+            Assert.That(Trouble(taken), Is.EqualTo(DockingTrouble.BerthsTaken));
+
+            var both = Harbour(seabed: -2f);
+            both.HighWater = 1f;
+            both.Vessels.Add(dhow);
+            Assert.That(Trouble(both), Is.EqualTo(DockingTrouble.BerthsDryAndTaken));
+        }
+
+        [Test]
+        public void SaysWhatIsInTheWay()
+        {
+            // A bar round the quay, to the land either side.
+            var shoals = Harbour();
+            Raise(shoals, -1f, -300, 300, 250, 270);
+            Raise(shoals, -1f, -300, -280, -100, 270);
+            Raise(shoals, -1f, 280, 300, -100, 270);
+            Raise(shoals, -1f, -300, 300, -100, -5);
+            Assert.That(Trouble(shoals), Is.EqualTo(DockingTrouble.Shoals));
+
+            // A gap in it that another vessel fills.
+            var vessels = Harbour();
+            Raise(vessels, -1f, -300, -20, 250, 270);
+            Raise(vessels, -1f, 20, 300, 250, 270);
+            Raise(vessels, -1f, -300, -280, -100, 270);
+            Raise(vessels, -1f, 280, 300, -100, 270);
+            Raise(vessels, -1f, -300, 300, -100, -5);
+            vessels.Vessels.Add(new MooredVessel { X = 0, Z = 260, Heading = 90, HalfLength = 18, HalfWidth = 4 });
+            Assert.That(Trouble(vessels), Is.EqualTo(DockingTrouble.VesselsInTheWay));
+        }
+
+        [Test]
+        public void BlamesTheWindAndThePoliciesWhereThereIsWater()
+        {
+            var ship = new DockingShip { CanTack = false };
+            var wind = DockingWind.Under(ship, 0, 8f, 3, 0, true);
+            var harbour = new DockingHarbour(Plain, ship);
+            Assert.That(DockingDiagnosis.Explain(harbour, ship, wind, 0, 800, 0, -20, DockingRefusal.NoRoute), Is.EqualTo(DockingTrouble.Wind));
+            wind = DockingWind.Under(ship, 0, 8f, 8, 0, true);
+            Assert.That(DockingDiagnosis.Explain(harbour, ship, wind, 0, 800, 0, -20, DockingRefusal.NoRoute), Is.EqualTo(DockingTrouble.Policies));
+        }
+
+        [Test]
+        public void AVesselAcrossThePierIsInNobodysWay()
+        {
+            // A pier 3 m wide standing in the water, bollards along its middle, and a dhow on its south side.
+            var h = Harbour();
+            Raise(h, -10f, -600, 600, -600, 600);
+            h.Survey.TownH = 6;
+            h.Survey.Town = Enumerable.Repeat((byte)1, h.Survey.TownW * h.Survey.TownH).ToArray();
+            h.Vessels.Add(new MooredVessel { X = 0, Z = -6, Heading = 90, HalfLength = 40, HalfWidth = 2 });
+            var route = Plan(h, Wind(90), 0f, out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            Assert.That(route.Berth.LieZ, Is.GreaterThan(0f), "the free side");
+        }
+
+        [Test]
+        public void TheRouteTellsHowLongSheTakesAndWhatWaterTheBerthNeeds()
+        {
+            var route = Plan(Plain, Wind(90), 0f, out _);
+            // At 1 to 4 m/s, and the lines.
+            Assert.That(route.SecondsToTieUp(), Is.InRange(route.Length / 4f + 100f, route.Length + 300f));
+            // 10 m of water; she draws 1.8 and wants 0.7 to spare.
+            var berth = route.Berth;
+            Assert.That(route.SeaNeededAt(berth.LieX, berth.LieZ, berth.LieHeading), Is.EqualTo(-7.5f).Within(0.01f));
+            // Hove in until she touches the quay, it is still only the bottom that counts.
+            Assert.That(route.SeaNeededAt(berth.LieX, Ship.HalfBeam - 1f, berth.LieHeading), Is.EqualTo(-7.5f).Within(0.01f));
+        }
+
+        /// <summary>A pier along z = 0 off a beach that falls away from it: so deep at the pier, and so much deeper each metre out.</summary>
+        private static HarbourInput Beach(float atQuay, float slope)
+        {
+            var h = Harbour();
+            h.Survey.TownH = 6;
+            h.Survey.Town = Enumerable.Repeat((byte)1, h.Survey.TownW * h.Survey.TownH).ToArray();
+            for (int j = 0; j < 241; j++)
+                for (int i = 0; i < 241; i++)
+                    h.Survey.Heights[j * 241 + i] = Math.Max(-20f, -atQuay - slope * (-600 + j * Cell));
+            return h;
+        }
+
+        [Test]
+        public void WhereTheBottomSlopesAwaySheLiesFurtherOff()
+        {
+            // As at Alchemist's Island at low water: too shallow close in, deep enough where the lines are thrown. She needs 2.5 m.
+            var route = Plan(Beach(1.4f, 0.23f), Wind(90), 0f, out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            Assert.That(route.Berth.LieZ - Ship.HalfBeam, Is.InRange(4f, 8f));
+            Assert.That(route.Berth.ArriveZ, Is.GreaterThan(route.Berth.LieZ));
+            Assert.That(route.SeaNeededAt(0, route.Berth.LieZ, 90), Is.LessThanOrEqualTo(0f));
+            Assert.That(route.SeaNeededAt(0, Ship.HalfBeam, 90), Is.GreaterThan(0f), "not right alongside");
+
+            Assert.That(Plan(Beach(0f, 0.15f), Wind(90), 0f, out refusal), Is.Null, "too shallow as far as the lines reach");
+            Assert.That(refusal, Is.EqualTo(DockingRefusal.NoBerth));
+        }
+
+        [Test]
+        public void NoBerthBeyondAnotherPier()
+        {
+            // A narrow pier 4 to 5 m off the quay: the water beyond it isn't this quay's.
+            var h = Harbour();
+            h.Survey.TownZ1 = 5f;
+            h.Survey.TownH = 34;
+            h.Survey.Town = new byte[h.Survey.TownW * h.Survey.TownH];
+            for (int r = 0; r < h.Survey.TownH; r++)
+                for (int c = 0; c < h.Survey.TownW; c++)
+                    if (r < 2 || r >= 10) h.Survey.Town[r * h.Survey.TownW + c] = 1;
+            Assert.That(Plan(h, Wind(90), 0f, out var refusal), Is.Null);
+            Assert.That(refusal, Is.EqualTo(DockingRefusal.NoBerth));
+        }
+
+        [Test]
+        public void EveryTroubleHasItsLines()
+        {
+            var dir = new System.IO.DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "Lines", "barks.txt"))) dir = dir.Parent;
+            Assert.That(dir, Is.Not.Null, "Lines/barks.txt");
+            var lines = LineLibrary.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "Lines", "barks.txt")), "barks.txt");
+            var troubles = Enum.GetValues(typeof(DockingTrouble)).Cast<DockingTrouble>().ToList();
+            foreach (var trouble in troubles)
+            {
+                var section = lines.Section(DockingDiagnosis.LineKey(trouble));
+                Assert.That(section, Is.Not.Null, trouble.ToString());
+                Assert.That(section.Lines.Any(l => l.Conditions.Count == 0), Is.True, trouble + ": one anyone can say");
+            }
+            Assert.That(troubles.Select(DockingDiagnosis.LineKey), Is.Unique);
+            Assert.That(troubles.Select(DockingDiagnosis.Notice), Is.Unique);
+        }
+
         [Test]
         public void TheHelmBringsHerToTheLinesAtAGentleSpeed()
         {

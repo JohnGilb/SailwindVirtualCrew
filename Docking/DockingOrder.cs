@@ -70,6 +70,8 @@ namespace SailwindVirtualCrew
         private Task<DockingPlan> _plan;
         private DockingHelm _helm;
         private DockingRoute _route;
+        // The heave that brought her in, for what it ended on.
+        private HeaveInOperation _heave;
         private Transform _island, _ship;
         private Rigidbody _body;
         private int _looks, _runs, _waits;
@@ -126,6 +128,7 @@ namespace SailwindVirtualCrew
             _plan = null;
             _helm = null;
             _route = null;
+            _heave = null;
         }
 
         // ------------------------------------------------------------------ every frame
@@ -166,7 +169,7 @@ namespace SailwindVirtualCrew
                 return;
             }
             CrewDebugLog.Debug(Phase, "Can't look " + _name + " over yet: " + why);
-            if (++_looks >= MostLooks) Fail("can't look the island over: " + why);
+            if (++_looks >= MostLooks) Fail("can't look the island over: " + why, DockingTrouble.Unknown);
         }
 
         private static bool TiedUp()
@@ -184,7 +187,7 @@ namespace SailwindVirtualCrew
         {
             if (Now == Stage.None || islandKey != _key) return false;
             // By the reckoning she is there, but the island isn't.
-            if (Now == Stage.Underway && !DockingSurvey.CloseEnough(_key)) Fail("the island isn't where it was reckoned to be");
+            if (Now == Stage.Underway && !DockingSurvey.CloseEnough(_key)) Fail("the island isn't where it was reckoned to be", DockingTrouble.NotThere);
             return true;
         }
 
@@ -193,6 +196,13 @@ namespace SailwindVirtualCrew
             if (!_plan.IsCompleted) return;
             var plan = _plan.Result;
             _plan = null;
+            if (plan.Route == null && plan.NoBollards && ++_looks < MostLooks)
+            {
+                CrewDebugLog.Info(Phase, "No bollards to be seen at " + _name + "; looking again in " + F(LookEvery, "0") + " s.");
+                Now = Stage.Underway;
+                _nextLook = Time.time + LookEvery;
+                return;
+            }
             ShowPlan(plan);
             if (plan.Route == null && plan.WantsMoreWind && plan.Room > RoomToWait && _waits < MostWaits)
             {
@@ -204,14 +214,14 @@ namespace SailwindVirtualCrew
             }
             if (plan.Route == null)
             {
-                Fail(plan.Refusal + " (" + plan.Note + ")");
+                Fail(plan.Refusal + ", " + plan.Trouble + " (" + plan.Note + ")", plan.Trouble);
                 return;
             }
             var context = CrewBoatContextResolver.Resolve();
             var island = DockingSurvey.FindIsland(_key);
             if (context == null || !context.TopBoat || !context.Rigidbody || !island)
             {
-                Fail("the ship or the island is gone");
+                Fail("the ship or the island is gone", DockingTrouble.Unknown);
                 return;
             }
             _ship = context.TopBoat;
@@ -260,14 +270,14 @@ namespace SailwindVirtualCrew
         {
             if (!_ship || !_body || !_island)
             {
-                Fail("the ship or the island is gone");
+                Fail("the ship or the island is gone", DockingTrouble.Unknown);
                 return;
             }
             // No pilot: the route waits a little for the next one. A pilot who isn't steering has been relieved by the Captain.
             if (VirtualCrewManager.Instance.ActivePilotTask == null)
             {
                 _unmanned += Time.deltaTime;
-                if (_unmanned > WithoutPilotSeconds) Fail("nobody at the helm");
+                if (_unmanned > WithoutPilotSeconds) Fail("nobody at the helm", DockingTrouble.NoPilot);
                 return;
             }
             if (!ap.autopilotEngaged)
@@ -302,12 +312,12 @@ namespace SailwindVirtualCrew
                 {
                     // Driving on only sets her harder on it.
                     StrikeSail();
-                    Fail("aground, " + F(_helm.Remaining, "0") + " m short");
+                    Fail("aground, " + F(_helm.Remaining, "0") + " m short", DockingTrouble.Aground);
                     return;
                 }
                 if (_helm.Struck || _runs >= MostRuns)
                 {
-                    Fail(_helm.Failure + ", " + F(_helm.Remaining, "0") + " m short");
+                    Fail(_helm.Failure + ", " + F(_helm.Remaining, "0") + " m short", DockingDiagnosis.Of(_helm.Failure));
                     return;
                 }
                 CrewDebugLog.Info(Phase, "The run in went wrong (" + _helm.Failure + "); planning it again.");
@@ -367,7 +377,7 @@ namespace SailwindVirtualCrew
                 _plan = null;
                 if (plan.Route == null && _danger && Threatens(_helm.HeadsForDanger))
                 {
-                    Fail("set off the route into danger, and no other way in: " + plan.Note);
+                    Fail("set off the route into danger, and no other way in: " + plan.Note, DockingTrouble.Astray);
                     return;
                 }
                 _danger = false;
@@ -469,30 +479,51 @@ namespace SailwindVirtualCrew
             RecordHelm();
             if (fast == 0)
             {
-                Fail("no line fast after " + F(waited, "0") + " s");
+                Fail("no line fast after " + F(waited, "0") + " s", DockingTrouble.NoLines);
                 return;
             }
             Record(fast + " lines fast after " + F(waited, "0") + " s");
             CrewCommands.DisengageAutopilot(Source);
             Now = Stage.HeavingIn;
             if (HeaveInOperation.Current == null) CrewCommands.HeaveIn(Source);
+            _heave = HeaveInOperation.Current;
         }
 
         // ------------------------------------------------------------------ how it ends
 
         private void Done()
         {
-            Call("fo.dock.done", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
-                "Docked at " + _name + ". You have command, Captain.", ShipRole.ChiefOfficer, ShipRole.Pilot);
+            var context = new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant());
+            string notice = "Docked at " + _name + ". You have command, Captain.", key = "fo.dock.done";
+            var at = _ship && _island ? _ship.position - _island.position : new Vector3(_route.Berth.LieX, 0f, _route.Berth.LieZ);
+            double? afloat = DockingSurvey.HoursAfloat(_key, _route, at.x, at.z, _ship ? _ship.eulerAngles.y : _route.Berth.LieHeading);
+            if (_heave != null && _heave.TouchedBottom)
+            {
+                // The berth is too shallow to haul her right up to the quay on this tide.
+                CrewDebugLog.Info(Phase, "She touched bottom before she was alongside.");
+                key = "fo.dock.done.shallow";
+                notice += " The ship touched bottom before she was alongside: heave in again when the tide is higher.";
+            }
+            else if (afloat != null)
+            {
+                // The berth was chosen for the tide on the way in: it won't do at low water.
+                int hours = (int)afloat.Value;
+                string within = hours < 1 ? "less than an hour" : hours == 1 ? "about an hour" : "about " + hours + " hours";
+                CrewDebugLog.Info(Phase, "She may touch bottom here at low water, in " + F((float)afloat.Value, "0.0") + " h.");
+                key = "fo.dock.done.dries";
+                context.Set("hours", within);
+                notice += " The ship may touch bottom in " + within + ", as the tide falls.";
+            }
+            Call(key, context, notice, ShipRole.ChiefOfficer, ShipRole.Pilot);
             End("docked");
         }
 
-        /// <summary>The crew can't: the First Officer, else the Pilot, shouts for the Captain, and the pilot holds the last course.</summary>
-        private void Fail(string why)
+        /// <summary>The crew can't: the First Officer, else the Pilot, shouts for the Captain and says why, and the pilot holds the last course.</summary>
+        private void Fail(string why, DockingTrouble trouble)
         {
             CrewDebugLog.Info(Phase, "Can't dock at " + _name + ": " + why);
-            Call("fo.dock.fail", new LineContext().Set("destination", _name),
-                "The crew can't figure out how to get into port. Guide them in, Captain!", ShipRole.ChiefOfficer, ShipRole.Pilot);
+            Call(DockingDiagnosis.LineKey(trouble), new LineContext().Set("destination", _name),
+                DockingDiagnosis.Notice(trouble) + " Guide them in, Captain!", ShipRole.ChiefOfficer, ShipRole.Pilot);
             Autopilot.Instance?.ClearDestination();
             End("failed, " + why);
         }

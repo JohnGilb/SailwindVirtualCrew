@@ -191,6 +191,8 @@ namespace SailwindVirtualCrew
     {
         public int instanceId;
         public List<int> charts = new List<int>();
+        /// <summary>What the Captain calls it, or null.</summary>
+        [System.Runtime.Serialization.OptionalField] public string name;
     }
 
     /// <summary>Where the crew were last in port, for "since last port".</summary>
@@ -199,5 +201,20 @@ namespace SailwindVirtualCrew
     {
         public string portName;
         public double gameHours;
+    }
+
+    /// <summary>
+    /// An island's baked coastline (docs/NavigatorMaps.md 5.4), kept in the save it was baked in: another game may
+    /// place, turn or scale the island differently.
+    /// </summary>
+    [Serializable]
+    public class CoastlineSaveData
+    {
+        public int index;
+        /// <summary>The island's real position when baked, to 50 m ("x,z"): a moved island is baked again.</summary>
+        public string positionKey;
+        public float[] anchorOffset; // anchor minus island centre, metres (x, z): diagnostic only
+        public List<float[]> polygons = new List<float[]>(); // x0, y0, x1, y1, ... degrees from the anchor
+        public int groundRule; // the ground rule it was baked under (0: before the rule existed)
     }
 }
