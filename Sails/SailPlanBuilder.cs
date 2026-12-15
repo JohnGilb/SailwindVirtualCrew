@@ -239,6 +239,7 @@ namespace SailwindVirtualCrew
             for (int g = 0; g < grids.Count; g++)
             {
                 var L = grids[g];
+                if (g > 0 && !model.Reachable(present, L)) continue;   // the sheets would cross
                 float robust = model.RobustForward(L);
                 float nominal = model.Forces(L, out float side, out Vector3 wc);
                 Evaluations++;

@@ -129,8 +129,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     }
 
     [Scenario("tasks.trim_dual_sheet", "at_sea_crewed", Tags = "tasks,sails,board")]
-    public sealed class DualSheetTrimScenario : Scenario
+    public class DualSheetTrimScenario : Scenario
     {
+        /// <summary>The vessel has a square sail: fail rather than skip it.</summary>
+        protected virtual bool NeedsSquare => false;
+
         public override string Description => "Auto-trim on a set two-sheet sail: a jib is trimmed by one deckhand (both sheets claimed, the crew instructions cleared at the end); a square sail by a team of two, each at the sheet nearer them. Skips a kind the vessel lacks.";
         public override float TimeoutSec => 300f;
 
@@ -159,6 +162,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var jib = duals.FirstOrDefault(d => d.getSubtype() == DualSheetSail.DualSheetSailSubtype.Jib && d.getRealSail().currentUnroll >= 0.05f);
             var square = duals.FirstOrDefault(d => d.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square && d.getRealSail().currentUnroll >= 0.05f);
             s.Require(jib != null || square != null, "a set jib or square sail aboard");
+            s.Require(square != null || !NeedsSquare, "a set square sail aboard");
 
             if (jib != null)
             {
@@ -186,6 +190,22 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Check(task.Result.HasValue && task.Result.Value.Outcome == CrewTaskOutcome.Completed, "square trim completed (" + task.Result + ")");
                 s.Check(!mgr.crewWinchInstructions.ContainsKey(square.getPortSheetWinch()) && !mgr.crewWinchInstructions.ContainsKey(square.getStarboardSheetWinch()),
                     "no crew instruction left on either sheet");
+
+                // Both sheets hauled past each other cannot be done: the order must still end (player report 2026-12-15).
+                s.Step("order both square sheets to 30%");
+                var crossed = new SailWorkTask(square, "Square Sheet 30%/30%",
+                    new WinchTarget(square.getPortSheetWinch(), 0.3f), new WinchTarget(square.getStarboardSheetWinch(), 0.3f)) { RequiresTwoDeckhands = true };
+                mgr.AddWorkRequest(crossed);
+                s.Require(mgr.SailWorkTasks.Contains(crossed), "the sheet order on the board");
+                yield return s.WaitUntil(() => crossed.Status == CrewTaskStatus.Finished, 120f, "the order ends with the sheets taut", timeScale: 3f);
+
+                // From taut sheets, a trim must pick lengths they can reach, and finish.
+                s.Step("trim again from taut sheets");
+                var again = new SquareTrimTask(square);
+                mgr.Tasks.Submit(again, CommandSource.System());
+                yield return s.WaitUntil(() => again.Status == CrewTaskStatus.Finished, 120f, "square sail trimmed from taut sheets", timeScale: 3f);
+                if (again.Plan != null && again.Plan.HasMove)
+                    s.Check(again.Plan.Target[0] + again.Plan.Target[1] > 0.99f, "the plan does not cross the sheets (" + again.Plan + ")");
             }
             else s.Note("squareSkipped", "no set square sail");
 
@@ -193,6 +213,13 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 mgr.AddWorkRequest(new SailWorkTask(d, "Halyard reef", new WinchTarget(d.getHalyardWinch(), 0f)));
             yield return TaskKit.WaitQuiet(() => !mgr.SailWorkTasks.Any(), 120f, 3f);
         }
+    }
+
+    /// <summary>The same on the brig, which carries square sails (the dhow has none).</summary>
+    [Scenario("tasks.trim_dual_sheet_brig", "at_sea_brig", Tags = "tasks,sails,board,brig")]
+    public sealed class DualSheetTrimBrigScenario : DualSheetTrimScenario
+    {
+        protected override bool NeedsSquare => true;
     }
 
     [Scenario("tasks.board_preemption", "at_sea_crewed", Tags = "quick,tasks,maintenance,board")]

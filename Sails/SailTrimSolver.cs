@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using System.Reflection;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -166,7 +167,8 @@ namespace SailwindVirtualCrew
                     lengths[i] = axes[i][idx[i]];
                     move += Mathf.Abs(lengths[i] - current[i]);
                 }
-                scored.Add((lengths, model.RobustForward(lengths), move));
+                if (model.Reachable(current, lengths))
+                    scored.Add((lengths, model.RobustForward(lengths), move));
 
                 int d = 0;
                 while (d < n && ++idx[d] >= axes[d].Count) { idx[d] = 0; d++; }
@@ -226,6 +228,12 @@ namespace SailwindVirtualCrew
             private Vector3 apparentWind;
 
             private System.Func<float[], Vector2> limitsFor;
+            // Two-sheet sails: degrees of play between the sheets' limits, negative when they cross.
+            private System.Func<float[], float> playFor;
+
+            /// <summary>Whether the crew can work the sheets from one set of lengths to another (<see cref="OpposedSheets"/>).</summary>
+            public bool Reachable(float[] current, float[] target) =>
+                playFor == null || OpposedSheets.Reachable(current, target, playFor(target));
 
             /// <summary>
             /// A model of the sail now. <paramref name="unrollOverride"/> scores the sail as if hoisted that far (the sail
@@ -314,6 +322,9 @@ namespace SailwindVirtualCrew
                         }
                         return new Vector2(Mathf.Max(lMin, rMin), Mathf.Min(lMax, rMax));
                     };
+                    m.playFor = L =>
+                        Mathf.Lerp(right.closestAngle + right.closestAnglePadding, maxA, L[ri])
+                        - Mathf.Lerp(left.closestAngle - left.closestAnglePadding, minA, L[li]);
                 }
                 else if (ropes.Length == 2 && ropes[0] is RopeControllerSailAngleSquare s0 && ropes[1] is RopeControllerSailAngleSquare s1)
                 {
@@ -329,6 +340,7 @@ namespace SailwindVirtualCrew
                             fromLeft = fromRight = (fromLeft + fromRight) / 2f;
                         return new Vector2(fromRight - 0.01f, fromLeft + 0.01f);
                     };
+                    m.playFor = L => Mathf.Lerp(minA, maxA, L[li]) - Mathf.Lerp(maxA, minA, L[ri]);
                 }
                 else
                 {

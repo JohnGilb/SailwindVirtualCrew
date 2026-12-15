@@ -88,6 +88,20 @@ namespace SailwindVirtualCrew
                 ? Mathf.Abs(RelativeDelta.Value) <= TargetTolerance
                 : Mathf.Abs(Winch.rope.currentLength - TargetLength) <= TargetTolerance;
 
+        /// <summary>
+        /// A sheet that cannot be hauled any shorter because the sail's other sheet is taut (<see cref="OpposedSheets"/>).
+        /// </summary>
+        public bool IsHeldByOtherSheet() =>
+            (Winch.rope is RopeControllerSailAngleSquare || Winch.rope is RopeControllerSailAngleJib)
+            && GetPower() > 0f && !Winch.rope.CanPull();
+
+        /// <summary>
+        /// Nothing more to do on ropes worked together: each is at its target or held by the other sheet. While one is
+        /// still easing, the sheet it holds is not done: it can be hauled as the other goes out.
+        /// </summary>
+        public static bool AllSettled(params WinchTarget[] targets) =>
+            targets.All(t => t.IsAtTarget() || t.IsHeldByOtherSheet());
+
         // 0 = rope at task-start length, 100 = rope at target length.
         public float GetProgress()
         {
@@ -291,7 +305,7 @@ namespace SailwindVirtualCrew
 
         public string DisplayLabel => Sail != null ? $"{CommandName} — {Sail.getSailName()}" : CommandName;
 
-        public bool IsComplete() => Targets.All(t => t.IsAtTarget());
+        public bool IsComplete() => WinchTarget.AllSettled(Targets);
 
         // Average fraction across all targets, expressed as 0–100.
         private float GetProgress()

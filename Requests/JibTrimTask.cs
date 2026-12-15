@@ -82,7 +82,7 @@ namespace SailwindVirtualCrew
                         StartStep(stepIndex);
                     }
                 }
-                else if (activeTarget == null || activeTarget.IsAtTarget())
+                else if (activeTarget == null || WinchTarget.AllSettled(activeTarget))
                 {
                     ReleaseActiveTarget();
                     StartStep(stepIndex + 1);

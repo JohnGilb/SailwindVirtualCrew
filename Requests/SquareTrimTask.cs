@@ -137,7 +137,7 @@ namespace SailwindVirtualCrew
         }
 
         private bool IsComplete() =>
-            portWT == null || (portWT.IsAtTarget() && starbWT.IsAtTarget());
+            portWT == null || WinchTarget.AllSettled(portWT, starbWT);
 
         private float GetProgress() =>
             portWT == null ? 100f : (portWT.GetProgress() + starbWT.GetProgress()) / 2f;
