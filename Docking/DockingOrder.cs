@@ -76,7 +76,7 @@ namespace SailwindVirtualCrew
         private Rigidbody _body;
         private int _looks, _runs, _waits;
         private float _nextLook, _clock, _nextSteer, _nextTrack, _unmanned, _shifted, _setOff, _plannedAt, _linesAt, _nextHeave, _settled;
-        private bool _linesAgain, _danger;
+        private bool _linesAgain, _danger, _missesYard, _yardBlocked;
 
         // ------------------------------------------------------------------ the order
 
@@ -89,6 +89,7 @@ namespace SailwindVirtualCrew
             _name = name;
             Goal = goal.Value;
             _looks = _runs = _waits = 0;
+            _missesYard = false;
             DockingSurvey.ForgetWind();
             _nextLook = 0f;
             Now = Stage.Underway;
@@ -109,7 +110,7 @@ namespace SailwindVirtualCrew
         internal string Describe() =>
             Now == Stage.None ? null
             : Now == Stage.Underway ? "then dock " + Place
-            : "docking " + Place;
+            : "docking " + (_missesYard ? "as near the shipyard as she can" : Place);
 
         private string Place => Goal == DockingGoal.Shipyard ? "at the shipyard" : "near the trader";
 
@@ -229,12 +230,20 @@ namespace SailwindVirtualCrew
             _island = island.transform;
             bool first = _runs++ == 0;
             _waits = 0;
+            bool missedBefore = _missesYard;
             Begin(plan);
             Now = Stage.Sailing;
-            if (first)
+            if (_missesYard && !missedBefore) TellYardMissed();
+            else if (first)
                 Call("fo.dock.begin", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
                     "The crew are taking her in to dock at " + _name + ".", ShipRole.Pilot, ShipRole.ChiefOfficer);
         }
+
+        /// <summary>The berth isn't one the shipyard serves: the Captain should know before she is tied up there.</summary>
+        private void TellYardMissed() =>
+            Call(_yardBlocked ? "fo.dock.begin.no_yard.vessels" : "fo.dock.begin.no_yard", new LineContext().Set("destination", _name),
+                (_yardBlocked ? "Another ship bars the way in to the shipyard at " + _name + ". The crew" : "The crew can't bring her in to the shipyard at " + _name + " and") + " are making for the nearest quay they can. The shipyard can't work on her there.",
+                ShipRole.Pilot, ShipRole.ChiefOfficer);
 
         private void ShowPlan(DockingPlan plan)
         {
@@ -251,6 +260,8 @@ namespace SailwindVirtualCrew
         private void Begin(DockingPlan plan)
         {
             _route = plan.Route;
+            _missesYard = plan.MissesYard;
+            _yardBlocked = plan.YardBlocked;
             _helm = new DockingHelm(_route);
             _clock = _nextSteer = _nextTrack = _unmanned = _shifted = _setOff = 0f;
             _danger = false;
@@ -258,7 +269,7 @@ namespace SailwindVirtualCrew
             var berth = _route.Berth;
             string text = "Route " + F(_route.Length, "0") + " m, " + _route.Tacks + " tacks, least clearance " + F(_route.LeastClearance, "0.0")
                 + " m; berth at " + F(berth.LieX, "0") + ", " + F(berth.LieZ, "0") + " heading " + F(berth.LieHeading, "0") + ", arriving on "
-                + F(berth.ArriveHeading, "0") + ", " + (berth.Starboard ? "starboard" : "port") + " side to; wind from " + F(_route.Wind.From, "0")
+                + F(berth.ArriveHeading, "0") + ", " + (berth.Starboard ? "starboard" : "port") + " side to" + (berth.InArea ? ", in the shipyard" : _missesYard ? ", not in the shipyard" : "") + "; wind from " + F(_route.Wind.From, "0")
                 + " at " + F(_route.Wind.Speed, "0.0") + " m/s (" + plan.Note + ").";
             CrewDebugLog.Info(Phase, text);
             OpenRecord();
@@ -390,8 +401,10 @@ namespace SailwindVirtualCrew
                 }
                 else
                 {
+                    bool missedBefore = _missesYard;
                     ShowPlan(plan);
                     Begin(plan);
+                    if (_missesYard && !missedBefore) TellYardMissed();
                 }
                 return;
             }

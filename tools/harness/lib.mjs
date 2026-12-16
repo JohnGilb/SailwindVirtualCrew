@@ -332,7 +332,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 30, mute = true, width = 1280, height = 720,
   buildFirst = true, mod = true, restart = false, slot = null, fixture = null, waitReadySec = 120, hidden = true,
-  noWindows = false, interactive = false, realSaves = false, plugins = null } = {}) {
+  noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [] } = {}) {
+  // gameArgs: extra engine switches, e.g. ['-force-gfx-jobs', 'legacy'] (tools/perf).
   // realSaves: play-persistent. The "sandbox" is the real save folder, so saves persist like a normal launch,
   // and settings changed in game (resolution, volume) are kept rather than restored afterwards.
   const saveDir = realSaves ? REAL_SAVES : SANDBOX;
@@ -383,6 +384,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
       '-screen-width', String(width),
       '-screen-height', String(height),
     ]),
+    ...gameArgs,
   ];
   const child = spawn(GAME_EXE, args, { cwd: GAME_DIR, detached: true, stdio: 'ignore', windowsHide: hidden });
   child.unref();

@@ -848,6 +848,18 @@ That's {destination}. I've marked our way in, Captain!
 (goal=shipyard) Making for the shipyard, Captain!
 (goal=trader) I see a berth near the trader. Taking her in!
 
+[fo.dock.begin.no_yard]
+# The same, bound for the shipyard, where she can't be brought in to where the yard takes ships: another quay has to do.
+@cooldown 0s
+I can't get her in to the shipyard, Captain! I'm making for the nearest quay that'll take her!
+There's no way in to the shipyard for us just now, Captain! I'll put her alongside as near as I can, but the yard can't work on her there!
+
+[fo.dock.begin.no_yard.vessels]
+# The same, where it is another ship that bars the way in.
+@cooldown 0s
+There's a ship lying across the way in to the shipyard, Captain! I'm making for the nearest quay instead!
+The way in to the shipyard is blocked by another ship, Captain! I'll put her alongside nearby until it shifts!
+
 [fo.dock.done]
 # Tied up and hove in.
 @cooldown 0s

@@ -1,0 +1,16 @@
+{
+  "description": "Medium dhow under sail about 1.1 km east of the Gold Rock docks (the developer's game, day 36, 15:54), bound for Gold Rock City with a standing order to dock at the Shipyard; the tide is falling and reaches low water (-1.5 m) before she gets in. For docking tests: the shipyard area is a slip 18 m wide between two piers, where the crew used to choose the trader's quay. Time is left running, as the tide forecast needs it. Setup re-applies: wind held at 7.1 m/s from 62 degrees. Captured with the developer's mod list; Breathing Lateens' own per-slot file isn't part of fixtures.",
+  "gameVersion": "1.0.2",
+  "modVersion": "0.3.3",
+  "capturedAt": "2026-12-16T03:14:00.000Z",
+  "setup": [
+    {
+      "cmd": "wind",
+      "args": {
+        "from": 62,
+        "speed": 7.1,
+        "freeze": true
+      }
+    }
+  ]
+}

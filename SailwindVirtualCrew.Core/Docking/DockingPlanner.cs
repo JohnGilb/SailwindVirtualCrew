@@ -24,6 +24,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public int Angle;
         /// <summary>Metres between the bollards, and from the berth to where the Captain wants to go ashore.</summary>
         public float Span, Walk;
+        /// <summary>She lies in the area asked for (<see cref="DockingArea"/>).</summary>
+        public bool InArea;
         internal int Grid;
         internal float Penalty;
     }
@@ -102,10 +104,17 @@ namespace SailwindVirtualCrew.Core.Docking
         private const float QuayEdge = 3.5f;
         /// <summary>How far off the quay she arrives.</summary>
         private const float ArriveGap = 8f;
+        /// <summary>
+        /// Between piers there may not be that much: there she comes in this much nearer at a time, but with no less than this
+        /// clear of everything where she stops.
+        /// </summary>
+        private const float NearerBy = 0.5f, LeastArriveGap = 2f, BetweenPiers = 1.5f;
         /// <summary>Room kept between her ends and a moored vessel's: bowsprits reach past the hulls.</summary>
         private const float EndRoom = 12f;
         /// <summary>What each metre she stops behind the berth costs: the lines have to haul her the rest.</summary>
         private const float BehindCost = 6f;
+        /// <summary>Between piers: the way she may carry past where she should stop until the lines hold her, and what each metre short of it costs.</summary>
+        private const float RunOn = 14f, NoRunOnCost = 12f;
         private const float WalkSpeed = 1.4f;
 
         // ---- what makes a route
@@ -167,21 +176,36 @@ namespace SailwindVirtualCrew.Core.Docking
         /// The way from a place to a berth near the goal. Tacks are what fails most, and wearing costs only sea room, so a way
         /// without them is looked for first; she tacks only where the Captain allows it and there is no other way. Null when there
         /// is no way at all: <paramref name="refusal"/> and <paramref name="note"/> say why. With her <paramref name="heading"/>
-        /// (compass degrees) a way that starts off near it is preferred.
+        /// (compass degrees) a way that starts off near it is preferred. A berth in the <paramref name="area"/>, if one is given,
+        /// goes before any other that can be reached; with <paramref name="areaOnly"/> no other will do.
         /// </summary>
         public static DockingRoute Plan(DockingHarbour harbour, DockingShip ship, DockingWind wind, float fromX, float fromZ,
-            float goalX, float goalZ, out DockingRefusal refusal, out string note, float heading = float.NaN)
+            float goalX, float goalZ, out DockingRefusal refusal, out string note, float heading = float.NaN, DockingArea area = null, bool areaOnly = false)
         {
-            var route = Find(false, 0f, float.PositiveInfinity, out refusal, out note);
-            if (route == null)
+            if (area != null)
             {
-                if (!wind.MayTack || refusal == DockingRefusal.NoBerth) return null;
-                return Find(true, 0f, float.PositiveInfinity, out refusal, out note);
+                var inside = Best(area, out refusal, out note);
+                if (inside != null || areaOnly) return inside;
+                string missed = "; none in the area: " + refusal + " (" + note + ")";
+                var outside = Best(null, out refusal, out note);
+                note += missed;
+                return outside;
             }
-            // A way that points nowhere as close as she can is better: the next lull or shift would set her off it. But not at any price.
-            return Find(false, Spare, route.Cost * DearerForSpare + SlowerForSpare, out _, out _) ?? route;
+            return Best(null, out refusal, out note);
 
-            DockingRoute Find(bool tack, float spare, float mostCost, out DockingRefusal why, out string berths)
+            DockingRoute Best(DockingArea within, out DockingRefusal refused, out string told)
+            {
+                var route = Find(false, 0f, float.PositiveInfinity, within, out refused, out told);
+                if (route == null)
+                {
+                    if (!wind.MayTack || refused == DockingRefusal.NoBerth) return null;
+                    return Find(true, 0f, float.PositiveInfinity, within, out refused, out told);
+                }
+                // A way that points nowhere as close as she can is better: the next lull or shift would set her off it. But not at any price.
+                return Find(false, Spare, route.Cost * DearerForSpare + SlowerForSpare, within, out _, out _) ?? route;
+            }
+
+            DockingRoute Find(bool tack, float spare, float mostCost, DockingArea within, out DockingRefusal why, out string berths)
             {
                 why = DockingRefusal.NoRoute;
                 berths = null;
@@ -189,10 +213,13 @@ namespace SailwindVirtualCrew.Core.Docking
                 sailed.MayTack = tack;
                 // In steps of 15° from north her closest course can fall just short of the wind limit, which costs her up to 15°.
                 // With no way in like that, the steps are laid from the closest course on either tack.
-                foreach (float first in new[] { 0f, StepsFrom(wind.From + wind.Limit + spare), StepsFrom(wind.From - wind.Limit - spare) })
+                var firsts = new List<float> { 0f, StepsFrom(wind.From + wind.Limit + spare), StepsFrom(wind.From - wind.Limit - spare) };
+                // Between piers she has to come in along them, so there the steps are laid from the quays first.
+                if (within != null) firsts.InsertRange(0, QuaySteps(harbour, ship, sailed, within));
+                foreach (float first in firsts)
                 {
                     var planner = new DockingPlanner(harbour, ship, sailed, first, spare);
-                    planner.FindBerths(goalX, goalZ, MostExtraWalk);
+                    planner.FindBerths(goalX, goalZ, MostExtraWalk, within);
                     var found = planner.FindRoute(fromX, fromZ, heading, mostCost);
                     // What is said about a failure is said of the plain steps.
                     if (found != null || berths == null)
@@ -200,10 +227,24 @@ namespace SailwindVirtualCrew.Core.Docking
                         why = planner.Refusal;
                         berths = planner.BerthNote;
                     }
-                    if (found != null || planner.Refusal == DockingRefusal.NoBerth && first == 0f) return found;
+                    if (found != null || planner.Refusal == DockingRefusal.NoBerth && first == 0f && within == null) return found;
                 }
                 return null;
             }
+        }
+
+        /// <summary>The steps that run along the quays in the area, each once; those a degree or two apart count as one.</summary>
+        private static List<float> QuaySteps(DockingHarbour harbour, DockingShip ship, DockingWind wind, DockingArea within)
+        {
+            var planner = new DockingPlanner(harbour, ship, wind);
+            planner.FindBerths(within.X, within.Z, float.PositiveInfinity, within);
+            var steps = new List<float>();
+            foreach (float along in planner.Berths.Select(b => b.LieHeading).Concat(planner._spots.Select(s => s.Along / Rad)))
+            {
+                float first = StepsFrom(along);
+                if (steps.All(s => Math.Min(Math.Abs(s - first), StepDegrees - Math.Abs(s - first)) > 2f)) steps.Add(first);
+            }
+            return steps;
         }
 
         private static float StepsFrom(float heading)
@@ -255,9 +296,10 @@ namespace SailwindVirtualCrew.Core.Docking
 
         /// <summary>
         /// Finds the berths between pairs of bollards, for a Captain bound for x, z. With
-        /// <paramref name="extraWalk"/>, only those at most that much further off than the nearest.
+        /// <paramref name="extraWalk"/>, only those at most that much further off than the nearest; with <paramref name="within"/>,
+        /// only those where she lies in that area.
         /// </summary>
-        public void FindBerths(float goalX, float goalZ, float extraWalk = float.PositiveInfinity)
+        public void FindBerths(float goalX, float goalZ, float extraWalk = float.PositiveInfinity, DockingArea within = null)
         {
             Berths = new List<DockingBerth>();
             _spots.Clear();
@@ -276,6 +318,8 @@ namespace SailwindVirtualCrew.Core.Docking
                     {
                         // The water lies on this side of the line of bollards.
                         float nx = side * uz, nz = -side * ux;
+                        if (within != null && !within.Holds(_ship, mx + nx * _ship.HalfBeam, mz + nz * _ship.HalfBeam, along / Rad)
+                            && !within.Holds(_ship, mx + nx * _ship.HalfBeam, mz + nz * _ship.HalfBeam, along / Rad + 180f)) continue;
                         if (!QuayBehind(mx, mz, ux, uz, nx, nz, span)) { noQuay++; continue; }
                         float gap = 0f;
                         while (gap <= MostGap && _harbour.HullClearance(mx + nx * (_ship.HalfBeam + gap), mz + nz * (_ship.HalfBeam + gap), along) < 0.3f)
@@ -286,7 +330,7 @@ namespace SailwindVirtualCrew.Core.Docking
                         float x = mx + nx * (_ship.HalfBeam + gap), z = mz + nz * (_ship.HalfBeam + gap);
                         if (Taken(x, z, ux, uz, nx, nz, gap)) { taken++; _spots.Add(spot); continue; }
                         float walk = Length(x - goalX, z - goalZ);
-                        if (!AddArrivals(x, z, along, nx, nz, gap, span, walk)) { noRoom++; _spots.Add(spot); }
+                        if (!AddArrivals(x, z, along, nx, nz, gap, span, walk, within)) { noRoom++; _spots.Add(spot); }
                     }
                 }
             if (Berths.Count > 0 && !float.IsInfinity(extraWalk))
@@ -367,12 +411,14 @@ namespace SailwindVirtualCrew.Core.Docking
         }
 
         // The ways to come in to a berth: either end first, up to 90° off the quay, the steeper the dearer.
-        private bool AddArrivals(float x, float z, float along, float nx, float nz, float gap, float span, float walk)
+        private bool AddArrivals(float x, float z, float along, float nx, float nz, float gap, float span, float walk, DockingArea within)
         {
             bool any = false;
             for (int end = 0; end < 2; end++)
             {
                 float lie = end == 0 ? along : along + (float)Math.PI;
+                bool inArea = within != null && within.Holds(_ship, x, z, lie / Rad);
+                if (within != null && !inArea) continue;
                 // Turning this way brings the bow to the quay.
                 int turn = Cos(lie) * -nx - Sin(lie) * -nz > 0 ? 1 : -1;
                 for (int h = 0; h < Headings; h++)
@@ -381,15 +427,20 @@ namespace SailwindVirtualCrew.Core.Docking
                     d = (float)Math.Atan2(Math.Sin(d), Math.Cos(d));
                     float degrees = d / Rad;
                     if (degrees < -7.6f || degrees > 90.1f) continue;
-                    float off = Math.Max(ArriveGap - gap, 0.5f) + 8 * Math.Max(0, Sin(d));
-                    float centre = _ship.HalfBeam * (Cos(d) - 1) + (d > 0 ? _ship.Bow * Sin(d) : -_ship.Stern * Sin(d)) + off;
+                    float arriveGap = Math.Max(ArriveGap - gap, 0.5f);
+                    bool alongside = Math.Abs(degrees) <= 7.6f;
+                    float middle = _ship.HalfBeam * (Cos(d) - 1) + (d > 0 ? _ship.Bow * Sin(d) : -_ship.Stern * Sin(d)) + 8 * Math.Max(0, Sin(d));
                     float penalty = degrees <= 7.6f ? 0
                         : degrees <= 30 ? 60 + (degrees - 15) * 4
                         : degrees <= 45 ? 120 + (degrees - 30) * 5.3f
                         : 200 + (degrees - 45) * 18;
                     for (int back = -10; back <= 20; back += 10)
                     {
-                        if (degrees <= 7.6f && back != 0) continue;
+                        // Between piers she may stop short of it, to have room ahead if she carries her way.
+                        if (alongside && back != 0 && !(inArea && back > 0)) continue;
+                        float bx = x - Sin(lie) * back, bz = z - Cos(lie) * back, centre = middle;
+                        // There she comes in along them, as far off as there is room for.
+                        centre += inArea && alongside ? RoomToArrive(bx, bz, nx, nz, middle, arriveGap, gap, Course(h)) : arriveGap;
                         float ax = x + nx * centre - Sin(lie) * back, az = z + nz * centre - Cos(lie) * back;
                         if (!SwingsIn(ax, az, Course(h), x, z, -d * turn)) continue;
                         any = true;
@@ -398,13 +449,38 @@ namespace SailwindVirtualCrew.Core.Docking
                             LieX = x, LieZ = z, LieHeading = lie / Rad,
                             ArriveX = ax, ArriveZ = az, ArriveHeading = Degrees(h), Grid = h,
                             Starboard = (x - ax) * Cos(lie) - (z - az) * Sin(lie) > 0,
-                            Angle = (int)Math.Round(degrees), Span = span, Walk = walk,
-                            Penalty = penalty + gap * 10 + (span < 15 ? (15 - span) * 4 : 0) + Math.Max(0, back) * BehindCost,
+                            Angle = (int)Math.Round(degrees), Span = span, Walk = walk, InArea = inArea,
+                            Penalty = penalty + gap * 10 + (span < 15 ? (15 - span) * 4 : 0) + Math.Max(0, back) * BehindCost
+                                + (inArea ? (RunOn - RoomAhead(ax, az, Course(h))) * NoRunOnCost : 0),
                         });
                     }
                 }
             }
             return any;
+        }
+
+        /// <summary>The furthest off, up to <paramref name="most"/>, that leaves her clear on both sides; else <paramref name="most"/>.</summary>
+        private float RoomToArrive(float x, float z, float nx, float nz, float centre, float most, float gap, float heading)
+        {
+            float best = most, clearest = BetweenPiers;
+            for (float off = most; off >= LeastArriveGap - gap && off > 0f; off -= NearerBy)
+            {
+                float clear = _harbour.HullClearance(x + nx * (centre + off), z + nz * (centre + off), heading);
+                // Room enough for the way in: no need to go nearer.
+                if (clear >= Margin) return off;
+                if (clear <= clearest) continue;
+                clearest = clear;
+                best = off;
+            }
+            return best;
+        }
+
+        /// <summary>Metres she can carry on past where she should stop before she touches, up to <see cref="RunOn"/>.</summary>
+        private float RoomAhead(float x, float z, float heading)
+        {
+            float ahead = 0f;
+            while (ahead < RunOn && _harbour.HullClearance(x + Sin(heading) * (ahead + 1f), z + Cos(heading) * (ahead + 1f), heading) > 0f) ahead++;
+            return ahead;
         }
 
         /// <summary>The lines can bring her from arriving to lying alongside without touching.</summary>

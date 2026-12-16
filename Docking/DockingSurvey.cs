@@ -32,6 +32,10 @@ namespace SailwindVirtualCrew
         internal bool NoBollards;
         /// <summary>The harbour it was planned in, for the docking chart; null when it couldn't be read.</summary>
         internal HarbourPicture Harbour;
+        /// <summary>Bound for the shipyard, but she can't be brought in where it takes ships: the berth is the next best.</summary>
+        internal bool MissesYard;
+        /// <summary>And it is the other ships there that keep her out: without them she could get in.</summary>
+        internal bool YardBlocked;
         /// <summary>For the log.</summary>
         internal string Note;
     }
@@ -156,6 +160,7 @@ namespace SailwindVirtualCrew
             DockingShip ship;
             Vector2 position;
             float goalX, goalZ;
+            DockingArea yard = null;
             TideForecast tide;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
@@ -165,6 +170,7 @@ namespace SailwindVirtualCrew
                 if (!reading.TryPoi(PoiKind(goal), out goalX, out goalZ))
                     return Task.FromResult(Failed("there is no " + goal));
                 tide = Tide(reading);
+                if (goal == DockingGoal.Shipyard) yard = ReadYard(islandKey, ship, goalX, goalZ);
             }
             catch (Exception e)
             {
@@ -199,7 +205,20 @@ namespace SailwindVirtualCrew
                         input.SeaLevel = sea;
                         input.TroughAtDocks = input.Trough;
                         harbour = new DockingHarbour(input, ship);
-                        route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading);
+                        route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading, yard);
+                        if (route != null && yard != null && !route.Berth.InArea && ShallowDocks < input.Trough)
+                        {
+                            // Rather the yard with less water to spare for the waves there than another quay.
+                            input.TroughAtDocks = ShallowDocks;
+                            var shallower = new DockingHarbour(input, ship);
+                            var inside = DockingPlanner.Plan(shallower, ship, wind, position.x, position.y, goalX, goalZ, out _, out string told, heading, yard, areaOnly: true);
+                            if (inside != null)
+                            {
+                                harbour = shallower;
+                                route = inside;
+                                note = told + "; with only " + ShallowDocks.ToString("0.0") + " m to spare for waves at the docks";
+                            }
+                        }
                         if (route == null && ShallowDocks < input.Trough)
                         {
                             // No way in with water to spare for the waves everywhere: allow less of it at the docks.
@@ -221,7 +240,15 @@ namespace SailwindVirtualCrew
                         if (sea > input.SeaLevel - 0.02f) break;
                         PlanAt(sea);
                     }
-                    var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture(), NoBollards = input.Bollards.Count == 0 };
+                    var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture(), NoBollards = input.Bollards.Count == 0,
+                        MissesYard = route != null && yard != null && !route.Berth.InArea };
+                    if (plan.MissesYard && input.Vessels.Count > 0)
+                    {
+                        input.Vessels = new List<MooredVessel>();
+                        plan.YardBlocked = DockingPlanner.Plan(new DockingHarbour(input, ship), ship, wind, position.x, position.y, goalX, goalZ, out _, out _,
+                            heading, yard, areaOnly: true) != null;
+                        if (plan.YardBlocked) plan.Note += "; she could get in to the yard but for the other vessels";
+                    }
                     if (route == null && refusal == DockingRefusal.NoRoute)
                     {
                         plan.Room = harbour.Clearance(position.x, position.y);
@@ -308,15 +335,38 @@ namespace SailwindVirtualCrew
                 var p = Flat(dock.transform.position - origin);
                 if (Within(survey, p)) input.Bollards.Add(new[] { p.x, p.y });
             }
-            foreach (var other in UnityEngine.Object.FindObjectsOfType<BoatMooringRopes>())
+            foreach (var other in OtherVessels(context.TopBoat))
             {
-                var body = other ? other.GetComponentInParent<Rigidbody>() : null;
-                if (!body || body.transform == context.TopBoat) continue;
-                var vessel = ReadVessel(body, origin);
-                if (Within(survey, new Vector2(vessel.X, vessel.Z))) input.Vessels.Add(vessel);
+                var vessel = ReadVessel(other, origin);
+                if (!Within(survey, new Vector2(vessel.X, vessel.Z))) continue;
+                input.Vessels.Add(vessel);
+                CrewDebugLog.Debug(Phase, other.name + " lies at " + vessel.X.ToString("0") + ", " + vessel.Z.ToString("0") + " heading " + vessel.Heading.ToString("0")
+                    + ", " + (vessel.HalfLength * 2f).ToString("0") + " m by " + (vessel.HalfWidth * 2f).ToString("0") + " m.");
             }
             why = null;
             return true;
+        }
+
+        /// <summary>
+        /// The other ships afloat: those with mooring ropes, and the traders' (the game's and Economy Overhaul's), which have none.
+        /// </summary>
+        private static HashSet<Transform> OtherVessels(Transform own)
+        {
+            var found = new HashSet<Transform>();
+            foreach (var ropes in UnityEngine.Object.FindObjectsOfType<BoatMooringRopes>())
+            {
+                var body = ropes.GetComponentInParent<Rigidbody>();
+                if (body) found.Add(body.transform);
+            }
+            if (Refs.shiftingWorld)
+            {
+                float sea = SeaNow();
+                foreach (Transform root in Refs.shiftingWorld)
+                    if (root.gameObject.activeInHierarchy && Mathf.Abs(root.position.y - sea) <= LookoutShips.AfloatMetres && LookoutShips.IsShip(root))
+                        found.Add(root);
+            }
+            found.Remove(own);
+            return found;
         }
 
         private static bool Refuse(out string why, string reason)
@@ -377,14 +427,71 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Warn(Phase, "Her figures can't be worked out, so the large dhow's stand in: " + why);
         }
 
-        /// <summary>Another vessel's place and size, from her biggest solid collider: the hull.</summary>
-        private static MooredVessel ReadVessel(Rigidbody body, Vector3 origin)
+        /// <summary>A yard further than this from its keeper is another's.</summary>
+        private const float YardWithin = 300f;
+
+        /// <summary>
+        /// Where the shipyard takes ships: the keeper only sees to one that reaches into the yard's trigger (the game's Shipyard
+        /// counts the vessels in it). Null when there is none to be found; then any berth near the keeper has to do.
+        /// </summary>
+        private static DockingArea ReadYard(string islandKey, DockingShip ship, float keeperX, float keeperZ)
         {
-            var t = body.transform;
+            var island = FindIsland(islandKey);
+            if (!island) return null;
+            var origin = island.transform.position;
+            DockingArea yard = null;
+            float nearest = YardWithin;
+            foreach (var found in UnityEngine.Object.FindObjectsOfType<Shipyard>())
+                foreach (var box in found.GetComponents<BoxCollider>())
+                {
+                    if (!box.isTrigger || !box.enabled) continue;
+                    var t = box.transform;
+                    var middle = t.TransformPoint(box.center) - origin;
+                    float off = new Vector2(middle.x - keeperX, middle.z - keeperZ).magnitude;
+                    if (off >= nearest) continue;
+                    nearest = off;
+                    var half = Vector3.Scale(box.size, t.lossyScale) / 2f;
+                    yard = new DockingArea { X = middle.x, Z = middle.z, Heading = t.eulerAngles.y, HalfLength = Mathf.Abs(half.z), HalfWidth = Mathf.Abs(half.x) };
+                }
+            if (yard == null)
+            {
+                CrewDebugLog.Warn(Phase, "The shipyard's own water can't be found; any berth near its keeper will do.");
+                return null;
+            }
+            ReadBox(ship);
+            CrewDebugLog.Debug(Phase, "The shipyard takes ships at " + yard.X.ToString("0") + ", " + yard.Z.ToString("0") + ": " + (yard.HalfWidth * 2f).ToString("0")
+                + " m by " + (yard.HalfLength * 2f).ToString("0") + " m, heading " + yard.Heading.ToString("0") + "; she counts from " + ship.BoxAhead.ToString("0.0")
+                + " m ahead to " + ship.BoxAstern.ToString("0.0") + " m astern.");
+            return yard;
+        }
+
+        /// <summary>The part of her the shipyard sees: the colliders on the vessel itself, not those on her parts.</summary>
+        private static void ReadBox(DockingShip ship)
+        {
+            var top = CrewBoatContextResolver.Resolve()?.TopBoat;
+            if (!top) return;
+            float ahead = float.NegativeInfinity, astern = float.NegativeInfinity, beam = 0f;
+            foreach (var col in top.GetComponents<Collider>())
+            {
+                if (!col.enabled || !TryExtents(col, top, out var centre, out var half)) continue;
+                var at = top.InverseTransformPoint(centre);
+                ahead = Mathf.Max(ahead, at.z + half.z);
+                astern = Mathf.Max(astern, half.z - at.z);
+                beam = Mathf.Max(beam, half.x);
+            }
+            if (beam <= 0f) return;
+            ship.BoxAhead = ahead;
+            ship.BoxAstern = astern;
+            ship.BoxHalfWidth = beam;
+        }
+
+        /// <summary>Another vessel's place and size, from her biggest solid collider: the hull.</summary>
+        private static MooredVessel ReadVessel(Transform t, Vector3 origin)
+        {
             var vessel = new MooredVessel { HalfLength = UnknownHalfLength, HalfWidth = UnknownHalfWidth, Heading = t.eulerAngles.y };
             var middle = t.position;
             float biggest = 0f;
-            foreach (var col in body.GetComponentsInChildren<Collider>())
+            foreach (var col in t.GetComponentsInChildren<Collider>())
             {
                 if (!col || col.isTrigger || !col.enabled || !TryExtents(col, t, out var centre, out var half)) continue;
                 float size = half.x * half.y * half.z;

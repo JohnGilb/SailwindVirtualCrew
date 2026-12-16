@@ -585,6 +585,92 @@ namespace SailwindVirtualCrew.Tests
             }
         }
 
+        // ---- the shipyard
+
+        /// <summary>Gold Rock as charted in the developer's game (the goldrock_shipyard_approach fixture), for the medium dhow there.</summary>
+        private static HarbourInput GoldRock(float sea)
+        {
+            string save = MonoSaveReader.Read<object>(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Harness", "Fixtures", "goldrock_shipyard_approach",
+                "save", "mod", "com.zorkinian.virtualcrew.save")).ToString();
+            string chart = System.Text.RegularExpressions.Regex.Match(save, "\"scene:1\":\"(U1ZDU[^\"]+)\"").Groups[1].Value;
+            var h = new HarbourInput { Survey = IslandSurveyCodec.FromBase64(chart), SeaLevel = sea, HighWater = 0.5f };
+            float[] bollards =
+            {
+                746.3f, -237.7f, 762.5f, -240.7f, 728.8f, -249.9f, 805.6f, -221.6f, 831.6f, -199.3f, 748.9f, -244.7f, 786.6f, -231.5f, 819.1f, -181.5f, 816.5f, -209.8f,
+                809.5f, -200.1f, 824.6f, -189.5f, 796.0f, -226.5f, 727.2f, -243.3f, 706.9f, -255.6f, 821.5f, -217.3f, 705.0f, -248.9f, 804.2f, -191.9f, 777.5f, -236.3f,
+            };
+            for (int i = 0; i < bollards.Length; i += 2) h.Bollards.Add(new[] { bollards[i], bollards[i + 1] });
+            return h;
+        }
+
+        private static readonly DockingShip MediumDhow = new DockingShip
+        {
+            HalfBeam = 2.65f, Bow = 12.95f, Stern = 14.28f, Draft = 2.8f, TurnRadius = 133f, TackRadius = 70f, TackSpeed = 1f, CanTack = false,
+            CloseHauled = 45f, Drag = 0.0089f, TurnDrag = 0.0158f, WindDrag = 0.002f, BoxAhead = 9.6f, BoxAstern = 11f, BoxHalfWidth = 2.52f,
+        };
+        // The trigger of the yard there, as the game has it: the slip between its two piers.
+        private static readonly DockingArea GoldRockYard = new DockingArea { X = 817.1f, Z = -194.7f, Heading = 235.5f, HalfLength = 9.2f, HalfWidth = 17.5f };
+        private const float KeeperX = 782.8f, KeeperZ = -162.7f;
+
+        [Test]
+        public void ForTheShipyardSheGoesIntoTheYardEvenAtLowWater()
+        {
+            var harbour = new DockingHarbour(GoldRock(-1.5f), MediumDhow);
+            var wind = new DockingWind { From = 61.7f, Speed = 7.1f, Limit = 48.7f };
+            var route = DockingPlanner.Plan(harbour, MediumDhow, wind, 1920.8f, -171.9f, KeeperX, KeeperZ, out var refusal, out string note, 259f, GoldRockYard);
+            Assert.That(route, Is.Not.Null, refusal + ": " + note);
+            Assert.That(route.Berth.InArea, Is.True, note);
+            Assert.That(GoldRockYard.Holds(MediumDhow, route.Berth.LieX, route.Berth.LieZ, route.Berth.LieHeading), Is.True);
+            Assert.That(route.LeastClearance, Is.GreaterThanOrEqualTo(2.4f));
+            // She can carry her way past the spot: the slip is closed at its end.
+            float heading = route.Berth.ArriveHeading * (float)(Math.PI / 180);
+            for (float ahead = 0; ahead <= 10; ahead++)
+                Assert.That(harbour.HullClearance(route.Berth.ArriveX + (float)Math.Sin(heading) * ahead, route.Berth.ArriveZ + (float)Math.Cos(heading) * ahead, heading),
+                    Is.GreaterThan(0f), ahead + " m on");
+            var helm = Sail(route, out _);
+            Assert.That(helm.Ordered, Is.True, helm.Failure.ToString());
+        }
+
+        [Test]
+        public void WithNoWayIntoTheYardTheNearestQuayHasToDo()
+        {
+            // Dead to windward: she can't sail up the slip, nor coast that far.
+            var harbour = new DockingHarbour(GoldRock(-1.5f), MediumDhow);
+            var wind = new DockingWind { From = 0f, Speed = 7.1f, Limit = 48.7f };
+            var route = DockingPlanner.Plan(harbour, MediumDhow, wind, 1920.8f, -171.9f, KeeperX, KeeperZ, out _, out string note, 259f, GoldRockYard);
+            Assert.That(route, Is.Not.Null, note);
+            Assert.That(route.Berth.InArea, Is.False);
+            Assert.That(note, Does.Contain("none in the area"));
+            Assert.That(DockingPlanner.Plan(harbour, MediumDhow, wind, 1920.8f, -171.9f, KeeperX, KeeperZ, out _, out _, 259f, GoldRockYard, areaOnly: true), Is.Null);
+        }
+
+        [Test]
+        public void AShipAcrossTheMouthOfTheYardKeepsHerOut()
+        {
+            // As in the developer's game: a large trading dhow lay across the slip's mouth, and the route went through her.
+            var h = GoldRock(-1.5f);
+            h.Vessels.Add(new MooredVessel { X = 824, Z = -231, Heading = 90, HalfLength = 15.1f, HalfWidth = 3.5f });
+            var wind = new DockingWind { From = 62f, Speed = 5.8f, Limit = 48.7f };
+            var harbour = new DockingHarbour(h, MediumDhow);
+            var route = DockingPlanner.Plan(harbour, MediumDhow, wind, 939, -427, KeeperX, KeeperZ, out _, out string note, 328f, GoldRockYard);
+            Assert.That(route, Is.Not.Null, note);
+            Assert.That(route.Berth.InArea, Is.False);
+            Assert.That(route.LeastClearance, Is.GreaterThanOrEqualTo(2.4f));
+        }
+
+        [Test]
+        public void TheYardOnlyCountsAShipThatReachesWellIntoIt()
+        {
+            var yard = new DockingArea { X = 0, Z = 0, Heading = 0, HalfLength = 20, HalfWidth = 9 };
+            var ship = new DockingShip { BoxAhead = 10, BoxAstern = 10, BoxHalfWidth = 2.5f };
+            Assert.That(yard.Holds(ship, 0, 0, 45), Is.True);
+            Assert.That(yard.Holds(ship, 0, 26, 0), Is.True, "half in");
+            Assert.That(yard.Holds(ship, 0, 28, 0), Is.False, "barely touching");
+            Assert.That(yard.Holds(ship, 0, 21, 90), Is.False, "across the mouth, outside");
+            Assert.That(yard.Holds(ship, 12, 0, 0), Is.False, "alongside, outside");
+            Assert.That(yard.Holds(ship, 15, 0, 90), Is.True, "poking in from the side");
+        }
+
         // A plain ship: turns towards the order, gains the speed of its point of sailing, and coasts as the rules assume.
         private static DockingHelm Sail(DockingRoute route, out float yaw)
         {

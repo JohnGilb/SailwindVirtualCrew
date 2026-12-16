@@ -12,6 +12,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public float HalfBeam = 2.65f, Bow = 11.9f, Stern = 14.3f;
         /// <summary>Water to her deepest solid part, as loaded.</summary>
         public float Draft = 1.8f;
+        /// <summary>What the game goes by for where she lies (<see cref="DockingArea"/>): a plain box, shorter than the hull.</summary>
+        public float BoxHalfWidth = 2.5f, BoxAhead = 9f, BoxAstern = 11f;
 
         /// <summary>Radius of the turns drawn on a route: wider than she needs, so she keeps to them with way to spare.</summary>
         public float TurnRadius = 80f;
@@ -86,6 +88,34 @@ namespace SailwindVirtualCrew.Core.Docking
             if (offWind < 120f) return 3.9f - 0.6f * (offWind - 90f) / 30f;
             if (offWind < 150f) return 3.25f;
             return 3.25f - 0.6f * (offWind - 150f) / 30f;
+        }
+    }
+
+    /// <summary>
+    /// A place she has to lie in, or partly in, such as the one the shipyard takes ships from: a box on the water, its middle in
+    /// metres from the island (x east, z north) and its heading in compass degrees.
+    /// </summary>
+    public sealed class DockingArea
+    {
+        public float X, Z, Heading, HalfLength, HalfWidth;
+        /// <summary>She must reach this far into it, to count however the lines leave her.</summary>
+        private const float Into = 3f;
+
+        /// <summary>Would the game find her in it, lying at x, z on this heading (degrees)?</summary>
+        public bool Holds(DockingShip ship, float x, float z, float heading)
+        {
+            float a = (float)(Heading * Math.PI / 180), b = (float)(heading * Math.PI / 180);
+            float sin = (float)Math.Sin(b), cos = (float)Math.Cos(b), middle = (ship.BoxAhead - ship.BoxAstern) / 2f;
+            float dx = x + sin * middle - X, dz = z + cos * middle - Z;
+            float halfLength = (ship.BoxAhead + ship.BoxAstern) / 2f, length = HalfLength - Into, width = HalfWidth - Into;
+            if (length <= 0f || width <= 0f) return false;
+            // Two boxes are apart when they are along one of their sides.
+            float along = (float)Math.Abs(Math.Cos(a - b)), across = (float)Math.Abs(Math.Sin(a - b));
+            float asin = (float)Math.Sin(a), acos = (float)Math.Cos(a);
+            return Math.Abs(dx * asin + dz * acos) <= length + halfLength * along + ship.BoxHalfWidth * across
+                && Math.Abs(dx * acos - dz * asin) <= width + halfLength * across + ship.BoxHalfWidth * along
+                && Math.Abs(dx * sin + dz * cos) <= halfLength + length * along + width * across
+                && Math.Abs(dx * cos - dz * sin) <= ship.BoxHalfWidth + length * across + width * along;
         }
     }
 
