@@ -13,8 +13,10 @@ namespace SailwindVirtualCrew.Core
         public string Name;
         /// <summary>One of the Captain's own, called by her name.</summary>
         public bool Own;
-        /// <summary>Whose colors she flies ("Aestrin"), or null for none known.</summary>
+        /// <summary>Whose colors she flies ("Aestrin"); empty when she is known to fly none (an independent), null when it isn't known.</summary>
         public string Colors;
+        /// <summary>The line fact "flagged": yes, none for an independent, or no when there is nothing to say of her colors.</summary>
+        public string Flagged => Colors == null ? "no" : Colors.Length == 0 ? "none" : "yes";
         /// <summary>Compass bearing from our ship, degrees clockwise from north.</summary>
         public double Bearing;
         public double Distance;

@@ -76,7 +76,11 @@ def _adjust(parts, path):
         first = _lead(parts)
         others = {round(x['start'], 2) for name, p in parts.items() if name != first for x in p}
         for x in parts[first]: x['solo'] = round(x['start'], 2) not in others
-        for alone, run in [(k, list(g)) for k, g in itertools.groupby(parts[first], key=lambda x: x['solo'])]:
+        runs = lambda: [(k, list(g)) for k, g in itertools.groupby(parts[first], key=lambda x: x['solo'])]
+        for alone, run in runs()[1:-1]:
+            if alone and len(run) < 4:           # a word off the others' beat doesn't break up a chorus
+                for x in run: x['solo'] = False
+        for alone, run in runs():
             if alone: continue
             # A shout landing on the end of the verse isn't the chorus, which starts after a breath.
             breath = next((i + 1 for i, x in enumerate(run) if x['last']), len(run))

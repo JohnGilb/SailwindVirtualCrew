@@ -258,7 +258,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ logs and the harness
 
         private static string Describe(ShipSighting s) =>
-            s.Ship + " " + (s.Colors != null ? "(" + s.Colors + ") " : "") + CompassWords.Point16(s.Bearing) + " " + Mathf.RoundToInt((float)s.Distance) + "m "
+            s.Ship + " " + (s.Colors == null ? "" : "(" + (s.Colors.Length > 0 ? s.Colors : "no colors") + ") ") + CompassWords.Point16(s.Bearing) + " " + Mathf.RoundToInt((float)s.Distance) + "m "
             + (s.UnderWay ? "heading " + CompassWords.Point8(s.Course) : "still");
 
         /// <summary>Harness: the ships in sight, one to a line.</summary>

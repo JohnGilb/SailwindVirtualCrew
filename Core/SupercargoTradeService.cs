@@ -244,7 +244,7 @@ namespace SailwindVirtualCrew
             return TryFindNearestPortDude(out portDude);
         }
 
-        internal static bool TrySellCargoAtPort(ShipItem item, IslandMarket market, int goodIndex, Crewman seller = null)
+        internal static bool SellCargoAtPort(ShipItem item, IslandMarket market, int goodIndex, Crewman seller)
         {
             if (!item || goodIndex <= 0 || !CanSellCargoAtMarket(item, market))
             {
@@ -253,7 +253,15 @@ namespace SailwindVirtualCrew
                     "Failed to sell - crate/barrel not full");
                 return false;
             }
+            return TrySellCargoAtPort(item, market, goodIndex);
+        }
 
+        /// <summary>
+        /// The sale itself. Economy Overhaul patches this and <see cref="GetSellPrice"/>, found by name and parameter types,
+        /// to repay a financed crate's loan and to price its damage: keep both signatures (EconomyOverhaulLinkTests).
+        /// </summary>
+        private static bool TrySellCargoAtPort(ShipItem item, IslandMarket market, int goodIndex)
+        {
             Port port = market.GetPort();
             if (port == null)
                 return false;

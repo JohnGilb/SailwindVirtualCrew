@@ -13,8 +13,8 @@ namespace SailwindVirtualCrew
 {
     [BepInPlugin(PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION)]
     [BepInDependency(PlayerModelCrewBodies.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
-    // Loaded before us, to patch how it poses its ships' sails.
-    [BepInDependency(TraderSailTrim.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    // No dependency on Economy Overhaul: it has one on us, and BepInEx loads no plugins at all on a cycle, soft or not.
+    // Its integrations are set up in Start, when every plugin has loaded.
     // Soft, not hard: a hard dependency would have BepInEx skip this plugin with only a log line, and the player
     // would never learn why the crew is gone. Soft still loads ModSaveBackups first when it is there.
     [BepInDependency(MissingDependencyNotice.ModSaveBackupsGuid, BepInDependency.DependencyFlags.SoftDependency)]

@@ -83,6 +83,10 @@ namespace SailwindVirtualCrew.Tests
         {
             Assert.That(ShipColors.OfRegion(2), Is.EqualTo("Aestrin"));
             Assert.That(ShipColors.OfRegion(-1), Is.Null);
+            Assert.That(new ShipSighting { Colors = "" }.Flagged, Is.EqualTo("none"));
+            Assert.That(new ShipSighting { Colors = null }.Flagged, Is.EqualTo("no"), "not a trader: nothing is said of her colors");
+            Assert.That(new ShipSighting { Colors = "Aestrin" }.Flagged, Is.EqualTo("yes"));
+            Assert.That(ShipSightings.Counted(new[] { new ShipSighting { Name = "brig", Colors = "" } }), Is.EqualTo("a brig"));
         }
 
         [Test]
@@ -129,6 +133,11 @@ namespace SailwindVirtualCrew.Tests
             foreach (string key in new[] { ShipReportRow.UnderWayKey, "bark.lookout.sail" })
                 for (uint seed = 1; seed < 24; seed++)
                     Assert.That(LinePicker.PickSeeded(lib, key, ctx, seed * 7919)?.Text, Does.Contain("Chronos"), key + ": known colors are always told");
+            ctx.Set("flagged", "none").Set("colors", "");
+            foreach (string key in new[] { ShipReportRow.UnderWayKey, "bark.lookout.sail" })
+                for (uint seed = 1; seed < 24; seed++)
+                    Assert.That(LinePicker.PickSeeded(lib, key, ctx, seed * 7919)?.Text, Does.Match("[Nn]o (flag|colors)|any colors").And.Not.Contains("{"),
+                        key + ": an independent is told by flying none");
             foreach (string changed in new[] { "yes", "no" })
                 foreach (string bell in new[] { "yes", "no" })
                     Assert.That(LinePicker.PickSeeded(lib, "lookout.policy.bell.set",

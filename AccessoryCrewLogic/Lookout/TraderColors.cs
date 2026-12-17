@@ -14,12 +14,15 @@ namespace SailwindVirtualCrew
     /// Whose colors Economy Overhaul's traders fly (optional mod; docs/LookoutShipReport.md). Nothing is drawn: it is what
     /// the lookout says they see. The mod knows a trader's home by the game's region, which takes in places that are waters
     /// of their own, and that Scrambled Seas puts oceans apart: so the colors go by the home port instead
-    /// (<see cref="ShipColors"/>). Its independents have no home, and fly none.
+    /// (<see cref="ShipColors"/>). Its independents have no home, and fly none: they are told by that.
     /// </summary>
     internal static class TraderColors
     {
         private const string Phase = "TraderColors";
         private const string PluginGuid = "DogEggz.EconomyOverhaul";
+
+        /// <summary>The home region the mod gives its independents.</summary>
+        private const int Independent = -1;
 
         private static bool _looked;
         private static PropertyInfo _shown;
@@ -69,7 +72,7 @@ namespace SailwindVirtualCrew
             return _shown != null;
         }
 
-        /// <summary>The colors of each trader drawn now, by her object's instance id; those that fly none are left out.</summary>
+        /// <summary>The colors of each trader drawn now, by her object's instance id: empty for an independent. Those not known are left out.</summary>
         internal static Dictionary<int, string> Now()
         {
             var colors = new Dictionary<int, string>();
@@ -110,8 +113,10 @@ namespace SailwindVirtualCrew
             }
 
             var home = HomePort(definition);
-            return home ? ShipColors.Of(home.localMap.ToString(), home.region.ToString(), home.GetPortName())
-                : ShipColors.OfRegion((int)_home.GetValue(definition));
+            if (home)
+                return ShipColors.Of(home.localMap.ToString(), home.region.ToString(), home.GetPortName());
+            int region = (int)_home.GetValue(definition);
+            return region == Independent ? "" : ShipColors.OfRegion(region);
         }
 
         // Where she belongs, when that is nearer than a whole region. The hub's (Chronos) traders are listed under the port

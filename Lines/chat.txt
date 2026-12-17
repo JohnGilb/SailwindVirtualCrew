@@ -299,10 +299,14 @@ Something, not sure yet: {bearing16}.
 
 [look.lookout.ship.underway]
 # {ship}: "brig", or "the Albatross" for one of the Captain's own; {course}: where she seems to be heading.
-# flagged: yes when she flies colors the lookout knows (Economy Overhaul's traders); {colors}: whose, "Aestrin".
+# flagged: yes when she flies colors the lookout knows (Economy Overhaul's traders), none when she is an
+# independent and flies none, no for any other ship; {colors}: whose, "Aestrin".
 @cooldown 0s
 (flagged=no) {ship} to the {bearing16}, heading {course}.
 (flagged=yes) {ship} under {colors} colors to the {bearing16}, heading {course}.
+(flagged=none) {ship} to the {bearing16}, heading {course}. No colors on that one.
+(flagged=none) {ship} to the {bearing16}, heading {course}. No flag I can see.
+(flagged=none) {ship} to the {bearing16}, heading {course}. Not flying any colors.
 
 [look.lookout.ship.more]
 # Past five under way, the rest are counted.

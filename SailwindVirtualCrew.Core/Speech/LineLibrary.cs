@@ -133,7 +133,7 @@ namespace SailwindVirtualCrew.Core
             // The galley (docs/Galley.md): what is served (brew, soup, food, water, alcohol), and the steward's policies.
             "dish", "soup",
             // The lookout's ships (docs/LookoutShipReport.md): other ships in sight, yes or no; the Ship Bell policy's answer;
-            // whether a ship flies colors the lookout knows, yes or no.
+            // whether a ship flies colors the lookout knows: yes, none (an independent trader), or no (nothing to say of them).
             "has_ships", "ship_bell", "flagged",
             // The Supercargo's Cargo Load Direction policy (supercargo.policy.load.set): yes when aft to fore.
             "aft_first",

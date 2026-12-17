@@ -359,7 +359,7 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            if (!SupercargoTradeService.TrySellCargoAtPort(item, market, goodIndex, AssignedCrewman))
+            if (!SupercargoTradeService.SellCargoAtPort(item, market, goodIndex, AssignedCrewman))
             {
                 BeginCanceledCargoReturn();
                 return;

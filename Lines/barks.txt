@@ -1275,7 +1275,8 @@ Can't see it anymore.
 # A new ship under way. {a_ship}: "a brig", or one of the Captain's own, "the Albatross"; {bearing16}; {course}: where she
 # seems to be heading, "southeast"; {side}: which side of our bow, port or starboard. When the lookout rings the bell for
 # it (the Ship Bell policy), this is yelled (loud) and always said. flagged: yes when she flies colors the lookout knows
-# (Economy Overhaul's traders); {colors}: whose, "Aestrin", "Chronos".
+# (Economy Overhaul's traders), none when she is an independent and flies none, no for any other ship; {colors}: whose,
+# "Aestrin", "Chronos".
 (flagged=no) Sail ho! There's {a_ship} to the {bearing16}, heading {course}!
 (flagged=no) Ship off the {side} bow! Looks like {a_ship}, heading {course}.
 (flagged=no) Sail on the horizon, {bearing16}. Looks like {a_ship}.
@@ -1284,6 +1285,10 @@ Can't see it anymore.
 (flagged=yes) Ship off the {side} bow! Looks like {a_ship}, {colors} colors, heading {course}.
 (flagged=yes) Sail on the horizon, {bearing16}. Looks like {a_ship}, with the {colors} emblem.
 (wis>=4, flagged=yes) Sail to the {bearing16}. That's {a_ship} under {colors} colors, making {course}.
+(flagged=none) Sail ho! There's {a_ship} to the {bearing16}, heading {course}! No flag I can see!
+(flagged=none) Ship off the {side} bow! Looks like {a_ship}, heading {course}. No colors on that one.
+(flagged=none) Sail on the horizon, {bearing16}. Looks like {a_ship}, flying no colors.
+(wis>=4, flagged=none) Sail to the {bearing16}. That's {a_ship}, making {course}. No flag, so an independent, I'd say.
 
 [bark.lookout.shoal]
 # The lookout's check sees ground ahead within a minute of sailing (but more than half a minute). {bearing16}, {island}.
