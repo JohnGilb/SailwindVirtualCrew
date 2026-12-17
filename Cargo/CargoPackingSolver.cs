@@ -27,6 +27,10 @@ namespace SailwindVirtualCrew
     /// Choosing among stable spots, for tidy-looking holds:
     ///  - Separate painted areas are filled bottom up: every spot on the lowest level (usually the hold) is used before
     ///    anything goes on the next one up (the deck). See CargoArea.GetLevel.
+    ///  - Within a level, cargo is laid in layers, lowest first, while the player could still get over it: cargo open to
+    ///    the sky always, cargo under a deck when the Supercargo's Layer Cargo in Closed Holds setting is on. Spots that
+    ///    would leave too little headroom (and turned poses) are packed tight, as below, after every layer is full. See
+    ///    CargoStowLayers. The rest of this list orders spots within one layer, or within tight packing.
     ///  - Poses come in tiers of preference: a barrel stands on end before it lies down; a box-like item lies flat
     ///    (shortest side up) with its longest side along the ship before it is turned across, and flat before it is stood
     ///    on a side or end. A barrel only lies down once there is no spot to stand it anywhere (it could roll). A box-like
@@ -126,6 +130,8 @@ namespace SailwindVirtualCrew
             public long CandidateKey;
             public string PoseLabel;
             public int Level;
+            // The stage it was found in, from where it actually rests (see CargoStowLayers).
+            public int Stage;
             public int Tier;
             // Which band along the ship, counted towards the end the stowing starts from (higher is nearer it).
             public int Band;
@@ -149,8 +155,17 @@ namespace SailwindVirtualCrew
             public float AnchorFloorY;
             public int PoseIndex;
             public int Level;
+            // The level's layer or tight packing, from the estimate; set at the start of each solve (StageOf).
+            public int Stage;
             public int Tier;
             public int Band;
+            // Some column of the spot is under structure rather than open to the sky.
+            public bool Roofed;
+            // The lowest painted floor of its level, which layers are counted up from.
+            public float LevelFloor;
+            // The highest the origin may rest and leave the player room to cross the item's top (CargoStowLayers);
+            // infinity when open to the sky.
+            public float WalkLimit;
             // The origin height at which the item's underside first meets a painted floor: the lowest it can rest.
             public float FloorRest;
             // Where it would probably rest counting cargo already aboard; only orders the candidates.
@@ -191,6 +206,8 @@ namespace SailwindVirtualCrew
             public float[] Bottom;
             public float[] Top;
             public float BaseY;
+            // From its lowest point to its highest.
+            public float Height;
             public readonly List<Vector3> BaseSamples = new List<Vector3>();
             public Vector3 CenterOfMass;
             public int CoveredColumns;
@@ -580,13 +597,22 @@ namespace SailwindVirtualCrew
                     cache.Valid = true;
                 }
 
-                // Lowest level first, then preferred poses, then spots not already full of cargo, then the starting end
-                // first (the bow, unless loading aft to fore),
+                // Staged against this solve's estimates and settings: the level's layers, then tight packing.
+                bool layerRoofed = LayerRoofedSpots;
+                for (int i = 0; i < Candidates.Count; i++)
+                {
+                    var staged = Candidates[i];
+                    staged.Stage = StageOf(staged, staged.EstimatedRest, layerRoofed, staged.LikelyBlocked);
+                    Candidates[i] = staged;
+                }
+
+                // Lowest level first, and within it the lowest layer, then tight packing; then preferred poses, then
+                // spots not already full of cargo, then the starting end first (the bow, unless loading aft to fore),
                 // then lowest first.
                 Candidates.Sort((a, b) =>
                 {
-                    if (a.Level != b.Level)
-                        return a.Level.CompareTo(b.Level);
+                    if (a.Stage != b.Stage)
+                        return a.Stage.CompareTo(b.Stage);
                     if (a.Tier != b.Tier)
                         return a.Tier.CompareTo(b.Tier);
                     if (a.LikelyBlocked != b.LikelyBlocked)
@@ -623,7 +649,7 @@ namespace SailwindVirtualCrew
                     {
                         // A higher level or a spot that looks full are only for when nothing else was found, and a later
                         // tier only for space ahead of the best spot (see CargoSpotSearch).
-                        var step = search.Next(candidate.Level, candidate.Tier, candidate.LikelyBlocked, candidate.Band,
+                        var step = search.Next(candidate.Stage, candidate.Tier, candidate.LikelyBlocked, candidate.Band,
                             BackFace(candidateProfile, candidateOrigin.x, candidateOrigin.y));
                         if (step == CargoSpotSearch.Step.Stop)
                             break;
@@ -632,7 +658,7 @@ namespace SailwindVirtualCrew
 
                         // Nothing can rest below its painted floor, so within the band a candidate whose floor is
                         // clearly higher than the best stable spot found can't beat it.
-                        if (candidate.Tier == best.Tier && candidate.Band == best.Band
+                        if (candidate.Stage == best.Stage && candidate.Tier == best.Tier && candidate.Band == best.Band
                             && candidate.FloorRest + probe.Profiles[candidate.PoseIndex].BaseY > best.RestBottomY + LevelBucket + 0.05f)
                             continue;
                     }
@@ -663,19 +689,23 @@ namespace SailwindVirtualCrew
 
                     placement.CandidateKey = candidate.Key;
                     placement.Level = candidate.Level;
+                    // Staged again from where it really rests: on cargo the estimate missed, it's a layer up or more.
+                    placement.Stage = StageOf(candidate, placement.Position.y, layerRoofed, likelyBlocked: false);
                     placement.Tier = candidate.Tier;
                     placement.Band = candidate.Band;
                     float score = -placement.Band * 1000000f
                         + Mathf.Floor(placement.RestBottomY / LevelBucket) * 1000f
                         - placement.SideContacts * 10f
                         - placement.SupportHits;
-                    // A later tier's spot is only tested where it lies ahead of the best one, so it always wins.
-                    if (!HasPlacement || placement.Tier != best.Tier || score < bestScore)
+                    // An earlier stage always wins and a later one never does. Within a stage, a later tier's spot is only
+                    // tested where it lies ahead of the best one, so it always wins.
+                    if (!HasPlacement || placement.Stage < best.Stage
+                        || placement.Stage == best.Stage && (placement.Tier != best.Tier || score < bestScore))
                     {
                         bestScore = score;
                         best = placement;
                         HasPlacement = true;
-                        search.Found(placement.Level, placement.Tier, placement.Band,
+                        search.Found(placement.Stage, placement.Tier, placement.Band,
                             FrontFace(candidateProfile, candidateOrigin.x, candidateOrigin.y));
                     }
                 }
@@ -735,7 +765,8 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase,
                 "Solve item='" + name + "'"
                 + " best origin=" + Format(best.Position)
-                + " level=" + best.Level + " pose='" + best.PoseLabel + "' tier=" + best.Tier
+                + " level=" + best.Level + " stage=" + CargoStowLayers.Describe(best.Stage)
+                + (LayerRoofedSpots ? " (layering closed holds)" : "") + " pose='" + best.PoseLabel + "' tier=" + best.Tier
                 + " band=" + best.Band + " (bow " + AxisLabel(bowAxis) + ", fill from " + (fillAxis == bowAxis ? "bow" : "stern") + ")"
                 + " restBottom=" + best.RestBottomY.ToString("0.000")
                 + " support=" + best.SupportHits + "/" + best.SupportSamples + " flat=" + best.FlatHits
@@ -1475,6 +1506,7 @@ namespace SailwindVirtualCrew
             profile.Bottom = new float[profile.CellsX * profile.CellsZ];
             profile.Top = new float[profile.CellsX * profile.CellsZ];
             profile.BaseY = float.MaxValue;
+            profile.Height = float.MinValue;
 
             float rayLength = bounds.size.y + 2f;
             for (int dx = 0; dx < profile.CellsX; dx++)
@@ -1506,9 +1538,11 @@ namespace SailwindVirtualCrew
                     profile.Bottom[index] = bottom;
                     profile.Top[index] = top;
                     profile.BaseY = Mathf.Min(profile.BaseY, bottom);
+                    profile.Height = Mathf.Max(profile.Height, top);
                     profile.CoveredColumns++;
                 }
             }
+            profile.Height -= profile.BaseY;
 
             // The base: the columns whose underside is within a few cm of the lowest point, spread over MaxSupportSamples.
             var basePoints = new List<Vector3>();
@@ -1687,7 +1721,7 @@ namespace SailwindVirtualCrew
             reestimated++;
             var profile = probe.Profiles[candidate.PoseIndex];
             if (TryCoarseFit(area, profile, candidate.Ix, candidate.Iz, candidate.AnchorFloorY - profile.BaseY,
-                    out float floorRest, out float estimatedRest, out _))
+                    out float floorRest, out float estimatedRest, out _, out _, out _))
             {
                 candidate.EstimatedRest = estimatedRest;
                 candidate.LikelyBlocked = estimatedRest > floorRest + 50f;
@@ -1699,9 +1733,10 @@ namespace SailwindVirtualCrew
         private static void AddCandidate(CargoArea area, PoseProfile profile, int poseIndex, CargoArea.PaintedRun anchor)
         {
             if (!TryCoarseFit(area, profile, anchor.Ix, anchor.Iz, anchor.Run.FloorY - profile.BaseY,
-                    out float floorRest, out float estimatedRest, out float startY))
+                    out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit))
                 return;
 
+            int level = area.GetLevel(anchor.Ix, anchor.Iz, anchor.Run.FloorY);
             long key = ((long)(anchor.Ix & 0xFFFFF) << 40) | ((long)(anchor.Iz & 0xFFFFF) << 20)
                 | ((long)poseIndex << 16) | (long)(Mathf.RoundToInt(floorRest / LevelBucket) & 0xFFFF);
             if (!SeenCandidates.Add(key))
@@ -1714,25 +1749,50 @@ namespace SailwindVirtualCrew
                 Iz = anchor.Iz,
                 AnchorFloorY = anchor.Run.FloorY,
                 PoseIndex = poseIndex,
-                Level = area.GetLevel(anchor.Ix, anchor.Iz, anchor.Run.FloorY),
+                Level = level,
                 Tier = profile.Tier,
                 Band = FillBand(profile, anchor.Ix * VoxelSize - profile.MinX, anchor.Iz * VoxelSize - profile.MinZ),
                 FloorRest = floorRest,
                 EstimatedRest = estimatedRest,
                 LikelyBlocked = estimatedRest > floorRest + 50f,
-                StartY = startY
+                StartY = startY,
+                Roofed = roofed,
+                WalkLimit = walkLimit,
+                LevelFloor = area.GetLevelFloor(level)
             });
+        }
+
+        // Whether spots under a deck are layered too (the Supercargo's setting); open spots always are.
+        private static bool LayerRoofedSpots =>
+            VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds;
+
+        // The candidate's stage with its origin resting at rest: the layer (in the item's own heights above the lowest
+        // floor of its level) while it leaves the player room to cross it, else tight packing. Only preferred poses are layered:
+        // lying flat (a box) or standing (a barrel). See CargoStowLayers.
+        private static int StageOf(Candidate candidate, float rest, bool layerRoofed, bool likelyBlocked)
+        {
+            var profile = probe.Profiles[candidate.PoseIndex];
+            bool preferredPose = probe.IsRound ? profile.Tier == 0 : profile.Tier <= 1;
+            bool layered = !likelyBlocked
+                && CargoStowLayers.IsLayered(preferredPose, candidate.Roofed, layerRoofed, rest, candidate.WalkLimit);
+            int layer = CargoStowLayers.Layer(rest + profile.BaseY - candidate.LevelFloor, profile.Height);
+            return CargoStowLayers.Stage(candidate.Level, layered, layer);
         }
 
         // With the item's bounds starting at cell (ix, iz) and its origin near referenceY, every column the item reaches
         // must have a painted run at the item's height there. The item rests where its underside first meets one of those
         // floors (FloorRest), and must fit under all their ceilings (StartY). All heights are of the item's origin.
+        // Roofed: some of those runs end at structure rather than open sky; WalkLimit: the highest the origin may rest
+        // and leave the player room under that structure to cross the item (CargoStowLayers.WalkClearance).
         private static bool TryCoarseFit(CargoArea area, PoseProfile profile, int ix, int iz, float referenceY,
-            out float floorRest, out float estimatedRest, out float startY)
+            out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit)
         {
             floorRest = float.MinValue;
             estimatedRest = float.MinValue;
             startY = float.MaxValue;
+            roofed = false;
+            walkLimit = float.PositiveInfinity;
+            float spanFloor = float.MaxValue, spanCeiling = float.MinValue, itemTop = float.MinValue;
 
             for (int dx = 0; dx < profile.CellsX; dx++)
             {
@@ -1784,6 +1844,14 @@ namespace SailwindVirtualCrew
                     floorRest = Mathf.Max(floorRest, chosen.FloorY - bottom);
                     estimatedRest = Mathf.Max(estimatedRest, cargoFloor - bottom);
                     startY = Mathf.Min(startY, ceiling - top);
+                    if (!chosen.IsOpen)
+                    {
+                        roofed = true;
+                        walkLimit = Mathf.Min(walkLimit, chosen.CeilingY - top - CargoStowLayers.WalkClearance);
+                    }
+                    spanFloor = Mathf.Min(spanFloor, chosen.FloorY);
+                    spanCeiling = Mathf.Max(spanCeiling, chosen.CeilingY);
+                    itemTop = Mathf.Max(itemTop, top);
                 }
             }
 
@@ -1792,6 +1860,8 @@ namespace SailwindVirtualCrew
                 lastCoarseFailure = "the item reaches no columns";
                 return false;
             }
+
+            WalkRing(area, profile, ix, iz, spanFloor, spanCeiling, itemTop, ref roofed, ref walkLimit);
 
             // Feasibility is judged on the painted space alone; cargo only reorders candidates and physics decides. When
             // the estimate says the item would have to go on top of cargo that leaves no headroom, try it last.
@@ -1804,6 +1874,48 @@ namespace SailwindVirtualCrew
             if (estimatedRest > startY + 0.01f)
                 estimatedRest = floorRest + 100f;
             return true;
+        }
+
+        // Columns this far around the item also count for whether the player could cross it: standing on its edge, the
+        // player's capsule (0.2m across) reaches past it, and stepping on from beside it means passing under whatever is
+        // over the neighbouring column (a deck's edge at a hatch).
+        private const int WalkRingCells = 3;
+
+        // Widens the walkable check (see TryCoarseFit) to the ring of columns around the item's bounds: in each, the run
+        // sharing the item's space (overlapping the footprint's runs the most), and the structure over it.
+        private static void WalkRing(CargoArea area, PoseProfile profile, int ix, int iz, float spanFloor, float spanCeiling,
+            float itemTop, ref bool roofed, ref float walkLimit)
+        {
+            for (int cx = ix - WalkRingCells; cx < ix + profile.CellsX + WalkRingCells; cx++)
+            {
+                for (int cz = iz - WalkRingCells; cz < iz + profile.CellsZ + WalkRingCells; cz++)
+                {
+                    int dx = cx - ix, dz = cz - iz;
+                    if (dx >= 0 && dx < profile.CellsX && dz >= 0 && dz < profile.CellsZ && profile.Covers(dx, dz))
+                        continue;
+                    if (!area.TryGetColumn(cx, cz, out var runs))
+                        continue;
+
+                    float bestOverlap = CargoArea.MinConnectOverlap;
+                    bool found = false;
+                    var chosen = default(CargoArea.Run);
+                    foreach (var run in runs)
+                    {
+                        float overlap = Mathf.Min(run.CeilingY, spanCeiling) - Mathf.Max(run.FloorY, spanFloor);
+                        if (overlap >= bestOverlap)
+                        {
+                            bestOverlap = overlap;
+                            chosen = run;
+                            found = true;
+                        }
+                    }
+
+                    if (!found || chosen.IsOpen)
+                        continue;
+                    roofed = true;
+                    walkLimit = Mathf.Min(walkLimit, chosen.CeilingY - itemTop - CargoStowLayers.WalkClearance);
+                }
+            }
         }
 
         // Records the boat-local height interval of every cargo item aboard (except the one being solved) in each column

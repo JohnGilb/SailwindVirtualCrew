@@ -218,6 +218,13 @@ namespace SailwindVirtualCrew.Core
         /// (<see cref="DockhandRules"/>). Off by default, and in saves from before it.
         /// </summary>
         public bool HireDockhands { get; set; }
+
+        /// <summary>
+        /// Layer cargo in closed holds: under a deck, fill the hold a layer at a time while the Captain could still
+        /// crouch over the cargo, and only then pack tight from the starting end (CargoStowLayers). Cargo open to the
+        /// sky is always layered. Off by default, and in saves from before it.
+        /// </summary>
+        public bool LayerEnclosedHolds { get; set; }
     }
 
     public sealed class PilotSettings

@@ -107,6 +107,39 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void HoldPaintedUpTheCompanionwayStaysBelowTheOpenDeck()
+        {
+            var area = new CargoArea();
+            // Hold under the deck (x 0-9), stairs open to the sky climbing 0.3m a column (x 10-16), open deck (x 17-30).
+            for (int x = 0; x < 10; x++)
+                area.AddRun(x, 0, R(0f, 2.0f));
+            for (int x = 10; x < 17; x++)
+                area.AddRun(x, 0, R((x - 9) * 0.3f, 7f, capped: true));
+            for (int x = 17; x < 31; x++)
+                area.AddRun(x, 0, R(2.3f, 7f, capped: true));
+
+            Assert.That(area.GetLevel(0, 0, 0f), Is.EqualTo(0));
+            Assert.That(area.GetLevel(25, 0, 2.3f), Is.EqualTo(1), "the open deck");
+            Assert.That(area.GetLevel(10, 0, 0.3f), Is.EqualTo(1), "the stairs go with the deck they lead to");
+            Assert.That(area.FindIslands(), Has.Count.EqualTo(2));
+            Assert.That(area.GetLevelFloor(0), Is.EqualTo(0f));
+            Assert.That(area.GetLevelFloor(1), Is.EqualTo(0.3f).Within(0.0005f), "layers on the deck count from the foot of the stairs");
+        }
+
+        [Test]
+        public void OpenHatchFootSharesTheHoldsLevel()
+        {
+            var area = new CargoArea();
+            for (int x = 0; x < 10; x++)
+                area.AddRun(x, 0, x >= 4 && x < 6 ? R(0f, 7f, capped: true) : R(0f, 2.0f));
+
+            Assert.That(area.FindIslands(), Has.Count.EqualTo(3));
+            Assert.That(area.GetLevel(5, 0, 0f), Is.EqualTo(0));
+            Assert.That(area.GetLevel(0, 0, 0f), Is.EqualTo(0));
+            Assert.That(area.GetLevel(9, 0, 0f), Is.EqualTo(0));
+        }
+
+        [Test]
         public void EffectiveCeilingIsTheLowerOfTopAndStackHeight()
         {
             var area = new CargoArea { StackHeight = 2.5f };

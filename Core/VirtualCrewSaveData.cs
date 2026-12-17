@@ -228,6 +228,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
         // Hire dockhands: off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool supercargoHireDockhands;
+        // Layer cargo in closed holds: off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool supercargoLayerEnclosedHolds;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
         // Lookout policies: ring the bell for ships; off in older saves.

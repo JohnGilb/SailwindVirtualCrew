@@ -9,8 +9,9 @@ namespace SailwindVirtualCrew
 
         public override string WindowKey => "SupercargoWindow";
         protected override string Title => "Supercargo";
-        // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40; two more rows for the dockhands.
-        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 16 + 32f + 40f);
+        // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40; two more rows for the dockhands,
+        // one for layering.
+        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 17 + 32f + 40f);
 
         private float _nextSnapshotRefreshTime;
         private int _keptCargoCount;
@@ -33,7 +34,7 @@ namespace SailwindVirtualCrew
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
         private KitSlider _brush, _stack;
-        private KitToggle _overlay, _keepStamps, _hireDockhands;
+        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds;
         private KitLabel _dockhands;
 
         private static Core.SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
@@ -97,6 +98,9 @@ namespace SailwindVirtualCrew
             _brush = _areaPanel.Slider("", 0.3f, 3f, CargoAreaPainter.BrushRadius,
                 v => CargoAreaPainter.BrushRadius = v,
                 v => "Brush " + v.ToString("0.0") + "m");
+            // Cargo open to the sky is always stowed in layers; this does it under a deck too, while there's crouching
+            // room above the cargo (CargoStowLayers).
+            _layerHolds = _areaPanel.Toggle("Layer cargo in closed holds", Settings.LayerEnclosedHolds, v => Settings.LayerEnclosedHolds = v);
             _stack = _areaPanel.Slider("", CargoArea.MinStackHeight, CargoArea.MaxStackHeight, CargoArea.MinStackHeight,
                 v =>
                 {
@@ -196,6 +200,7 @@ namespace SailwindVirtualCrew
 
             _brush.Value = CargoAreaPainter.BrushRadius;
             _stack.Value = area.StackHeight;
+            _layerHolds.Value = Settings.LayerEnclosedHolds;
             _overlay.Value = CargoAreaPainter.ShowOverlay;
 
             _clear.Interactable = area.RunCount > 0;

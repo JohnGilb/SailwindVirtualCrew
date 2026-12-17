@@ -148,6 +148,7 @@
     <Compile Include="Cargo\CargoLoadPlanner.cs" />
     <Compile Include="Cargo\CargoLoadService.cs" />
     <Compile Include="Cargo\CargoSpotSearch.cs" />
+    <Compile Include="Cargo\CargoStowLayers.cs" />
     <Compile Include="Cargo\IslandScavengeService.cs" />
     <Compile Include="Cargo\CargoPackingSolver.cs" />
     <Compile Include="Cargo\FrozenCargo.cs" />

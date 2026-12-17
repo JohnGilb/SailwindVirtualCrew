@@ -33,7 +33,7 @@ namespace SailwindVirtualCrew
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
-                    "supercargoLoadDirection", "supercargoHireDockhands",
+                    "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
@@ -151,6 +151,7 @@ namespace SailwindVirtualCrew
                 stewardWakeUpCallEnabled = mgr.Settings.Steward.WakeUpCallEnabled,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
+                supercargoLayerEnclosedHolds = mgr.Settings.Supercargo.LayerEnclosedHolds,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
                 navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
@@ -237,6 +238,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Steward.WakeUpCallEnabled = data.stewardWakeUpCallEnabled;
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
+            VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds = data.supercargoLayerEnclosedHolds;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);

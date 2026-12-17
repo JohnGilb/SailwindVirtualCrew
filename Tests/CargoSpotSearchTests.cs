@@ -65,6 +65,40 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ALaterStageNeverBeatsAnEarlierOne()
+        {
+            // Found in layer 0 of level 0: layer 1, tight packing and the next level all wait.
+            var search = FoundAt(turnToFill: true);
+            Assert.That(search.Next(CargoStowLayers.Stage(0, true, 1), 0, false, 40, 9f), Is.EqualTo(Step.Stop));
+            Assert.That(search.Next(CargoStowLayers.Stage(0, false, 0), 0, false, 40, 9f), Is.EqualTo(Step.Stop));
+        }
+
+        [Test]
+        public void SpotsSortedEarlierAreStillTestedWhenTheBestLandedAStageUp()
+        {
+            // The first spot, sorted as layer 0, really rested a layer up (on cargo the estimate missed).
+            var search = new CargoSpotSearch(turnToFill: true);
+            int layer0 = CargoStowLayers.Stage(0, true, 0), layer1 = CargoStowLayers.Stage(0, true, 1);
+            Assert.That(search.Next(layer0, 0, false, 28, 6f), Is.EqualTo(Step.Test));
+            search.Found(layer1, 0, 28, 7f);
+            // Behind it in band, and a later tier, but in an earlier stage: still worth testing.
+            Assert.That(search.Next(layer0, 0, false, 20, 4f), Is.EqualTo(Step.Test));
+            Assert.That(search.Next(layer0, 1, false, 20, 4f), Is.EqualTo(Step.Test));
+            // In its own stage the usual rules apply.
+            Assert.That(search.Next(layer1, 0, false, 20, 4f), Is.EqualTo(Step.Skip));
+        }
+
+        [Test]
+        public void ANewStageStartsItsOwnTurnedSpotBounds()
+        {
+            // Found again in an earlier stage: a turned spot there is not bounded by the later stage's best spot.
+            var lower = new CargoSpotSearch(turnToFill: true);
+            lower.Found(CargoStowLayers.Stage(0, true, 1), 0, 28, 7f);
+            lower.Found(CargoStowLayers.Stage(0, true, 0), 0, 10, 3f);
+            Assert.That(lower.Next(CargoStowLayers.Stage(0, true, 0), 1, false, 12, 3.5f), Is.EqualTo(Step.Test));
+        }
+
+        [Test]
         public void RoundItemsAreNotTurnedWhileTheyCanStand()
         {
             var search = FoundAt(turnToFill: false);

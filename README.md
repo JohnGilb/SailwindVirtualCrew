@@ -158,6 +158,8 @@ Tools:
 - Grants access to the "Load" command for cargo in port - deckhands will load cargo for you.
   - For this to work, you need to have painted parts of your ship as "cargo areas" to designate where cargo should be loaded; this is accessed via the Supercargo window.
   - You can configure front-to-back or back-to-front loading.
+  - Cargo open to the sky (a top deck) is laid down in layers, lowest first, so the deck stays flat and walkable; under a deck, the hold is packed tight from the starting end.
+  - "Layer cargo in closed holds" (Supercargo window, off by default) layers holds too, as long as you could still crouch over the cargo (about 1.35 m of headroom left), then packs the rest tight.
 - With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
   - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.

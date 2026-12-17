@@ -141,6 +141,10 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void LayeringClosedHoldsIsOffByDefault() =>
+            Assert.That(new SupercargoSettings().LayerEnclosedHolds, Is.False, "older saves keep packing tight from one end");
+
+        [Test]
         public void HiringDockhandsIsOffByDefault() =>
             Assert.That(new SupercargoSettings().HireDockhands, Is.False, "it costs money: the Captain's choice");
 

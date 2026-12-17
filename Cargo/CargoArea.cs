@@ -42,6 +42,10 @@ namespace SailwindVirtualCrew
             public bool LegacyCap;
 
             public float Height => CeilingY - FloorY;
+
+            // Nothing but sky above: painting found no structure up to the end of its probe band. A legacy cap was never
+            // looked above, so it counts as structure.
+            public bool IsOpen => Capped && !LegacyCap;
         }
 
         internal struct PaintedRun
@@ -64,6 +68,7 @@ namespace SailwindVirtualCrew
 
         private readonly Dictionary<long, List<Run>> columns = new Dictionary<long, List<Run>>();
         private readonly Dictionary<RunId, int> levelByRun = new Dictionary<RunId, int>();
+        private readonly List<float> levelFloors = new List<float>();
         private int levelsVersion = -1;
 
         internal int RunCount { get; private set; }
@@ -397,7 +402,9 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Which level a painted run belongs to: its island's rank from the bottom, counting islands whose average
         /// floors are within <see cref="LevelSeparation"/> of each other as one level (a hold split by a bulkhead). The
-        /// solver fills level 0 (the lowest, usually the hold) before putting anything on level 1, and so on.
+        /// solver fills level 0 (the lowest, usually the hold) before putting anything on level 1, and so on. Islands
+        /// don't cross from space under structure to space open to the sky (see CollectIslands), so a hold painted up
+        /// its companionway onto the open deck is still a level below that deck.
         /// </summary>
         internal int GetLevel(int ix, int iz, float floorY)
         {
@@ -406,9 +413,21 @@ namespace SailwindVirtualCrew
             return levelByRun.TryGetValue(new RunId(ix, iz, floorY), out int level) ? level : 0;
         }
 
+        /// <summary>
+        /// The lowest painted floor in a level: what layered stowing counts its layers up from (CargoStowLayers), so a
+        /// raised deck reached by stairs fills after the space below it, and a curved hold from the keel out.
+        /// </summary>
+        internal float GetLevelFloor(int level)
+        {
+            if (levelsVersion != Version)
+                ComputeLevels();
+            return level >= 0 && level < levelFloors.Count ? levelFloors[level] : 0f;
+        }
+
         private void ComputeLevels()
         {
             levelByRun.Clear();
+            levelFloors.Clear();
             levelsVersion = Version;
 
             var islands = CollectIslands();
@@ -434,12 +453,21 @@ namespace SailwindVirtualCrew
                     levelFloor = meanFloors[index];
                 }
 
+                if (levelFloors.Count <= level)
+                    levelFloors.Add(float.MaxValue);
                 foreach (var painted in islands[index])
+                {
                     levelByRun[new RunId(painted)] = level;
+                    levelFloors[level] = Mathf.Min(levelFloors[level], painted.Run.FloorY);
+                }
             }
         }
 
-        // The runs of each island: runs connected across neighbouring columns (see AreConnected).
+        // The runs of each island: runs connected across neighbouring columns (see AreConnected), both under structure or
+        // both open to the sky. Open space is stowed in layers and roofed space may not be (CargoStowLayers), so the two
+        // are kept apart: otherwise the open deck, reached up the companionway, would share the hold's level and be
+        // layered before the hold was packed. Pieces of one kind at the same height (a hatch's foot in the hold) still
+        // share a level through GetLevel's height grouping.
         private List<List<PaintedRun>> CollectIslands()
         {
             var islands = new List<List<PaintedRun>>();
@@ -467,7 +495,7 @@ namespace SailwindVirtualCrew
 
                         foreach (var run in column)
                         {
-                            if (!AreConnected(current.Run, run))
+                            if (!AreConnected(current.Run, run) || current.Run.IsOpen != run.IsOpen)
                                 continue;
 
                             var neighbour = new PaintedRun { Ix = nx, Iz = nz, Run = run };

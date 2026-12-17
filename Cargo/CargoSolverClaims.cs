@@ -170,7 +170,8 @@ namespace SailwindVirtualCrew
             report.GridOffset = new Vector2(gridOrigin.x - origin.x, gridOrigin.y - origin.z).magnitude;
 
             lastCoarseFailure = null;
-            if (!TryCoarseFit(area, profile, ix, iz, origin.y, out float floorRest, out float estimatedRest, out float startY))
+            if (!TryCoarseFit(area, profile, ix, iz, origin.y, out float floorRest, out float estimatedRest, out float startY,
+                    out bool roofed, out float walkLimit))
             {
                 report.GridCoarse = "rejected: " + lastCoarseFailure;
                 return report;
@@ -179,6 +180,8 @@ namespace SailwindVirtualCrew
             candidate.FloorRest = floorRest;
             candidate.EstimatedRest = estimatedRest;
             candidate.StartY = startY;
+            candidate.Roofed = roofed;
+            candidate.WalkLimit = walkLimit;
             report.GridCoarse = "kept (floorRestBottom=" + (floorRest + profile.BaseY).ToString("0.00")
                 + " estRest=" + (estimatedRest > floorRest + 50f ? "on-cargo-no-room, tried last" : (estimatedRest + profile.BaseY).ToString("0.00"))
                 + " startBottom=" + (startY + profile.BaseY).ToString("0.00") + ")";
