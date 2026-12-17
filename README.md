@@ -132,6 +132,7 @@ Tools:
 - Via the Lookout menu, you can set a "lookout position" that lookouts on duty will go to - a good choice would be someplace high, like a crow's nest.
 - Will also issue a four bells alarm if they think the vessel is going to crash in under a minute.
 - Also spots other ships, by the same rule as land: Wisdom, daylight and a spyglass all count. They call out each new ship under way.
+  - With Economy Overhaul, they also tell whose colors a trading ship flies (Al'Ankh, Emerald, Aestrin, Fire Fish, Happy Bay or Chronos).
   - "Ring the bell for ships" in the Lookout window (off by default) has them ring the bell for a new ship as they do for land, waking you if you're asleep. At most one ship bell per game hour, and none while moored. You can also set this by looking at a Lookout and pressing L.
 - Has a report you can access via the right-click-hold wheel, or by looking at them, where they update you on nearby landmasses and then other ships: what she is, where she lies, and which way she seems to be heading.
 
@@ -157,6 +158,7 @@ Tools:
 - Grants access to the "Load" command for cargo in port - deckhands will load cargo for you.
   - For this to work, you need to have painted parts of your ship as "cargo areas" to designate where cargo should be loaded; this is accessed via the Supercargo window.
   - You can configure front-to-back or back-to-front loading.
+- With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
   - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.
   - You still need at least one deckhand, and the port's citizens switched on.
@@ -166,9 +168,10 @@ Tools:
   - Will keep the captain quenched with water, and fed with food, selecting the best food for the captain's long-term health.
   - Can cook soups or prepare stimulating drinks (e.g. coffee) if you have the right supplies.
   - Discussing philosophy keeps you distracted, accelerating time until WASD is pressed. 
+  - Uses food and firewood from bundles (Dizzy Bundle Up) a piece at a time, and food hung on hooks or clothes lines (Dizzy Clothesline).
   - Optional "Tuck In": once your energy falls below 5%, the steward carries you to a free bed on the ship and puts you to bed. Pressing WASD or Space cancels it, and the steward leaves you be for 10 in-game minutes.
   - Optional "Rouse": at the local time you set, the steward comes to your bed, wakes you and gets you on your feet. If the steward tucked you in, they then walk you back to where they picked you up (WASD or Space to go your own way). Needs a steward who is awake; a busy one comes as soon as they're free.
-  - Optional "Cold Pillow": in a bed aboard, you sleep until you reach 100% energy instead of waking every few hours. Crew alarms, "Rouse", collisions, flooding, and hunger or thirst still wake you. Needs a steward in your crew, awake or not.
+  - Optional "Cold Pillow": in a bed aboard, you sleep until you reach 100% energy instead of waking every few hours, and you sleep through bumps from driftwood and other floating items. Crew alarms, "Rouse", collisions with ships, land, or port structures, flooding, and hunger or thirst still wake you. Needs a steward in your crew, awake or not.
 
 #### First Officer
 

@@ -278,6 +278,9 @@ namespace SailwindVirtualCrew
         }
 
         // ------------------------------------------------------------------ refits and posts
+        /// <summary>How often a body near the Captain is posed while no camera sees it.</summary>
+        internal const float UnseenPoseSeconds = 0.1f;
+
         private const float PostCheckInterval = 1f;
         private float _nextPostCheck;
         private Transform _fitBoat;
@@ -1621,6 +1624,8 @@ namespace SailwindVirtualCrew
             private Quaternion _restLocalRotation;
             private bool _hasRestLocation;
             private float _lastAppliedSpeed       = -1f;
+            private float _unposed;
+            private ICrewBodyAnimator _posed; // a new body is posed before it is first drawn
             private bool _lookoutSawLand;
             private bool _suppressNextLandDetection;
             // Player Model body animation. The pose (hands on a control, where the head looks, lying in a bed) is
@@ -2112,7 +2117,17 @@ namespace SailwindVirtualCrew
                 // Paused, the body holds its pose. The Player Model mod runs its blends on at least a tiny step
                 // even when given no time, so ticking it behind the menu crept every pose change along in slow motion.
                 if (!PlayClock.Paused)
-                    body.Tick(ScaleBodyDeltaForDowntime(deltaTime));
+                {
+                    // Out of every camera's sight, with nothing in hand to keep in step, they are posed less often.
+                    _unposed += ScaleBodyDeltaForDowntime(deltaTime);
+                    bool holding = _heldProp != null || _frameHeldItemFrame == Time.frameCount || _frameReleasedItemFrame == Time.frameCount;
+                    if (_unposed >= UnseenPoseSeconds || holding || _posed != body || body.Visible)
+                    {
+                        _posed = body;
+                        body.Tick(_unposed);
+                        _unposed = 0f;
+                    }
+                }
 
                 if (_heldProp != null)
                 {

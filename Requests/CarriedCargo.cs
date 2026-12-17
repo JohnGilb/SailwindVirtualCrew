@@ -30,6 +30,7 @@ namespace SailwindVirtualCrew
         private bool[] bodyColliderStates;
         private Collider[] childColliders;
         private bool[] childColliderStates;
+        private bool wasOnPallet;
 
         internal CarriedCargo(ShipItem item)
         {
@@ -46,6 +47,7 @@ namespace SailwindVirtualCrew
 
             // Its colliders are about to go off, which the warehouse trigger won't notice: tell it the crate left.
             WarehouseLedger.NoteCarriedAway(item);
+            wasOnPallet = PalletSlots.LetGo(item);
 
             itemCollider = item.GetComponent<Collider>();
             if (itemCollider != null)
@@ -155,6 +157,9 @@ namespace SailwindVirtualCrew
             }
 
             IsFrozen = frozen;
+            if (wasOnPallet)
+                PalletSlots.HoldAgain(item);
+            wasOnPallet = false;
 
             if (childColliders != null)
                 for (int i = 0; i < childColliders.Length && i < childColliderStates.Length; i++)

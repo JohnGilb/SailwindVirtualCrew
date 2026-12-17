@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sing-along mockup</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14171b; color: #d9d2c3; font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: min(1280px, 150vh); margin: 0 auto; padding: 16px; }
+  #stage { position: relative; aspect-ratio: 16/9; overflow: hidden; container-type: size; background: center/cover; border-radius: 4px; cursor: pointer; }
+  #strip { position: absolute; inset: auto 0 0 0; height: 25cqh; overflow: hidden; }
+  #lines { position: absolute; inset: 0; }
+  .line { position: absolute; left: 50%; top: 10.4cqh; white-space: pre; transform-origin: 50% 50%; font: 600 4.9cqh/1.2 Georgia, 'Times New Roman', serif; will-change: transform, opacity; }
+  .word { position: relative; display: inline-block; }
+  .syl { position: relative; display: inline-block; white-space: pre; color: var(--rest); text-shadow: var(--shadow); }
+  /* the sung copy sits on top and is clipped from the right as the syllable is held */
+  .syl i { position: absolute; left: 0; top: 0; font-style: normal; color: var(--sung); clip-path: inset(-20% 100% -20% -5%); }
+  #ball { position: absolute; left: 0; top: 0; width: 2.5cqh; height: 2.5cqh; margin: -2.5cqh 0 0 -1.25cqh; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffd9a8, #e2702a 45%, #9c3a10); box-shadow: 0 0 .5cqh #0007; transform-origin: 50% 100%; }
+  #who { position: absolute; left: 3cqw; top: 4cqh; font: italic 2.5cqh/1 Georgia, serif; color: var(--sung); text-shadow: var(--shadow); }
+
+  .plain { --rest: #fffaf0; --sung: #ffb25e; --shadow: 0 0 .5cqh #000c, 0 .2cqh .3cqh #000; }
+  .plain #strip { background: linear-gradient(#0000, #0009 70%); }
+  .paper { --rest: #5d5142; --sung: #a5330b; --shadow: none; }
+  .night { --rest: #c7b38f; --sung: #ffb25e; --shadow: none; }
+  .paper #strip, .night #strip { left: 9cqw; right: 9cqw; bottom: 2.5cqh; height: 22.5cqh; border-radius: 1.4cqh; border: .35cqh solid; }
+  .paper #strip { background: #fcf7e8f2; border-color: #1f1a14; }
+  .night #strip { background: #171a21f2; border-color: #6e624d; }
+  .paper #who, .night #who { left: 2cqw; top: 2cqh; }
+
+  #play { position: absolute; left: 50%; top: 40%; translate: -50% -50%; padding: 14px 28px; font: 600 18px system-ui; color: #14171b; background: #fcf7e8; border: 0; border-radius: 6px; cursor: pointer; }
+  .playing #play { display: none; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-top: 12px; }
+  #seek { flex: 1 1 100%; accent-color: #e2702a; }
+  fieldset { border: 0; padding: 0; margin: 0; display: flex; align-items: center; gap: 6px; }
+  #song { flex: 1 1 100%; flex-wrap: wrap; }
+  legend { float: left; margin-right: 8px; color: #978f80; padding: 0; }
+  fieldset label { cursor: pointer; }
+  fieldset input { position: absolute; opacity: 0; }
+  fieldset span { display: block; padding: 5px 11px; border: 1px solid #3b4048; border-radius: 5px; }
+  fieldset input:checked + span { background: #d9d2c3; color: #14171b; border-color: #d9d2c3; }
+  fieldset input:focus-visible + span, button:focus-visible { outline: 2px solid #ffb25e; outline-offset: 2px; }
+  #clock { font-variant-numeric: tabular-nums; color: #978f80; margin-left: auto; }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage" class="plain">
+    <div id="strip"><div id="who"></div><div id="lines"></div><div id="ball"></div></div>
+    <button id="play">Play</button>
+  </div>
+  <div class="bar">
+    <fieldset id="song"><legend>Song</legend></fieldset>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position in the song">
+    <fieldset id="look"><legend>Look</legend></fieldset>
+    <fieldset id="bounce"><legend>Big bounce on</legend></fieldset>
+    <fieldset id="next"><legend>Next line</legend></fieldset>
+    <fieldset id="back"><legend>Backdrop</legend></fieldset>
+    <span id="clock"></span>
+  </div>
+</main>
+<audio id="audio" preload="auto"></audio>
+<script>
+const SONGS = /*SONGS*/null;        // [{ title, beat, lines, audio }]
+let SONG = SONGS[0];
+const BACKDROPS = { deck: '{{deck}}', dusk: '{{dusk}}', sea: '{{sea}}' };
+const $ = id => document.getElementById(id);
+const stage = $('stage'), strip = $('strip'), audio = $('audio'), ball = $('ball');
+const set = { look: 'plain', bounce: 'word', next: 'show', back: 'deck', song: '0' };
+
+const TURN = .32;        // seconds the lines take to move up, ending as the new line's first word is sung
+const FLIGHT = .6;       // longest the ball is in the air; on a longer note it sits on the word until then
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = x => (x = clamp(x), x * x * (3 - 2 * x));
+const lerp = (a, b, x) => a + (b - a) * x;
+
+// ---- build the lines, and one list of every place the ball lands
+let PULSE;               // seconds between the hops of the count-in
+let landings = [];       // { t, el, at: 0..1 across the syllable, big, line }
+let lines = [];
+function build() {
+PULSE = SONG.beat < .4 ? SONG.beat * 2 : SONG.beat;
+landings = []; $('lines').replaceChildren();
+lines = SONG.lines.map((words, k) => {
+  const el = document.createElement('div'); el.className = 'line';
+  const syls = [];
+  words.forEach((w, wi) => {
+    if (wi) el.append(' ');
+    const we = document.createElement('span'); we.className = 'word'; el.append(we);
+    w.syl.forEach((s, si) => {
+      const e = document.createElement('span'); e.className = 'syl'; e.textContent = s.text;
+      const sung = document.createElement('i'); sung.textContent = s.text; sung.ariaHidden = true; e.append(sung); we.append(e);
+      const end = si + 1 < w.syl.length ? w.syl[si + 1].t : w.end;
+      syls.push({ e, sung, t: s.t, end });
+      const hops = s.hops;
+      landings.push({ t: s.t, el: e, at: hops.length ? .2 : .5, word: si === 0, line: k });
+      hops.forEach((t, h) => landings.push({ t, el: e, at: .2 + .6 * (h + 1) / hops.length, word: false, line: k }));
+    });
+  });
+  $('lines').append(el);
+  return { el, syls, start: words[0].syl[0].t, end: words.at(-1).end, solo: words[0].solo };
+});
+}
+
+// ---- where everything is at time t (nothing is remembered between frames, so seeking just works)
+function count(t) {      // beats hopped on the spot before a line that follows a long silence
+  const out = [];
+  for (let b = 1; b <= 3; b++) out.push(t - b * PULSE);
+  return out.reverse();
+}
+function measure() {
+  for (const l of lines) l.width = l.el.offsetWidth;
+  for (const p of landings) {
+    const l = lines[p.line];
+    p.x = p.el.parentNode.offsetLeft + p.el.offsetLeft + p.el.offsetWidth * p.at - l.width / 2;
+  }
+  measure.h = stage.clientHeight; measure.mid = strip.clientWidth / 2;
+  measure.top = lines[0].el.offsetTop;
+}
+function draw(t) {
+  const h = measure.h;
+  let moved = 0;
+  for (const l of lines) moved += smooth((t - (l.start - TURN)) / TURN);
+  moved -= 1;            // 0 while the first line is sung
+  lines.forEach((l, k) => {
+    const slot = k - Math.max(0, moved);
+    const near = slot > -1 && slot < 2;
+    l.el.style.visibility = near ? 'visible' : 'hidden';
+    if (!near) return;
+    const size = slot > 0 ? lerp(1, .66, clamp(slot)) : 1;
+    const y = slot > 0 ? slot * h * .065 : slot * h * .05;
+    const waiting = set.next === 'show' ? .6 : 0;
+    let alpha = slot < 0 ? 1 + slot * 1.6 : slot <= 1 ? lerp(1, waiting, slot) : waiting * (1 - (slot - 1) * 4);      // the line after next stays out of sight until it is nearly in place
+    const after = lines[k + 1];
+    if (slot === 0 && (!after || after.start - l.end > 2)) alpha *= 1 - smooth((t - l.end - .4) / .5);
+    l.el.style.opacity = clamp(alpha);
+    l.el.style.transform = `translate(-50%, ${y}px) scale(${size})`;
+    for (const s of l.syls)
+      s.sung.style.clipPath = `inset(-20% ${(1 - clamp((t - s.t) / Math.min(s.end - s.t, .9))) * 105 - 5}% -20% -5%)`;
+  });
+
+  const cur = lines[clamp(Math.round(moved), 0, lines.length - 1)];
+  $('who').textContent = t > lines[0].start - 3 * SONG.beat && t < lines.at(-1).end + .5 ? (cur.solo ? 'Solo' : 'All hands') : '';
+  drawBall(t, h);
+}
+
+function drawBall(t, h) {
+  let i = landings.findIndex(p => p.t > t); if (i < 0) i = landings.length;
+  let a = landings[i - 1], b = landings[i];
+  let big = b && (b.word || set.bounce === 'syllable');
+  let show = 1;
+  if (b && (!a || b.line !== a.line && b.t - lines[a.line].end > 4 * PULSE)) {      // count in on the first word
+    const beats = count(b.t);
+    if (a && t < beats[0] - PULSE) b = null;
+    else {
+      show = smooth((t - beats[0] + PULSE) / .3);
+      const from = beats.filter(x => x <= t).at(-1) ?? beats[0] - PULSE;
+      a = { ...b, t: from }; b = { ...b, t: from + PULSE }; big = true;
+    }
+  }
+  let x, y = 0, squash = 0;
+  if (!b) { x = a.x; show = 1 - smooth((t - lines[a.line].end) / .4); squash = Math.exp(-(t - a.t) * 14); }
+  else {
+    const gap = b.t - a.t, air = Math.min(gap, FLIGHT), f = clamp((t - (b.t - air)) / air);
+    x = lerp(a.x, b.x, f);
+    // Quick notes get lower hops, so the ball always falls at about the same speed.
+    const height = h * .062 * clamp(Math.sqrt(air / .5), .45, 1) * (big ? 1 : .42);
+    y = 4 * f * (1 - f) * height;
+    squash = f === 0 ? Math.exp(-(t - a.t) * 14) : Math.max(0, 1 - y / (h * .008)) * (big ? 1 : .5);
+  }
+  ball.style.opacity = show;
+  ball.style.transform = `translate(${measure.mid + x}px, ${measure.top + h * .008 - y}px) scale(${1 + squash * .25}, ${1 - squash * .3})`;
+}
+
+// ---- controls
+function choice(id, options, change = apply) {
+  for (const [value, label] of Object.entries(options)) {
+    const l = document.createElement('label');
+    l.innerHTML = `<input type="radio" name="${id}" value="${value}"><span>${label}</span>`;
+    l.firstChild.checked = set[id] === value;
+    l.firstChild.onchange = () => { set[id] = value; change(); };
+    $(id).append(l);
+  }
+}
+choice('song', SONGS.map(s => s.title), () => { load(); audio.play().catch(() => {}); });
+choice('look', { plain: 'Plain', paper: 'Paper', night: 'Night' });
+choice('bounce', { word: 'Words', syllable: 'Syllables' });
+choice('next', { show: 'Show', hide: 'Hide' });
+choice('back', { deck: 'Deck', dusk: 'Dusk', sea: 'Open sea' });
+function load() {
+  SONG = SONGS[set.song];
+  audio.src = SONG.audio; $('seek').value = 0;
+  build(); apply();
+}
+function apply() {
+  stage.classList.remove('plain', 'paper', 'night'); stage.classList.add(set.look);
+  stage.style.backgroundImage = `url(${BACKDROPS[set.back]})`;
+  measure(); draw(audio.currentTime);
+}
+const toggle = () => audio.paused ? audio.play() : audio.pause();
+stage.onclick = toggle;
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.target.closest('input[type=radio]:not(:checked),button')) { e.preventDefault(); toggle(); } });
+audio.onplay = audio.onpause = () => stage.classList.toggle('playing', !audio.paused);
+$('seek').oninput = () => { audio.currentTime = $('seek').value * audio.duration; draw(audio.currentTime); };
+load();
+new ResizeObserver(apply).observe(stage);
+
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+(function frame() {
+  requestAnimationFrame(frame);
+  if (!audio.duration) return;
+  if (!audio.paused) { draw(audio.currentTime); $('seek').value = audio.currentTime / audio.duration; }
+  $('clock').textContent = `${mmss(audio.currentTime)} / ${mmss(audio.duration)}`;
+})();
+</script>
+</body>
+</html>

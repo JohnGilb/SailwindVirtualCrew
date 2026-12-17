@@ -717,6 +717,7 @@ namespace SailwindVirtualCrew
             if (food.GetEnergyPerBite() > _pot.currentWater * SoupRules.EnergyPerWater - (_pot.currentEnergy + _pot.currentUncookedEnergy))
                 return Fail("not enough water in the pot");
             t.ForgetCarried(food);
+            StoredGoods.MakeSingle(food);
             _pot.InsertFood(food);
             CrewDebugLog.Debug("Galley", "'" + food.name + "' into the soup");
             return GalleyStepResult.Done;

@@ -203,9 +203,10 @@ namespace SailwindVirtualCrew
             return line != null ? new[] { line.Text } : new string[0];
         }
 
-        /// <summary>The ship's facts for a line: {ship}, {a_ship}, {bearing16}, {bearing8} and {course}.</summary>
+        /// <summary>The ship's facts for a line: {ship}, {a_ship}, {bearing16}, {bearing8}, {course} and {colors}.</summary>
         internal static LineContext Describe(LineContext ctx, ShipSighting s) =>
             ctx.Set("ship", s.Ship).Set("a_ship", s.AShip).Set("course", CompassWords.Point8(s.Course))
+                .Set("flagged", s.Colors != null ? "yes" : "no").Set("colors", s.Colors)
                 .Set("bearing16", CompassWords.Point16(s.Bearing)).Set("bearing8", CompassWords.Point8(s.Bearing));
 
         private static LineContext Describe(LineContext ctx, LookoutSighting s)

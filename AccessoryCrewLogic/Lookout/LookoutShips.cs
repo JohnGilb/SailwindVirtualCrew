@@ -44,6 +44,8 @@ namespace SailwindVirtualCrew
         // By instance id; null for an object that isn't a ship, so it is only looked at once.
         private readonly Dictionary<int, Hull> _hulls = new Dictionary<int, Hull>();
         private readonly ShipContacts _contacts = new ShipContacts();
+        // Whose colors each trader flies, by instance id, as of the last sweep.
+        private Dictionary<int, string> _colors = new Dictionary<int, string>();
         private readonly List<Transform> _strays = new List<Transform>();
         private List<ShipSighting> _inSight = new List<ShipSighting>();
         private float _nextSweep, _lastSweep, _quietUntil, _nextStraySearch;
@@ -60,6 +62,8 @@ namespace SailwindVirtualCrew
         internal void Reset()
         {
             _hulls.Clear();
+            _colors.Clear();
+            TraderColors.Reset();
             _strays.Clear();
             _contacts.Clear();
             _inSight = new List<ShipSighting>();
@@ -141,6 +145,7 @@ namespace SailwindVirtualCrew
                 hulls.Add(hull);
             }
 
+            _colors = TraderColors.Now();
             double hours = CrewReactions.GameHoursNow;
             float seconds = Time.time - _lastSweep;
             _lastSweep = Time.time;
@@ -242,6 +247,7 @@ namespace SailwindVirtualCrew
                 Id = hull.Id,
                 Name = given ?? hull.Type,
                 Own = given != null,
+                Colors = given == null && _colors.TryGetValue(hull.Id, out string colors) ? colors : null,
                 Bearing = ShipWatch.Bearing(to),
                 Distance = to.magnitude,
                 Course = ShipWatch.Bearing(hull.Root.forward),
@@ -252,7 +258,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ logs and the harness
 
         private static string Describe(ShipSighting s) =>
-            s.Ship + " " + CompassWords.Point16(s.Bearing) + " " + Mathf.RoundToInt((float)s.Distance) + "m "
+            s.Ship + " " + (s.Colors != null ? "(" + s.Colors + ") " : "") + CompassWords.Point16(s.Bearing) + " " + Mathf.RoundToInt((float)s.Distance) + "m "
             + (s.UnderWay ? "heading " + CompassWords.Point8(s.Course) : "still");
 
         /// <summary>Harness: the ships in sight, one to a line.</summary>

@@ -1,0 +1,10 @@
+# One bar line per row of words: "word-sounds:note:beats".
+# Sounds are letter samples written onset-vowel-coda, e.g. st-a-r. The vowel may glide ("ai" = a then i).
+# Leave a side empty for none: "-ai-" is "I". Notes are semitones above the singer's tonic.
+bpm 108
+tw-i-n:0:1 k-o-l:0:1 tw-i-n:7:1 k-o-l:7:1 l-i-:9:1 t-o-l:9:1 st-a-r:7:2
+h-au-:5:1 -ai-:5:1 w-o-n:4:1 d-e-r:4:1 w-o-t:2:1 y-u-:2:1 -a-r:0:2
+-a-p:7:1 -a-:7:1 b-a-v:5:1 d-a-:5:1 w-e-rl:4:1 s-o-:4:1 h-ai-:2:2
+l-ai-k:7:1 -a-:7:1 d-ai-:5:1 m-o-n:5:1 -i-n:4:1 d-a-:4:1 sk-ai-:2:2
+tw-i-n:0:1 k-o-l:0:1 tw-i-n:7:1 k-o-l:7:1 l-i-:9:1 t-o-l:9:1 st-a-r:7:2
+h-au-:5:1 -ai-:5:1 w-o-n:4:1 d-e-r:4:1 w-o-t:2:1 y-u-:2:1 -a-r:0:2

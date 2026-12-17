@@ -133,6 +133,36 @@ namespace SailwindVirtualCrew
         /// <summary>Scenery stands between two points (the player, the crew, citizens and items don't count).</summary>
         internal static bool IsBlocked(Vector3 a, Vector3 b) => Blocked(a, b);
 
+        /// <summary>
+        /// A building stands between two points. Quicker than <see cref="IsBlocked"/>, and only sure of a yes: people, items,
+        /// trees and small things count as nothing in the way, and so does a building's very edge, as its colliders are
+        /// cruder than its walls.
+        /// </summary>
+        internal static bool IsBehindBuilding(Vector3 a, Vector3 b)
+        {
+            Vector3 d = b - a;
+            float length = d.magnitude;
+            if (length < 0.01f)
+                return false;
+            d /= length;
+            return Physics.Raycast(a, d, out var near, length, SceneryMask, QueryTriggerInteraction.Ignore) && IsBuilding(near.collider)
+                && near.collider.Raycast(new Ray(b, -d), out var far, length) && length - near.distance - far.distance > SolidDepth;
+        }
+
+        private const float SolidDepth = 1.5f;
+        private static readonly Dictionary<int, bool> _buildings = new Dictionary<int, bool>();
+
+        private static bool IsBuilding(Collider c)
+        {
+            int id = c.GetInstanceID();
+            if (_buildings.TryGetValue(id, out bool building))
+                return building;
+            if (_buildings.Count > 4000)
+                _buildings.Clear();
+            string name = c.name.ToLowerInvariant();
+            return _buildings[id] = c.bounds.size.y > 3f && !c.attachedRigidbody && !IsMover(c) && !name.Contains("tree") && !name.Contains("palm");
+        }
+
         /// <summary>The ground under a point, within a metre or so of it.</summary>
         internal static bool TryGround(Vector3 point, out Vector3 floor) => TryFloor(point, out floor);
 

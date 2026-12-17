@@ -73,6 +73,8 @@ namespace SailwindVirtualCrew
         // Confirming a planned spot allows a little more, for cargo that has settled a touch since.
         private const float ConfirmPenetrationTolerance = 0.005f;
         private static float penetrationTolerance = StartPenetrationTolerance;
+        // Set only for the length of IsClearAt.
+        private static System.Predicate<Collider> ignoredObstacles;
         // The rest pose is checked this far above where the drop ended, clear of the surface it landed on.
         private const float RestCheckLift = 0.002f;
         // Confirming a planned spot drops the item from just above it: from exactly the pose the solve checked it at
@@ -463,9 +465,7 @@ namespace SailwindVirtualCrew
             }
 
             bowAxis = ResolveBowAxis(context);
-            fillAxis = VirtualCrewManager.Instance != null
-                && VirtualCrewManager.Instance.Settings.Supercargo.LoadDirection == CargoLoadDirection.AftToFore
-                ? -bowAxis : bowAxis;
+            fillAxis = ResolveFillAxis(context);
             // Runs painted by an older version don't know where the deck above them is; find out, once.
             var upgrade = CargoAreaPainter.UpgradeLegacyRuns(walkCol, area);
             while (upgrade.MoveNext())
@@ -836,6 +836,83 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// Whether the item would overlap structure, cargo or a reserved spot at a pose something else chose (a pallet's
+        /// slot; see <see cref="PalletSlots"/>), by more than <paramref name="tolerance"/>; also how high it would reach
+        /// there. What <paramref name="ignore"/> accepts is not in the way. No support is looked for. Safe to call
+        /// between slices of a solve in progress.
+        /// </summary>
+        internal static bool IsClearAt(ShipItem item, Vector3 position, Quaternion rotation, float tolerance,
+            System.Predicate<Collider> ignore, out float topY, out string detail)
+        {
+            topY = float.NaN;
+            detail = null;
+            var context = CrewBoatContextResolver.Resolve();
+            var body = item ? item.GetItemRigidbody() : null;
+            if (context == null || !body)
+            {
+                detail = "no boat or no physics body";
+                return false;
+            }
+
+            var savedWalkCol = walkCol;
+            var savedItem = selectedItem;
+            var savedBody = selectedBody;
+            var savedProbe = probe;
+            var savedSweepHit = lastSweepHit;
+            float savedTolerance = penetrationTolerance;
+            bool wasInPhysics = inPhysics;
+            if (wasInPhysics)
+                LeavePhysics();
+
+            walkCol = context.WalkCol;
+            selectedItem = item;
+            selectedBody = body;
+            probe = null;
+            bool shapeBackfaces = Physics.queriesHitBackfaces;
+            Physics.queriesHitBackfaces = true;
+            try
+            {
+                if (!AcquireShape(item, body))
+                {
+                    detail = "unknown shape";
+                    return false;
+                }
+
+                topY = float.MinValue;
+                Vector3 centre = probe.LocalBounds.center, extents = probe.LocalBounds.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = centre + Vector3.Scale(extents, new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                    topY = Mathf.Max(topY, position.y + (rotation * corner).y);
+                }
+
+                EnterPhysics();
+                penetrationTolerance = tolerance;
+                ignoredObstacles = ignore;
+                lastSweepHit = null;
+                MoveProbe(position, rotation);
+                bool blocked = StartsBlocked(out _);
+                detail = lastSweepHit;
+                return !blocked;
+            }
+            finally
+            {
+                ignoredObstacles = null;
+                penetrationTolerance = savedTolerance;
+                LeavePhysics();
+                ReleaseProbe();
+                Physics.queriesHitBackfaces = shapeBackfaces;
+                walkCol = savedWalkCol;
+                selectedItem = savedItem;
+                selectedBody = savedBody;
+                probe = savedProbe;
+                lastSweepHit = savedSweepHit;
+                if (wasInPhysics)
+                    EnterPhysics();
+            }
+        }
+
+        /// <summary>
         /// Whether the item is round (barrel-like) or box-like, and the volume of its bounds: from the shape cache, or
         /// measured now (a few milliseconds, once per kind of item). Safe to call between slices of a solve in progress.
         /// </summary>
@@ -1179,6 +1256,15 @@ namespace SailwindVirtualCrew
             return Mathf.Abs(forward.x) > Mathf.Abs(forward.z)
                 ? new Vector3(Mathf.Sign(forward.x), 0f, 0f)
                 : new Vector3(0f, 0f, Mathf.Sign(forward.z));
+        }
+
+        /// <summary>Boat-local, towards the end of the ship that stowing starts from.</summary>
+        internal static Vector3 ResolveFillAxis(CrewBoatContext context)
+        {
+            Vector3 bow = ResolveBowAxis(context);
+            return VirtualCrewManager.Instance != null
+                && VirtualCrewManager.Instance.Settings.Supercargo.LoadDirection == CargoLoadDirection.AftToFore
+                ? -bow : bow;
         }
 
         private static string AxisLabel(Vector3 axis)
@@ -2000,6 +2086,8 @@ namespace SailwindVirtualCrew
         private static bool IsObstacle(Collider collider)
         {
             if (!collider || collider.isTrigger)
+                return false;
+            if (ignoredObstacles != null && ignoredObstacles(collider))
                 return false;
             if (CargoLoadPlanner.IsPhantom(collider))
                 return true;

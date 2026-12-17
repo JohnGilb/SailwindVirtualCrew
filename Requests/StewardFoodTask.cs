@@ -6,7 +6,7 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// The steward fetches food from aboard (out of an unsealed crate if need be) and feeds the hungry player. A board
-    /// task (architecture step 4); replaces StewardFoodRequest.
+    /// task (architecture step 4); replaces StewardFoodRequest. Of a bundle (<see cref="StoredGoods"/>) they bring one piece.
     /// </summary>
     public sealed class StewardFoodTask : CrewTask
     {
@@ -14,7 +14,12 @@ namespace SailwindVirtualCrew
         private bool fed;
         private const float PositioningGraceSeconds = 6f;
 
-        private readonly ShipItemFood food;
+        // Below the eyes, so food off a hook isn't carried in front of the face.
+        private const float MaxCarryHeight = 1.2f;
+
+        // What they were sent for; once fetched, what they carry (one piece, if that was a bundle).
+        private ShipItemFood food;
+        private StoredGoods.Place takenFrom;
         private Transform originBoat;
         private Vector3 returnLocalPosition;
         private Quaternion returnLocalRotation;
@@ -72,7 +77,7 @@ namespace SailwindVirtualCrew
             ResolveOriginBoat();
             if (food && originBoat)
             {
-                Vector3 localPosition = originBoat.InverseTransformPoint(food.transform.position);
+                Vector3 localPosition = originBoat.InverseTransformPoint(GalleyInventory.Where(food));
                 Quaternion localRotation = Quaternion.Inverse(originBoat.rotation) * food.transform.rotation;
                 CrewNavigationCoordinator.Instance.TryBeginRolePositioning(
                     this, crewman, localPosition, localRotation, "steward food source='" + food.name + "'");
@@ -88,7 +93,7 @@ namespace SailwindVirtualCrew
                 return;
 
             if (phase == Phase.ToSource)
-                PickUpFoodAndGoToPlayer();
+                TakeFoodToPlayer();
             else
                 FeedPlayer();
         }
@@ -110,6 +115,7 @@ namespace SailwindVirtualCrew
                     ReturnFoodToOrigin();
                 RestoreFoodCollision();
                 RestoreFoodToBoatMass();
+                StoredGoods.PutBack(food, takenFrom);
             }
             CrewNavigationCoordinator.Instance.Complete(this);
         }
@@ -135,7 +141,8 @@ namespace SailwindVirtualCrew
             return Time.time >= positioningStartTime + positioningTimeTotal + PositioningGraceSeconds;
         }
 
-        private void PickUpFoodAndGoToPlayer()
+        // Renamed from PickUpFoodAndGoToPlayer, which Bundle Up patches by name to swap a bundle for one piece: we do that.
+        private void TakeFoodToPlayer()
         {
             if (!IsFoodStillUsable())
             {
@@ -144,6 +151,13 @@ namespace SailwindVirtualCrew
             }
 
             ResolveOriginBoat();
+            var taken = StoredGoods.Take(food, out takenFrom);
+            if (!taken)
+            {
+                Fail("could not take any " + SourceName);
+                return;
+            }
+            food = taken;
             returnLocalPosition = originBoat ? originBoat.InverseTransformPoint(food.transform.position) : Vector3.zero;
             returnLocalRotation = originBoat ? Quaternion.Inverse(originBoat.rotation) * food.transform.rotation : food.transform.rotation;
             if (VirtualCrewManager.TryGetUnsealedFoodCrate(food, out var crate))
@@ -156,7 +170,7 @@ namespace SailwindVirtualCrew
             RemoveFoodFromBoatMass();
 
             if (CrewNavigationCoordinator.Instance.TryGetOwnerWorldPose(this, out var crewPosition, out _))
-                carryHeightOffset = food.transform.position.y - crewPosition.y;
+                carryHeightOffset = Mathf.Min(food.transform.position.y - crewPosition.y, MaxCarryHeight);
             else
                 carryHeightOffset = 0.6f;
 
@@ -179,6 +193,7 @@ namespace SailwindVirtualCrew
             if (PlayerNeeds.instance != null)
                 PlayerNeeds.instance.eatCooldown = 0f;
             fed = true;
+            StoredGoods.MakeSingle(food);
             food.EatFood();
             Complete();
         }

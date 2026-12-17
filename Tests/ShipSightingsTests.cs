@@ -60,6 +60,32 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ThoseLyingStillAreCountedByTheirColors()
+        {
+            ShipSighting Flying(string colors, string name) => new ShipSighting { Name = name, Colors = colors };
+            Assert.That(ShipSightings.Counted(new[] { Flying("Aestrin", "dhow"), Flying(null, "dhow"), Flying("Aestrin", "dhow"), Flying("Chronos", "brig") }),
+                Is.EqualTo("two Aestrin dhows, a dhow and a Chronos brig"));
+        }
+
+        // Ports as the game has them; every one trades as Al'Ankh, Emerald or Aestrin.
+        [TestCase("alankh", "alankh", "Gold Rock City", "Al'Ankh")]
+        [TestCase("emerald", "emerald", "Dragon Cliffs", "Emerald")]
+        [TestCase("medi", "medi", "Fort Aestrin", "Aestrin")]
+        [TestCase("lagoon", "emerald", "Kicia Bay", "Fire Fish")]
+        [TestCase("none", "medi", "Chronos", "Chronos")]
+        [TestCase("none", "medi", "Happy Bay", "Happy Bay")]
+        [TestCase("alankh", "medi", "A modded port", "A modded port")]
+        public void APortFliesTheColorsOfItsWaters(string localMap, string region, string port, string colors) =>
+            Assert.That(ShipColors.Of(localMap, region, port), Is.EqualTo(colors));
+
+        [Test]
+        public void AnIndependentFliesNone()
+        {
+            Assert.That(ShipColors.OfRegion(2), Is.EqualTo("Aestrin"));
+            Assert.That(ShipColors.OfRegion(-1), Is.Null);
+        }
+
+        [Test]
         public void PastFiveTheRestAreCounted()
         {
             var rows = ShipSightings.Rows(ShipSightings.Ordered(Enumerable.Range(1, 8).Select(i => Ship("cog", i * 100, true))));
@@ -95,9 +121,14 @@ namespace SailwindVirtualCrew.Tests
             lib.LoadFolder(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Lines"));
             var ctx = new LineContext().Set("ship", "brig").Set("a_ship", "a brig").Set("bearing16", "west").Set("bearing8", "west")
                 .Set("course", "southeast").Set("side", "port").Set("count", 3).Set("ships", "two dhows").Set("bearings", "east");
+            ctx.Set("flagged", "no");
             foreach (string key in new[] { ShipReportRow.UnderWayKey, ShipReportRow.MoreKey, ShipReportRow.StillKey, "bark.lookout.sail" })
                 for (uint seed = 1; seed < 12; seed++)
                     Assert.That(LinePicker.PickSeeded(lib, key, ctx, seed * 7919)?.Text, Is.Not.Null.And.Not.Contains("{"), key);
+            ctx.Set("flagged", "yes").Set("colors", "Chronos").Set("wis", 5);
+            foreach (string key in new[] { ShipReportRow.UnderWayKey, "bark.lookout.sail" })
+                for (uint seed = 1; seed < 24; seed++)
+                    Assert.That(LinePicker.PickSeeded(lib, key, ctx, seed * 7919)?.Text, Does.Contain("Chronos"), key + ": known colors are always told");
             foreach (string changed in new[] { "yes", "no" })
                 foreach (string bell in new[] { "yes", "no" })
                     Assert.That(LinePicker.PickSeeded(lib, "lookout.policy.bell.set",

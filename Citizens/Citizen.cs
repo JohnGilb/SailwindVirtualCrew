@@ -56,6 +56,11 @@ namespace SailwindVirtualCrew
         internal float AsideWanted;
         /// <summary>How long the player has stood in their way (s).</summary>
         internal float BlockedFor;
+        // What the last look at who else is on the path came to, and when to look again (PlayClock).
+        internal float ShareForOthers = 1f, AsideForOthers, NextLookAhead;
+        /// <summary>The Captain is facing their way; and whether scenery stands between, as last looked into.</summary>
+        internal bool Ahead, Hidden;
+        internal float NextSight;
 
         internal CitizenCrate Crate;
         /// <summary>Lifting: setting the crate down rather than picking it up, and whether it has changed hands yet.</summary>

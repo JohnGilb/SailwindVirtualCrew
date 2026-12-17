@@ -15,6 +15,7 @@ namespace SailwindVirtualCrew
         {
             // Not a crew-gated feature: lateen trim support follows the mod being installed.
             BreathingLateens.Initialize(harmony);
+            TraderSailTrim.Initialize(harmony);
 
             if (!ShouldManageExternalModFeatures())
             {

@@ -6,7 +6,8 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// Refill one lantern: the quartermaster walks to the fuel, carries it to the lantern and loads it; fuel that
-    /// isn't used goes back where it came from. A board task (architecture step 4); replaces LanternRefillRequest.
+    /// isn't used goes back where it came from. Of a bundle of candles (<see cref="StoredGoods"/>) they take one. A board
+    /// task (architecture step 4); replaces LanternRefillRequest.
     /// </summary>
     public sealed class LanternRefillTask : CrewTask
     {
@@ -16,7 +17,11 @@ namespace SailwindVirtualCrew
         private const float PositioningGraceSeconds = 6f;
 
         private readonly ShipItemLight lantern;
-        private readonly ShipItemLanternFuel fuel;
+        // Below the eyes, so fuel off a hook isn't carried in front of the face.
+        private const float MaxCarryHeight = 1.2f;
+        // What they were sent for; once fetched, what they carry (one candle, if that was a bundle).
+        private ShipItemLanternFuel fuel;
+        private StoredGoods.Place takenFrom;
         private float positioningStartTime;
         private float positioningTimeTotal;
         private Phase phase = Phase.ToFuel;
@@ -135,7 +140,7 @@ namespace SailwindVirtualCrew
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             if (fuel && boat)
             {
-                Vector3 localPosition = boat.InverseTransformPoint(fuel.transform.position);
+                Vector3 localPosition = boat.InverseTransformPoint(GalleyInventory.Where(fuel));
                 Quaternion localRotation = Quaternion.Inverse(boat.rotation) * fuel.transform.rotation;
                 concretePositioning = CrewNavigationCoordinator.Instance.TryBeginRolePositioning(
                     this, AssignedCrewman, localPosition, localRotation, "lantern fuel source='" + fuel.name + "'");
@@ -176,12 +181,19 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            var taken = StoredGoods.Take(fuel, out takenFrom);
+            if (!taken)
+            {
+                Fail("could not take any " + FuelName);
+                return;
+            }
+            fuel = taken;
             CaptureFuelOrigin();
             CrewLanternService.DetachFuelFromCrate(fuel);
             carryingFuel = true;
             CrewLanternService.TraceRefill("Picked up fuel='" + FuelName + "' originCrate=" + (originCrate ? originCrate.name : "<none>") + " lantern='" + LanternName + "'.");
             if (CrewNavigationCoordinator.Instance.TryGetOwnerWorldPose(this, out var crewPosition, out _))
-                carryHeightOffset = fuel.transform.position.y - crewPosition.y;
+                carryHeightOffset = Mathf.Min(fuel.transform.position.y - crewPosition.y, MaxCarryHeight);
             else
                 carryHeightOffset = 0.6f;
 
@@ -218,6 +230,9 @@ namespace SailwindVirtualCrew
                 Fail("the fuel would not load");
                 return;
             }
+            // A bottle from a hook is hung back up; a candle is used up.
+            if (takenFrom != null && fuel && fuel.oilBottle)
+                ReturnFuelToOrigin();
             Complete();
         }
 
@@ -261,6 +276,7 @@ namespace SailwindVirtualCrew
             {
                 fuel.transform.position = boat.TransformPoint(originLocalPosition);
                 fuel.transform.rotation = boat.rotation * originLocalRotation;
+                StoredGoods.PutBack(fuel, takenFrom);
                 CrewLanternService.TraceRefill("Returned fuel='" + FuelName + "' to origin local pose=" + FormatVector(originLocalPosition) + ".");
             }
             else

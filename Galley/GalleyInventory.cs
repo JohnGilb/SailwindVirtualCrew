@@ -98,11 +98,13 @@ namespace SailwindVirtualCrew
             return _openCrates;
         }
 
-        /// <summary>Where an item is to be walked to: itself, or the crate it lies in.</summary>
+        /// <summary>Where an item is to be walked to: itself, the crate it lies in, or the deck it hangs over.</summary>
         internal static Vector3 Where(ShipItem item)
         {
             if (IsInCrate(item) && TryGetOpenCrate(item, out var crate))
                 return crate.transform.position;
+            if (StoredGoods.IsHanging(item))
+                return StoredGoods.DeckBelow(item);
             return item ? item.transform.position : Vector3.zero;
         }
 
@@ -117,11 +119,11 @@ namespace SailwindVirtualCrew
                 .Where(s => IsFree(s) && !IsInCrate(s) && IsAboard(s) && GalleyStove.IsSmoker(s) == smokers)
                 .ToList();
 
-        /// <summary>Firewood not yet in a stove: loose, or in an opened crate.</summary>
+        /// <summary>Firewood not yet in a stove, log by log: loose, or in an opened crate. A bundle is listed once for each log in it.</summary>
         internal static List<ShipItemStoveFuel> Firewood() =>
-            Object.FindObjectsOfType<ShipItemStoveFuel>()
+            StoredGoods.EachPiece(Object.FindObjectsOfType<ShipItemStoveFuel>()
                 .Where(f => IsFree(f) && f.health > 0f && !IsInserted(f)
-                            && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f)))
+                            && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f))))
                 .ToList();
 
         internal static bool IsInserted(ShipItemStoveFuel fuel)
@@ -163,10 +165,10 @@ namespace SailwindVirtualCrew
                 .Where(p => IsFree(p) && !IsInCrate(p) && p.GetCapacity() >= SoupRules.PotMinCapacity && IsAboard(p))
                 .ToList();
 
-        /// <summary>Food the steward may use: loose aboard, or in an opened crate; not claimed by other work.</summary>
+        /// <summary>Food the steward may use: loose aboard, or in an opened crate. A bundle is listed once for each piece in it.</summary>
         internal static List<ShipItemFood> Foods() =>
-            Object.FindObjectsOfType<ShipItemFood>()
-                .Where(f => IsFree(f) && f.health > 0f && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f)))
+            StoredGoods.EachPiece(Object.FindObjectsOfType<ShipItemFood>()
+                .Where(f => IsFree(f) && f.health > 0f && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f))))
                 .ToList();
 
         internal static float Units(IEnumerable<ShipItemBottle> bottles) => bottles.Sum(b => Mathf.Floor(b.health));

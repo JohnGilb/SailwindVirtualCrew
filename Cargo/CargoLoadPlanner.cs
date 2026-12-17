@@ -24,6 +24,9 @@ namespace SailwindVirtualCrew
     ///
     /// The ship keeps changing while a solve runs (cargo settles, the player moves things, deliveries land), so a solve's
     /// winning spot is confirmed as it finishes, and again by the deckhand on arrival (<see cref="Confirm"/>).
+    ///
+    /// Crates that fit a free slot of a nailed-down pallet (Economy Overhaul) go there instead, with no solve: see
+    /// <see cref="PalletSlots"/>.
     /// </summary>
     internal static class CargoLoadPlanner
     {
@@ -50,6 +53,8 @@ namespace SailwindVirtualCrew
             // What the player sees: a translucent copy of the item at the spot.
             public GameObject Ghost;
             public readonly List<Collider> Colliders = new List<Collider>();
+            // The spot is a slot on a pallet, rather than one the solver found.
+            public PalletSlots.Slot Slot;
         }
 
         private sealed class Job
@@ -166,11 +171,14 @@ namespace SailwindVirtualCrew
             if (reservation == null || !reservation.Item)
                 return false;
 
-            bool valid = CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
+            bool valid = reservation.Slot != null
+                ? PalletSlots.Confirm(reservation, out detail)
+                : CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
             if (!valid)
             {
                 CrewDebugLog.Debug(Phase, "Reserved spot for '" + reservation.Item.name + "' no longer works: " + detail);
-                CargoPackingSolver.ForgetSpot(reservation.Item, reservation.CandidateKey);
+                if (reservation.Slot == null)
+                    CargoPackingSolver.ForgetSpot(reservation.Item, reservation.CandidateKey);
             }
             return valid;
         }
@@ -249,6 +257,16 @@ namespace SailwindVirtualCrew
 
                 current = Pending.First.Value;
                 Pending.RemoveFirst();
+                // Not for a preview: what it shows is set down by hand, without the slot.
+                if (current.Reserve && PalletSlots.TryFind(current.Solve.Item, out var placement, out var slot))
+                {
+                    var onPallet = current;
+                    current = null;
+                    onPallet.Solve.HasPlacement = true;
+                    onPallet.Solve.Best = placement;
+                    onPallet.OnDone?.Invoke(onPallet.Solve, Reserve(onPallet.Solve.Item, placement, slot));
+                    return;
+                }
                 current.Routine = CargoPackingSolver.SolveRoutine(current.Solve);
             }
 
@@ -325,7 +343,7 @@ namespace SailwindVirtualCrew
             job.OnDone?.Invoke(solve, reservation);
         }
 
-        private static Reservation Reserve(ShipItem item, CargoPackingSolver.Placement placement)
+        private static Reservation Reserve(ShipItem item, CargoPackingSolver.Placement placement, PalletSlots.Slot slot = null)
         {
             Release(item);
             var context = CrewBoatContextResolver.Resolve();
@@ -339,7 +357,8 @@ namespace SailwindVirtualCrew
                 PoseLabel = placement.PoseLabel,
                 CandidateKey = placement.CandidateKey,
                 LocalBounds = localBounds,
-                Phantom = phantom
+                Phantom = phantom,
+                Slot = slot
             };
 
             if (phantom)

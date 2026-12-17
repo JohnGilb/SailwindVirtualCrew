@@ -1,0 +1,4 @@
+numpy
+av
+music21
+cmudict

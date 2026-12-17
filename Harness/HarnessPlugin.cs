@@ -109,6 +109,15 @@ namespace SailwindVirtualCrew.Harness
             _sandboxVerified = SandboxRedirect.VerifyOrAbort(Logger);
         }
 
+        // From 1.0.3 the game sets the volume itself every frame. Found by name: older versions do not have it.
+        private static void Mute()
+        {
+            AudioListener.volume = 0f;
+            var master = AccessTools.TypeByName("AudioVolumeMaster");
+            var one = master != null ? AccessTools.Field(master, "instance").GetValue(null) as MonoBehaviour : null;
+            if (one) one.enabled = false;
+        }
+
         private void Update()
         {
             if (!_active) return;
@@ -117,7 +126,7 @@ namespace SailwindVirtualCrew.Harness
             if (dt > 0f) SmoothedFps = SmoothedFps <= 0f ? 1f / dt : Mathf.Lerp(SmoothedFps, 1f / dt, 0.05f);
 
             // Unity re-asserts some settings during startup; keep them pinned.
-            if (Options.Mute && AudioListener.volume != 0f) AudioListener.volume = 0f;
+            if (Options.Mute && AudioListener.volume != 0f) Mute();
             if (Options.TargetFps > 0 && Application.targetFrameRate != Options.TargetFps) Application.targetFrameRate = Options.TargetFps;
 
             if (Time.realtimeSinceStartup < _focusGuardUntil) GuardWindow();

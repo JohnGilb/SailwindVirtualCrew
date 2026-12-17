@@ -40,6 +40,17 @@ export function gamePids() {
   return out.split(/\r?\n/).map(l => l.match(/^"Sailwind\.exe","(\d+)"/i)).filter(Boolean).map(m => Number(m[1]));
 }
 
+// The games it is all right to close. With SAILWIND_DIR naming a copy of the game, only that copy: another may be in play.
+function ownPids() {
+  const pids = gamePids();
+  if (!process.env.SAILWIND_DIR) return pids;
+  const own = path.resolve(process.env.SAILWIND_DIR).toLowerCase() + path.sep;
+  return pids.filter(pid => {
+    const exe = (spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).Path`], { encoding: 'utf8' }).stdout || '').trim().toLowerCase();
+    return exe.startsWith(own);
+  });
+}
+
 // ------------------------------------------------------------------ build / deploy
 
 function findMsBuild() {
@@ -96,6 +107,7 @@ export function build({ mod = true, harness = true } = {}) {
 export const PEER_MODS = {
   zorkfixes: { name: 'ZorkFixes', repo: process.env.ZORKFIXES_DIR || path.resolve(REPO, '..', 'ZorkFixes'), env: 'ZORKFIXES_DIR' },
   lanterntweaks: { name: 'LanternTweaks', repo: process.env.LANTERNTWEAKS_DIR || path.resolve(REPO, '..', 'LanternTweaks'), env: 'LANTERNTWEAKS_DIR' },
+  sailwindperformance: { name: 'SailwindPerformance', repo: process.env.SAILWINDPERFORMANCE_DIR || path.resolve(REPO, '..', 'SailwindPerformance'), env: 'SAILWINDPERFORMANCE_DIR' },
 };
 
 /** The companion ZorkFixes plugin's repository (a peer of this one). */
@@ -103,7 +115,8 @@ export const ZORKFIXES_REPO = PEER_MODS.zorkfixes.repo;
 
 /**
  * Builds a peer plugin into .harness/stage/<key> for a hot reload ({mod:<key>}). The cleared PostBuildEvent skips
- * its xcopy into the plugins folder, where the running game has the DLL locked.
+ * its xcopy into the plugins folder, where the running game has the DLL locked; SkipReleaseZip keeps this debug
+ * build out of the mod's release zip.
  */
 export function buildPeerMod(key) {
   const mod = PEER_MODS[key];
@@ -111,7 +124,7 @@ export function buildPeerMod(key) {
   const project = path.join(mod.repo, `${mod.name}.csproj`);
   if (!fs.existsSync(project)) throw new Error(`${mod.name} project not found at ${project} (set ${mod.env})`);
   const out = path.join(STAGE, key) + path.sep;
-  run(findMsBuild(), [project, '-t:Build', '-p:Configuration=Debug', `-p:OutDir=${out}`, '-p:PostBuildEvent=', '-v:minimal', '-nologo']);
+  run(findMsBuild(), [project, '-t:Build', '-p:Configuration=Debug', `-p:OutDir=${out}`, '-p:PostBuildEvent=', '-p:SkipReleaseZip=true', '-v:minimal', '-nologo']);
   return path.join(out, `${mod.name}.dll`);
 }
 
@@ -330,7 +343,8 @@ function foregroundHwnd() {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 30, mute = true, width = 1280, height = 720,
+export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 40,   // under 30 the game (1.0.3 on) puts the player off the boat as they leave a deck
+  mute = true, width = 1280, height = 720,
   buildFirst = true, mod = true, restart = false, slot = null, fixture = null, waitReadySec = 120, hidden = true,
   noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [] } = {}) {
   // gameArgs: extra engine switches, e.g. ['-force-gfx-jobs', 'legacy'] (tools/perf).
@@ -420,7 +434,7 @@ export async function quit({ timeoutSec = 60 } = {}) {
   while (Date.now() < deadline && gamePids().length) await sleep(500);
   if (gamePids().length) {
     log('Game did not exit; killing it.');
-    for (const pid of gamePids()) spawnSync('taskkill', ['/PID', String(pid), '/F']);
+    for (const pid of ownPids()) spawnSync('taskkill', ['/PID', String(pid), '/F']);
     await sleep(1000);
   }
   // The detached watcher normally restores the registry and plugins; make sure it happened.

@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew
             body.Root.SetParent(crewRoot, false);
             body.Root.localPosition = Vector3.zero;
             body.Root.localRotation = Quaternion.identity;
-            body.CastsShadow = true;
+            body.Show(true, true);
         }
 
         /// <summary>This frame: 0 upright to 1 down with hands at the ground.</summary>
@@ -41,6 +41,8 @@ namespace SailwindVirtualCrew
             _item = null;
             _body.ReleaseCargo();
         }
+
+        public bool Visible => _body.Object && _body.Visible;
 
         public void Tick(float deltaTime)
         {

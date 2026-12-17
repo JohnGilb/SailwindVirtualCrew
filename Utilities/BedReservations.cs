@@ -69,9 +69,9 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.IsBedReserved(bed);
 
         /// <summary>Beds aboard the current vessel the crew may sleep in: not reserved, and not the one the player is in.</summary>
-        internal static List<Component> FindCrewBedsOnBoat()
+        internal static List<Component> FindCrewBedsOnBoat(float maxAge = 0f)
         {
-            var beds = LocatorUtils.FindBedsOnBoat();
+            var beds = LocatorUtils.FindBedsOnBoat(maxAge);
             beds.RemoveAll(b => IsReserved(b) || IsPlayerInBed(b));
             return beds;
         }

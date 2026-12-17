@@ -61,7 +61,14 @@ namespace SailwindVirtualCrew
         /// <summary>Harness: leave the feet on the NavMesh, to compare.</summary>
         internal static bool FeetOnNavMesh;
 
+        // Standing still, the deck underfoot is looked for again only this often (it changes when a hatch or part does).
+        private const float FootRecheckSeconds = 0.5f;
+        private const float FootStillDistance = 0.005f;
+
         private Vector3 _footFrom;
+        private Vector3 _footCastAt;
+        private float _footCastOffset;
+        private float _footCastUntil = float.MinValue;
         private float _footOffset;
         private int _footFrame = -1;
 
@@ -78,7 +85,7 @@ namespace SailwindVirtualCrew
                 bool first = _footFrame < 0;
                 if (first || Time.frameCount != _footFrame || moved > FootSnapDistance * FootSnapDistance)
                 {
-                    float target = OnDeck(local).y - local.y;
+                    float target = DeckOffset(local);
                     _footOffset = first || moved > FootSnapDistance * FootSnapDistance
                         ? target
                         : Mathf.Lerp(_footOffset, target, 1f - Mathf.Exp(-FootSettleRate * Time.deltaTime));
@@ -88,6 +95,19 @@ namespace SailwindVirtualCrew
                 local.y += _footOffset;
                 return local;
             }
+        }
+
+        private float DeckOffset(Vector3 local)
+        {
+            float now = Time.unscaledTime;
+            if (now < _footCastUntil && (local - _footCastAt).sqrMagnitude < FootStillDistance * FootStillDistance)
+                return _footCastOffset;
+
+            _footCastAt = local;
+            _footCastOffset = OnDeck(local).y - local.y;
+            // Spread a little, so a crew who all stopped together don't all look in the same frame.
+            _footCastUntil = now + FootRecheckSeconds * Random.Range(0.8f, 1.2f);
+            return _footCastOffset;
         }
 
         /// <summary>A NavMesh position moved up or down onto the deck; unchanged where no deck is within reach.</summary>

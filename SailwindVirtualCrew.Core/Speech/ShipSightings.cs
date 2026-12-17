@@ -13,6 +13,8 @@ namespace SailwindVirtualCrew.Core
         public string Name;
         /// <summary>One of the Captain's own, called by her name.</summary>
         public bool Own;
+        /// <summary>Whose colors she flies ("Aestrin"), or null for none known.</summary>
+        public string Colors;
         /// <summary>Compass bearing from our ship, degrees clockwise from north.</summary>
         public double Bearing;
         public double Distance;
@@ -75,11 +77,11 @@ namespace SailwindVirtualCrew.Core
             return rows;
         }
 
-        /// <summary>"two dhows, a cog and the Albatross": types in order of the nearest of each, the Captain's own last.</summary>
+        /// <summary>"two Aestrin dhows, a cog and the Albatross": types and colors in order of the nearest of each, the Captain's own last.</summary>
         public static string Counted(IEnumerable<ShipSighting> ships)
         {
             var list = ships.ToList();
-            var words = list.Where(s => !s.Own).GroupBy(s => s.Name)
+            var words = list.Where(s => !s.Own).GroupBy(s => string.IsNullOrEmpty(s.Colors) ? s.Name : s.Colors + " " + s.Name)
                 .Select(g => g.Count() == 1 ? VesselNames.WithArticle(g.Key) : CompassWords.Number(g.Count()) + " " + g.Key + "s")
                 .Concat(list.Where(s => s.Own).Select(s => s.Ship));
             return LookoutSightings.JoinWords(words);

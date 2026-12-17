@@ -62,9 +62,18 @@ namespace Perf
             _server.Start();
         }
 
-        private void Update()
+        // From 1.0.3 the game sets the volume itself every frame. Found by name: older versions do not have it.
+        private static void Mute()
         {
             AudioListener.volume = 0f;
+            var master = AccessTools.TypeByName("AudioVolumeMaster");
+            var one = master != null ? AccessTools.Field(master, "instance").GetValue(null) as MonoBehaviour : null;
+            if (one) one.enabled = false;
+        }
+
+        private void Update()
+        {
+            if (AudioListener.volume != 0f) Mute();
             if (Time.realtimeSinceStartup < _guardUntil)
             {
                 WindowGuard.GiveBackFocus(_restoreFocus);
@@ -103,7 +112,7 @@ namespace Perf
         {
             switch (cmd)
             {
-                case "load": return P.Load(a.Int("slot", 1));
+                case "load": return P.Load(a.Int("slot", 1), a.Bool("raw"));
                 case "newgame": return P.NewGame(a.Int("region", 0));
                 case "measure": return P.Measure(a.Float("seconds", 10f));
                 case "shot": return P.Shot(a.Str("name", "shot"), a.Bool("ui"));
@@ -176,6 +185,7 @@ namespace Perf
     {
         public static object Result;
         public static readonly Dictionary<string, object> Vars = new Dictionary<string, object>();
+        public static bool SkipIt() => false;
         public static IEnumerator Nothing() { yield break; }
         public static void Log(object o) => UnityEngine.Debug.Log("[perf] " + o);
         public static object Get(object o, string field) => Traverse.Create(o).Field(field).GetValue();
@@ -285,13 +295,13 @@ namespace Perf
             Log("sanitized slot " + slot + ": dropped " + (before - c.savedPrefabs.Count) + " of " + before + " items, " + sails + " sails");
         }
 
-        public static IEnumerator Load(int slot)
+        public static IEnumerator Load(int slot, bool raw = false)
         {
             StartMenu menu = null;
             yield return Menu(m => menu = m);
             SaveSlots.slotsActive[slot] = true;
             SaveSlots.currentSlot = slot;
-            Sanitize(slot);
+            if (!raw) Sanitize(slot); // raw: the save fits the installed mods
             menu.selectedContinue = true;
             Traverse.Create(menu).Method("LoadGame", new[] { typeof(int) }).GetValue(0);
             yield return WaitPlaying(menu);
@@ -367,6 +377,183 @@ namespace Perf
             File.WriteAllBytes(path, t.EncodeToPNG());
             UnityEngine.Object.Destroy(t);
             Result = path;
+        }
+    }
+
+    /// <summary>Self time per method of one mod assembly, by Harmony timers. The timers themselves cost time: use it to rank, not to size.</summary>
+    public static class AsmProf
+    {
+        public sealed class M { public string Asm, Name, Kind; public long Self, Worst; public int Hits, Kids, Slow, Gc; }
+        static readonly Dictionary<MethodBase, M> Map = new Dictionary<MethodBase, M>();
+        static readonly long[] Start = new long[512], Child = new long[512]; static readonly M[] Who = new M[512];
+        static int _depth, _frame, _thread; static readonly int[] Gcs = new int[512]; static readonly long SlowTicks = Stopwatch.Frequency / 1000;
+        public static int Failed;
+        [HarmonyPriority(Priority.First)]
+        public static void Pre(MethodBase __originalMethod, out int __state)
+        {
+            __state = -1;
+            if (Thread.CurrentThread.ManagedThreadId != _thread) return;
+            if (_frame != Time.frameCount) { _frame = Time.frameCount; _depth = 0; }
+            M m; if (_depth >= 500 || !Map.TryGetValue(__originalMethod, out m)) return;
+            __state = _depth; Who[_depth] = m; Child[_depth] = 0; Gcs[_depth] = GC.CollectionCount(0); Start[_depth++] = Stopwatch.GetTimestamp();
+        }
+        [HarmonyPriority(Priority.Last)]
+        public static void Post(int __state)
+        {
+            if (__state < 0 || __state >= _depth) return;
+            long t = Stopwatch.GetTimestamp() - Start[__state]; _depth = __state;
+            M w = Who[__state]; long own = t - Child[__state]; w.Self += own; w.Hits++;
+            if (own > w.Worst) w.Worst = own; if (own > SlowTicks) { w.Slow++; if (GC.CollectionCount(0) != Gcs[__state]) w.Gc++; }
+            if (__state > 0) { Child[__state - 1] += t; Who[__state - 1].Kids++; }
+        }
+        static void Nothing() { }
+
+        static readonly string[] NotMods = { "Assembly-CSharp", "Crest", "Unity", "Oculus", "com.unity", "System", "mscorlib", "0Harmony", "BepInEx", "Mono", "PerfProbe", "netstandard", "S1", "S2", "S0" };
+        static readonly Dictionary<string, string> Messages = new Dictionary<string, string> {
+            { "OnGUI", "gui" }, { "Update", "frame" }, { "LateUpdate", "frame" }, { "FixedUpdate", "physics" }, { "OnTriggerStay", "physics" }, { "OnCollisionStay", "physics" },
+            { "OnPreRender", "render" }, { "OnPostRender", "render" }, { "OnPreCull", "render" }, { "OnWillRenderObject", "render" }, { "OnRenderImage", "render" } };
+
+        /// <summary>
+        /// What each mod costs a frame: its OnGUI, its per-frame and physics methods, its coroutines and its patches on the
+        /// game, less the timers' own cost (measured on an empty method first).
+        /// </summary>
+        public static IEnumerator Mods(float seconds)
+        {
+            _thread = Thread.CurrentThread.ManagedThreadId;
+            var h = new Harmony("perf.modprof");
+            var all = AccessTools.all | BindingFlags.DeclaredOnly;
+            var kinds = new Dictionary<MethodBase, string>();
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies().Where(x => !NotMods.Any(n => x.GetName().Name.StartsWith(n))))
+                foreach (Type t in AccessTools.GetTypesFromAssembly(a))
+                {
+                    if (t.ContainsGenericParameters) continue;
+                    if (typeof(MonoBehaviour).IsAssignableFrom(t))
+                        foreach (var m in t.GetMethods(all)) { string k; if (!m.IsAbstract && Messages.TryGetValue(m.Name, out k)) kinds[m] = k; }
+                    else if (typeof(IEnumerator).IsAssignableFrom(t) && t.Name.StartsWith("<"))
+                    { var m = t.GetMethod("MoveNext", all); if (m != null) kinds[m] = "coroutine"; }
+                }
+            foreach (var o in Harmony.GetAllPatchedMethods().ToList())
+            {
+                var i = Harmony.GetPatchInfo(o); if (i == null) continue;
+                foreach (var p in i.Prefixes.Concat(i.Postfixes).Concat(i.Finalizers))
+                    if (p.PatchMethod != null && !(p.PatchMethod is System.Reflection.Emit.DynamicMethod) && !NotMods.Any(n => p.PatchMethod.DeclaringType.Assembly.GetName().Name.StartsWith(n))) kinds[p.PatchMethod] = "patch";
+            }
+            var pre = new HarmonyMethod(typeof(AsmProf), "Pre"); var post = new HarmonyMethod(typeof(AsmProf), "Post");
+            var nothing = AccessTools.Method(typeof(AsmProf), "Nothing"); kinds[nothing] = "timer";
+            foreach (var k in kinds)
+            {
+                var m = k.Key;
+                Map[m] = new M { Asm = m.DeclaringType.Assembly.GetName().Name, Kind = k.Value, Name = (m.DeclaringType.DeclaringType != null ? m.DeclaringType.DeclaringType.Name + "." : "") + m.DeclaringType.Name + "." + m.Name };
+                try { h.Patch(m, pre, post); } catch (Exception) { Failed++; Map.Remove(m); }
+            }
+            yield return P.Seconds(2f);
+            var call = (Action)Delegate.CreateDelegate(typeof(Action), (MethodInfo)nothing); _frame = Time.frameCount; _depth = 0;
+            for (int i = 0; i < 5000; i++) call();
+            var none = Map[nothing]; none.Self = 0; none.Hits = 0;
+            long began = Stopwatch.GetTimestamp(); for (int i = 0; i < 20000; i++) call();
+            double whole = (Stopwatch.GetTimestamp() - began) / 20000.0, inside = none.Self / (double)Math.Max(1, none.Hits), outside = Math.Max(0, whole - inside);
+            foreach (var m in Map.Values) { m.Self = 0; m.Hits = 0; m.Kids = 0; m.Worst = 0; m.Slow = 0; m.Gc = 0; }
+            int f0 = Time.frameCount; yield return P.Seconds(seconds); int f = Math.Max(1, Time.frameCount - f0);
+            double ms = 1000.0 / Stopwatch.Frequency / f;
+            var rows = Map.Values.Where(m => m.Hits > 0 && m.Kind != "timer").Select(m => new { m.Asm, m.Name, m.Kind, Ms = Math.Max(0, m.Self - m.Hits * inside - m.Kids * outside) * ms, H = m.Hits / (double)f }).ToList();
+            var cols = new[] { "gui", "frame", "physics", "render", "coroutine", "patch" };
+            P.Result = "frames " + f + " fps " + (f / seconds).ToString("0") + " patched " + Map.Count + " failed " + Failed + " timer ns " + (whole * 1e9 / Stopwatch.Frequency).ToString("0")
+                + "\n" + "mod".PadRight(34) + "total".PadLeft(8) + string.Concat(cols.Select(c => c.PadLeft(10)).ToArray()) + "\n"
+                + string.Join("\n", rows.GroupBy(x => x.Asm).OrderByDescending(g => g.Sum(x => x.Ms)).Select(g => g.Key.PadRight(34) + g.Sum(x => x.Ms).ToString("0.000").PadLeft(8)
+                    + string.Concat(cols.Select(c => g.Where(x => x.Kind == c).Sum(x => x.Ms).ToString("0.000").PadLeft(10)).ToArray())).ToArray())
+                + "\nBY METHOD\n" + string.Join("\n", rows.OrderByDescending(x => x.Ms).Take(90).Select(x => x.Ms.ToString("0.0000") + " x" + x.H.ToString("0.0").PadRight(8) + x.Kind.PadRight(10) + x.Asm + "  " + x.Name).ToArray());
+            h.UnpatchSelf();
+        }
+
+        /// <summary>
+        /// Every script's share of the Update, LateUpdate and FixedUpdate stages, the game's and the mods' alike, with how
+        /// often each is called. A method's time includes the patches on it unless they are timed as well (they are listed).
+        /// </summary>
+        public static IEnumerator Scripts(float seconds)
+        {
+            _thread = Thread.CurrentThread.ManagedThreadId; Map.Clear(); Failed = 0;
+            var h = new Harmony("perf.scripts"); var all = AccessTools.all | BindingFlags.DeclaredOnly;
+            string[] stages = { "Update", "LateUpdate", "FixedUpdate" }, skip = { "PerfProbe", "0Harmony", "BepInEx", "Mono", "mscorlib", "System", "S0", "S1", "S2" };
+            var kinds = new Dictionary<MethodBase, string>();
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies().Where(x => !skip.Any(n => x.GetName().Name.StartsWith(n))))
+                foreach (Type t in AccessTools.GetTypesFromAssembly(a))
+                {
+                    if (t.ContainsGenericParameters) continue;
+                    if (typeof(MonoBehaviour).IsAssignableFrom(t))
+                        foreach (var m in t.GetMethods(all)) { if (!m.IsAbstract && m.GetParameters().Length == 0 && stages.Contains(m.Name)) kinds[m] = m.Name; }
+                    else if (typeof(IEnumerator).IsAssignableFrom(t) && t.Name.StartsWith("<"))
+                    { var m = t.GetMethod("MoveNext", all); if (m != null) kinds[m] = "coroutine"; }
+                }
+            foreach (var o in Harmony.GetAllPatchedMethods().ToList())
+            {
+                var i = Harmony.GetPatchInfo(o); if (i == null || !kinds.ContainsKey(o)) continue;
+                foreach (var p in i.Prefixes.Concat(i.Postfixes).Concat(i.Finalizers))
+                    if (p.PatchMethod != null && !(p.PatchMethod is System.Reflection.Emit.DynamicMethod) && !kinds.ContainsKey(p.PatchMethod)) kinds[p.PatchMethod] = kinds[o] + "+";
+            }
+            var pre = new HarmonyMethod(typeof(AsmProf), "Pre"); var post = new HarmonyMethod(typeof(AsmProf), "Post");
+            var nothing = AccessTools.Method(typeof(AsmProf), "Nothing"); kinds[nothing] = "timer";
+            foreach (var k in kinds)
+            {
+                var m = k.Key;
+                Map[m] = new M { Asm = m.DeclaringType.Assembly.GetName().Name, Kind = k.Value, Name = (m.DeclaringType.DeclaringType != null ? m.DeclaringType.DeclaringType.Name + "." : "") + m.DeclaringType.Name + "." + m.Name };
+                try { h.Patch(m, pre, post); } catch (Exception) { Failed++; Map.Remove(m); }
+            }
+            yield return P.Seconds(2f);
+            var call = (Action)Delegate.CreateDelegate(typeof(Action), (MethodInfo)nothing); _frame = Time.frameCount; _depth = 0;
+            for (int i = 0; i < 5000; i++) call();
+            var none = Map[nothing]; none.Self = 0; none.Hits = 0;
+            long began = Stopwatch.GetTimestamp(); for (int i = 0; i < 20000; i++) call();
+            double whole = (Stopwatch.GetTimestamp() - began) / 20000.0, inside = none.Self / (double)Math.Max(1, none.Hits), outside = Math.Max(0, whole - inside);
+            foreach (var m in Map.Values) { m.Self = 0; m.Hits = 0; m.Kids = 0; m.Worst = 0; m.Slow = 0; m.Gc = 0; }
+            Loop.Reset(); int f0 = Time.frameCount; yield return P.Seconds(seconds); int f = Math.Max(1, Time.frameCount - f0); var loop = Loop.Read(0.0);
+            double ms = 1000.0 / Stopwatch.Frequency / f;
+            var rows = Map.Values.Where(m => m.Hits > 0 && m.Kind != "timer").Select(m => new { m.Asm, m.Name, m.Kind, Ms = Math.Max(0, m.Self - m.Hits * inside - m.Kids * outside) * ms, H = m.Hits / (double)f, Worst = m.Worst * 1000.0 / Stopwatch.Frequency }).ToList();
+            var sb = new System.Text.StringBuilder("frames " + f + " fps " + (f / seconds).ToString("0") + " patched " + Map.Count + " failed " + Failed + " timer ns " + (whole * 1e9 / Stopwatch.Frequency).ToString("0") + "\n");
+            foreach (string st in stages)
+            {
+                var mine = rows.Where(x => x.Kind.TrimEnd('+') == st).ToList(); double own = mine.Sum(x => x.Ms), calls = mine.Where(x => x.Kind == st).Sum(x => x.H);
+                var key = loop.Keys.FirstOrDefault(x => x.EndsWith(st == "Update" ? ".ScriptRunBehaviourUpdate" : st == "LateUpdate" ? ".ScriptRunBehaviourLateUpdate" : ".ScriptRunBehaviourFixedUpdate")); double stage = key == null ? 0 : Convert.ToDouble(loop[key]);
+                sb.AppendLine("STAGE " + st + ": engine says " + stage.ToString("0.000") + " ms with timers; scripts " + own.ToString("0.000") + " ms in " + calls.ToString("0") + " calls of " + mine.Count(x => x.Kind == st) + " kinds; timers about " + (mine.Sum(x => x.H) * whole * 1000.0 / Stopwatch.Frequency).ToString("0.000") + " ms");
+            }
+            sb.AppendLine("BY OWNER"); foreach (var g in rows.GroupBy(x => x.Asm).OrderByDescending(g => g.Sum(x => x.Ms)).Take(25)) sb.AppendLine("  " + g.Key.PadRight(34) + g.Sum(x => x.Ms).ToString("0.000").PadLeft(8) + "   calls " + g.Sum(x => x.H).ToString("0.0"));
+            sb.AppendLine("BY METHOD (ms a frame, calls a frame, microseconds a call, worst call ms)");
+            foreach (var x in rows.OrderByDescending(x => x.Ms).Take(110)) sb.AppendLine(x.Ms.ToString("0.0000") + "  x" + x.H.ToString("0.0").PadRight(8) + (x.H > 0 ? x.Ms * 1000 / x.H : 0).ToString("0.00").PadLeft(8) + " us  " + x.Worst.ToString("0.00").PadLeft(6) + "  " + x.Kind.PadRight(12) + x.Asm + "  " + x.Name);
+            sb.AppendLine("MOST CALLED"); foreach (var x in rows.OrderByDescending(x => x.H).Take(30)) sb.AppendLine("x" + x.H.ToString("0.0").PadRight(8) + x.Ms.ToString("0.0000") + " ms  " + x.Kind.PadRight(12) + x.Asm + "  " + x.Name);
+            P.Result = sb.ToString(); h.UnpatchSelf();
+        }
+
+        public static IEnumerator Run(string assembly, float seconds, int minIl = 60, string types = null)
+        {
+            _thread = Thread.CurrentThread.ManagedThreadId;
+            var h = new Harmony("perf.asmprof");
+            var methods = new HashSet<MethodBase>();
+            var all = AccessTools.all | BindingFlags.DeclaredOnly;
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies().Where(x => x.GetName().Name == assembly))
+                foreach (Type t in AccessTools.GetTypesFromAssembly(a))
+                {
+                    if (t.ContainsGenericParameters || t.IsValueType || (types != null && !types.Split(',').Any(n => t.FullName.Contains(n)))) continue;
+                    foreach (var m in t.GetMethods(all))
+                    {
+                        if (m.IsAbstract || m.ContainsGenericParameters) continue;
+                        MethodBody body = null; try { body = m.GetMethodBody(); } catch { }
+                        if (body != null && body.GetILAsByteArray().Length >= minIl) methods.Add(m);
+                    }
+                }
+            var pre = new HarmonyMethod(typeof(AsmProf), "Pre"); var post = new HarmonyMethod(typeof(AsmProf), "Post");
+            foreach (var m in methods)
+            {
+                if (m.DeclaringType == null || m.DeclaringType == typeof(AsmProf)) continue;
+                Map[m] = new M { Asm = m.DeclaringType.Assembly.GetName().Name, Name = m.DeclaringType.Name + "." + m.Name };
+                try { h.Patch(m, pre, post); } catch (Exception) { Failed++; Map.Remove(m); }
+            }
+            yield return P.Seconds(2f);
+            foreach (var m in Map.Values) { m.Self = 0; m.Hits = 0; m.Worst = 0; m.Slow = 0; m.Gc = 0; }
+            int f0 = Time.frameCount; yield return P.Seconds(seconds); int f = Math.Max(1, Time.frameCount - f0);
+            double k = 1000.0 / Stopwatch.Frequency / f;
+            var rows = Map.Values.Select(m => new { m.Asm, m.Name, Ms = m.Self * k, H = m.Hits / (double)f }).ToList();
+            P.Result = "frames " + f + " fps " + (f / seconds).ToString("0") + " patched " + Map.Count + " failed " + Failed + "\nBY METHOD\n" + string.Join("\n", rows.OrderByDescending(r => r.Ms).Take(70).Select(r => r.Ms.ToString("0.000") + " x" + r.H.ToString("0.0") + " " + r.Asm + " " + r.Name).ToArray())
+                + "\nWORST SINGLE CALL (own time; calls over 1 ms; of those with a garbage collection)\n" + string.Join("\n", Map.Values.OrderByDescending(m => m.Worst).Take(30).Select(m => (m.Worst * 1000.0 / Stopwatch.Frequency).ToString("0.00") + " ms  over " + m.Slow + " gc " + m.Gc + " of " + m.Hits + "  " + m.Name).ToArray());
+            h.UnpatchSelf();
         }
     }
 

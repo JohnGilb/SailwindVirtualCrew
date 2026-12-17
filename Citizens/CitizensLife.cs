@@ -41,6 +41,7 @@ namespace SailwindVirtualCrew
 
         private static void TickLife(float dt)
         {
+            LookWhere();
             for (int i = 0; i < _out.Count; i++)
                 TickCitizen(_out[i], dt);
             PlanNext();
@@ -351,6 +352,8 @@ namespace SailwindVirtualCrew
                 SetPlace(c, c.Body.Root.position, c.Body.Root.rotation);
                 c.Distance = Vector3.Distance(c.Position, _player);
                 c.Unposed = 0f;
+                c.Ahead = c.Hidden = false;
+                c.Body.Show(true, true);
                 return;
             }
             if (!c.Body.Root)
@@ -413,6 +416,20 @@ namespace SailwindVirtualCrew
             if (c.Distance > HalfDetail || heading.sqrMagnitude < 1e-4f)
                 return 1f;
             heading.Normalize();
+            // People move a hand's breadth between looks; everyone against everyone each frame is thousands of pairs.
+            float now = PlayClock.Now;
+            if (now >= c.NextLookAhead || c.NextLookAhead > now + 1f)
+            {
+                c.ShareForOthers = MindOthers(c, heading, usual);
+                c.AsideForOthers = c.AsideWanted;
+                c.NextLookAhead = now + (c.Ahead ? Random(0.08f, 0.12f) : Random(0.25f, 0.35f));
+            }
+            c.AsideWanted = c.AsideForOthers;
+            return MindCaptain(c, heading, usual, c.ShareForOthers, dt);
+        }
+
+        private static float MindOthers(Citizen c, Vector3 heading, float usual)
+        {
             float share = 1f;
             bool offStreet = c.Next >= c.FirstStraight || c.Next <= 1;
             foreach (var o in _out)
@@ -435,7 +452,11 @@ namespace SailwindVirtualCrew
                 else if (!sameWay && !offStreet)
                     c.AsideWanted = 0.42f;
             }
+            return share;
+        }
 
+        private static float MindCaptain(Citizen c, Vector3 heading, float usual, float share, float dt)
+        {
             Vector3 toPlayer = Flat(_player - c.Position);
             float p = toPlayer.magnitude;
             bool inTheWay = p < PersonalSpace + 0.35f * Mathf.Max(0f, usual - WalkPace) && p > 0.01f && Mathf.Abs(_player.y - c.Position.y - 1.5f) < 1.5f && Vector3.Dot(toPlayer / p, heading) > 0.35f;
@@ -569,17 +590,83 @@ namespace SailwindVirtualCrew
             c.Unposed += dt;
             body.Waving = PlayClock.Now < c.WaveUntil;
 
+            // Half the town stands or sits; moving a body costs its seventeen bones.
             Quaternion facing = Quaternion.Euler(0f, c.Yaw, 0f);
-            body.Root.localPosition = c.Position + (c.Aside != 0f ? facing * new Vector3(c.Aside, 0f, 0f) : Vector3.zero);
-            body.Root.localRotation = facing;
-
-            // Out of sight, or far off, nobody sees how they move.
-            float every = c.Distance < FullDetail ? 0f : !body.Visible ? 0.5f : c.Distance < HalfDetail ? 0.033f : 0.066f;
-            if (c.Unposed < every)
+            Vector3 at = c.Position + (c.Aside != 0f ? facing * new Vector3(c.Aside, 0f, 0f) : Vector3.zero);
+            if ((body.Root.localPosition - at).sqrMagnitude > 1e-8f || Mathf.Abs(Quaternion.Dot(body.Root.localRotation, facing)) < 0.9999999f)
+            {
+                body.Root.localPosition = at;
+                body.Root.localRotation = facing;
+            }
+            LookFor(c);
+            body.Show(!c.Hidden, c.Distance < ShadowRange);
+            if (c.Unposed < PoseEvery(c))
                 return;
-            body.CastsShadow = c.Distance < ShadowRange;
             body.Tick(c.Unposed);
             c.Unposed = 0f;
+        }
+
+        // Whether the Captain faces them, and then whether a building stands between.
+        private static void LookFor(Citizen c)
+        {
+            c.Ahead = IsAhead(c);
+            float now = PlayClock.Now;
+            if (!c.Ahead || c.Distance < NeverHidden)
+            {
+                c.Hidden = false;
+                c.NextSight = 0f;
+            }
+            else if (now >= c.NextSight || c.NextSight > now + 1f)
+            {
+                c.Hidden = BehindScenery(_camera.transform.position, c.Position + Origin);
+                // They must be drawn again before they come round the corner; going out of sight can wait.
+                c.NextSight = now + (c.Hidden ? Random(0.03f, 0.06f) : Random(0.3f, 0.5f));
+            }
+        }
+
+        // Nobody sees how those behind the Captain or behind a house move, so they aren't posed at all until they may come
+        // into view. They are then posed first: what counts as facing them is wider than the view.
+        private static float PoseEvery(Citizen c)
+        {
+            bool seen = c.Ahead && !c.Hidden;
+            if (c.Doing == Citizen.Step.Lifting)
+                return seen ? 0f : CrewNavigationCoordinator.UnseenPoseSeconds;   // a crate changes hands
+            if (!seen)
+                return c.Body.Visible ? ShadowPoseSeconds : float.MaxValue;
+            return c.Distance < FullDetail ? 0f : c.Distance < HalfDetail ? 0.033f : 0.066f;
+        }
+
+        // Only their shadow is drawn.
+        private const float ShadowPoseSeconds = 0.2f;
+        // Nearer than this they count as in view whatever stands between: a collider's edge isn't quite the wall's.
+        private const float NeverHidden = 10f;
+        private const float BesideRange = 3f;
+        private static Vector3 _facing;
+        private static float _facingDot;
+
+        // Which way the Captain faces, and how far to the side still counts: past the corner of the view, with some to spare.
+        private static void LookWhere()
+        {
+            _facing = _camera.transform.forward;
+            float tall = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad), wide = tall * _camera.aspect;
+            _facingDot = Mathf.Cos(Mathf.Min(Mathf.Atan(Mathf.Sqrt(tall * tall + wide * wide)) + 12f * Mathf.Deg2Rad, Mathf.PI));
+        }
+
+        private static bool IsAhead(Citizen c)
+        {
+            if (c.Distance < BesideRange)
+                return true;
+            Vector3 to = c.Position - _player;
+            to.y += 1f;
+            return Vector3.Dot(to, _facing) > _facingDot * to.magnitude;
+        }
+
+        // Head, knees and a step to either side, all out of sight.
+        private static bool BehindScenery(Vector3 eye, Vector3 feet)
+        {
+            Vector3 aside = Vector3.Cross(Vector3.up, feet - eye).normalized * 1.2f, shoulders = feet + Vector3.up * 1.3f;
+            return ShoreLeaveSpots.IsBehindBuilding(eye, shoulders + aside) && ShoreLeaveSpots.IsBehindBuilding(eye, shoulders - aside)
+                && ShoreLeaveSpots.IsBehindBuilding(eye, feet + Vector3.up * 2.2f) && ShoreLeaveSpots.IsBehindBuilding(eye, feet + Vector3.up * 0.5f);
         }
 
         // ---------------------------------------------------------------- meeting each other, and the Captain

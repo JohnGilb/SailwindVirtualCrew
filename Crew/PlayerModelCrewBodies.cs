@@ -62,6 +62,8 @@ namespace SailwindVirtualCrew
         bool SetSwimming(Vector3 velocityWorld);
         // Re-dresses the body in place in another look (a PlayerAppearance string).
         void RefreshAppearance(string appearance);
+        // Seen by any camera last frame, its shadow included.
+        bool Visible { get; }
         void Tick(float deltaTime);
         void Destroy();
     }
@@ -532,8 +534,29 @@ namespace SailwindVirtualCrew
             if (_faulted || string.IsNullOrEmpty(appearance))
                 return;
 
+            _renderers = null;
             try { _body.RefreshAppearance(PlayerAppearance.Deserialize(appearance)); }
             catch (Exception e) { Fault("RefreshAppearance", e); }
+        }
+
+        private Renderer[] _renderers;
+        private float _renderersUntil;
+
+        public bool Visible
+        {
+            get
+            {
+                // Found again now and then: a new look swaps the parts some frames after it was asked for.
+                if (_renderers == null || Time.unscaledTime >= _renderersUntil)
+                {
+                    _renderers = _root ? _root.GetComponentsInChildren<Renderer>() : new Renderer[0];
+                    _renderersUntil = Time.unscaledTime + UnityEngine.Random.Range(1.5f, 2.5f);
+                }
+                foreach (var r in _renderers)
+                    if (r && r.isVisible)
+                        return true;
+                return _renderers.Length == 0;
+            }
         }
 
         public void Tick(float deltaTime)

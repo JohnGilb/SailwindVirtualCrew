@@ -132,8 +132,9 @@ namespace SailwindVirtualCrew.Core
             "leave", "open",
             // The galley (docs/Galley.md): what is served (brew, soup, food, water, alcohol), and the steward's policies.
             "dish", "soup",
-            // The lookout's ships (docs/LookoutShipReport.md): other ships in sight, yes or no; the Ship Bell policy's answer.
-            "has_ships", "ship_bell",
+            // The lookout's ships (docs/LookoutShipReport.md): other ships in sight, yes or no; the Ship Bell policy's answer;
+            // whether a ship flies colors the lookout knows, yes or no.
+            "has_ships", "ship_bell", "flagged",
             // The Supercargo's Cargo Load Direction policy (supercargo.policy.load.set): yes when aft to fore.
             "aft_first",
             // A port's citizens on the player (Lines/citizens.txt; docs/Citizens.md): their ship (here at the port; damage
@@ -154,8 +155,8 @@ namespace SailwindVirtualCrew.Core
             "fixage",
             // The lookout's full report (Lines/chat.txt): its lines, one landmass each.
             "report", "bearings",
-            // The lookout's ships: "brig", "a brig", "two dhows and a cog", and where she seems to be heading.
-            "ship", "a_ship", "ships", "course",
+            // The lookout's ships: "brig", "a brig", "two dhows and a cog", where she seems to be heading, and whose colors she flies ("Aestrin").
+            "ship", "a_ship", "ships", "course", "colors",
             // The pilot's report and the First Officer's destination order.
             "tack", "wind_from", "fo", "navigator", "pilot", "region",
             // The First Officer's Automatic Trim policy (Lines/barks.txt fo.policy.heel.set).

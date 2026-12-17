@@ -201,6 +201,61 @@ namespace SailwindVirtualCrew
             return plan;
         }
 
+        // ------------------------------------------------------------------ posed sails
+
+        /// <summary>
+        /// How far to swing a sail that is only posed, with no hinge, sheets or ship of its own to model (<see
+        /// cref="TraderSailTrim"/>): the angle (degrees) with the most forward force by the game's formula, at worst over
+        /// the same wind shifts as any other trim. Where nothing draws, the angle nearest to drawing: hauled right in.
+        /// </summary>
+        /// <param name="push">Per degree of swing, the unit direction the sail pushes in the hull's frame (x right, z ahead).</param>
+        /// <param name="closest">The least swing the sheets allow.</param>
+        /// <param name="inReach">Whether the rigging lets the sail swing that far. Ignored where the sail can't draw fully within it.</param>
+        /// <param name="awa">Apparent wind angle off the bow, 0-180.</param>
+        /// <param name="side">The leeward side: 1 starboard, -1 port.</param>
+        internal static int IdealSwing(Vector3[] push, int closest, System.Func<int, bool> inReach, float awa, int side, float upwindEfficiency)
+        {
+            int best = -1, bestAnywhere = closest;
+            float bestScore = float.MinValue, bestAnywhereScore = float.MinValue;
+            for (int a = Mathf.Clamp(closest, 0, push.Length - 1); a < push.Length; a++)
+            {
+                float worst = float.MaxValue;
+                foreach (float s in WindShifts)
+                    worst = Mathf.Min(worst, PosedForward(push[a], awa + s * WindShiftMargin, side, upwindEfficiency, out _));
+                if (worst > bestAnywhereScore)
+                {
+                    bestAnywhere = a;
+                    bestAnywhereScore = worst;
+                }
+                if (worst <= bestScore || !inReach(a))
+                    continue;
+                PosedForward(push[a], awa, side, upwindEfficiency, out float attack);
+                if (attack >= 16f)
+                {
+                    best = a;
+                    bestScore = worst;
+                }
+            }
+            return best >= 0 ? best : bestAnywhere;
+        }
+
+        // SailModel.ForceAtPose for a wind of 1 and a full sail, with the wind's angle to the sail taken from the way the
+        // sail pushes: below zero, the wind is on its wrong side.
+        private static float PosedForward(Vector3 push, float awa, int side, float upwindEfficiency, out float attack)
+        {
+            float rad = awa * Mathf.Deg2Rad;
+            var wind = new Vector3(side * Mathf.Sin(rad), 0f, -Mathf.Cos(rad));
+            attack = Mathf.Asin(Mathf.Clamp(Vector3.Dot(wind, push), -1f, 1f)) * Mathf.Rad2Deg;
+            if (attack < 13f)
+                return -LuffPenalty * (13f - attack);
+
+            float applied = Mathf.Lerp(upwindEfficiency, 1f, attack / 90f) * Mathf.InverseLerp(13f, 16f, attack);
+            float offBow = Mathf.Acos(Mathf.Clamp(push.z, -1f, 1f)) * Mathf.Rad2Deg;
+            float ahead = offBow > 90f ? -0.33f : 1f;
+            if (offBow > 90f) offBow = 180f - offBow;
+            return ahead * applied * Mathf.Lerp((90f - offBow) / 90f, 1f, upwindEfficiency);
+        }
+
         // ------------------------------------------------------------------ sail model
 
         /// <summary>

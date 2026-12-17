@@ -174,7 +174,8 @@ namespace SailwindVirtualCrew.Core
         // ---- Cold Pillow
 
         /// <summary>
-        /// Cold Pillow: the Captain sleeps until fully rested, an alarm or Rouse, not just the few hours the game allows.
+        /// Cold Pillow: the Captain sleeps until fully rested, an alarm or Rouse, not just the few hours the game allows,
+        /// and sleeps through bumps from floating items.
         /// Off by default, and in saves from before it.
         /// </summary>
         public bool ColdPillowEnabled { get; set; }

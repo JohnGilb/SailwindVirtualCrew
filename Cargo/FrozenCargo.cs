@@ -31,7 +31,13 @@ namespace SailwindVirtualCrew
 
         private static readonly List<Entry> Frozen = new List<Entry>();
 
+        // Stowed since loading began but held by a pallet instead (see PalletSlots): only counted, for the report.
+        private static int snapped;
+
         internal static int Count => Frozen.Count;
+
+        /// <summary>A stowed item is held by its pallet's slot, and needs no freezing.</summary>
+        internal static void NoteSnapped() => snapped++;
 
         internal static void Add(ShipItem item, CarriedCargo cargo)
         {
@@ -49,7 +55,7 @@ namespace SailwindVirtualCrew
         /// <summary>Every frame: releases items the player picks up, and everything once loading is done.</summary>
         internal static void Tick()
         {
-            if (Frozen.Count == 0)
+            if (Frozen.Count == 0 && snapped == 0)
                 return;
 
             for (int i = Frozen.Count - 1; i >= 0; i--)
@@ -77,7 +83,7 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            if (Frozen.Count > 0 && !IsLoadingUnderway())
+            if (Frozen.Count + snapped > 0 && !IsLoadingUnderway())
                 ReleaseAll();
         }
 
@@ -90,7 +96,8 @@ namespace SailwindVirtualCrew
 
         internal static void ReleaseAll()
         {
-            int count = 0;
+            int count = snapped;
+            snapped = 0;
             foreach (var entry in Frozen)
             {
                 if (!entry.Item)
@@ -102,7 +109,7 @@ namespace SailwindVirtualCrew
             Frozen.Clear();
             if (count > 0)
             {
-                CrewDebugLog.Debug("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics.");
+                CrewDebugLog.Debug("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics (or pallets).");
                 CargoLoadService.Announce("bark.cargo.loaded", new LineContext().Set("count", count), "Cargo loading finished");
             }
         }
@@ -111,6 +118,7 @@ namespace SailwindVirtualCrew
         internal static void Clear()
         {
             Frozen.Clear();
+            snapped = 0;
         }
     }
 }

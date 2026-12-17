@@ -66,7 +66,7 @@ namespace SailwindVirtualCrew
                 return;
             foreach (var fuel in UnityEngine.Object.FindObjectsOfType<ShipItemLanternFuel>())
                 if (lights.Any(l => CanAcceptFuel(l, fuel)))
-                    refills++;
+                    refills += StoredGoods.Pieces(fuel);
         }
 
         internal static ShipItemLanternFuel FindFuelFor(ShipItemLight light, IEnumerable<ShipItemLanternFuel> excluded = null)
@@ -83,6 +83,8 @@ namespace SailwindVirtualCrew
                 if (!CanAcceptFuel(light, fuel))
                     continue;
                 if (excludedSet != null && excludedSet.Contains(fuel))
+                    continue;
+                if (StoredGoods.Pieces(fuel) == 0)
                     continue;
                 return fuel;
             }

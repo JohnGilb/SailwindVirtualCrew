@@ -13,6 +13,8 @@ namespace SailwindVirtualCrew
 {
     [BepInPlugin(PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION)]
     [BepInDependency(PlayerModelCrewBodies.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    // Loaded before us, to patch how it poses its ships' sails.
+    [BepInDependency(TraderSailTrim.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
     // Soft, not hard: a hard dependency would have BepInEx skip this plugin with only a log line, and the player
     // would never learn why the crew is gone. Soft still loads ModSaveBackups first when it is there.
     [BepInDependency(MissingDependencyNotice.ModSaveBackupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -38,6 +40,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> CargoSolverKey;
         internal static ConfigEntry<KeyboardShortcut> CargoSolverClaimKey;
         internal static ConfigEntry<bool> RequireCrewForExternalModFeatures;
+        internal static ConfigEntry<bool> TrimTraderSails;
         internal static ConfigEntry<bool> ExtraWorkingStaminaDrain;
         internal static ConfigEntry<float> AutoTrimWatchSeconds;
         internal static ConfigEntry<float> HeaveInGap;
@@ -260,6 +263,11 @@ namespace SailwindVirtualCrew
             ReportVesselBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBlueprintBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBuffers.ApplyConfig();
+            TrimTraderSails = Config.Bind(
+                "Experimental",
+                "TrimTraderSails",
+                false,
+                "With Economy Overhaul: pose its trading ships' sails by our trim solver instead of its own rule. Looks only. Read when the game starts.");
             RequireCrewForExternalModFeatures = Config.Bind(
                 "Integrations",
                 "RequireCrewForProfitPercentAndCargoController",

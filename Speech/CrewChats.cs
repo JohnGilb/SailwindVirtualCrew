@@ -225,8 +225,26 @@ namespace SailwindVirtualCrew
             return button == null || (allowHelmWheel && button is GPButtonSteeringWheel wheel && wheel == Autopilot.Instance?.steeringWheel);
         }
 
-        /// <summary>The crewman under the player's gaze: the nearest one whose body the view ray passes through, in sight.</summary>
+        // No part of a body is further than this from where it stands.
+        private const float BodyReach = 3f;
+        private static int _lookedAtFrame = -1;
+        private static Crewman _lookedAt;
+
+        /// <summary>
+        /// The crewman under the player's gaze: the nearest one whose body the view ray passes through, in sight.
+        /// Worked out once a frame: the chatter, the command wheel and every closed conversation ask each frame.
+        /// </summary>
         internal static Crewman LookedAt(VirtualCrewManager mgr)
+        {
+            if (_lookedAtFrame != Time.frameCount)
+            {
+                _lookedAt = FindLookedAt(mgr);
+                _lookedAtFrame = Time.frameCount;
+            }
+            return _lookedAt;
+        }
+
+        private static Crewman FindLookedAt(VirtualCrewManager mgr)
         {
             var cam = Camera.main;
             var nav = CrewNavigationCoordinator.Instance;
@@ -246,6 +264,15 @@ namespace SailwindVirtualCrew
             float bestAlong = LookRange;
             foreach (var c in mgr.Crew)
             {
+                // Nowhere near the view ray: no need to look at their bones.
+                if (nav.TryGetCrewWorldPose(c, out var at, out _))
+                {
+                    Vector3 to = at - eye;
+                    float ahead = Vector3.Dot(to, forward);
+                    if (ahead < -BodyReach || ahead > LookRange + BodyReach
+                        || (to - forward * ahead).sqrMagnitude > BodyReach * BodyReach)
+                        continue;
+                }
                 // The body as posed: seated or lying, its bones are nowhere near a standing column over the feet.
                 float radius = BoneRadius;
                 if (!(nav.TryGetCrewBody(c) is ICrewBodyAnimator body && body.TryGetSkeleton(_skeleton)))

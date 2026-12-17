@@ -802,7 +802,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("tasks.steward_cold_pillow", "goldrock_dhow_crewed", Tags = "tasks,steward", Dirties = true)]
     public sealed class StewardColdPillowScenario : Scenario
     {
-        public override string Description => "With Cold Pillow on, the player sleeps in a moored ship's bed past the game's 4.5 hour limit and wakes by themselves at full energy.";
+        public override string Description => "With Cold Pillow on, the player sleeps in a moored ship's bed past the game's 4.5 hour limit and wakes by themselves at full energy. Bumps from loose items are slept through; the ship's own hull and other solid things are not taken for items.";
         public override float TimeoutSec => 420f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -825,6 +825,16 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 PlayerNeeds.sleep = 40f;
                 PlayerNeeds.sleepDebt = PlayerNeeds.water = PlayerNeeds.food = PlayerNeeds.foodDebt = 100f;
                 PlayerNeeds.protein = PlayerNeeds.vitamins = 100f;
+
+                s.Step("bumps from items");
+                var item = UnityEngine.Object.FindObjectsOfType<ItemRigidbody>().Select(i => i.GetComponent<Collider>()).FirstOrDefault(c => c);
+                s.Require(item != null, "an item with a collider");
+                s.Check((bool)TaskKit.Internal("ColdPillowBumpPatches", "SleptThrough", item), "an item's bump is slept through");
+                var hull = GameState.currentBoat.parent.GetComponentsInChildren<Collider>().FirstOrDefault(c => !c.isTrigger && !(bool)TaskKit.Internal("ColdPillowBumpPatches", "IsLooseItem", c));
+                s.Check(hull && !(bool)TaskKit.Internal("ColdPillowBumpPatches", "SleptThrough", hull), "a ship's hull is not");
+                steward.ColdPillowEnabled = false;
+                s.Check(!(bool)TaskKit.Internal("ColdPillowBumpPatches", "SleptThrough", item), "nor an item's with Cold Pillow off");
+                steward.ColdPillowEnabled = true;
 
                 s.Step("sleeps until rested");
                 float slept = 0f;

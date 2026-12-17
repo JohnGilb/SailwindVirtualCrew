@@ -137,7 +137,38 @@ namespace SailwindVirtualCrew
                 : "instance:" + island.GetInstanceID();
         }
 
+        private struct Peak
+        {
+            internal bool Found, SceneLoaded;
+            internal Vector3 Offset;
+            internal float Until;
+        }
+
+        // An island's peak hardly changes against the island itself, which the game moves and sinks, and finding it
+        // reads the bounds of everything on it: hundreds of objects at a town.
+        private const float PeakSeconds = 10f;
+        private static readonly Dictionary<IslandHorizon, Peak> Peaks = new Dictionary<IslandHorizon, Peak>();
+
         private static bool TryGetPeakWorldPosition(IslandHorizon island, out Vector3 peakWorld)
+        {
+            bool loaded = island.islandIndex > 0 && island.SceneLoaded();
+            float now = Time.unscaledTime;
+            if (!Peaks.TryGetValue(island, out var peak) || now >= peak.Until || peak.SceneLoaded != loaded)
+            {
+                if (Peaks.Count > 256)
+                    Peaks.Clear();
+                bool found = FindPeakWorldPosition(island, out var at);
+                // An island just loaded gets its scenery over the next moments.
+                bool settling = !found || peak.SceneLoaded != loaded;
+                peak = new Peak { Found = found, SceneLoaded = loaded, Offset = at - island.transform.position,
+                    Until = now + (settling ? 1f : PeakSeconds * UnityEngine.Random.Range(0.8f, 1.2f)) };
+                Peaks[island] = peak;
+            }
+            peakWorld = peak.Found ? island.transform.position + peak.Offset : Vector3.zero;
+            return peak.Found;
+        }
+
+        private static bool FindPeakWorldPosition(IslandHorizon island, out Vector3 peakWorld)
         {
             peakWorld = Vector3.zero;
             float maxY = float.MinValue;

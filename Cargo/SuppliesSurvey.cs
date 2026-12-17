@@ -67,7 +67,7 @@ namespace SailwindVirtualCrew
                     if (fuel.oilBottle)
                         Oil.Add(fuel.health, FullOilBottle(fuel));
                     else
-                        Candles++;
+                        Candles += StoredGoods.Pieces(fuel);
                     break;
                 case ShipItemOakum oakum:
                     if (IsOurs(oakum))
@@ -75,11 +75,11 @@ namespace SailwindVirtualCrew
                     break;
                 case ShipItemStoveFuel wood:
                     if (wood.health > 0f && !GalleyInventory.IsInserted(wood) && IsOurs(wood))
-                        Firewood++;
+                        Firewood += StoredGoods.Pieces(wood);
                     break;
                 case ShipItemFishingHook hook:
                     if (IsOurs(hook))
-                        Hooks++;
+                        Hooks += StoredGoods.HooksIn(hook);
                     break;
                 case ShipItemCrate crate:
                     if (CrateOwners.OwnerOf(crate) == ShipRole.Quartermaster && CrateOwners.CanAssign(crate))

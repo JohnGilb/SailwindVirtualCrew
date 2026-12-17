@@ -128,6 +128,7 @@
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutMark.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutReport.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutShips.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\TraderColors.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\Autopilot.cs" />
@@ -150,6 +151,8 @@
     <Compile Include="Cargo\IslandScavengeService.cs" />
     <Compile Include="Cargo\CargoPackingSolver.cs" />
     <Compile Include="Cargo\FrozenCargo.cs" />
+    <Compile Include="Cargo\PalletSlots.cs" />
+    <Compile Include="Cargo\StoredGoods.cs" />
     <Compile Include="Cargo\CargoSolverClaims.cs" />
     <Compile Include="Core\BuiltInRoles.cs" />
     <Compile Include="Core\GameMoney.cs" />
@@ -420,6 +423,7 @@
     <Compile Include="Sails\SailGroup.cs" />
     <Compile Include="Sails\SimpleSail.cs" />
     <Compile Include="Sails\SailTrimSolver.cs" />
+    <Compile Include="Sails\TraderSailTrim.cs" />
     <Compile Include="Sails\BreathingLateens.cs" />
     <Compile Include="Sails\LateenTrimSolver.cs" />
     <Compile Include="Sails\SailPlanBuilder.cs" />

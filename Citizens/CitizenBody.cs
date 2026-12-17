@@ -70,6 +70,7 @@ namespace SailwindVirtualCrew
         private readonly float[] _reach = new float[2];
         private readonly Vector3[] _target = new Vector3[2];
         private bool _fresh = true;
+        private bool _drawn = true, _castsShadow = true;   // as a new renderer is
 
         internal CitizenBody(Transform parent, float seed)
         {
@@ -107,14 +108,15 @@ namespace SailwindVirtualCrew
         /// <summary>Seen by any camera last frame.</summary>
         internal bool Visible => _renderer.isVisible;
 
-        internal bool CastsShadow
+        /// <summary>Drawn, and with a shadow; or out of sight, when at most the shadow is.</summary>
+        internal void Show(bool drawn, bool shadow)
         {
-            set
-            {
-                var mode = value ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                if (_renderer.shadowCastingMode != mode)
-                    _renderer.shadowCastingMode = mode;
-            }
+            if (_drawn == drawn && _castsShadow == shadow)
+                return;
+            _drawn = drawn;
+            _castsShadow = shadow;
+            _renderer.enabled = drawn || shadow;
+            _renderer.shadowCastingMode = !shadow ? ShadowCastingMode.Off : drawn ? ShadowCastingMode.On : ShadowCastingMode.ShadowsOnly;
         }
 
         /// <summary>The top of the head (world), for a speech balloon.</summary>
@@ -128,6 +130,7 @@ namespace SailwindVirtualCrew
             Sitting = Talking = Waving = Browsing = false;
             LookAt = null;
             _fresh = true;
+            Show(true, _castsShadow);
         }
 
         // ---------------------------------------------------------------- things in hand

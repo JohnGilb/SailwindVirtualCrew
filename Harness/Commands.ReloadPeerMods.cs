@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 namespace SailwindVirtualCrew.Harness
 {
     /// <summary>
-    /// Hot reload for the companion plugins kept in peer repositories (reload {mod:'zorkfixes'|'lanterntweaks'}), the
+    /// Hot reload for the companion plugins kept in peer repositories (reload {mod:'zorkfixes'|'lanterntweaks'|'sailwindperformance'}), the
     /// same way as the crew mod: tear the running generation down through its Plugin.Teardown, rename the new build
     /// per generation with Mono.Cecil (ZorkFixes.g2, .g3, ...), load it from bytes and add its Plugin to a new host
     /// object. These plugins keep no state between saves, so nothing is carried across.
@@ -35,6 +35,7 @@ namespace SailwindVirtualCrew.Harness
         {
             new PeerMod { Key = "zorkfixes", Id = "com.johngilb.zorkfixes", Name = "ZorkFixes", HostPrefix = "ZF_PluginHost_g" },
             new PeerMod { Key = "lanterntweaks", Id = "com.johngilb.lanterntweaks", Name = "LanternTweaks", HostPrefix = "LT_PluginHost_g" },
+            new PeerMod { Key = "sailwindperformance", Id = "com.johngilb.sailwindperformance", Name = "SailwindPerformance", HostPrefix = "SP_PluginHost_g" },
         };
 
         internal static PeerMod FindPeerMod(string key) =>

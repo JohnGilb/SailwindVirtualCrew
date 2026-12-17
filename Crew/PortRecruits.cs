@@ -34,6 +34,8 @@ namespace SailwindVirtualCrew
         private const float FiringRange = 100f;
         // Bodies further than this from the camera stop animating (walkers always animate).
         private const float AnimateRange = 45f;
+        // How long a look for whether the Captain can see a recruit stands.
+        private const float SightSeconds = 0.15f;
         private const float SpeechRange = 4f;
         private const float SpeechMinFacing = 0.55f;
         private const int SpeechWrap = 30;
@@ -79,6 +81,10 @@ namespace SailwindVirtualCrew
             internal int Next;
             internal float SegmentTime;
             internal Vector3 LastPosition;
+            internal float Unposed = CrewNavigationCoordinator.UnseenPoseSeconds; // posed before they are first drawn
+            // What the last look found, and until when it stands.
+            internal bool Seen;
+            internal float SeenUntil;
             internal Transform Root => Agent != null && Agent.VisualRoot ? Agent.VisualRoot.transform : null;
             internal bool Walking => Path != null;
         }
@@ -577,7 +583,12 @@ namespace SailwindVirtualCrew
             body.SpeedMps = speed;
             if (!r.Walking && (root.position - camera).sqrMagnitude <= FaceRange * FaceRange)
                 body.SetLookTarget(camera);
-            body.Tick(dt);
+            // Out of every camera's sight they are posed less often.
+            r.Unposed += dt;
+            if (r.Unposed < CrewNavigationCoordinator.UnseenPoseSeconds && !body.Visible)
+                return;
+            body.Tick(r.Unposed);
+            r.Unposed = 0f;
         }
 
         private static void StepWalk(Recruit r, Transform root, float dt)
@@ -657,7 +668,12 @@ namespace SailwindVirtualCrew
                     // Nobody speaks up who the Captain can't see: not through a wall, and no hail from out of view.
                     if (distance >= hailDistance && distance >= bestDistance)
                         continue;
-                    if (!CanSee(cam, r))
+                    if (Time.unscaledTime >= r.SeenUntil)
+                    {
+                        r.Seen = CanSee(cam, r);
+                        r.SeenUntil = Time.unscaledTime + SightSeconds * UnityEngine.Random.Range(0.8f, 1.2f);
+                    }
+                    if (!r.Seen)
                         continue;
                     if (distance < bestDistance && Vector3.Dot(cam.transform.forward, toHead / distance) >= SpeechMinFacing)
                     {
@@ -774,7 +790,7 @@ namespace SailwindVirtualCrew
         /// Whether the Captain can see <paramref name="r"/>: some part of them (head, chest or knees) is on screen with
         /// nothing solid in between (recruits inside the trader's office, the player outside, can't).
         /// </summary>
-        private static bool CanSee(Camera cam, Recruit r)
+        private static bool CanSee(Camera cam, Recruit r) // up to three rays; see SightSeconds
         {
             var root = r.Root;
             if (!cam || !root)

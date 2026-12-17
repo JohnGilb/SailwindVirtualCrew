@@ -3,7 +3,7 @@
 //
 //   node tools/harness/vc-harness.mjs build [--no-mod]
 //   node tools/harness/vc-harness.mjs deploy [--no-mod]
-//   node tools/harness/vc-harness.mjs launch [--slot N | --fixture NAME [--slot N]] [--window minimized|bottom|offscreen|show] [--no-build] [--no-mod] [--restart] [--fps 30] [--unmute] [--visible]
+//   node tools/harness/vc-harness.mjs launch [--slot N | --fixture NAME [--slot N]] [--window minimized|bottom|offscreen|show] [--no-build] [--no-mod] [--restart] [--fps 40] [--unmute] [--visible]
 //   node tools/harness/vc-harness.mjs play [--keep-sandbox] [--no-build] [--restart]   (Play-Sailwind.cmd: you play, start menu, real saves copied in)
 //   node tools/harness/vc-harness.mjs play-persistent [--no-build] [--restart]        (Play-Sailwind-Persistent.cmd: as play, but saves go to the real save folder)
 //   node tools/harness/vc-harness.mjs call <cmd> ['{"json":"args"}'] [--timeout 60]
@@ -14,6 +14,7 @@
 //   node tools/harness/vc-harness.mjs reload [--settle 3]                     (rebuild the mod and hot-reload it into the running game)
 //   node tools/harness/vc-harness.mjs reload --mod zorkfixes                  (rebuild ../ZorkFixes and hot-reload it)
 //   node tools/harness/vc-harness.mjs reload --mod lanterntweaks              (rebuild ../LanternTweaks and hot-reload it)
+//   node tools/harness/vc-harness.mjs reload --mod sailwindperformance        (rebuild ../SailwindPerformance and hot-reload it)
 //   node tools/harness/vc-harness.mjs seed --from N [--to M] [--backup K]     (copy a real save into the sandbox)
 //   node tools/harness/vc-harness.mjs fixture list
 //   node tools/harness/vc-harness.mjs fixture install NAME [--slot 1]       (sandbox only; no launch)
@@ -72,7 +73,7 @@ async function main() {
         buildFirst: !flags['no-build'],
         mod,
         restart: !!flags.restart,
-        fps: flags.fps ? Number(flags.fps) : 30,
+        fps: flags.fps ? Number(flags.fps) : 40,
         mute: !flags.unmute,
         hidden: !flags.visible,
         noWindows: !!flags['no-windows'],

@@ -3902,7 +3902,7 @@ namespace SailwindVirtualCrew
 
             var scanContext = new StewardFoodSourceScanContext(vesselContext);
             var options = GameObject.FindObjectsOfType<ShipItemFood>()
-                .Where(candidate => IsStewardFoodSource(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
+                .Where(candidate => CanStewardServe(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
                                     && !Galley.IsClaimed(candidate))
                 .Select(candidate => new FoodOption<ShipItemFood>(candidate, candidate.GetEnergyPerBite(),
                     GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate)));
@@ -3950,13 +3950,18 @@ namespace SailwindVirtualCrew
             return food != null && StewardFoodTasks.Any(r => r.Food == food);
         }
 
-        private static bool IsStewardFoodSource(ShipItemFood food, StewardFoodSourceScanContext context)
+        // Renamed from IsStewardFoodSource, which Bundle Up patches by name to keep the steward off hanging bundles:
+        // StoredGoods handles those.
+        private static bool CanStewardServe(ShipItemFood food, StewardFoodSourceScanContext context)
         {
             if (food == null || !food.sold || food.held != null || food.health <= 0f)
                 return false;
 
             var good = food.GetComponent<Good>();
             if (good != null && good.GetMissionIndex() > -1)
+                return false;
+
+            if (StoredGoods.Pieces(food) == 0)
                 return false;
 
             if (IsFoodInCrate(food))
@@ -3986,19 +3991,20 @@ namespace SailwindVirtualCrew
             var scanContext = new StewardFoodSourceScanContext(vesselContext);
             foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
             {
-                if (!IsStewardFoodSource(food, scanContext))
+                if (!CanStewardServe(food, scanContext))
                     continue;
 
                 string name = GetFoodDisplayName(food);
+                int pieces = StoredGoods.Pieces(food);
                 if (IsFoodInCrate(food))
                 {
-                    unsealedCrateFoodCount++;
-                    IncrementCount(crateCounts, name);
+                    unsealedCrateFoodCount += pieces;
+                    IncrementCount(crateCounts, name, pieces);
                 }
                 else
                 {
-                    looseFoodCount++;
-                    IncrementCount(looseCounts, name);
+                    looseFoodCount += pieces;
+                    IncrementCount(looseCounts, name, pieces);
                 }
             }
 
@@ -4016,12 +4022,10 @@ namespace SailwindVirtualCrew
             return string.IsNullOrEmpty(name) ? "food" : name;
         }
 
-        private static void IncrementCount(Dictionary<string, int> counts, string name)
+        private static void IncrementCount(Dictionary<string, int> counts, string name, int by)
         {
-            if (counts.ContainsKey(name))
-                counts[name]++;
-            else
-                counts[name] = 1;
+            counts.TryGetValue(name, out int count);
+            counts[name] = count + by;
         }
 
         private static List<string> FormatFoodScanLines(Dictionary<string, int> counts)
@@ -4122,12 +4126,12 @@ namespace SailwindVirtualCrew
                 var good = food.GetComponent<Good>();
                 if (good != null && good.GetMissionIndex() > -1)
                     continue;
-                bool inReach = IsStewardFoodSource(food, scan);
+                bool inReach = CanStewardServe(food, scan);
                 bool sealedAboard = !inReach && IsFoodInCrate(food) && crates.ContainsKey(food.GetComponent<SaveablePrefab>().currentCrateId);
                 if (!inReach && !sealedAboard)
                     continue;
                 var state = food.GetComponent<FoodState>();
-                foodEnergy += FoodAsEaten(food, food.amount, state != null ? state.spoiled : 0f);
+                foodEnergy += StoredGoods.Pieces(food) * FoodAsEaten(food, food.amount, state != null ? state.spoiled : 0f);
                 if (inReach && GetFoodVitaminsPerBite(food) > 0f) hasVitamins = true;
                 if (inReach && GetFoodProteinPerBite(food) > 0f) hasProtein = true;
             }
@@ -4168,15 +4172,16 @@ namespace SailwindVirtualCrew
                 var scan = new StewardFoodSourceScanContext(vessel);
                 foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
                 {
-                    if (!IsStewardFoodSource(food, scan))
+                    if (!CanStewardServe(food, scan))
                         continue;
                     var state = food.GetComponent<FoodState>();
                     float spoiled = state != null ? state.spoiled : 0f;
                     if (spoiled > SuppliesRules.RottenAbove)
                         continue;
-                    energy += EnergyAsEaten(food, food.amount, spoiled);
-                    protein += GetFoodProteinPerBite(food);
-                    vitamins += GetFoodVitaminsPerBite(food);
+                    int pieces = StoredGoods.Pieces(food);
+                    energy += pieces * EnergyAsEaten(food, food.amount, spoiled);
+                    protein += pieces * GetFoodProteinPerBite(food);
+                    vitamins += pieces * GetFoodVitaminsPerBite(food);
                 }
             }
             return new Nutrition(energy, protein, vitamins);
@@ -5301,7 +5306,7 @@ namespace SailwindVirtualCrew
                 foreach (var c in Crew)
                 {
                     if (!c.IsExhausted || c.IsOccupied) continue;
-                    if (autoTriggerBedCount == null) autoTriggerBedCount = BedReservations.FindCrewBedsOnBoat().Count;
+                    if (autoTriggerBedCount == null) autoTriggerBedCount = BedReservations.FindCrewBedsOnBoat(BedListSeconds).Count;
                     if (SleepTasks.Count() >= autoTriggerBedCount.Value) break;
                     AddSleepRequest(c);
                 }
@@ -5340,7 +5345,7 @@ namespace SailwindVirtualCrew
                 List<Component> availableBeds = null;
                 foreach (var sleep in SleepTasks.Where(s => s.WaitingForBed).ToList())
                 {
-                    if (availableBeds == null) availableBeds = BedReservations.FindCrewBedsOnBoat();
+                    if (availableBeds == null) availableBeds = BedReservations.FindCrewBedsOnBoat(BedListSeconds);
                     var bed = availableBeds.FirstOrDefault(b => !SleepTasks.Any(s => s.AssignedBed == b)
                                                              && b != ActiveStewardTuckInTask?.Bed);
                     if (bed == null) break;
@@ -5349,6 +5354,9 @@ namespace SailwindVirtualCrew
                 }
             }
         }
+
+        // How old the list of all beds may be for the once-a-second checks: a bed brought aboard is noticed this late.
+        private const float BedListSeconds = 5f;
 
         // automatic = queued by auto/shift/navigator sleep logic, which is suspended during a panic.
         // The player can still order a crewman to bed manually.

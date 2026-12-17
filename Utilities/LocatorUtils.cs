@@ -88,19 +88,35 @@ namespace SailwindVirtualCrew
             return oars;
         }
 
-        public static List<UnityEngine.Component> FindBedsOnBoat()
+        private static ShipItemBed[] _itemBeds;
+        private static GPButtonBed[] _buttonBeds;
+        private static float _bedsFoundAt = float.MinValue;
+
+        /// <summary>
+        /// The beds aboard. Searching the scene for them takes milliseconds, so a caller that asks every second can pass
+        /// how old (seconds) the list of all beds may be; which of them are aboard is always worked out afresh.
+        /// </summary>
+        public static List<UnityEngine.Component> FindBedsOnBoat(float maxAge = 0f)
         {
+            float age = Time.unscaledTime - _bedsFoundAt;
+            if (_itemBeds == null || age < 0f || age >= maxAge)
+            {
+                _itemBeds = GameObject.FindObjectsOfType<ShipItemBed>();
+                _buttonBeds = GameObject.FindObjectsOfType<GPButtonBed>();
+                _bedsFoundAt = Time.unscaledTime;
+            }
+
             var beds = new List<UnityEngine.Component>();
             var sleepTransforms = new HashSet<Transform>();
             var sleepPositions = new List<Vector3>();
 
-            foreach (ShipItemBed bed in GameObject.FindObjectsOfType<ShipItemBed>())
+            foreach (ShipItemBed bed in _itemBeds)
             {
                 if (IsBedOnCurrentVessel(bed))
                     AddUniqueBed(beds, sleepTransforms, sleepPositions, bed);
             }
 
-            foreach (GPButtonBed bed in GameObject.FindObjectsOfType<GPButtonBed>())
+            foreach (GPButtonBed bed in _buttonBeds)
             {
                 if (IsBedOnCurrentVessel(bed))
                     AddUniqueBed(beds, sleepTransforms, sleepPositions, bed);

@@ -299,8 +299,10 @@ Something, not sure yet: {bearing16}.
 
 [look.lookout.ship.underway]
 # {ship}: "brig", or "the Albatross" for one of the Captain's own; {course}: where she seems to be heading.
+# flagged: yes when she flies colors the lookout knows (Economy Overhaul's traders); {colors}: whose, "Aestrin".
 @cooldown 0s
-{ship} to the {bearing16}, heading {course}.
+(flagged=no) {ship} to the {bearing16}, heading {course}.
+(flagged=yes) {ship} under {colors} colors to the {bearing16}, heading {course}.
 
 [look.lookout.ship.more]
 # Past five under way, the rest are counted.
@@ -308,7 +310,7 @@ Something, not sure yet: {bearing16}.
 And {count} more under way.
 
 [look.lookout.ship.still]
-# {ships}: "two dhows and a cog"; {bearings}: "northeast and east".
+# {ships}: "two Aestrin dhows and a cog"; {bearings}: "northeast and east".
 @cooldown 0s
 Lying still: {ships}, to the {bearings}.
 

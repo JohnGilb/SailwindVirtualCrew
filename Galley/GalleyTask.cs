@@ -39,6 +39,9 @@ namespace SailwindVirtualCrew
         private CarriedCargo _cargo;
         private CrateInventory _carriedCrate;
         private StoveCookTrigger _carriedSlot;
+        // The bundle, hook or line it came from, if it did; and where to stand to put it back.
+        private StoredGoods.Place _carriedFrom;
+        private Vector3 _carriedStandLocal;
         private Vector3 _carriedLocalPosition;
         private Quaternion _carriedLocalRotation;
         private Quaternion _carriedTurn = Quaternion.identity;
@@ -303,6 +306,7 @@ namespace SailwindVirtualCrew
             _cargo = null;
             _carriedCrate = null;
             _carriedSlot = null;
+            _carriedFrom = null;
             CarriedOffered = false;
         }
 
@@ -313,20 +317,28 @@ namespace SailwindVirtualCrew
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             if (!_carried || !boat)
                 return false;
-            world = _carriedCrate ? _carriedCrate.transform.position : boat.TransformPoint(_carriedLocalPosition);
+            world = _carriedCrate ? _carriedCrate.transform.position : boat.TransformPoint(_carriedStandLocal);
             return true;
         }
 
         /// <summary>Puts what is carried back where it came from, now (a step that walked it there).</summary>
         internal void PutCarriedBack() => ReturnCarried();
 
-        /// <summary>Takes <paramref name="item"/> into the steward's hands: out of its crate or stove slot if need be.</summary>
+        /// <summary>
+        /// Takes <paramref name="item"/> into the steward's hands: out of its crate or stove slot, or off its hook, if need
+        /// be. Of a bundle, one piece: <see cref="Carried"/> is then that piece.
+        /// </summary>
         internal bool PickUp(ShipItem item)
         {
             if (!item || _carried)
                 return false;
 
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            Vector3 stand = GalleyInventory.Where(item);
+            item = StoredGoods.Take(item, out _carriedFrom);
+            if (!item)
+                return false;
+
             _carriedCrate = null;
             _carriedSlot = null;
             if (GalleyInventory.IsInCrate(item) && GalleyInventory.TryGetOpenCrate(item, out var crate))
@@ -348,6 +360,7 @@ namespace SailwindVirtualCrew
             {
                 _carriedLocalPosition = boat.InverseTransformPoint(item.transform.position);
                 _carriedLocalRotation = Quaternion.Inverse(boat.rotation) * item.transform.rotation;
+                _carriedStandLocal = boat.InverseTransformPoint(stand);
             }
 
             // A pot, kettle or bottle is carried square to the steward. The Player Model mod reads a crewmate's tilt of
@@ -383,6 +396,7 @@ namespace SailwindVirtualCrew
             _cargo = null;
             _carriedCrate = null;
             _carriedSlot = null;
+            _carriedFrom = null;
             return item;
         }
 
@@ -395,7 +409,7 @@ namespace SailwindVirtualCrew
             CrewNavigationCoordinator.Instance.HoldItemThisFrame(this, _carried);
         }
 
-        // Ended early with something in hand: it goes back to its crate, its stove slot, or where it lay.
+        // Ended early with something in hand: it goes back to its crate, its stove slot, its bundle or hook, or where it lay.
         private void ReturnCarried()
         {
             if (!_carried)
@@ -408,10 +422,12 @@ namespace SailwindVirtualCrew
             var item = _carried;
             var crate = _carriedCrate;
             var slot = _carriedSlot;
+            var from = _carriedFrom;
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             if (boat)
                 _cargo.MoveTo(boat.TransformPoint(_carriedLocalPosition), boat.rotation * _carriedLocalRotation);
             Release();
+            StoredGoods.PutBack(item, from);
 
             if (crate)
             {

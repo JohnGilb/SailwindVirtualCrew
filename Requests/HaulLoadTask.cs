@@ -636,9 +636,18 @@ namespace SailwindVirtualCrew
             if (!CarriedCargo.EnterBoat(item, originBoat))
                 CrewDebugLog.Debug("CargoLoad", "Could not put '" + ItemName + "' aboard directly; leaving it to the embark trigger.");
             cargo.MoveTo(target, targetRotation);
-            // Frozen until loading is finished: what it's planned to rest on may not have arrived yet (see FrozenCargo).
-            cargo.Restore(frozen: true);
-            FrozenCargo.Add(item, cargo);
+            if (reservation.Slot != null && PalletSlots.Snap(item, reservation.Slot))
+            {
+                // Snapped to its pallet it stays put by itself.
+                cargo.Restore();
+                FrozenCargo.NoteSnapped();
+            }
+            else
+            {
+                // Frozen until loading is finished: what it's planned to rest on may not have arrived yet (see FrozenCargo).
+                cargo.Restore(frozen: true);
+                FrozenCargo.Add(item, cargo);
+            }
 
             CargoLoadPlanner.Release(item);
             CargoLoadService.RemoveLoadStamp(item);

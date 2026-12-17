@@ -356,6 +356,7 @@ namespace SailwindVirtualCrew
             _task.ForgetCarried(food);
             if (PlayerNeeds.instance != null)
                 PlayerNeeds.instance.eatCooldown = 0f;
+            StoredGoods.MakeSingle(food);
             food.EatFood();
         }
 
