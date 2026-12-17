@@ -10,8 +10,9 @@ namespace SailwindVirtualCrew
     /// </summary>
     internal sealed class ShoreRoute
     {
-        // Anchored, the boat may be no further than this from where the deckhands land.
-        private const float MaxLandingDistance = 25f;
+        // Anchored, the boat (its middle, not the deck edge) may be no further than this from where the deckhands land.
+        // 25 m flickered in and out as an anchored boat swung on its cable off a beach it couldn't get closer to.
+        private const float MaxLandingDistance = 40f;
         // How far along the deck, from the middle towards the landing, to look for its edge.
         private const float DeckSearchDistance = 14f;
         private const float DeckSearchStep = 0.5f;
