@@ -179,6 +179,15 @@ namespace SailwindVirtualCrew.Core
         /// Off by default, and in saves from before it.
         /// </summary>
         public bool ColdPillowEnabled { get; set; }
+
+        // ---- Keep them coming until my wake-up call
+
+        /// <summary>
+        /// Keep them coming until my wake-up call (WakeUpCallRules): asleep under Cold Pillow, the steward keeps the
+        /// Captain abed with drink until Rouse, to wake at 95-100% energy. It works only with Rouse and Cold Pillow on
+        /// (and NANDTweaks' Drunken Sleep). Off by default, and in saves from before it.
+        /// </summary>
+        public bool WakeUpCallEnabled { get; set; }
     }
 
     /// <summary>Which end of the hold cargo is stowed from first.</summary>

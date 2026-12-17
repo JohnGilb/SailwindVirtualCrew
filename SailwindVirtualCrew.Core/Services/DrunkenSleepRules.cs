@@ -42,25 +42,34 @@ namespace SailwindVirtualCrew.Core
             float t = 0f;
             while (s < Rested && t < MaxHours)
             {
-                float gain = SleepGain * Step;
-                if (d < 100f)
-                {
-                    d += gain;
-                    gain *= DebtShare;
-                }
-                s = Math.Min(100f, s + gain);
-                d = Math.Min(100f, d);
-                s -= AlcoholDrain * a * Step;
-                if (s <= 0f)
-                {
-                    d += s * 0.5f;
-                    s = 0f;
-                }
-                d = Clamp(d, 0f, 100f);
-                a = Math.Max(0f, a - AlcoholFade * Step);
+                StepAsleep(ref s, ref d, ref a);
                 t += Step;
             }
             return t;
+        }
+
+        /// <summary>Game hours of one <see cref="StepAsleep"/>.</summary>
+        public const float StepHours = Step;
+
+        /// <summary>One step (<see cref="StepHours"/>) of the bars asleep: the game's PlayerNeeds.LateUpdate, then the Drunken Sleep postfix.</summary>
+        public static void StepAsleep(ref float s, ref float d, ref float a)
+        {
+            float gain = SleepGain * Step;
+            if (d < 100f)
+            {
+                d += gain;
+                gain *= DebtShare;
+            }
+            s = Math.Min(100f, s + gain);
+            d = Math.Min(100f, d);
+            s -= AlcoholDrain * a * Step;
+            if (s <= 0f)
+            {
+                d += s * 0.5f;
+                s = 0f;
+            }
+            d = Clamp(d, 0f, 100f);
+            a = Math.Max(0f, a - AlcoholFade * Step);
         }
 
         /// <summary>Hours more asleep with <paramref name="added"/> alcohol drunk now than going to bed without it.</summary>

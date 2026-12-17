@@ -75,6 +75,8 @@ namespace SailwindVirtualCrew
         private readonly DailyAlarm _rouseAlarm = new DailyAlarm();
         // The hour came while the player was in bed: the first free steward rouses them.
         private bool _rousePending;
+        /// <summary>Rouse's hour has passed with the player in bed, and the steward is yet to get them up.</summary>
+        internal bool IsRousePending => _rousePending;
         // Where the steward picked up the player now in bed; null if they went to bed on their own.
         private TuckInOrigin _tuckInOrigin;
         private float _nextLanternAutoScanRealtime;

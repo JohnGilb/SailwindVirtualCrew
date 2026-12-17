@@ -32,7 +32,7 @@ namespace SailwindVirtualCrew
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
-                    "stewardColdPillowEnabled",
+                    "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
@@ -148,6 +148,7 @@ namespace SailwindVirtualCrew
                 stewardRouseEnabled = mgr.Settings.Steward.RouseEnabled,
                 stewardRouseHour = mgr.Settings.Steward.RouseHour,
                 stewardColdPillowEnabled = mgr.Settings.Steward.ColdPillowEnabled,
+                stewardWakeUpCallEnabled = mgr.Settings.Steward.WakeUpCallEnabled,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
@@ -233,6 +234,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Steward.RestoreRouse(data.stewardSettingsVersion, data.stewardRouseEnabled,
                 data.stewardRouseHour);
             VirtualCrewManager.Instance.Settings.Steward.ColdPillowEnabled = data.stewardColdPillowEnabled;
+            VirtualCrewManager.Instance.Settings.Steward.WakeUpCallEnabled = data.stewardWakeUpCallEnabled;
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);

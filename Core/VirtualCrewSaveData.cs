@@ -222,6 +222,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public float stewardRouseHour;
         // Cold Pillow: sleep until fully rested; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool stewardColdPillowEnabled;
+        // Keep them coming until my wake-up call: off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool stewardWakeUpCallEnabled;
         // Supercargo policies: Cargo Load Direction (a CargoLoadDirection; 0, fore to aft, in older saves).
         [System.Runtime.Serialization.OptionalField] public int supercargoLoadDirection;
         // Hire dockhands: off in older saves.

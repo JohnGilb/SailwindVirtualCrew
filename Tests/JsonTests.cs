@@ -213,6 +213,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(back.scrollCases.Single().name, Is.EqualTo("Al'Ankh Charts"));
 
             Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { stewardColdPillowEnabled = true })).stewardColdPillowEnabled, Is.True);
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { stewardWakeUpCallEnabled = true })).stewardWakeUpCallEnabled, Is.True);
 
             // A save from before navigator maps has none of them: the track is built from the vessel logs on load.
             var old = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData()));

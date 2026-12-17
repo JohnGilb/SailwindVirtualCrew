@@ -36,6 +36,9 @@ namespace SailwindVirtualCrew
             if (!Applies())
                 return;
 
+            // Keep them coming until the wake-up call: topped up before the game looks at the bar.
+            WakeUpCall.Tick();
+
             // The game does not look at the sleep bar while a moored ship's sleep skips time: only the limit ends that.
             if (Sleep.timeskipSleep && ___currentSleepDuration > MinSleepHours && PlayerNeeds.sleep >= DrunkenSleepRules.Rested)
             {
@@ -120,6 +123,8 @@ namespace SailwindVirtualCrew
 
         private static void Postfix(bool __state)
         {
+            if (!GameState.sleeping)
+                WakeUpCall.NoteWoke();
             if (__state)
                 VirtualCrewManager.Instance.RestAllCrewAtInn();
         }

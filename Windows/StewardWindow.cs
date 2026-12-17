@@ -10,7 +10,7 @@ namespace SailwindVirtualCrew
     {
         public override string WindowKey => "StewardWindow";
         protected override string Title => "Steward";
-        protected override Rect DefaultRect => new Rect(880, 520, 320, 395);
+        protected override Rect DefaultRect => new Rect(880, 520, 320, 420);
         // The galley survey looks over the whole vessel: not every frame.
         private const float GalleySurveySeconds = 2f;
 
@@ -25,6 +25,7 @@ namespace SailwindVirtualCrew
         private KitToggle _tuckIn;
         private KitToggle _rouse;
         private KitToggle _coldPillow;
+        private KitToggle _wakeUpCall;
         private KitSlider _rouseHour;
         private KitButton _philosophize;
         private KitLabel _galley;
@@ -55,6 +56,8 @@ namespace SailwindVirtualCrew
                 v => Manager.Settings.Steward.SetRouseHour(v), QuartermasterWindow.FormatHour);
             _coldPillow = body.Toggle("Cold Pillow (let me sleep to 100% energy)", manager.Settings.Steward.ColdPillowEnabled,
                 v => Manager.Settings.Steward.ColdPillowEnabled = v);
+            _wakeUpCall = body.Toggle(WakeUpCallLabel, manager.Settings.Steward.WakeUpCallEnabled,
+                v => Manager.Settings.Steward.WakeUpCallEnabled = v);
 
             _philosophize = body.Button("Philosophize with Steward",
                 () => CrewCommands.StewardPhilosophy(SailwindVirtualCrew.Core.CommandSource.Player("Steward")));
@@ -116,6 +119,11 @@ namespace SailwindVirtualCrew
             _rouse.Value = manager.Settings.Steward.RouseEnabled;
             _rouseHour.Value = manager.Settings.Steward.RouseHour;
             _coldPillow.Value = manager.Settings.Steward.ColdPillowEnabled;
+            // Only with an alarm and Cold Pillow set (and Drunken Sleep); once on, it can always be switched off.
+            string unavailable = WakeUpCall.Unavailable();
+            _wakeUpCall.Value = manager.Settings.Steward.WakeUpCallEnabled;
+            _wakeUpCall.Interactable = unavailable == null || manager.Settings.Steward.WakeUpCallEnabled;
+            _wakeUpCall.Label = unavailable == null ? WakeUpCallLabel : WakeUpCallLabel + " - " + unavailable;
             _rouseHour.Interactable = manager.Settings.Steward.RouseEnabled;
             _soupMaking.Value = manager.Settings.Steward.PreferSoup;
             _philosophize.Interactable = manager.CanStartStewardPhilosophy();
@@ -149,6 +157,8 @@ namespace SailwindVirtualCrew
                 _galley.Set(ready.Count > 0 || soupMissing == null ? "Galley: brew, cook and serve"
                     : "Galley: " + (why ?? "no coffee or tea aboard"));
         }
+
+        private const string WakeUpCallLabel = "Keep them coming until my wake-up call (wake rested at Rouse)";
 
         private static string FormatPercent(float value) => Mathf.RoundToInt(value) + "%";
 

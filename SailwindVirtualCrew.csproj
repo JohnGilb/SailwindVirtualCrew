@@ -265,6 +265,7 @@
     <Compile Include="Galley\SoupJob.cs" />
     <Compile Include="Galley\GalleySteps.cs" />
     <Compile Include="Galley\GalleyTask.cs" />
+    <Compile Include="Galley\WakeUpCall.cs" />
     <Compile Include="Requests\StewardFoodTask.cs" />
     <Compile Include="Requests\StewardPhilosophyTask.cs" />
     <Compile Include="Requests\StewardRequestNavigation.cs" />
