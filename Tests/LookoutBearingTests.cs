@@ -41,6 +41,58 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void CopyingTheSameEntryAgainOnlyMovesItsDay()
+        {
+            var ledger = new BoardLedger();
+            var first = Offer(1, 2, 4);
+            first.observer = ""; // as a loaded save may have it
+            ledger.Record(first);
+            int revision = ledger.Revision;
+            ledger.Record(Offer(1, 2, 9));
+            Assert.That(ledger.Revision, Is.EqualTo(revision), "says the same");
+            Assert.That(ledger.LastCopied(1), Is.EqualTo(9), "but the board is fresh again");
+        }
+
+        [Test]
+        public void AnyOtherFieldThatChangesCountsAsAChange()
+        {
+            foreach (var field in typeof(BoardSightingSaveData).GetFields().Where(f => f.Name != "day"))
+            {
+                var ledger = new BoardLedger();
+                ledger.Record(Offer(1, 2, 4));
+                int revision = ledger.Revision;
+                var e = Offer(1, 2, 4);
+                field.SetValue(e, field.FieldType == typeof(string) ? "other" : Convert.ChangeType(7, field.FieldType));
+                ledger.Record(e);
+                Assert.That(ledger.Revision, Is.GreaterThan(revision), field.Name);
+            }
+        }
+
+        [Test]
+        public void SolvesRunOneAtATimeAndOncePerReference()
+        {
+            var queue = new SolveQueue();
+            for (int i = 0; i < 20; i++) { queue.Want("a"); queue.Want("b"); }
+            Assert.That(queue.Next(true, false, r => true), Is.Null, "one is running");
+            Assert.That(queue.Next(false, false, r => true), Is.EqualTo("a"));
+            queue.Want("a"); // the data changed while it was being solved
+            Assert.That(queue.Next(false, false, r => true), Is.EqualTo("b"));
+            Assert.That(queue.Next(false, false, r => true), Is.EqualTo("a"));
+            Assert.That(queue.Next(false, false, r => true), Is.Null);
+        }
+
+        [Test]
+        public void WhileABoardIsCopiedOnlyAReferenceWithNothingToShowIsSolved()
+        {
+            var queue = new SolveQueue();
+            queue.Want("old");
+            queue.Want("new");
+            Assert.That(queue.Next(false, true, r => r == "old"), Is.EqualTo("new"));
+            Assert.That(queue.Next(false, true, r => r == "old"), Is.Null);
+            Assert.That(queue.Next(false, false, r => r == "old"), Is.EqualTo("old"), "once the copy is done");
+        }
+
+        [Test]
         public void TheCaptainsNotesAloneDontMakeABoardFresh()
         {
             var ledger = new BoardLedger();

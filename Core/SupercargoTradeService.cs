@@ -6,7 +6,7 @@ namespace SailwindVirtualCrew
 {
     internal static class SupercargoTradeService
     {
-        private const float PortDudeRange = 100f;
+        private const float PortDudeRange = 150f;
         private const string SellStampName = "VC_HaulSellStamp";
         private const string KeepStampName = "VC_KeepCargoStamp";
 

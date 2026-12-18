@@ -21,7 +21,7 @@ namespace SailwindVirtualCrew.Core
 
         private readonly Dictionary<string, BoardSightingSaveData> _entries = new Dictionary<string, BoardSightingSaveData>();
 
-        /// <summary>Changes whenever an entry is added or replaced.</summary>
+        /// <summary>Changes whenever an entry is added, or replaced by one that says something else (a later day alone doesn't count).</summary>
         public int Revision { get; private set; }
 
         public IEnumerable<BoardSightingSaveData> Entries => _entries.Values;
@@ -52,9 +52,23 @@ namespace SailwindVirtualCrew.Core
         public void Record(BoardSightingSaveData e)
         {
             if (!Valid(e)) return;
-            _entries[Key(e)] = e;
-            Recount();
+            string key = Key(e);
+            bool same = _entries.TryGetValue(key, out var held) && SameButDay(held, e);
+            _entries[key] = e;
+            if (!same) Recount();
         }
+
+        /// <summary>The two entries say the same, whatever day each was noted (a missing text and an empty one are alike).</summary>
+        private static bool SameButDay(BoardSightingSaveData a, BoardSightingSaveData b) =>
+            a.originPort == b.originPort && a.destinationPort == b.destinationPort
+            && Same(a.originName, b.originName) && Same(a.destinationName, b.destinationName)
+            && Same(a.originIsland, b.originIsland) && Same(a.destinationIsland, b.destinationIsland)
+            && Same(a.source, b.source) && Same(a.observer, b.observer) && Same(a.hint, b.hint)
+            && a.maxMiles == b.maxMiles && a.miles == b.miles && a.metresPerMile == b.metresPerMile
+            && a.sector == b.sector && a.sectors == b.sectors
+            && a.latitude == b.latitude && a.longitude == b.longitude && a.decimals == b.decimals;
+
+        private static bool Same(string a, string b) => (a ?? "") == (b ?? "");
 
         /// <summary>The entry already held for the same origin and destination as <paramref name="e"/>, or null.</summary>
         public BoardSightingSaveData Find(BoardSightingSaveData e) =>

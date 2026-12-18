@@ -26,7 +26,8 @@ namespace SailwindVirtualCrew
         private const string Phase = "ShoreNav";
         private const float CheckInterval = 1f;
         private const float HorizontalMargin = 40f;
-        private const float MaxHorizontalSize = 320f;
+        // Fits loose cargo in reach on both sides of the boat (CargoLoadService.MaxLoadDistance), the margins and some slack.
+        private const float MaxHorizontalSize = 420f;
         private const float BelowMargin = 15f;
         private const float AboveMargin = 60f;
         private const float LeaveAboveMargin = 100f;

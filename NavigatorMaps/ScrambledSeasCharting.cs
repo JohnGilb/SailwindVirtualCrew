@@ -124,7 +124,7 @@ namespace SailwindVirtualCrew
 
         private void Update()
         {
-            try { CollectPencils(); CollectRefined(); }
+            try { CollectPencils(); StartNext(); CollectRefined(); }
             catch (Exception e) { CrewDebugLog.Warn(Phase, "Collecting pencils failed: " + e.Message); }
             if (Time.unscaledTime < _nextCheck) return;
             _nextCheck = Time.unscaledTime + 2f;
@@ -208,6 +208,7 @@ namespace SailwindVirtualCrew
             _emptyBoardDay.Clear();
             _repAtCheck.Clear();
             _repBaseline = null;
+            if (Instance != null) Instance._wanted.Clear();
         }
 
         /// <summary>Port index to the reputation level of each region when its board was last considered.</summary>
@@ -511,13 +512,18 @@ namespace SailwindVirtualCrew
             /// <summary>False until a fix or a coordinate box ties the boards to the chart: then nothing is pencilled.</summary>
             public bool Placed;
             internal int SolveMilliseconds;
+            /// <summary>Counts up as solves are started: a later one was worked out from fresher data.</summary>
+            internal int Order;
         }
 
         /// <summary>Solutions by reference and data revision, the newest landed per reference, and those being worked out.</summary>
         private readonly Dictionary<string, PencilLayer> _solved = new Dictionary<string, PencilLayer>();
         private readonly Dictionary<string, PencilLayer> _latest = new Dictionary<string, PencilLayer>();
         private readonly Dictionary<string, System.Threading.Tasks.Task<PencilLayer>> _solving = new Dictionary<string, System.Threading.Tasks.Task<PencilLayer>>();
+        /// <summary>References to solve when their turn comes: one solve runs at a time.</summary>
+        private readonly SolveQueue _wanted = new SolveQueue();
         private static int _pencilsSolved;
+        private int _solvesStarted;
 
         /// <summary>Changes whenever the boards or the island sights change, or land seen from port is identified.</summary>
         private static int DataRevision
@@ -559,23 +565,46 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The solution from <paramref name="reference"/>. Worked out off the main thread (about a second on the widest
-        /// sheet); until it lands this gives the reference's previous solution (or null), unless <paramref name="wait"/>.
+        /// sheet), one reference at a time; until it lands this gives the reference's previous solution (or null), unless
+        /// <paramref name="wait"/>. While a board is being copied the previous solution does even then.
         /// </summary>
         private PencilLayer Solved(string reference, bool wait)
         {
             if (reference == null) return null;
             string key = reference + "|" + DataRevision;
             if (_solved.TryGetValue(key, out var done)) return done;
-            if (!_solving.TryGetValue(key, out var task))
-                _solving[key] = task = Start(reference);
-            if (!wait)
+            bool running = _solving.TryGetValue(key, out var task);
+            _latest.TryGetValue(reference, out var stale);
+            if (!wait || (stale != null && CopyingBoard))
             {
-                _latest.TryGetValue(reference, out var stale);
+                if (!running) _wanted.Want(reference);
                 return stale;
+            }
+            if (!running)
+            {
+                _wanted.Drop(reference);
+                _solving[key] = task = Start(reference);
             }
             task.Wait();
             CollectPencils();
             return _solved.TryGetValue(key, out done) ? done : null;
+        }
+
+        /// <summary>A navigator is copying a board now: the book changes every few seconds until they are done.</summary>
+        private static bool CopyingBoard => VirtualCrewManager.Instance != null
+            && VirtualCrewManager.Instance.Tasks.OfType<CopyBoardTask>().Any(t => t.Status == CrewTaskStatus.Working);
+
+        /// <summary>
+        /// Starts the next solve wanted, from the data as it is now, once the one before has landed. Each entry of a
+        /// copied board once started solves of its own for every chart in view, and the dozens at once stalled the game.
+        /// </summary>
+        private void StartNext()
+        {
+            if (_wanted.Count == 0 || _solving.Count > 0 || !HasEvidence || VirtualCrewManager.Instance == null) return;
+            string reference = _wanted.Next(false, CopyingBoard, _latest.ContainsKey);
+            if (reference == null) return;
+            string key = reference + "|" + DataRevision;
+            if (!_solved.ContainsKey(key)) _solving[key] = Start(reference);
         }
 
         /// <summary>Builds the input here, on the main thread; the solver is pure code and touches nothing else.</summary>
@@ -596,7 +625,7 @@ namespace SailwindVirtualCrew
             }
             var input = new ChartSolverInput { PreferredReference = reference };
             Ledger.AddTo(input, KeyOf, lat0, lon0, Use, Identified);
-            var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false) };
+            var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false), Order = ++_solvesStarted };
             foreach (var i in fixedIslands)
             {
                 input.Fixes[i.Key] = new SolverFix
@@ -655,6 +684,8 @@ namespace SailwindVirtualCrew
                 }
                 var layer = kv.Value.Result;
                 var sol = layer.Solution;
+                // Overtaken by a solve from fresher data that the Island Log waited for.
+                if (_latest.TryGetValue(layer.Reference, out var newer) && newer.Order > layer.Order) continue;
                 // One revision kept per reference: an older one is never asked for again.
                 foreach (var old in _solved.Keys.Where(k => k.StartsWith(layer.Reference + "|", StringComparison.Ordinal)).ToList())
                     _solved.Remove(old);

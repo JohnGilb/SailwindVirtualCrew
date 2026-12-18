@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew
         private const string LoadStampName = "VC_HaulLoadStamp";
         // Items further than this from the boat aren't offered for loading. Port NavMesh bakes take in loose cargo
         // within this reach (ShoreNavMesh.BuildWorldBounds), so the deckhands walk around buildings to it.
-        internal const float MaxLoadDistance = 100f;
+        internal const float MaxLoadDistance = 150f;
 
         internal static bool IsMarkedForLoad(ShipItem item)
         {
