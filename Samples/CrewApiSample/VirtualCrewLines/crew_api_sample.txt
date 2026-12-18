@@ -1,0 +1,18 @@
+# The crew's lines for the sample mod. The format is described at the top of Virtual Crew's own Lines/barks.txt.
+
+# A crewman starts a "Hoist signal" task.
+[bark.task.hoist_signal]
+Flags it is, Captain.
+Bending on a hoist.
+
+# Said from code: VirtualCrewApi.Crew.Say(member, "sample.signal_up", ...)
+[sample.signal_up]
+The {thing} is flying, Captain!
+There she goes: the {thing}.
+
+# The Dress ship operation, in place of the general op.start and op.done.
+[op.sample.dress_ship.start]
+Every flag we have, lads! Dress the ship!
+
+[op.sample.dress_ship.done]
+Ship's dressed, Captain. Pretty as a picture.

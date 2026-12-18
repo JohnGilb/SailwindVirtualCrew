@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -13,11 +14,11 @@ namespace SailwindVirtualCrew
     /// anchor doesn't count as lying at anchor (<see cref="IsKedge"/>). Driven every frame by
     /// <see cref="VirtualCrewManager.TrimTick"/>, after the tasks.
     /// </summary>
-    internal sealed class KedgeOperation
+    internal sealed class KedgeOperation : Api.CrewOperation
     {
         internal const string LogPhase = "Kedge";
 
-        internal enum Stage
+        internal enum Leg
         {
             /// <summary>Waiting for a deckhand, or they are on their way to the bow.</summary>
             Fetching,
@@ -43,19 +44,44 @@ namespace SailwindVirtualCrew
         private const float AsideInterval = 20f;
         private const float AsideAfter = 2f;
 
-        internal static KedgeOperation Current { get; private set; }
+        /// <summary>The kedge under way, or null (it runs as an operation: docs/CrewApi.md, First officer: operations).</summary>
+        internal static KedgeOperation Current =>
+            VirtualCrewManager.Instance?.Operations?.Running.OfType<KedgeOperation>().FirstOrDefault();
+
+        public override string Id => "vc.kedge";
+        public override string Label => "Kedging";
+        // Kedging has its own lines (bark.kedge.*).
+        protected override bool SpeaksForItself => true;
+        // The anchor is the operation's while it runs: no other automation or mod works it meanwhile.
+        public override IEnumerable<Api.ControlKey> Holds => new[] { Api.ControlKey.Anchor };
+        // Ended by the Captain or all stop, not of itself.
+        private bool _stopping;
 
         /// <summary>Harness: the anchor goes to the spot without the swim.</summary>
         internal static bool SkipSwim;
 
         internal KedgeSurvey Survey { get; }
-        internal Stage At { get; private set; } = Stage.Fetching;
-        internal bool Over => At == Stage.Over;
+        internal Leg At
+        {
+            get => _at;
+            private set
+            {
+                _at = value;
+                if (value != Leg.Over)
+                    Stage = StageText(value);
+            }
+        }
+        private Leg _at = Leg.Fetching;
+
+        private static string StageText(Leg leg) =>
+            leg == Leg.Fetching ? "taking the anchor out" : leg == Leg.Carrying ? "carrying the anchor out"
+            : leg == Leg.Settling ? "letting the anchor bite" : "hauling her in";
+        internal bool Over => At == Leg.Over;
         internal string Outcome { get; private set; }
-        internal bool Carrying => At == Stage.Carrying;
+        internal bool Carrying => At == Leg.Carrying;
         /// <summary>Still in a deckhand's hands and theirs to carry on: not let go, and not waiting for its rope to be.</summary>
         internal bool InHand => Carrying && !_dropAt.HasValue;
-        internal bool AnchorIsOut => At == Stage.Settling || At == Stage.Hauling || At == Stage.Over;
+        internal bool AnchorIsOut => At == Leg.Settling || At == Leg.Hauling || At == Leg.Over;
         /// <summary>Stopped while the anchor was in hand: it goes back to the bow.</summary>
         internal bool CalledOff { get; private set; }
         internal bool Stalled => _strain.Stalled;
@@ -117,7 +143,7 @@ namespace SailwindVirtualCrew
         /// Kedging works the anchor on its own once ordered, so it asks as the crew's automation, whoever ordered it:
         /// another mod's block on the anchor stops it (docs/CrewApi.md, Control holds).
         /// </summary>
-        private static readonly CommandSource HoldSource = CommandSource.Crew("kedging");
+        private static readonly CommandSource HoldSource = CommandSource.Crew("op:vc.kedge");   // as the runner gives it: its own hold is no block
         private bool _stoppedForHold;
 
         internal static bool CanStart(out KedgeSurvey survey, out string why)
@@ -167,15 +193,25 @@ namespace SailwindVirtualCrew
 
             spotWorld.y = KedgeSurvey.SeaLevel();
             var op = new KedgeOperation(survey, source, spotWorld, depth);
-            Current = op;
-            op.MakeMarker();
-            CrewDebugLog.Info(LogPhase, "Kedging to a spot " + op.F(KedgeSurvey.Flat(survey.BowPoint, spotWorld)) + " m off, " + op.F(depth)
-                + " m deep; rope " + op.F(survey.Rope.maxLength) + " m, bow " + op.F(survey.HeightOver(depth)) + " m above the ground there");
+            var runner = VirtualCrewManager.Instance?.Operations;
+            if (runner == null)
+            {
+                why = "no task board";
+                return false;
+            }
+            return runner.Run(op, source, out why);
+        }
+
+        protected override void OnStart()
+        {
+            Stage = StageText(At);
+            MakeMarker();
+            CrewDebugLog.Info(LogPhase, "Kedging to a spot " + F(KedgeSurvey.Flat(Survey.BowPoint, SpotWorld)) + " m off, " + F(_depth)
+                + " m deep; rope " + F(Survey.Rope.maxLength) + " m, bow " + F(Survey.HeightOver(_depth)) + " m above the ground there");
             if (SkipSwim)
-                op.PutOut(null);
+                PutOut(null);
             else
-                op.PostSwim();
-            return true;
+                PostSwim();
         }
 
         private void PostSwim() => SwimTask = VirtualCrewManager.Instance.Tasks.Submit(new KedgeSwimTask(this), _source);
@@ -194,7 +230,7 @@ namespace SailwindVirtualCrew
         /// <summary>The deckhand at the bow takes hold of it.</summary>
         internal void TakeAnchor()
         {
-            if (At != Stage.Fetching)
+            if (At != Leg.Fetching)
                 return;
             _swimmer = SwimTask?.AssignedCrewman;
             BeginCarry(Survey.StowPoint);
@@ -202,7 +238,7 @@ namespace SailwindVirtualCrew
 
         private void BeginCarry(Vector3 at)
         {
-            At = Stage.Carrying;
+            At = Leg.Carrying;
             _ropeFrames = 0;
             _carriedAt = at;
             HoldAnchor();
@@ -211,7 +247,7 @@ namespace SailwindVirtualCrew
         /// <summary>Where the anchor is this frame, in the hands of <paramref name="holder"/> if it is to be gripped.</summary>
         internal void Carry(Vector3 world, KedgeSwimTask holder)
         {
-            if (At != Stage.Carrying || _dropAt.HasValue)
+            if (At != Leg.Carrying || _dropAt.HasValue)
                 return;
             _carriedAt = world;
             if (holder != null)
@@ -298,7 +334,7 @@ namespace SailwindVirtualCrew
             Vector3 at = FromShifting(_dropAt.Value);
             _dropAt = null;
             GiveBack(at);
-            At = Stage.Settling;
+            At = Leg.Settling;
             _settledSince = Time.time;
             CrewDebugLog.Debug(LogPhase, "Anchor let go " + F(Distance) + " m off with " + F(Survey.RopeOut) + " m of rope");
         }
@@ -315,7 +351,7 @@ namespace SailwindVirtualCrew
         /// <summary>The anchor back in its place at the bow: the kedge is over.</summary>
         internal void StowAnchor()
         {
-            if (At != Stage.Carrying)
+            if (At != Leg.Carrying)
                 return;
             End(Outcome ?? "called off");
         }
@@ -327,7 +363,7 @@ namespace SailwindVirtualCrew
                 return;
             SwimTask = null;
             var result = task.Result;
-            if (At == Stage.Fetching)
+            if (At == Leg.Fetching)
             {
                 // Taken off to a rescue line, or gone off watch: the next deckhand goes. A withdrawn order ends it.
                 if (result.HasValue && result.Value.Outcome == CrewTaskOutcome.Abandoned)
@@ -336,7 +372,7 @@ namespace SailwindVirtualCrew
                     End(result.HasValue ? result.Value.Reason ?? "called off" : "called off");
                 return;
             }
-            if (At != Stage.Carrying || _dropAt.HasValue)
+            if (At != Leg.Carrying || _dropAt.HasValue)
                 return;
             // Gone with the anchor in their hands: it drops where they were, or hangs at the bow again.
             if (task.InWater && !CalledOff)
@@ -377,7 +413,7 @@ namespace SailwindVirtualCrew
         }
 
         internal string HaulText =>
-            At == Stage.Settling ? "waiting for the anchor to bite"
+            At == Leg.Settling ? "waiting for the anchor to bite"
             : ManOverboardRescue.State != ManOverboardRescue.RescueState.Idle ? "holding on till the Captain is aboard"
             : Stalled ? "she won't come any closer (" + Distance.ToString("0") + " m)"
             : "hauling (" + Distance.ToString("0") + " m to the anchor)";
@@ -386,7 +422,7 @@ namespace SailwindVirtualCrew
 
         private void BeginHaul()
         {
-            At = Stage.Hauling;
+            At = Leg.Hauling;
             _startDistance = _lastDistance = Distance;
             DestroyMarker();
             // A pilot would steer their old course against the haul. Let go alone isn't enough: the rudder swings hard over
@@ -548,18 +584,17 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ every frame
 
-        internal static void Frame(float dt)
+        protected override void OnFrame(double dtSeconds)
         {
-            var op = Current;
-            if (op == null)
-                return;
-            if (op.Over)
-            {
-                Current = null;
-                return;
-            }
-            op.Update(dt);
+            if (!Over)
+                Update((float)dtSeconds);
         }
+
+        /// <summary>Asked to stop from outside (the First Officer window, a mod): as by the Captain's word.</summary>
+        protected override void OnStop(string why) => StopByOrder(why);
+
+        /// <summary>Another game is being loaded: nothing of this one's is touched.</summary>
+        protected override void OnDiscarded() => DestroyMarker();
 
         private void Update(float dt)
         {
@@ -597,22 +632,22 @@ namespace SailwindVirtualCrew
                 if (SwimTask != null && SwimTask.InWater)
                     LetGo(SwimTask.SwimmerWorld);
                 else if (!CalledOff)
-                    Stop("man overboard");
+                    CallOff("man overboard");
             }
 
             _everSet |= AnchorIsOut && Survey.Anchor.IsSet();
             switch (At)
             {
-                case Stage.Carrying:
+                case Leg.Carrying:
                     TickCarried();
                     if (_endOnceDown != null && !Carrying)
                         End(_endOnceDown);
                     break;
-                case Stage.Settling:
+                case Leg.Settling:
                     if (Survey.Anchor.IsSet() || Time.time - _settledSince >= SettleSeconds)
                         BeginHaul();
                     break;
-                case Stage.Hauling:
+                case Leg.Hauling:
                     TickHaul(dt);
                     break;
             }
@@ -625,12 +660,13 @@ namespace SailwindVirtualCrew
         /// The Captain calls it off. An anchor in hand comes back to the bow with the deckhand; one that is down stays there,
         /// an ordinary anchor again.
         /// </summary>
-        internal void Stop(string reason)
+        internal void CallOff(string reason)
         {
+            _stopping = true;
             if (Over || CalledOff)
                 return;
             CrewDebugLog.Debug(LogPhase, "Stop (" + reason + ") while " + At);
-            if (At == Stage.Carrying && !_dropAt.HasValue && SwimTask != null)
+            if (At == Leg.Carrying && !_dropAt.HasValue && SwimTask != null)
             {
                 CalledOff = true;
                 Outcome = reason;
@@ -641,10 +677,12 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Stopped by the Captain's own word: somebody answers.</summary>
-        internal void StopByOrder()
+        internal void StopByOrder(string why = "stopped by the Captain")
         {
+            if (Over || CalledOff)
+                return;
             Say(_hand?.AssignedCrewman ?? SwimTask?.AssignedCrewman, "bark.kedge.stopped", loud: SwimTask != null && SwimTask.InWater);
-            Stop("stopped by the Captain");
+            CallOff(why);
         }
 
         /// <summary>All stop: an anchor in the water with the swimmer goes down where they are, and it's an ordinary anchor again.</summary>
@@ -655,17 +693,10 @@ namespace SailwindVirtualCrew
             if (Carrying && _dropAt.HasValue)
                 _endOnceDown = reason;
             else
-                Stop(reason);
+                CallOff(reason);
         }
 
         private string _endOnceDown;
-
-        /// <summary>Another game is being loaded: nothing of this one's is touched.</summary>
-        internal static void Forget()
-        {
-            Current?.DestroyMarker();
-            Current = null;
-        }
 
         /// <summary>Ends it now: the anchor in hand back at the bow, the swimmer aboard.</summary>
         internal void Abort(string reason)
@@ -682,8 +713,8 @@ namespace SailwindVirtualCrew
         {
             if (Over)
                 return;
-            bool carried = At == Stage.Carrying;
-            At = Stage.Over;
+            bool carried = At == Leg.Carrying;
+            At = Leg.Over;
             Outcome = outcome;
             StopWinch();
             DestroyMarker();
@@ -706,6 +737,11 @@ namespace SailwindVirtualCrew
             }
             CrewDebugLog.Info(LogPhase, "Kedging over: " + outcome + (Survey.Valid ? "; " + F(Distance) + " m from the anchor, "
                 + F(Survey.RopeOut) + " m of rope out" + (Survey.Anchor.IsSet() ? ", set" : "") + ", top speed " + F(TopSpeed) + " m/s" : ""));
+            // The operation ends with it: its hold on the anchor goes.
+            if (_stopping)
+                StopNow(outcome);
+            else
+                Finish(outcome);
         }
 
         /// <summary>Harness: where it stands, in one line.</summary>

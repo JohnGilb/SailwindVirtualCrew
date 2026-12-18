@@ -11,7 +11,7 @@ namespace SailwindVirtualCrew.Harness
 {
     /// <summary>
     /// Declares a scenario. Keep it on one line in this exact shape: the Node runner reads
-    /// name, fixture, Tags, Fresh and Dirties from the source to plan launches before the game is running.
+    /// name, fixture, Tags, Fresh, Dirties and Sample from the source to plan launches before the game is running.
     ///   [Scenario("crew.sleep_at_night", "night_crew_asleep", Tags = "smoke", Fresh = false)]
     /// </summary>
     [AttributeUsage(AttributeTargets.Class)]
@@ -29,6 +29,8 @@ namespace SailwindVirtualCrew.Harness
         /// reuse the fixture's launch, but runs after the other scenarios on that fixture and forces a relaunch after it.
         /// </summary>
         public bool Dirties { get; set; }
+        /// <summary>True to run with the sample mod (Samples/CrewApiSample) loaded; its launch isn't shared with those without.</summary>
+        public bool Sample { get; set; }
     }
 
     /// <summary>

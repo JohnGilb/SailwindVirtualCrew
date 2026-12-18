@@ -71,6 +71,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("ship and water");
             var lab = new KedgeLab(s);
             yield return KedgeKit.Ready(s, lab, 2);
+            s.Note("safetyMonitors", SafetyMonitor.Carriers());
             var track = lab.OpenWater(7f, 60f);
             yield return lab.MoveTo(track, 60f);
             KedgeKit.SkipSwim = true;

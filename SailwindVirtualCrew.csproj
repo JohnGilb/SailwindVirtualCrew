@@ -441,6 +441,7 @@
     <Compile Include="Requests\LanternTask.cs" />
     <Compile Include="Api\CrewControls.cs" />
     <Compile Include="Api\Lookout.cs" />
+    <Compile Include="Operations\OperationLines.cs" />
     <Compile Include="Api\StationTask.cs" />
     <Compile Include="Api\Stations.cs" />
     <Compile Include="Requests\SquareTrimTask.cs" />

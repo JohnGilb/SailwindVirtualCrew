@@ -289,7 +289,8 @@ CHOIR = dict(soprano=[(60, -.35, .0), (63, .5, .012)], alto=[(55, .3, .004), (57
 # Others for a second part of the same kind, so that it can be told from the first.
 OTHERS = dict(soprano=[(62, -.7, .008), (58, .2, -.004)], alto=[(53, .8, .01), (58, -.8, .006)],
               tenor=[(44, .85, -.005), (48, -.45, .008)], bass=[(40, -.4, .004), (37, .5, .01)])
-# Everyone on one tune, when a score has a single part: the verse is the first of them alone.
+# Everyone on one tune, when a score has a single part: the verse is the first of them alone, and in
+# the chorus the deeper half sing an octave below.
 CREW = dict(men=[(46, -.1, .0), (50, .6, .01), (39, .2, .006), (42, -.7, .014), (44, .85, -.005), (48, -.45, .008)],
             women=[(55, .1, .004), (57, -.6, -.006), (60, -.35, .0), (63, .5, .012), (53, .8, .01), (58, -.8, .006)])
 LEAD, UNDER, UNDER_HUM = 1.5, .35, .65      # how loud the lead and the others are while their words differ
@@ -327,12 +328,15 @@ def main():
     voices = np.zeros((int(length * SR), 2))
     lead, kinds = score.lead(song), []
     for n, (part_name, part) in enumerate(song.parts.items()):
-        kind = score.kind(part_name, part)
+        kind = score.kind(song, part_name)
         who = (OTHERS if kinds.count(kind) % 2 else CHOIR)[kind] if len(song.parts) > 1 else CREW['men' if kind in ('tenor', 'bass') else 'women']
         kinds.append(kind)
+        low = sorted(range(1, len(who)), key=lambda i: who[i][0])[:len(who) // 2] if len(song.parts) == 1 else []
         for i, (semi, pan, late) in enumerate(who):
             # A solo is the first sailor of the part alone.
-            x = sing([s for s in part if i == 0 or not s['solo']], semi, seed=10 * n + i, late=late, loose=.008, cents=(-4, 5, 7, -6, 3, -8)[i])
+            x = sing([s for s in part if i == 0 or not s['solo']], semi, seed=10 * n + i, late=late, loose=.008, cents=(-4, 5, 7, -6, 3, -8)[i],
+                     transpose=-12 if i in low else 0)
+            if i in low[:1]: check(f'{part_name} (octave below)', x, [s for s in part if not s['solo']], -12)
             if i == 0:
                 check(f'{part_name} ({kind})', x, part)
                 if part_name == lead: save(name + '-lead-alone', level(x))

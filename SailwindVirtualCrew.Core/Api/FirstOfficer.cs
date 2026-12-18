@@ -68,6 +68,31 @@ namespace SailwindVirtualCrew.Api
         /// stopped.
         /// </summary>
         IDisposable Every(GameHours interval, GameHours at, Action action);
+
+        /// <summary>
+        /// Offers an operation: a button in the First Officer window, and an "also start" choice on each trigger in
+        /// Standing Orders. Once per id; throws <see cref="ArgumentException"/> for a bad or repeated id.
+        /// </summary>
+        void RegisterOperation(OperationDefinition operation);
+
+        /// <summary>The operations registered, in the order they were.</summary>
+        IReadOnlyList<OperationDefinition> Operations { get; }
+
+        /// <summary>The operations running now, VC's own (kedging) included.</summary>
+        IReadOnlyList<CrewOperation> Running { get; }
+
+        /// <summary>Null when the registered operation could start now, else why not ("no first officer on duty").</summary>
+        string WhyNot(string operationId);
+
+        /// <summary>Starts a registered operation, as the mod. Null, with why, when it can't.</summary>
+        CrewOperation StartOperation(string operationId, out string why);
+
+        /// <summary>
+        /// Runs an operation the mod made itself (one that needs arguments: a target ship, a spot), as the mod, under
+        /// <paramref name="operationId"/> (the mod's id, a dot and a name). False, with why, when it can't: one of its
+        /// holds is taken. An operation runs once.
+        /// </summary>
+        bool RunOperation(CrewOperation operation, string operationId, out string why);
     }
 
     internal sealed class CrewFirstOfficerApi : ICrewFirstOfficer
@@ -75,10 +100,29 @@ namespace SailwindVirtualCrew.Api
         private readonly StandingOrderTriggers _triggers;
         private readonly FirstOfficerRoutines _routines;
 
-        internal CrewFirstOfficerApi(StandingOrderTriggers triggers, FirstOfficerRoutines routines)
+        private readonly OperationRunner _operations;
+
+        internal CrewFirstOfficerApi(StandingOrderTriggers triggers, FirstOfficerRoutines routines, OperationRunner operations)
         {
             _triggers = triggers;
             _routines = routines;
+            _operations = operations;
+        }
+
+        public void RegisterOperation(OperationDefinition operation) => _operations.Register(operation);
+        public IReadOnlyList<OperationDefinition> Operations => _operations.Definitions;
+        public IReadOnlyList<CrewOperation> Running => _operations.Running.ToList();
+        public string WhyNot(string operationId) => _operations.WhyNot(operationId, CommandSource.Mod(OperationRunner.ModOf(operationId)));
+        public CrewOperation StartOperation(string operationId, out string why) =>
+            _operations.Start(operationId, CommandSource.Mod(OperationRunner.ModOf(operationId)), out why);
+
+        public bool RunOperation(CrewOperation operation, string operationId, out string why)
+        {
+            if (operation == null) throw new ArgumentNullException(nameof(operation));
+            if (string.IsNullOrEmpty(operationId) || operationId.IndexOf('.') <= 0 || operationId.StartsWith("vc.", StringComparison.Ordinal))
+                throw new ArgumentException("An operation id is the mod's id, a dot and a name: \"dw.chase\".", nameof(operationId));
+            operation.SetId(operationId);
+            return _operations.Run(operation, CommandSource.Mod(OperationRunner.ModOf(operationId)), out why);
         }
 
         public void RegisterTrigger(TriggerDefinition trigger) => _triggers.Register(trigger);

@@ -17,12 +17,19 @@ namespace SailwindVirtualCrew
         private KitLabel _heelStatus, _heelThoughts, _autoTrimLeft;
         private KitButton _standingOrdersButton, _destinationButton;
         private KitLabel _destination;
+        // Operations (docs/CrewApi.md, First officer: operations): those running, with Stop; those mods offer, with Start.
+        private readonly List<KitLabel> _runningLabels = new List<KitLabel>();
+        private readonly List<KitButton> _offered = new List<KitButton>();
+        private KitLabel _operationsNote;
+        private string _operationsNoteText;
+        private float _nextWhyCheck;
+        private readonly Dictionary<string, string> _whyNot = new Dictionary<string, string>();
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
         // Rebuilt when the number of officers changes or the destination order becomes possible.
         protected override int StructureVersion =>
-            Manager.FirstOfficers.Count * 2 + (Manager.CanSetLookoutDestination ? 1 : 0);
+            Manager.FirstOfficers.Count * 2 + (Manager.CanSetLookoutDestination ? 1 : 0) + (Manager.Operations?.Shape ?? 0) * 8;
 
         protected override void Build(KitPanel body)
         {
@@ -60,11 +67,85 @@ namespace SailwindVirtualCrew
                 _destination = body.Label("");
                 _destinationButton = body.Button("Set Destination", () => GetComponent<FirstOfficerDestinationWindow>()?.ToggleWindow());
             }
+
+            BuildOperations(body, manager.Operations);
+        }
+
+        private void BuildOperations(KitPanel body, OperationRunner runner)
+        {
+            _runningLabels.Clear();
+            _offered.Clear();
+            _operationsNote = null;
+            if (runner == null || runner.Definitions.Count == 0 && runner.Running.Count == 0)
+                return;
+            body.Space(6);
+            body.Label("Operations");
+            for (int i = 0; i < runner.Running.Count; i++)
+            {
+                int index = i;
+                var row = body.Row();
+                _runningLabels.Add(row.Label(""));
+                row.Button("Stop", () =>
+                {
+                    var running = Manager.Operations?.Running;
+                    if (running != null && index < running.Count)
+                        running[index].Stop("stopped by the Captain");
+                });
+            }
+            foreach (var definition in runner.Definitions)
+            {
+                string id = definition.Id;
+                _offered.Add(body.Button(definition.DisplayName, () => StartOperation(id)));
+            }
+            _operationsNote = body.Label("");
+        }
+
+        private void StartOperation(string id)
+        {
+            var runner = Manager.Operations;
+            if (runner == null)
+                return;
+            var op = runner.Start(id, CommandSource.Player("first officer window"), out string why);
+            _operationsNoteText = op != null ? null : runner.Definition(id)?.DisplayName + ": " + why;
+            _nextWhyCheck = 0f;
+        }
+
+        private void RefreshOperations(OperationRunner runner)
+        {
+            if (runner == null)
+                return;
+            for (int i = 0; i < _runningLabels.Count && i < runner.Running.Count; i++)
+            {
+                var op = runner.Running[i];
+                _runningLabels[i].Set(op.Label + (op.Stage != null ? ": " + op.Stage : "")
+                    + (op.Progress.HasValue ? " (" + Mathf.RoundToInt((float)(op.Progress.Value * 100)) + "%)" : ""));
+            }
+            // A mod's CanStart is asked once a second at most, not every frame.
+            if (Time.unscaledTime >= _nextWhyCheck)
+            {
+                _nextWhyCheck = Time.unscaledTime + 1f;
+                _whyNot.Clear();
+                foreach (var d in runner.Definitions)
+                    _whyNot[d.Id] = runner.WhyNot(d.Id, CommandSource.Player("first officer window"));
+            }
+            for (int i = 0; i < _offered.Count && i < runner.Definitions.Count; i++)
+            {
+                var d = runner.Definitions[i];
+                _whyNot.TryGetValue(d.Id, out string why);
+                _offered[i].Interactable = why == null;
+                _offered[i].Set(d.DisplayName + (why != null ? "  (" + why + ")" : ""));
+            }
+            if (_operationsNote != null)
+            {
+                _operationsNote.Visible = _operationsNoteText != null;
+                if (_operationsNoteText != null) _operationsNote.Set(_operationsNoteText);
+            }
         }
 
         protected override void Refresh()
         {
             var manager = Manager;
+            RefreshOperations(manager.Operations);
             var officers = manager.FirstOfficers;
             bool any = officers.Count > 0;
             for (int i = 0; i < officers.Count && i < _officers.Count; i++)

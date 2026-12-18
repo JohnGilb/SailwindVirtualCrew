@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A sample consumer of the Crew API (docs/CrewApi.md). Never shipped with Virtual Crew: the validation harness builds
+    it and loads it for the scenarios that ask for it (Sample = true).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>CrewApiSample</AssemblyName>
+    <RootNamespace>CrewApiSample</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
+    <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
+    <!-- Virtual Crew as the harness built it. In your own mod, point this at BepInEx\plugins\SailwindVirtualCrew. -->
+    <VirtualCrewDir Condition="'$(VirtualCrewDir)' == ''">$(MSBuildThisFileDirectory)..\..\.harness\stage\mod</VirtualCrewDir>
+  </PropertyGroup>
+
+  <!-- Private=false everywhere: never ship another mod's (or the game's) DLLs with yours. -->
+  <ItemGroup>
+    <Reference Include="BepInEx"><HintPath>$(SailwindDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(ManagedDir)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- Both: the API's Unity-free half is in the Core assembly, stations and lookout in the plugin. -->
+    <Reference Include="SailwindVirtualCrew"><HintPath>$(VirtualCrewDir)\SailwindVirtualCrew.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SailwindVirtualCrew.Core"><HintPath>$(VirtualCrewDir)\SailwindVirtualCrew.Core.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <!-- The crew's lines for this mod: Virtual Crew reads VirtualCrewLines/*.txt beside any plugin. -->
+  <ItemGroup>
+    <None Include="VirtualCrewLines\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

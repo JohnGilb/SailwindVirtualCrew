@@ -324,6 +324,26 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(query.CanDo(m => m.Role == "Navigator"), Is.False);
         }
 
+        [Test]
+        public void SayPassesTheLineToThePluginsSpeech()
+        {
+            var ann = new Crewman("Ann", ShipRole.Deckhand, new Random(1));
+            var query = new CrewQueryService(() => new[] { ann }, () => null, c => true);
+            Assert.That(query.Say(ann, "dw.fire"), Is.False, "nothing to speak with");
+            string said = null;
+            query.Speak = (c, section, tokens) => { said = c.Name + " " + section + " " + tokens["thing"]; return true; };
+            Assert.That(query.Say(ann, "dw.fire", new Dictionary<string, string> { { "thing", "the brig" } }));
+            Assert.That(said, Is.EqualTo("Ann dw.fire the brig"));
+            Assert.That(query.Say(null, "dw.fire"), Is.False);
+            Assert.Throws<ArgumentException>(() => query.Say(ann, ""));
+        }
+
+        [TestCase("Serve gun", "bark.task.serve_gun bark.task.servetask bark.task")]
+        [TestCase("Stow (larboard) guns!", "bark.task.stow_larboard_guns bark.task.servetask bark.task")]
+        [TestCase("", "bark.task.servetask bark.task")]
+        public void ATasksLinesGoByItsLabelThenItsClass(string label, string expected) =>
+            Assert.That(string.Join(" ", TaskBarks.Sections(label, "ServeTask")), Is.EqualTo(expected));
+
         // ------------------------------------------------------------------ priorities
 
         // The published values must be the built-in tasks' own (the plugin's constants are internal).

@@ -294,6 +294,9 @@ namespace SailwindVirtualCrew.Core
                     continue;
                 if (source.Kind == CommandSourceKind.Mod && string.Equals(source.Detail, h.ModId, StringComparison.Ordinal))
                     continue;
+                // The holder's own work: an operation of VC's works as its holder id (docs/CrewApi.md, operations).
+                if (source.Detail != null && string.Equals(source.Detail, h.HolderId, StringComparison.Ordinal))
+                    continue;
                 return Info(h);
             }
             return null;

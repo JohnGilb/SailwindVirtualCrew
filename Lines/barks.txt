@@ -714,6 +714,30 @@ Buy oil at the next port, or we sail dark.
 (order=trigger) Standing orders for {order_name}. Jump to it!
 Standing orders, lads! {order_name}!
 
+[op.start]
+# An operation starts (docs/CrewApi.md, First officer: operations), said by the first officer, else a hand. {operation}:
+# its name, "Clear for action". A mod gives its own in op.<id>.start, and op.<id>.stage ({stage}: "running out the
+# guns"; there is no general stage line), .done, .failed and .stopped ({reason}).
+@cooldown 0s
+{operation}! Look lively!
+Right, lads: {operation}. To it!
+You heard the Captain. {operation}!
+
+[op.done]
+@cooldown 0s
+That's done, Captain: {operation}.
+{operation}: all done, Captain.
+
+[op.failed]
+@cooldown 0s
+We couldn't manage it, Captain: {reason}.
+{operation} has gone wrong, Captain: {reason}.
+
+[op.stopped]
+@cooldown 0s
+Belay that! {operation} is off.
+Avast, lads, leave it.
+
 [bark.fo.ready_about]
 # Before a tack with Pre-Tack standing orders: the deckhands set the sails, then the pilot puts the helm over.
 @chance 80%

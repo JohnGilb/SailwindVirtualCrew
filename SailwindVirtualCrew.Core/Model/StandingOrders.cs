@@ -57,6 +57,8 @@ namespace SailwindVirtualCrew
         public StandingOrderWindState windState;
         /// <summary>A mod's trigger these orders are for ("dw.grappled"; windState is then None), or null.</summary>
         [OptionalField] public string trigger;
+        /// <summary>Operations the trigger also starts ("dw.clear_for_action"), or null.</summary>
+        [OptionalField] public List<string> operations;
         public List<StandingOrderSailSaveData> sails = new List<StandingOrderSailSaveData>();
     }
 

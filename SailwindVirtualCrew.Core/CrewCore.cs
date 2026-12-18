@@ -26,6 +26,8 @@ namespace SailwindVirtualCrew.Core
         public StandingOrderTriggers Triggers { get; } = new StandingOrderTriggers();
         /// <summary>Mods' routines on the game's clock, run by the first officer.</summary>
         public FirstOfficerRoutines Routines { get; } = new FirstOfficerRoutines();
+        /// <summary>Operations: mods' registered ones and those running (docs/CrewApi.md, First officer: operations).</summary>
+        public OperationRunner Operations { get; }
 
         /// <summary>Subscriber failures, for the plugin to log (the core cannot reach the game's logger).</summary>
         public event Action<string> Warning;
@@ -41,6 +43,7 @@ namespace SailwindVirtualCrew.Core
             Alerts = new AlertBoard(() => Clock.PlaySeconds, Events);
             Controls = new ControlBoard(() => Clock.PlaySeconds, Events);
             StandingOrderTriggers.Current = Triggers;
+            Operations = new OperationRunner(Tasks, Controls, Events);
             Tasks.Controls = Controls;
             Events.Published += e => Trace.Record(TraceKind.Event, e, Clock.GameHours, Clock.RealSeconds, Commands.Current?.Id ?? 0);
             Events.HandlerFailed += (ex, e) => Warning?.Invoke("Event subscriber failed on " + e.GetType().Name + ": " + ex);

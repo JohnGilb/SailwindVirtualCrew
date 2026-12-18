@@ -150,6 +150,15 @@ export function deployData() {
   return copied;
 }
 
+/** The Crew API's sample mod (Samples/CrewApiSample), as a plugin folder for a launch's overrides. Needs the mod staged. */
+export const SAMPLE_MOD = 'CrewApiSample';
+
+export function buildSample() {
+  const out = path.join(STAGE, 'sample');
+  run('dotnet', ['build', path.join(REPO, 'Samples', SAMPLE_MOD, `${SAMPLE_MOD}.csproj`), '-c', 'Debug', '-o', out, '-v:minimal', '-nologo']);
+  return out;
+}
+
 /** Copies staged DLLs into BepInEx/plugins. Refuses while the game is running (the DLLs are locked). */
 export function deploy({ mod = true, harness = true } = {}) {
   if (gamePids().length) throw new Error('Sailwind is running; quit it before deploying (or use launch --restart).');
@@ -266,13 +275,14 @@ export function restorePluginOverrides({ pid = null } = {}) {
 }
 
 /** Applies plugin overrides for the next launch (the game must not be running). Returns what changed. */
-export function applyPluginOverrides(plugins) {
+export function applyPluginOverrides(plugins, { withoutMod = false } = {}) {
   restorePluginOverrides();
   const names = Object.keys(plugins || {});
   if (!names.length) return [];
   if (gamePids().length) throw new Error('Sailwind is running; plugin overrides need it closed.');
   const own = names.find(n => /^SailwindVirtualCrew(\.Harness)?$/i.test(n));
-  if (own) throw new Error(`${own} is built and deployed by the harness itself; it cannot be overridden.`);
+  if (own && !(withoutMod && own === 'SailwindVirtualCrew' && plugins[own] === null))
+    throw new Error(`${own} is built and deployed by the harness itself; it cannot be overridden.`);
   if (readSwapManifest()?.entries?.length) throw new Error(`Earlier plugin overrides are still in place; see ${SWAP_MANIFEST}.`);
   fs.mkdirSync(PLUGIN_SWAP, { recursive: true });
   const manifest = { pid: null, appliedAt: new Date().toISOString(), entries: [] };
@@ -346,7 +356,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 40,   // under 30 the game (1.0.3 on) puts the player off the boat as they leave a deck
   mute = true, width = 1280, height = 720,
   buildFirst = true, mod = true, restart = false, slot = null, fixture = null, waitReadySec = 120, hidden = true,
-  noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [] } = {}) {
+  noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [], withoutMod = false } = {}) {
+  // withoutMod: leave Virtual Crew itself out. The harness's commands need it, so such a launch only reaches the start
+  // menu and can't be driven; read its Player.log (see absent).
+  if (withoutMod) {
+    if (slot !== null || fixture || buildFirst || realSaves) throw new Error('withoutMod takes no slot, fixture, build or real saves.');
+    plugins = { ...plugins, SailwindVirtualCrew: null };
+  }
   // gameArgs: extra engine switches, e.g. ['-force-gfx-jobs', 'legacy'] (tools/perf).
   // realSaves: play-persistent. The "sandbox" is the real save folder, so saves persist like a normal launch,
   // and settings changed in game (resolution, volume) are kept rather than restored afterwards.
@@ -364,7 +380,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   }
   restoreStaleRegistry();
   // Also puts back what an earlier launch's overrides left out, before deploying.
-  const pluginOverrides = applyPluginOverrides(plugins);
+  const pluginOverrides = applyPluginOverrides(plugins, { withoutMod });
   if (fixture) {
     if (slot === null || slot === undefined) slot = 1;
     installFixture(fixture, Number(slot));
@@ -417,6 +433,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
     await sleep(1000);
   }
   if (!ready) throw new Error(`Harness did not answer on port ${port} within ${waitReadySec}s.`);
+  if (withoutMod) return { pid, port, runDir, pluginOverrides };
   // /ping answers from the listener thread; also wait for the main thread to start serving.
   const ping = await call('ping', {}, { timeoutSec: Math.max(10, (deadline - Date.now()) / 1000), port });
   const result = { pid, port, runDir, ping, ...(pluginOverrides.length ? { pluginOverrides } : {}) };
@@ -676,11 +693,15 @@ export function listScenarios() {
       const tags = (/Tags\s*=\s*"([^"]*)"/.exec(rest)?.[1] || '').split(',').map(s => s.trim()).filter(Boolean);
       const fresh = /Fresh\s*=\s*true/.test(rest);
       const dirties = /Dirties\s*=\s*true/.test(rest);
-      out.push({ name: m[1], fixture: m[2], tags, fresh, dirties, file: f });
+      const sample = /Sample\s*=\s*true/.test(rest);
+      out.push({ name: m[1], fixture: m[2], tags, fresh, dirties, sample, file: f });
     }
   }
   return out;
 }
+
+// What a launch holds: the fixture, and whether the sample mod is loaded. Scenarios share a launch only when both match.
+const launchKey = sc => sc.fixture + (sc.sample ? ' + sample' : '');
 
 /**
  * tag: one tag or several ("quick,cargo" or an array): a scenario is chosen when it has any of them.
@@ -703,9 +724,9 @@ export function selectScenarios({ names = [], tag = null, excludeTag = null } = 
   chosen = [...new Map(chosen.map(s => [s.name, s])).values()];
   if (!chosen.length) throw new Error('No scenarios selected');
   // Group by fixture, keeping first-appearance order, so each fixture launches once; dirtying scenarios last.
-  const order = [...new Set(chosen.map(s => s.fixture))];
-  return order.flatMap(fx => {
-    const group = chosen.filter(s => s.fixture === fx);
+  const order = [...new Set(chosen.map(launchKey))];
+  return order.flatMap(key => {
+    const group = chosen.filter(s => launchKey(s) === key);
     return [...group.filter(s => !s.dirties), ...group.filter(s => s.dirties)];
   });
 }
@@ -717,10 +738,11 @@ export function selectScenarios({ names = [], tag = null, excludeTag = null } = 
 export async function runScenarios({ names = [], tag = null, excludeTag = null, buildFirst = true, mod = true, keepOpen = false, port = DEFAULT_PORT, noWindows = false, label = null, plugins = null } = {}) {
   const plan = selectScenarios({ names, tag, excludeTag });
   if (buildFirst) { if (gamePids().length) await quit({}); build({ mod, harness: true }); deploy({ mod, harness: true }); }
+  const sampleDir = plan.some(sc => sc.sample) ? buildSample() : null;
   const suiteDir = path.join(RUNS, new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19) + '-suite');
   fs.mkdirSync(suiteDir, { recursive: true });
   const results = [];
-  let loaded = null; // fixture currently loaded in a live game
+  let loaded = null; // launchKey of what is loaded in a live game
   let launchedFor = null;
   const started = Date.now();
 
@@ -728,10 +750,11 @@ export async function runScenarios({ names = [], tag = null, excludeTag = null, 
     const t0 = Date.now();
     let result;
     try {
-      if (loaded !== sc.fixture || sc.fresh || !gamePids().length) {
-        log(`[run] launching fixture ${sc.fixture} for ${sc.name}`);
-        await launch({ fixture: sc.fixture, restart: true, buildFirst: false, port, noWindows, plugins });
-        loaded = sc.fixture;
+      if (loaded !== launchKey(sc) || sc.fresh || !gamePids().length) {
+        log(`[run] launching fixture ${launchKey(sc)} for ${sc.name}`);
+        const withSample = sc.sample ? { ...plugins, [SAMPLE_MOD]: sampleDir } : plugins;
+        await launch({ fixture: sc.fixture, restart: true, buildFirst: false, port, noWindows, plugins: withSample });
+        loaded = launchKey(sc);
         launchedFor = sc.name;
       } else {
         log(`[run] reusing ${sc.fixture}; replaying its setup for ${sc.name}`);
@@ -780,6 +803,43 @@ export async function runScenarios({ names = [], tag = null, excludeTag = null, 
 }
 
 /**
+ * api.absent (docs/CrewApi.md, Testing): the sample mod without Virtual Crew. Starts the game to its menu with Virtual
+ * Crew left out, and checks from the log that the sample loads, says so once, and nothing of it fails. Not a C#
+ * scenario, as the harness's own commands need Virtual Crew.
+ */
+export async function absent({ port = DEFAULT_PORT, settleSec = 10 } = {}) {
+  if (gamePids().length) throw new Error('Sailwind is running; quit it first.');
+  build({ mod: true, harness: true });
+  const sample = buildSample();
+  deploy({ mod: true, harness: true });
+  let runDir;
+  try {
+    ({ runDir } = await launch({ withoutMod: true, buildFirst: false, port, plugins: { [SAMPLE_MOD]: sample } }));
+    await sleep(settleSec * 1000);
+  } finally {
+    // Nothing is loaded and it can't be asked to quit, so don't wait long for it to.
+    if (gamePids().length) await quit({ timeoutSec: 3 });
+  }
+  const lines = fs.readFileSync(path.join(runDir, 'Player.log'), 'utf8').split(/\r?\n/);
+  const has = re => lines.filter(l => re.test(l));
+  // Other mods look types up by name in every DLL; HarmonyX warns of, and skips, the sample's classes whose base types
+  // are Virtual Crew's. Expected of any mod with those in its one DLL, so counted rather than failed.
+  const typeSearch = /HarmonyX\] AccessTools\.GetTypesFromAssembly: assembly CrewApiSample/;
+  const failures = has(/(Error|Fatal|Warning)\s*:\s*Crew API Sample\]|CrewApiSample.*Exception|Exception.*CrewApiSample|Could not load.*Crew API Sample/)
+    .filter(l => !typeSearch.test(l));
+  const checks = [
+    ['Virtual Crew is not loaded', has(/Loading \[VirtualCrew \d/).length === 0],
+    ['the sample is loaded', has(/Loading \[Crew API Sample /).length === 1],
+    ['it says once that Virtual Crew is not installed', has(/Crew API Sample\].*isn't installed/).length === 1],
+    ['none of it fails', failures.length === 0],
+    ['Virtual Crew is back in the plugins folder', fs.existsSync(path.join(PLUGINS, 'SailwindVirtualCrew', 'SailwindVirtualCrew.dll'))],
+    ['the sample is not left in the plugins folder', !fs.existsSync(path.join(PLUGINS, SAMPLE_MOD))],
+  ].map(([check, ok]) => ({ check, ok }));
+  return { ok: checks.every(c => c.ok), runDir, checks, typeSearchWarnings: has(typeSearch).length, failures,
+    log: has(/Crew API Sample/) };
+}
+
+/**
  * Test tiers (docs/ValidationTooling.md, "Test tiers"):
  *   check       unit tests + the `quick` scenarios (one fixture, one launch, a few minutes) + any area tags given.
  *               Run after each change or migration step.
@@ -799,8 +859,8 @@ export function planLaunches({ names = [], tag = null, excludeTag = null } = {})
   const launches = [];
   let current = null;
   for (const sc of selectScenarios({ names, tag, excludeTag })) {
-    if (!current || current.fixture !== sc.fixture || sc.fresh || current.closed) {
-      current = { fixture: sc.fixture, scenarios: [] };
+    if (!current || current.fixture !== launchKey(sc) || sc.fresh || current.closed) {
+      current = { fixture: launchKey(sc), scenarios: [] };
       launches.push(current);
     }
     current.scenarios.push(sc.name + (sc.dirties ? ' (dirties)' : sc.fresh ? ' (fresh)' : ''));

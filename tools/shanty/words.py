@@ -9,7 +9,7 @@ VOWELS = dict(AA='a', AE='a', AH='a', AO='o', AW='au', AY='ai', EH='e', ER='e', 
 CONSONANTS = dict(B='b', CH='tS', D='d', DH='D', F='f', G='g', HH='h', JH='j', K='k', L='l', M='m', N='n', NG='n', P='p',
                   R='r', S='s', SH='S', T='t', TH='f', V='v', W='w', Y='y', Z='Z', ZH='j')
 # Not in the dictionary. "M" alone as a vowel is a hum.
-EXTRA = {'wellerman': 'W EH1 L ER0 M AH0 N', 'aah': 'AA1', 'ooh': 'UW1', 'ohh': 'OW1', 'mmh': 'MM', 'mm': 'MM', 'hmm': 'MM',
+EXTRA = {'wellerman': 'W EH1 L ER0 M AH0 N', 'aah': 'AA1', 'ooh': 'UW1', 'ohh': 'OW1', 'oo': 'UW1', "sev'n": 'S EH1 V N', 'briny': 'B R AY1 N IY0', 'mmh': 'MM', 'mm': 'MM', 'hmm': 'MM',
          'rhum': 'R AH1 M', 'tonguing': 'T AH1 NG IH0 NG', 'harpooned': 'HH AA0 R P UW1 N D',
          'wind': 'W IH1 N D',        # the dictionary lists "wind a rope" first
          'earleye': 'ER1 L AY1', 'santianna': 'S AE1 N T IY0 AE1 N AH0', 'belay': 'B IH0 L EY1', 'larboard': 'L AA1 R B ER0 D',
@@ -33,7 +33,7 @@ ALONE = set('i we you he she they the a an and for to of in on my so but oh'.spl
 
 
 def plain(word):
-    return re.sub(r"[^a-z']", '', word.lower().replace('\u2019', "'")).strip("'")
+    return re.sub(r"[^a-z']", '', re.sub('[\u2018\u2019\u00b4`]', "'", word.lower())).strip("'")
 
 
 def lookup(w):
@@ -43,6 +43,10 @@ def lookup(w):
 def spell(w):
     """A guess from the spelling."""
     if lookup(w[:-1]) and w.endswith('s'): return lookup(w[:-1])[0] + ['Z']
+    if w.endswith('in') and lookup(w + 'g'): return lookup(w + 'g')[0][:-1] + ['N']      # "hangin'"
+    if w[0] == 'a' and len(w) > 4 and (lookup(w[1:]) or w.endswith('in') and lookup(w[1:] + 'g')): return ['AH0'] + (lookup(w[1:]) or [spell(w[1:])])[0]
+    once = re.sub(r'([aiu])\1', r'\1', w)      # a vowel written out over two notes: "Kam-cha-at-ka-a"
+    if once != w and lookup(once): return lookup(once)[0]
     for i in range(3, len(w) - 2):       # "longboat"
         if lookup(w[:i]) and lookup(w[i:]): return lookup(w[:i])[0] + lookup(w[i:])[0]
     w, out, i = re.sub(r"([^aeiou])\1", r'\1', w.replace("'", '')), [], 0
@@ -66,8 +70,11 @@ def sounds(lines):
         if not word: return
         whole = plain(''.join(t for _, t in word))
         pieces = [plain(t) for _, t in word]
-        if len(word) == 2 and not lookup(whole) and pieces[0] in ALONE and lookup(pieces[1]):
-            for i, t in word: out[i] += [(*s, (t, True)) if k == 0 else (*s, None) for k, s in enumerate(syllables(plain(t), 1))]
+        if len(word) > 1 and not lookup(whole) and pieces[0] in ALONE and lookup(''.join(pieces[1:])) and whole not in EXTRA:
+            rest = word[1:]
+            del word[1:]; finish()
+            word.extend(rest); finish()
+            return
         else:
             if not lookup(whole) and len(word) > 1 and all(map(lookup, pieces)):
                 unknown.add(whole); said = [syllables(x, 1) for x in pieces]      # "earl-eye": as its pieces are said
@@ -81,12 +88,14 @@ def sounds(lines):
         if line is None: continue
         parts = line.components if line.isComposite else [line]
         for c in parts:
-            # One note can hold several words, written with a space, a slash or an underscore; a verse number isn't sung.
-            texts = [x for x in re.split(r'[\s/_\u203f]+', re.sub(r'^\s*\d+\s*[.)]\s*', '', c.text or '')) if plain(x)]
+            # One note can hold several words, written with a space, a slash, an underscore, a dot or a hyphen; a verse number isn't sung.
+            texts = [x for x in re.split(r'[\s/_\u203f]+|(?<=\w)[.-](?=\w)', re.sub(r'^\s*\d+\s*[.)]\s*', '', c.text or '')) if plain(x)]
             for k, x in enumerate(texts):
-                # What follows the start of a word belongs to it, even where the score forgot to say so.
-                if k or c.syllabic in ('single', 'begin', None) and not unfinished: finish()
-                word.append((i, x))
+                # What follows the start of a word belongs to it, even where the score forgot to say so; and the end of a
+                # word that never started is a word, unless only the two together are one.
+                if k or word and x[0].isupper() and word[-1][1][-1].islower() or not unfinished and (c.syllabic in ('single', 'begin', None) or lookup(plain(x)) or not word
+                                            or not lookup(plain(word[-1][1] + x))): finish()
+                word.append((i, re.sub('[\u00b4`]', '\u2019', x)))
                 if k < len(texts) - 1: finish()
                 unfinished = c.syllabic in ('begin', 'middle')
     finish()

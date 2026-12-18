@@ -161,6 +161,13 @@ async function main() {
       process.exitCode = s.failed ? 1 : 0;
       return;
     }
+    case 'absent': {
+      // The Crew API's sample mod with Virtual Crew left out: one launch, to the start menu.
+      const r = await h.absent({});
+      print(r);
+      process.exitCode = r.ok ? 0 : 1;
+      return;
+    }
     case 'check': {
       // Unit tests + quick scenarios (+ area tags): after every change or step.
       if (flags['dry-run']) return print(h.planLaunches({ tag: ['quick', ...(typeof flags.tag === 'string' ? flags.tag.split(',') : [])], excludeTag: ['needs-fixture', 'perf'] }));
@@ -187,7 +194,7 @@ async function main() {
     case 'quit': return print(await h.quit({}));
     case 'state': return print({ state: h.readState(), running: h.gamePids(), sandboxSlots: h.sandboxSlots() });
     default:
-      print('commands: build, deploy, launch, reload, check, checkpoint, call, status, ping, help, logs, seed, fixture, scenarios, run, test, quit, state');
+      print('commands: build, deploy, launch, reload, check, checkpoint, absent, call, status, ping, help, logs, seed, fixture, scenarios, run, test, quit, state');
       process.exitCode = command ? 1 : 0;
   }
 }

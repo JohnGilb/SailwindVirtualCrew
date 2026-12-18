@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -24,6 +25,7 @@ namespace SailwindVirtualCrew
         private const string NamePrefix = "VC_TempItem_";
 
         private static GameObject _holder;
+        private static readonly Dictionary<int, SaveablePrefab> _standInSaveables = new Dictionary<int, SaveablePrefab>();
 
         internal static bool IsTemporary(Component component)
         {
@@ -102,6 +104,7 @@ namespace SailwindVirtualCrew
                 copy.AddComponent<CrewTemporaryItemMarker>();
                 Strip(copy);
                 AttachStandInBody(copy, label);
+                LinkStandInSaveable(copy, prefab);
 
                 // The holder sits at the origin with no rotation or scale, so the copy keeps the prefab's own
                 // scale, which is the size the game spawns the item at.
@@ -223,6 +226,31 @@ namespace SailwindVirtualCrew
             body.RegisterItem(item);
             item.itemRigidbodyC = body;
             Traverse.Create(item).Field("itemRigidbody").SetValue(standIn.transform);
+        }
+
+        /// <summary>
+        /// ShipItem.GetPrefabIndex reads the saveable that Awake would have cached, without checking it, and other
+        /// mods' patches on ShipItem.Awake call it on every item (Kemy's Furniture sets prices this way). The copy has
+        /// no SaveablePrefab of its own, so that it is never saved. It borrows one from a dormant clone of the prefab
+        /// kept under the inactive holder, which never wakes or registers to save. The prefab's own is not used, as
+        /// anything the game wrote to it would carry over to every item spawned later.
+        /// </summary>
+        private static void LinkStandInSaveable(GameObject copy, GameObject prefab)
+        {
+            var item = copy.GetComponent<ShipItem>();
+            var source = PrefabFor(prefab.GetComponent<ShipItem>());
+            if (item == null || source == null)
+                return;
+
+            int index = source.GetComponent<SaveablePrefab>().prefabIndex;
+            if (!_standInSaveables.TryGetValue(index, out var saveable) || !saveable)
+            {
+                var dormant = Object.Instantiate(source, GetHolder(), false);
+                dormant.name = NamePrefix + "Saveable_" + index;
+                saveable = dormant.GetComponent<SaveablePrefab>();
+                _standInSaveables[index] = saveable;
+            }
+            Traverse.Create(item).Field("saveable").SetValue(saveable);
         }
 
         // The Cleaner shows the bending skinned broom while held and a static one otherwise. It is disabled on the

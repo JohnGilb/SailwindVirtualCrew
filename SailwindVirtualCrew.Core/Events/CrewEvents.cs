@@ -74,6 +74,18 @@ namespace SailwindVirtualCrew.Core
         public override string ToString() => (KeyId ?? ((Api.ControlKind)Kind).ToString()) + " " + How + " by " + HolderId + " (" + (Api.HoldStrength)Strength + ")";
     }
 
+    /// <summary>An operation started, changed stage or ended (docs/CrewApi.md, First officer: operations).</summary>
+    public sealed class OperationChanged : ICrewEvent
+    {
+        public string OperationId;   // "dw.clear_for_action"
+        public string Label;
+        public string Stage;
+        public int Status;           // Api.OperationStatus values
+        public string Outcome;
+        public string How;           // started, stage, finished, failed, stopped
+        public override string ToString() => OperationId + " " + How + (Stage != null ? " (" + Stage + ")" : "") + (Outcome != null ? ": " + Outcome : "");
+    }
+
     /// <summary>The lookout sighted, made out or lost sight of something a mod watches for (docs/CrewApi.md, Lookout: sighting sources).</summary>
     public sealed class SightingChanged : ICrewEvent
     {

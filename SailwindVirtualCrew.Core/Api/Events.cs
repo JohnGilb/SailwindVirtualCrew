@@ -129,6 +129,7 @@ namespace SailwindVirtualCrew.Api
             Bridge<PostChanged>(e => new CrewPostChanged(e.Post, e.CrewId, e.Name));
             Bridge<AlertChanged>(e => new CrewAlertChanged(e.AlertId, e.RaisedBy, (AlertLevel)e.From, (AlertLevel)e.To, e.Reason, e.How));
             Bridge<SightingChanged>(e => new CrewSightingChanged(e.SightingKind, e.Key, e.Thing, e.Identified, e.Bearing, e.Distance, e.How));
+            Bridge<OperationChanged>(e => new CrewOperationChanged(e.OperationId, e.Label, e.Stage, (OperationStatus)e.Status, e.Outcome, e.How));
             Bridge<ControlChanged>(e => new CrewControlChanged(
                 (ControlKind)e.Kind == ControlKind.Sail ? ControlKey.Sail(e.KeyId)
                 : (ControlKind)e.Kind == ControlKind.AllSails ? ControlKey.AllSails

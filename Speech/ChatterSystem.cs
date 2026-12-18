@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -423,8 +424,8 @@ namespace SailwindVirtualCrew
             string key = BarkCatalog.For(task, ctx);
             if (key == null)
                 return;
-            if (key == "bark.task" && CrewSpeech.Lines.Section("bark.task." + task.GetType().Name.ToLowerInvariant()) != null)
-                key = "bark.task." + task.GetType().Name.ToLowerInvariant();
+            if (key == TaskBarks.General)
+                key = TaskBarks.Sections(task.Label, task.GetType().Name).FirstOrDefault(k => CrewSpeech.Lines.Section(k) != null) ?? key;
             double cooldown = BarkCatalog.FamilyCooldownSeconds(task.Issuer);
             TrySay(crew, key, ctx, DefaultBarkChance, cooldown > 0 ? key : null, cooldown);
         }

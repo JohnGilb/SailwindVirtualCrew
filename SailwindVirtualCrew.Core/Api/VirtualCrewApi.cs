@@ -68,7 +68,7 @@ namespace SailwindVirtualCrew.Api
             Events = new CrewEventsApi(core.Events);
             Alerts = new CrewAlertsApi(core.Alerts);
             Controls = new CrewControlsApi(core.Controls);
-            FirstOfficer = new CrewFirstOfficerApi(core.Triggers, core.Routines);
+            FirstOfficer = new CrewFirstOfficerApi(core.Triggers, core.Routines, core.Operations);
             IsReady = true;
             if (_ready != null)
                 foreach (Action handler in _ready.GetInvocationList())

@@ -222,6 +222,7 @@ namespace SailwindVirtualCrew.Harness
                 boat.SetPositionAndRotation(p, rot);
                 if (rb) { rb.position = p; rb.rotation = rot; }
                 Physics.SyncTransforms();
+                SafetyMonitor.Moved(rb);
                 yield return new WaitForFixedUpdate();
                 yield return new WaitForFixedUpdate();
                 if (rb) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }

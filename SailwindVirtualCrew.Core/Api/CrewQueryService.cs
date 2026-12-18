@@ -56,6 +56,15 @@ namespace SailwindVirtualCrew.Core
 
         public bool IsDeckhand(ICrewMember member) => member is Crewman c && _takesDeckhandWork(c);
 
+        /// <summary>Says a line; the plugin's speech. Null where there is none (tests).</summary>
+        public Func<Crewman, string, IDictionary<string, string>, bool> Speak { get; set; }
+
+        public bool Say(ICrewMember member, string section, IDictionary<string, string> tokens = null)
+        {
+            if (string.IsNullOrEmpty(section)) throw new ArgumentException("give the lines' section", nameof(section));
+            return member is Crewman c && Speak != null && Speak(c, section, tokens);
+        }
+
         private IEnumerable<Crewman> Crew() => _aboard() ?? Enumerable.Empty<Crewman>();
 
         /// <summary>A crewman's effective stats: exhaustion, panic and refreshment included.</summary>

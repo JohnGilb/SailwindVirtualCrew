@@ -880,4 +880,105 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             }
         }
     }
+
+    /// <summary>A mod's operation for the scenario: holds the helm, a stage, then finishes after a few ticks.</summary>
+    internal sealed class ScenarioDrill : CrewOperation
+    {
+        public int Ticks;
+        public int Length = 4;
+        public override string Label => "Gun drill";
+        public override IEnumerable<ControlKey> Holds => new[] { ControlKey.Helm };
+        protected override void OnStart() => Stage = "running out the guns";
+        protected override void OnTick(double dt)
+        {
+            if (++Ticks == 2) Stage = "firing a round";
+            if (Ticks >= Length) Finish("all guns run out");
+        }
+    }
+
+    /// <summary>
+    /// Crew API step I: a mod's operation started from the First Officer's list, holding the helm while it runs, in
+    /// stages, with lines and events; refused while it runs; stopped; and started by a trigger it is attached to.
+    /// </summary>
+    [Scenario("api.operations", "at_sea_crewed", Tags = "api,crew", Dirties = true)]
+    public sealed class ApiOperationScenario : Scenario
+    {
+        public override string Description => "Crew API step I: a mod's operation: started, in stages, holding the helm, lines and events, refused while running, stopped, and started by a trigger.";
+        public override float TimeoutSec => 180f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            var fo = VirtualCrewApi.FirstOfficer;
+            var events = new List<CrewOperationChanged>();
+            var sub = VirtualCrewApi.Events.Subscribe<CrewOperationChanged>(events.Add);
+            ScenarioDrill last = null;
+            try
+            {
+                s.Step("a first officer and an operation offered");
+                TaskKit.Internal("ChatterSystem", "SetAlwaysBark", true);
+                yield return s.Cmd("crew", new { action = "wake", shift = "AdHoc" });
+                Crewman officer = null;
+                yield return s.ReadyCrew(ShipRole.ChiefOfficer, c => officer = c);
+                if (!fo.Operations.Any(o => o.Id == "vc_scenario.drill"))
+                    fo.RegisterOperation(new OperationDefinition
+                    {
+                        Id = "vc_scenario.drill", DisplayName = "Gun drill",
+                        CanStart = ctx => ctx.HasCrew(m => VirtualCrewApi.Crew.IsDeckhand(m)) ? null : "no hands",
+                        Create = () => last = new ScenarioDrill(),
+                    });
+                s.Equal(null, fo.WhyNot("vc_scenario.drill"), "it can start");
+
+                s.Step("started as the Captain would, from the window's list");
+                long mark = s.TraceMark();
+                var started = mgr.Operations.Start("vc_scenario.drill", CommandSource.Player("first officer window"), out string why);
+                s.Require(started != null, "started (" + why + ")");
+                s.Check(mgr.Operations.Running.Contains(started), "listed as running");
+                s.Check(!VirtualCrewApi.Controls.CanAct(ControlKey.Helm, CommandSource.Crew("pilot")), "the helm is held from the pilot");
+                s.Check(VirtualCrewApi.Controls.CanAct(ControlKey.Helm, CommandSource.Mod("vc_scenario")), "not from the mod itself");
+                s.Check(fo.StartOperation("vc_scenario.drill", out why) == null && why.Contains("under way"), "refused while running (" + why + ")");
+                yield return s.WaitUntil(() => started.Status != OperationStatus.Running, 12f, "it finishes");
+                s.Equal(OperationStatus.Finished, started.Status, "finished");
+                s.Equal("all guns run out", started.Outcome, "its outcome");
+                s.Check(VirtualCrewApi.Controls.CanAct(ControlKey.Helm, CommandSource.Crew("pilot")), "the helm is free again");
+                s.Note("events", string.Join(", ", events.Select(e => e.How + (e.Stage != null ? " (" + e.Stage + ")" : "")).ToArray()));
+                s.Check(events.Select(e => e.How).SequenceEqual(new[] { "started", "stage", "stage", "finished" }), "started, two stages, finished");
+                var said = SpeechKit.Spoke(s, mark, r => r.StartsWith("op."));
+                s.Note("said", said.Count == 0 ? "nothing heard (see the log for drops)" : string.Join(" | ", said.Select(SpeechKit.Describe).ToArray()));
+
+                s.Step("stopped");
+                var second = fo.StartOperation("vc_scenario.drill", out why);
+                s.Require(second != null, "started again (" + why + ")");
+                ((ScenarioDrill)second).Length = 1000;
+                yield return s.Seconds(1.5f);
+                second.Stop("the Captain called it off");
+                s.Equal(OperationStatus.Stopped, second.Status, "stopped");
+                s.Check(second.StartedBy.Kind == CommandSourceKind.Mod, "started by the mod");
+
+                s.Step("a trigger starts it");
+                if (!fo.Triggers.Any(t => t.Id == "vc_scenario.alarm"))
+                    fo.RegisterTrigger(new TriggerDefinition { Id = "vc_scenario.alarm", DisplayName = "Alarm", Group = "Scenario" });
+                var alarm = StandingOrderTriggers.Current.StateFor("vc_scenario.alarm");
+                mgr.StandingOrders.SetOperation(alarm, "vc_scenario.drill", true);
+                mgr.SetFirstOfficerStandingOrdersEnabled(true);
+                fo.SetCondition("vc_scenario.alarm", true);
+                yield return s.WaitUntil(() => mgr.Operations.RunningOf("vc_scenario.drill") != null, 6f, "the trigger starts it");
+                var byTrigger = mgr.Operations.RunningOf("vc_scenario.drill");
+                if (byTrigger != null)
+                {
+                    s.Equal(CommandSourceKind.StandingOrders, byTrigger.StartedBy.Kind, "as standing orders");
+                    byTrigger.Stop();
+                }
+                fo.SetCondition("vc_scenario.alarm", false);
+                mgr.StandingOrders.SetOperation(alarm, "vc_scenario.drill", false);
+            }
+            finally
+            {
+                sub.Dispose();
+                foreach (var op in VirtualCrewApi.FirstOfficer?.Running.Where(o => o.Id == "vc_scenario.drill").ToList() ?? new List<CrewOperation>())
+                    op.Stop();
+                TaskKit.Internal("ChatterSystem", "SetAlwaysBark", false);
+            }
+        }
+    }
 }

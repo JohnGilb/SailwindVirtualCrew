@@ -162,6 +162,8 @@ namespace SailwindVirtualCrew.Core
             // Mods' sightings (docs/CrewApi.md, Lookout: sighting sources): what is seen ("a sail", "a pirate brig"), and
             // the kind's name in the Lookout's policies ("Pirates").
             "thing", "kind_name",
+            // Operations (docs/CrewApi.md, First officer: operations): the operation's label, and its stage now.
+            "operation", "stage",
             // The pilot's report and the First Officer's destination order.
             "tack", "wind_from", "fo", "navigator", "pilot", "region",
             // The First Officer's Automatic Trim policy (Lines/barks.txt fo.policy.heel.set).

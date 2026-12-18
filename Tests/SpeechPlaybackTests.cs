@@ -135,6 +135,7 @@ namespace SailwindVirtualCrew.Tests
                         .Set("bearings", "west, southwest and north")
                         .Set("ship", "brig").Set("a_ship", "a brig").Set("ships", "two dhows and a cog").Set("course", "southeast").Set("colors", "Aestrin")
                         .Set("thing", "a pirate brig").Set("kind_name", "Pirates")
+                        .Set("operation", "Clear for action").Set("stage", "running out the guns")
                         .Set("tack", "starboard").Set("wind_from", "east").Set("fo", "Brann").Set("navigator", "Ama")
                         .Set("pilot", "Tom").Set("region", "Al'Ankh").Set("degrees", "15°")
                         .Set("sights", "sights").Set("day", "12").Set("here", "Gold Rock").Set("direction2", "west-southwest")

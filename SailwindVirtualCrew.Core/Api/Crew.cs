@@ -24,6 +24,15 @@ namespace SailwindVirtualCrew.Api
         /// emergency work counts them).
         /// </summary>
         bool IsDeckhand(ICrewMember member);
+
+        /// <summary>
+        /// Has a crewman say a line from <paramref name="section"/> of the lines files, normally your own
+        /// ("dw.fire_as_she_bears", in your VirtualCrewLines folder). <paramref name="tokens"/> fill its {tokens}.
+        /// False when nothing was said: no such section, no line that fits, crew speech turned off.
+        /// </summary>
+        /// <remarks>It is said whatever else is being said, so use it for what matters and space it out yourself.
+        /// A task's start has its own lines (bark.task.&lt;label&gt;) without this.</remarks>
+        bool Say(ICrewMember member, string section, IDictionary<string, string> tokens = null);
     }
 
     /// <summary>One crewman, as they were when the snapshot was taken.</summary>

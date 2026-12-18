@@ -69,6 +69,12 @@ namespace SailwindVirtualCrew.Api
     /// <summary>Stations: register a provider, refresh, and look a station up by key.</summary>
     public static class CrewStations
     {
+        /// <summary>
+        /// The boat the crew serve: the root providers are given. Not always the one the player stands on (they may be
+        /// in a dinghy, or looking at a boat for sale), so use this, not GameState.currentBoat. Null when there is none.
+        /// </summary>
+        public static Transform CrewBoat => CrewBoatContextResolver.GetActiveTopBoat();
+
         /// <summary>Adds a provider; its stations join the list on the next build (which this asks for).</summary>
         /// <remarks>Cost: expensive, as <see cref="Invalidate"/>. Once, at start.</remarks>
         public static void Register(IStationProvider provider)

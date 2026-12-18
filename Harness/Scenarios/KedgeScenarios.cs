@@ -201,6 +201,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             PutAnchor(JointPoint);
             if (Helm) Helm.currentInput = 0f;
             Physics.SyncTransforms();
+            SafetyMonitor.Moved(Boat);
+            SafetyMonitor.Moved(AnchorBody);
             GameState.recovering = true;
             try
             {
@@ -218,6 +220,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             if (GameState.currentBoat == null)
                 yield return s.Cmd("teleport", new { target = H.Path(Boat.transform), offset = new Vector3(0f, 2.5f, 0f) });
             Stop();
+            Vector2 placed = t.Anchor + t.ToShip * distance;
+            float off = Flat(BowPoint, island.position + new Vector3(placed.x, 0f, placed.y));
+            s.Require(off < 10f, "the ship stays where she was put (" + F(off) + " m off)");
             yield return TaskKit.GameSeconds(s, settle, 60f);
             s.Require(!Boat.isKinematic, "the ship floats free");
         }

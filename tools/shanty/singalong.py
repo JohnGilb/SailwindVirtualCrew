@@ -4,7 +4,7 @@
 
 Needs out/<name>-crew.wav from sing.py for each. Writes out/singalong.html from singalong.html.
 """
-import base64, bisect, io, json, os, statistics, sys
+import base64, bisect, concurrent.futures, io, json, os, statistics, sys
 import av
 import score
 
@@ -13,6 +13,9 @@ OUT = os.path.join(HERE, 'out')
 LINE = 32                        # letters a line should have, about
 # A line shouldn't end on one of these: they belong with the word after.
 JOINING = set("i he she we they we'll i'll he'd the and or but of to in on at for from with by my our your his her their its when that as is was were".split())
+
+# Capitals on these start a line of the song; on others they may only be a name.
+OPENING = JOINING | set("oh so well then now away haul heave way hey if no not all once one who soon before me there here".split())
 
 
 def words_of(part):
@@ -47,7 +50,7 @@ def lines_of(words, bars):
         since = (start[i] - bars[k - 1]) / beat if k else 0
         loose = text[i - 1].lower() in JOINING
         return 3 + 1.2 * max(0, min(pickup, since) - (1 if pickup < since else 0)) + 2 * loose - min(rest / beat, 1) * 2 - min(held / beat, 2) * .9 - 1.5 * (text[i - 1][-1] in ',.;:!?') \
-            - .8 * (text[i][0].isupper() and text[i] != 'I') - 4 * (words[i]['solo'] != words[i - 1]['solo'])
+            - (2.4 if text[i].lower() in OPENING else .8) * (text[i][0].isupper() and text[i] != 'I') - 4 * (words[i]['solo'] != words[i - 1]['solo'])
 
     best = [(0, 0)] + [(1e9, 0)] * len(words)
     for j in range(1, len(words) + 1):
@@ -55,7 +58,7 @@ def lines_of(words, bars):
             # A long last note hangs over the end without making the line any longer.
             beats = min(words[j - 1]['end'] - start[i], start[j - 1] - start[i] + beat) / beat
             chars = sum(map(len, text[i:j])) + j - i - 1
-            cost = best[i][0] + ((beats - 4) / 2) ** 2 + max(0, chars - 44) ** 2 * .05 + (here(i) if i else 0)
+            cost = best[i][0] + ((beats - 4) / 2) ** 2 + max(0, chars - 48) ** 2 * .03 + (here(i) if i else 0)
             if cost < best[j][0]: best[j] = (cost, i)
     cuts, j = [], len(words)
     while j: cuts.append((best[j][1], j)); j = best[j][1]
@@ -69,24 +72,29 @@ def uri(data, kind):
 def mp3(path):
     out = io.BytesIO()
     with av.open(path) as src, av.open(out, 'w', format='mp3') as dst:
-        stream = dst.add_stream('libmp3lame', rate=44100); stream.bit_rate = 128000
+        stream = dst.add_stream('libmp3lame', rate=44100); stream.bit_rate = 96000
         for frame in src.decode(audio=0):
             for p in stream.encode(frame): dst.mux(p)
         for p in stream.encode(None): dst.mux(p)
     return out.getvalue()
 
 
+def prepare(path):
+    """A song for the page, and a line about it."""
+    name = os.path.splitext(os.path.basename(path))[0]
+    song = score.read(path)
+    lines = lines_of(words_of(score.on_screen(song, score.lead(song))), song.bars)
+    title = song.title or name.replace('-', ' ').title()
+    n = [sum(len(s['text']) for w in l for s in w['syl']) + len(l) - 1 for l in lines]
+    took = [l[-1]['end'] - l[0]['syl'][0]['t'] for l in lines]
+    return (dict(title=title, beat=song.beat, lines=lines, audio=uri(mp3(os.path.join(OUT, name + '-crew.wav')), 'audio/mpeg')),
+            f'{title}: {len(lines)} lines, {min(n)}-{max(n)} characters, {min(took):.1f}-{max(took):.1f} s')
+
+
 def main():
-    songs = []
-    for path in sys.argv[1:]:
-        name = os.path.splitext(os.path.basename(path))[0]
-        song = score.read(path)
-        lines = lines_of(words_of(score.on_screen(song, score.lead(song))), song.bars)
-        title = song.title or name.replace('-', ' ').title()
-        songs.append(dict(title=title, beat=song.beat, lines=lines, audio=uri(mp3(os.path.join(OUT, name + '-crew.wav')), 'audio/mpeg')))
-        n = [sum(len(s['text']) for w in l for s in w['syl']) + len(l) - 1 for l in lines]
-        took = [l[-1]['end'] - l[0]['syl'][0]['t'] for l in lines]
-        print(f'{title}: {len(lines)} lines, {min(n)}-{max(n)} characters, {min(took):.1f}-{max(took):.1f} s')
+    with concurrent.futures.ProcessPoolExecutor(5) as pool: done = list(pool.map(prepare, sys.argv[1:]))
+    for _, line in done: print(line)
+    songs = [x for x, _ in done]
     with open(os.path.join(HERE, 'singalong.html'), encoding='utf-8') as f: page = f.read()
     for key, value in {
         '/*SONGS*/null': json.dumps(songs).replace('<', '\\u003c'),

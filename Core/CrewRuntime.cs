@@ -164,12 +164,21 @@ namespace SailwindVirtualCrew
             Core.Alerts.Changed += (before, after, change) => VirtualCrewManager.Instance?.OnAlertChanged(before, after, change);
             Core.Tasks.ControlsOf = Api.CrewControls.ControlsOf;
             Core.Controls.Changed += OnControlChanged;
+            Core.Operations.FirstOfficerOnDuty = () => VirtualCrewManager.Instance?.FirstOfficerOnDuty ?? false;
+            Core.Operations.Speak = OperationLines.Say;
+            Core.Operations.Failed = ApiHost.ReportFailure;
+            Core.Operations.Log += line => CrewDebugLog.Info(OperationLines.Phase, line);
             ApiHost.HandlerFailed += OnApiHandlerFailed;
             Core.Roles.HireFilterFailed += OnHireFilterFailed;
-            ApiHost.Attach(Core, new CrewQueryService(
+            var crew = new CrewQueryService(
                 () => VirtualCrewManager.Instance?.Crew,
                 () => Core.Tasks.Roster,
-                c => VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.IsDeckhandCapable(c)));
+                c => VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.IsDeckhandCapable(c))
+            {
+                Speak = OperationLines.SayFor,
+            };
+            Core.Operations.Crew = crew;
+            ApiHost.Attach(Core, crew);
         }
 
         // A hold taken stops the work it blocks at once, not at the next tick; every change is logged.

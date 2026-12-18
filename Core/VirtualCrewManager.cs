@@ -1127,6 +1127,9 @@ namespace SailwindVirtualCrew
         /// <summary>Mods' standing-order triggers; null before the runtime exists.</summary>
         internal StandingOrderTriggers ModTriggers => CrewRuntime.Current?.Core.Triggers;
 
+        /// <summary>Operations, mods' and VC's own (kedging); null before the runtime exists.</summary>
+        public OperationRunner Operations => CrewRuntime.Current?.Core.Operations;
+
         public SailwindVirtualCrew.Api.AlertLevel AlertLevel => Alerts?.Level ?? SailwindVirtualCrew.Api.AlertLevel.None;
 
         /// <summary>All hands on deck: everyone up, stats raised (any AllHands alert, the player's or a mod's).</summary>
@@ -4796,7 +4799,11 @@ namespace SailwindVirtualCrew
             // Changing tack the wind's orders wait; with sail struck to dock they would set it again.
             bool struck = DockingOrder.Current?.SailsStruck ?? false, holdWind = Tack.Active || struck;
             foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind, ModTriggers))
+            {
                 IssueStandingOrdersForWindState(state);
+                if (StandingOrderStates.IsSpecialTrigger(state))
+                    StartTriggerOperations(state);
+            }
             // Nor are they made up for once she lies at the quay.
             if (struck && wind.HasValue)
                 _standingOrderDirector.Settle(StandingOrderStates.Classify(wind.Value));
@@ -4812,6 +4819,26 @@ namespace SailwindVirtualCrew
                 if (!holdWind)
                     IssueStandingOrdersForDeployedSail(
                         allSails.First(s => ReferenceEquals(s.getRealSail(), deployed.Key)), deployed.Value);
+            }
+        }
+
+        // The operations the Captain attached to a trigger in Standing Orders (docs/CrewApi.md, First officer: operations).
+        private void StartTriggerOperations(StandingOrderWindState state)
+        {
+            var runner = Operations;
+            if (runner == null)
+                return;
+            foreach (var id in StandingOrders.OperationsFor(state).ToList())
+            {
+                if (runner.Definition(id) == null)
+                {
+                    CrewDebugLog.Debug(OperationLines.Phase, WindAngleUtils.GetStateLabel(state) + ": " + id + " isn't installed.");
+                    continue;
+                }
+                if (runner.RunningOf(id) != null)
+                    continue;
+                if (runner.Start(id, CommandSource.StandingOrders, out string why) == null)
+                    CrewDebugLog.Info(OperationLines.Phase, WindAngleUtils.GetStateLabel(state) + ": " + id + " not started: " + why + ".");
             }
         }
 
@@ -5378,6 +5405,9 @@ namespace SailwindVirtualCrew
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Panic"))
                 TickPanic();
 
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Operations"))
+                Operations?.Tick(1.0);
+
             // Drain stamina at 1 unit per in-game minute. Optional config restores the old
             // behavior where actively working crew drain twice as fast.
             // Sleeping crew are exempt from drain — their stamina is handled by SleepTask.
@@ -5591,7 +5621,7 @@ namespace SailwindVirtualCrew
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.TrimTick.Mooring"))
             {
                 HeaveInOperation.Frame(Time.deltaTime);
-                KedgeOperation.Frame(Time.deltaTime);
+                Operations?.Frame(Time.deltaTime);   // kedging, and mods' operations
                 MooringLineTender.Frame();
             }
 

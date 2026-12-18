@@ -79,6 +79,31 @@ namespace SailwindVirtualCrew.Core
             Prune(condition);
         }
 
+        /// <summary>The operations a trigger also starts (docs/CrewApi.md, First officer: operations).</summary>
+        public IReadOnlyList<string> OperationsFor(StandingOrderWindState state) =>
+            (IReadOnlyList<string>)Condition(state, create: false)?.operations ?? Array.Empty<string>();
+
+        /// <summary>Attaches an operation to a trigger, or takes it off.</summary>
+        public void SetOperation(StandingOrderWindState state, string operationId, bool on)
+        {
+            if (string.IsNullOrEmpty(operationId))
+                return;
+            var condition = Condition(state, create: on);
+            if (condition == null)
+                return;
+            if (on)
+            {
+                if (condition.operations == null) condition.operations = new List<string>();
+                if (!condition.operations.Contains(operationId)) condition.operations.Add(operationId);
+            }
+            else
+            {
+                condition.operations?.Remove(operationId);
+                if (condition.operations != null && condition.operations.Count == 0) condition.operations = null;
+                Prune(condition);
+            }
+        }
+
         /// <summary>A sail leaves the vessel's groups: every order for it goes.</summary>
         public void ClearSail(string sailId)
         {
@@ -186,7 +211,8 @@ namespace SailwindVirtualCrew.Core
 
         private void Prune(StandingOrderConditionSaveData condition)
         {
-            if (condition != null && (condition.sails == null || condition.sails.Count == 0))
+            if (condition != null && (condition.sails == null || condition.sails.Count == 0)
+                && (condition.operations == null || condition.operations.Count == 0))
                 _orders()?.Remove(condition);
         }
     }

@@ -90,6 +90,30 @@ namespace SailwindVirtualCrew
                     }
                 }
 
+            // Operations a trigger also starts (docs/CrewApi.md, First officer: operations): toggled for the selected trigger.
+            _operationButtons.Clear();
+            _alsoStart = null;
+            var operations = manager.Operations;
+            if (operations != null && operations.Definitions.Count > 0)
+            {
+                _alsoStart = body.Label("");
+                KitPanel row = null;
+                int inRow = 0;
+                foreach (var d in operations.Definitions)
+                {
+                    if (row == null || inRow == 2) { row = body.Row(); inRow = 0; }
+                    inRow++;
+                    string id = d.Id;
+                    var button = row.Button(d.DisplayName, () =>
+                    {
+                        if (!WindAngleUtils.IsSpecialTrigger(_selectedState)) return;
+                        bool on = Manager.StandingOrders.OperationsFor(_selectedState).Contains(id);
+                        Manager.StandingOrders.SetOperation(_selectedState, id, !on);
+                    });
+                    _operationButtons.Add(new KeyValuePair<string, KitButton>(id, button));
+                }
+            }
+
             body.Space(6);
 
             // Group picker
@@ -131,6 +155,9 @@ namespace SailwindVirtualCrew
             _clear = detail.Button("", () => Manager.ClearStandingOrdersForGroup(_selectedState, _selectedGroup));
         }
 
+        private readonly List<KeyValuePair<string, KitButton>> _operationButtons = new List<KeyValuePair<string, KitButton>>();
+        private KitLabel _alsoStart;
+
         private void StateButton(KitPanel row, string label, StandingOrderWindState state, params string[] shortCaptions)
         {
             var button = row.Button(label, () => _selectedState = state).Short(shortCaptions);
@@ -161,6 +188,18 @@ namespace SailwindVirtualCrew
                 button.Selected = group == _selectedGroup;
             }
 
+            if (_alsoStart != null)
+            {
+                bool trigger = WindAngleUtils.IsSpecialTrigger(_selectedState);
+                _alsoStart.Set(trigger ? "On " + WindAngleUtils.GetStateLabel(_selectedState) + ", also start:" : "Operations: select a trigger to attach them");
+                var attached = trigger ? Manager.StandingOrders.OperationsFor(_selectedState) : new string[0];
+                foreach (var kv in _operationButtons)
+                {
+                    kv.Value.Interactable = trigger;
+                    kv.Value.Selected = attached.Contains(kv.Key);
+                }
+            }
+
             if (_editing != null && _selectedGroup != null)
                 _editing.Set("Editing: " + WindAngleUtils.GetStateLabel(_selectedState) + " / " + _selectedGroup.Name);
             if (_clear != null)
@@ -179,6 +218,7 @@ namespace SailwindVirtualCrew
             hash = hash * 31 + (_selectedGroup == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_selectedGroup));
             hash = hash * 31 + KitSailCommandPalette.StructureKey(manager, _selectedGroup);
             hash = hash * 31 + (manager.ModTriggers?.RegisteredCount ?? 0);
+            hash = hash * 31 + (manager.Operations?.Definitions.Count ?? 0);
             return hash;
         }
 

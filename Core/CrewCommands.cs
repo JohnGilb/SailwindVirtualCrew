@@ -291,6 +291,9 @@ namespace SailwindVirtualCrew
                 if (Ap != null && Ap.autopilotEngaged)
                     Ap.Disengage();
                 KedgeOperation.Current?.DropEverything("all stop");
+                // Mods' operations are asked to stop too; kedging has just been dealt with its own way.
+                foreach (var op in mgr.Operations?.Running.Where(o => !(o is KedgeOperation)).ToList() ?? new List<Api.CrewOperation>())
+                    op.Stop("all stop");
 
                 foreach (var sail in mgr.AllSails.ToList())
                 {
