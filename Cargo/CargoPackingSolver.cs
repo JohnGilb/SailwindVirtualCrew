@@ -2021,6 +2021,21 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>The prefab's collider in its own axes but true size, about its origin, as it lies when it is made.</summary>
+        internal static bool TryGetPrefabBounds(ShipItem prefab, out Bounds bounds)
+        {
+            var collider = prefab ? prefab.GetComponent<Collider>() : null;
+            if (!collider || !TryGetColliderLocalBounds(collider, out bounds))
+            {
+                bounds = default(Bounds);
+                return false;
+            }
+            Vector3 scale = prefab.transform.localScale;
+            bounds = new Bounds(Vector3.Scale(bounds.center, scale),
+                new Vector3(Mathf.Abs(bounds.size.x * scale.x), Mathf.Abs(bounds.size.y * scale.y), Mathf.Abs(bounds.size.z * scale.z)));
+            return true;
+        }
+
         // Records a (turned) box of cargo in every column whose centre lies inside its footprint (scaled by
         // footprintScale about its centre). Returns the box and the columns it could mark.
         private static CargoBox MarkCargoBox(Vector3 center, Quaternion rotation, Vector3 boxSize, float footprintScale = 1f)

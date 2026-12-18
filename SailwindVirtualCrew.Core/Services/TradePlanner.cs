@@ -129,6 +129,8 @@ namespace SailwindVirtualCrew.Core
         public int Count { get; internal set; }
         /// <summary>What the Supercargo reckons they cost, in base units.</summary>
         public double Cost { get; internal set; }
+        /// <summary>The least they reckon any one of them fetches, in base units.</summary>
+        public double LeastPay { get; internal set; } = double.PositiveInfinity;
     }
 
     /// <summary>What the Supercargo proposes. The money is what they reckon, which is not always what it will be.</summary>
@@ -463,7 +465,9 @@ namespace SailwindVirtualCrew.Core
                     for (int n = 0; n < counts[i]; n++)
                     {
                         line.Cost += Cost(c, n);
-                        plan.Revenue += Pay(c, sold[c.Slot]++);
+                        double pay = Pay(c, sold[c.Slot]++);
+                        plan.Revenue += pay;
+                        line.LeastPay = Math.Min(line.LeastPay, pay);
                     }
                     plan.Cost += line.Cost;
                     plan.Lines.Add(line);

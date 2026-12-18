@@ -29,12 +29,12 @@ namespace SailwindVirtualCrew
         private const float ConfirmClearSeconds = 3f;
 
         private KitLabel _mooring, _trader, _kept, _bulkSellReason, _tradeNote;
-        private KitButton _tradeBook, _missionList, _sellAll, _loadAll, _opportunities, _forgetNote;
+        private KitButton _tradeBook, _missionList, _sellAll, _loadAll, _opportunities, _buyPlan, _forgetNote;
         private KitLabel _areaNone, _areaStats, _paintHint, _paintProblem;
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
         private KitSlider _brush, _stack;
-        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds;
+        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _buyUnasked;
         private KitLabel _dockhands;
 
         private static Core.SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
@@ -58,7 +58,9 @@ namespace SailwindVirtualCrew
                 SupercargoTradeDialog.AskAnyone();
             });
             _tradeNote = body.Label("");
-            _forgetNote = body.Button("Strike Out the Plan", () => Settings.TradeNote = null);
+            _buyPlan = body.Button("Buy by the Plan", () => SupercargoTradeDialog.BuyByPlan());
+            _forgetNote = body.Button("Strike Out the Plan", () => Settings.NoteTrade(null));
+            _buyUnasked = body.Toggle("Buy by the plan without asking", Settings.TradeAutomatic, v => Settings.TradeAutomatic = v);
 
             _kept = body.Label("");
             _keepStamps = body.Toggle("Show KEEP marks on cargo", SupercargoTradeService.ShowKeepStamps, v =>
@@ -157,7 +159,18 @@ namespace SailwindVirtualCrew
                 : gameUiOpen || GameState.inCursorMenu && !FreeMouseMode.IsActive ? "close the menu first" : null;
             _opportunities.Interactable = whyNot == null;
             _opportunities.Set(whyNot == null ? "Trading Opportunities" : "Trading Opportunities (" + whyNot + ")");
-            string note = Settings.TradeNote;
+            var order = Settings.TradeOrder;
+            string note = order != null ? Core.TradeOrders.Text(order) : Settings.TradeNote;
+            _buyPlan.Visible = order != null && !Core.TradeOrders.IsBought(order);
+            if (_buyPlan.Visible)
+            {
+                // Paid for before the Captain knows it would stay on the dock: the caption says so.
+                string cant = gameUiOpen ? "close the menu first" : TradeErrand.WhyNot(out _, out _);
+                string dock = cant == null ? TradeErrand.WhyNoLoading() : null;
+                _buyPlan.Interactable = cant == null;
+                _buyPlan.Set("Buy by the Plan" + (cant != null ? " (" + cant + ")" : dock != null ? " (left on the dock: " + dock + ")" : ""));
+            }
+            _buyUnasked.Value = Settings.TradeAutomatic;
             _tradeNote.Visible = _forgetNote.Visible = note != null;
             if (note != null)
                 _tradeNote.Set(note);

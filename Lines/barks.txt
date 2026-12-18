@@ -549,6 +549,20 @@ Bow first or stern first, Captain, when we load?
 (changed=yes, aft_first=yes) Aft to fore, then. We'll fill from the stern and work forward.
 (changed=yes, aft_first=yes, int>=4) Stern first, then. Mind the trim as she fills, Captain.
 
+#   unasked        yes (they buy by the plan on mooring) or no (they wait for the word) (supercargo.policy.buy.set)
+[supercargo.policy.buy.ask]
+@cooldown 0s
+The goods in our plan, Captain. Shall I wait for your word?
+Buying by the plan, Captain. On your word, or on my own?
+
+[supercargo.policy.buy.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, unasked=no) I'll wait for your word, then.
+(changed=yes, unasked=no) Not a coin spent till you say so, Captain.
+(changed=yes, unasked=yes) I'll buy as soon as we're moored, then, and have it loaded.
+(changed=yes, unasked=yes) Leave it to me, Captain.
+
 ## ---------------------------------------------------------------- supercargo: trading opportunities
 # Looking at a supercargo and pressing the trade key (J) (docs/TradingOpportunities.md). The questions and the plan are in
 # the window. No line here may hang on int: how good their plans are is for the Captain to find out.
@@ -582,6 +596,28 @@ We can't pay for any of it, Captain.
 @cooldown 0s
 Noted, Captain.
 It's in the book.
+
+# Moored where the noted plan has goods to buy: what, and for how much, is in the window.
+[supercargo.trade.order]
+@cooldown 0s
+We've business here, Captain.
+This is the place, Captain. By our plan.
+(cha<=2) The plan. We buy here.
+
+[supercargo.trade.buying]
+@cooldown 0s
+I'll see the trader, Captain.
+Right away, Captain.
+
+#   {report}       what was bought and for how much, what wasn't and why, and whether it comes aboard
+[supercargo.trade.bought]
+@cooldown 0s
+That's done, Captain. {report}
+By the plan, Captain. {report}
+
+[supercargo.trade.bought_nothing]
+@cooldown 0s
+About our plan, Captain. {report}
 
 [supercargo.trade.cancel]
 @cooldown 0s

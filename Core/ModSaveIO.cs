@@ -35,6 +35,7 @@ namespace SailwindVirtualCrew
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
+                    "supercargoTradeOrder", "supercargoTradeAutomatic",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
@@ -158,6 +159,8 @@ namespace SailwindVirtualCrew
                 supercargoTradeWeightLimit = mgr.Settings.Supercargo.TradeWeightLimit,
                 supercargoTradeHoldShare = mgr.Settings.Supercargo.TradeHoldShare,
                 supercargoTradeNote = mgr.Settings.Supercargo.TradeNote,
+                supercargoTradeOrder = mgr.Settings.Supercargo.TradeOrder,
+                supercargoTradeAutomatic = mgr.Settings.Supercargo.TradeAutomatic,
                 tradePriceBook = mgr.PriceBook.Snapshot(),
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
@@ -252,7 +255,9 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds = data.supercargoLayerEnclosedHolds;
-            VirtualCrewManager.Instance.Settings.Supercargo.RestoreTrade(data.supercargoTradeWeightLimit, data.supercargoTradeHoldShare, data.supercargoTradeNote);
+            VirtualCrewManager.Instance.Settings.Supercargo.RestoreTrade(data.supercargoTradeWeightLimit, data.supercargoTradeHoldShare, data.supercargoTradeNote,
+                data.supercargoTradeOrder, data.supercargoTradeAutomatic);
+            TradeErrand.Clear();
             VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;

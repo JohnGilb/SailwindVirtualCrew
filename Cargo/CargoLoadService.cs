@@ -195,13 +195,24 @@ namespace SailwindVirtualCrew
             if (batch != null)
                 return 0;
 
-            var items = FindLoadableDockCargo();
+            return StartLoading(FindLoadableDockCargo(), announce: true);
+        }
+
+        /// <summary>Starts loading those of <paramref name="cargo"/> that can be; none while another batch is being planned.</summary>
+        internal static int StartLoading(IEnumerable<ShipItem> cargo, bool announce)
+        {
+            if (batch != null)
+                return 0;
+
+            var items = cargo.Where(i => i && !IsMarkedForLoad(i) && CanQueueLoad(i, out _)).ToList();
             if (items.Count == 0)
                 return 0;
 
             batch = new LoadBatch();
             foreach (var item in items)
                 batch.Entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
+            if (!announce)
+                return items.Count;
             Announce("bark.cargo.load_plan", new LineContext().Set("count", items.Count),
                 "Planning to load " + items.Count + " item" + (items.Count == 1 ? "" : "s") + "...");
             return items.Count;

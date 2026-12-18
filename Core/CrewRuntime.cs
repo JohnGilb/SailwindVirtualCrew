@@ -116,6 +116,7 @@ namespace SailwindVirtualCrew
             Add("AutoResupply.Tick", AutoResupply.Tick);
             // The supercargo copies the port's prices into the price book: looks once a second.
             Add("TradeDesk.Tick", TradeDesk.Tick);
+            Add("TradeErrand.Tick", TradeErrand.Tick);
             Add("LateenTrimPlanner.Tick", LateenTrimPlanner.Tick);
             Add("Autopilot.Tick", Autopilot.Tick);
             // After the autopilot: the pilot's and the Captain's hands on the helm are known for this frame.
@@ -437,6 +438,7 @@ namespace SailwindVirtualCrew
             Step(report, "free mouse off", FreeMouseMode.Disable);
             Step(report, "restore the game's rudder spring", Autopilot.RestoreRudderSpring);
             Step(report, "close the command wheel", UI.CommandWheelController.Shutdown);
+            Step(report, "stop buying by the trade plan", TradeErrand.Clear);
             Step(report, "end shore leave", ShoreLeave.Shutdown);
             Step(report, "stop diagnostic session", DiagnosticRecorder.Shutdown);
             Step(report, "stop lateen trim planning (restores nothing: sandboxes end within a frame)", LateenTrimPlanner.Clear);

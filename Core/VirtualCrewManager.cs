@@ -2500,8 +2500,10 @@ namespace SailwindVirtualCrew
         public void RecordCargoPurchase(ShipItem item, int price, int currency)
         {
             var saveable = item != null ? item.GetComponent<SaveablePrefab>() : null;
-            if (saveable != null)
-                Payroll.RecordPurchase(saveable.instanceId, saveable.prefabIndex, price, currency, GameState.day, CurrentTradePort());
+            if (saveable == null)
+                return;
+            Payroll.RecordPurchase(saveable.instanceId, saveable.prefabIndex, price, currency, GameState.day, CurrentTradePort());
+            TradeErrand.Purchased(item);
         }
 
         // The port the player is trading at: the one they last visited (set as they come into its range).

@@ -11,15 +11,17 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// Trading Opportunities (docs/TradingOpportunities.md, 4). Looking at a Supercargo offers the key; the Supercargo
     /// window's button asks the same. They ask where to sell, where to buy, how much weight and how much of the free hold,
-    /// and propose what to buy where. How good the proposal is depends on them, and nothing here says so.
+    /// and propose what to buy where. How good the proposal is depends on them, and nothing here says so. Moored where the
+    /// noted plan has goods to buy, they first offer to buy and load those (<see cref="TradeErrand"/>).
     /// </summary>
     internal sealed class SupercargoTradeDialog : MonoBehaviour, IConversationView
     {
-        private enum Stage { SellGroup, SellPort, BuyGroup, BuyPort, Weight, Space, Working, Plan }
+        private enum Stage { Order, SellGroup, SellPort, BuyGroup, BuyPort, Weight, Space, Working, Plan }
 
         internal static readonly int[] Weights = { 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000, 12000, 16000 };
         internal static readonly int[] Shares = { 25, 50, 75, 100 };
         private const string Note = "Note that down.", Next = "Where else might we sell?", Limits = "Let me change the limits.", Dismiss = "Very well.";
+        private const string BuyIt = "Buy it.", Other = "Let's look at other trades.", NotNow = "Not now.";
 
         private static SupercargoTradeDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._supercargo != null;
@@ -33,6 +35,7 @@ namespace SailwindVirtualCrew
         private double _aboard;
         private TradeDesk.Job _job;
         private int _plan;
+        private string _offer;
         private int _choice;
         private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(TradeDesk.Phase);
         private ConversationWindow _window;
@@ -102,9 +105,11 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ open and close
 
         /// <summary>The Captain asks the freshest Supercargo awake (the window's button). Returns what happened.</summary>
-        internal static string AskAnyone() => AskFor(VirtualCrewManager.Instance.Crew
+        internal static string AskAnyone() => AskFor(Freshest());
+
+        private static Crewman Freshest() => VirtualCrewManager.Instance.Crew
             .Where(c => c.Role == ShipRole.Supercargo && !c.IsExhausted && !(c.CurrentTask?.IsRest ?? false))
-            .OrderByDescending(c => c.CurrentStamina).FirstOrDefault());
+            .OrderByDescending(c => c.CurrentStamina).FirstOrDefault();
 
         /// <summary>The Captain asks <paramref name="supercargo"/>. Returns what happened, for logs and the harness.</summary>
         internal static string AskFor(Crewman supercargo) => _instance == null ? "no dialog" : _instance.Ask(supercargo);
@@ -115,7 +120,8 @@ namespace SailwindVirtualCrew
                 return "busy";
             TradeDesk.CopyPrices();
             _groups = TradeDesk.Groups();
-            if (_groups.Sum(g => g.Ports.Count) < 2)
+            _offer = TradeErrand.Offer();
+            if (_offer == null && _groups.Sum(g => g.Ports.Count) < 2)
             {
                 Say(supercargo, "supercargo.trade.no_news");
                 return "no news";
@@ -126,8 +132,8 @@ namespace SailwindVirtualCrew
             _here = market ? market.GetPort() : null;
             _aboard = TradeDesk.WeightAboard();
             _controls.Take();
-            Say(supercargo, "supercargo.trade.ask");
-            Go(Stage.SellGroup);
+            Say(supercargo, _offer != null ? "supercargo.trade.order" : "supercargo.trade.ask");
+            Go(_offer != null ? Stage.Order : Stage.SellGroup);
             return "asking";
         }
 
@@ -172,6 +178,7 @@ namespace SailwindVirtualCrew
             {
                 switch (_stage)
                 {
+                    case Stage.Order: return _offer;
                     case Stage.SellGroup: return "Where are we selling, Captain?";
                     case Stage.SellPort: return "Which port? (" + _sell.Name + ")";
                     case Stage.BuyGroup: return "And where do we buy?";
@@ -193,6 +200,7 @@ namespace SailwindVirtualCrew
             {
                 switch (_stage)
                 {
+                    case Stage.Order: return new List<string> { BuyIt, Other, NotNow };
                     case Stage.SellGroup: return _groups.Select(g => g.Name).ToList();
                     case Stage.SellPort: return new[] { "Wherever pays best" }.Concat(_sell.Ports.Select(p => p.GetPortName())).ToList();
                     case Stage.BuyGroup: return (_here ? new[] { "Right here, in " + _here.GetPortName() } : new string[0]).Concat(_groups.Select(g => g.Name)).ToList();
@@ -218,6 +226,9 @@ namespace SailwindVirtualCrew
                 return;
             switch (_stage)
             {
+                case Stage.Order:
+                    AnswerOrder(options[choice]);
+                    return;
                 case Stage.SellGroup:
                     _sell = _groups[choice];
                     _destinations = _sell.Ports;
@@ -259,14 +270,48 @@ namespace SailwindVirtualCrew
             }
         }
 
+        private void AnswerOrder(string answer)
+        {
+            var supercargo = _supercargo;
+            if (answer == BuyIt)
+            {
+                Close();
+                BuyByPlan(supercargo);
+            }
+            else if (answer == NotNow)
+                Cancel();
+            else if (_groups.Sum(g => g.Ports.Count) < 2)
+            {
+                Close();
+                Say(supercargo, "supercargo.trade.no_news");
+            }
+            else
+                Go(Stage.SellGroup);
+        }
+
+        /// <summary>The Captain's word to buy here by the noted plan, in person or from the window. Null, or why not.</summary>
+        internal static string BuyByPlan(Crewman supercargo = null)
+        {
+            supercargo = supercargo ?? Freshest();
+            string why = supercargo == null ? "no supercargo awake" : TradeErrand.Begin(supercargo);
+            if (why == null)
+                Say(supercargo, "supercargo.trade.buying");
+            else
+                CrewAnnounce.Banner("Can't buy by the plan: " + why + ".");
+            return why;
+        }
+
         private void AnswerPlan(string answer)
         {
             if (answer == Note)
             {
                 var supercargo = _supercargo;
-                Settings.TradeNote = TradeWords.Plan(Current, SuppliesService.CoinWord);
-                Close();
+                Settings.NoteTrade(TradeOrders.From(Current, GameState.day, SuppliesService.CoinWord));
                 Say(supercargo, "supercargo.trade.noted");
+                // Under their policy they see to it themselves in a moment; else, here already, they ask.
+                _offer = Settings.TradeAutomatic ? null : TradeErrand.Offer();
+                if (_offer != null) Go(Stage.Order);
+                else Close();
             }
             else if (answer == Next)
             {
@@ -300,6 +345,7 @@ namespace SailwindVirtualCrew
         {
             switch (_stage)
             {
+                case Stage.Order: Cancel(); return;
                 case Stage.SellGroup: Cancel(); return;
                 case Stage.SellPort: Go(Stage.SellGroup); return;
                 case Stage.BuyGroup: Go(_sell.IsSingle ? Stage.SellGroup : Stage.SellPort); return;

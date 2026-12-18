@@ -163,7 +163,9 @@ Tools:
 - Can suggest trades: look at them and press J, or use "Trading Opportunities" in the Supercargo window.
   - They copy a port's prices, and its news of other ports, while you are moored and they are awake.
   - Tell them where to sell, where to buy, how much weight you can take and how much of the free cargo area they may use; they propose what to buy and where to sell it, within the coin you carry. With Scrambled Seas, island groups stand in for regions.
-  - "Note that down" keeps the plan in the Supercargo window. The buying is yours to do.
+  - "Note that down" keeps the plan in the Supercargo window, with what has been bought and what is still wanted.
+  - Moored where the plan has goods to buy, they can buy them and have them loaded: press J on them, or use "Buy by the Plan" in their window. They skip crates that have become too dear, that you can't pay for, or that won't fit.
+  - Their "Buying by the Plan" policy (press L, off by default) has them do it without asking, shortly after you moor.
 - With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
   - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.

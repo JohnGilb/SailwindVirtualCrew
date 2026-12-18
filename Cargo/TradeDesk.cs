@@ -295,6 +295,20 @@ namespace SailwindVirtualCrew
             return job;
         }
 
+        /// <summary>A market's price in a coin: the trade book's sum (EconomyUI.GetBuyPrice), with its fee for changing money.</summary>
+        internal static int InCoin(int price, Port port, int currency) =>
+            CurrencyMarket.instance.GetBuyPriceInCurrency((Currency)currency, price, withConversionFee: (int)port.region != currency);
+
+        /// <summary>About what the next <paramref name="count"/> crates of a good cost at the market we're at, or as many as it has.</summary>
+        internal static double CostHere(IslandMarket market, int good, int count, int currency)
+        {
+            if (!market.HasGood(good))
+                return 0;
+            float stock = market.currentSupply[good];
+            return Enumerable.Range(0, Math.Min(count, Math.Max(1, StockReading.ForSale(stock, market.supplyPurchaseLimit))))
+                .Sum(n => (double)InCoin(BuyAt(market, good, stock - n), market.GetPort(), currency));
+        }
+
         private static double CoinsPerUnit(int currency)
         {
             var prices = CurrencyMarket.instance ? CurrencyMarket.instance.currentPrices : null;
@@ -303,7 +317,7 @@ namespace SailwindVirtualCrew
 
         // A port takes its own region's coin; a few change money on the spot, and there we pay with what we have most of.
         // (The game's fee for that isn't counted: the figures are "about".)
-        private static int CoinFor(Port port)
+        internal static int CoinFor(Port port)
         {
             int own = (int)port.region;
             if (!MarketOf(port).allowCurrencyConversion || PlayerGold.currency == null)

@@ -603,7 +603,20 @@ namespace SailwindVirtualCrew
             return CurrencyMarket.instance.GetSellPriceInCurrency((Currency)currency, rawPrice, withConversionFee);
         }
 
+        /// <summary>A crate the crew bought, in the day's log and on the port's receipt.</summary>
+        internal static void LogPurchase(int goodIndex, int price, int currency, string portName)
+        {
+            LogDay(null, goodIndex, -price, currency);
+            AddReceiptTransaction(goodIndex, 1, price, currency, portName);
+        }
+
         private static void LogTransaction(ShipItem item, int goodIndex, int sellPrice, int currency, string portName)
+        {
+            LogDay(item, goodIndex, sellPrice, currency);
+            AddReceiptTransaction(goodIndex, -1, sellPrice, currency, portName);
+        }
+
+        private static void LogDay(ShipItem item, int goodIndex, int amount, int currency)
         {
             if (DayLogs.instance != null
                 && DayLogs.instance.dayLogs != null
@@ -613,10 +626,8 @@ namespace SailwindVirtualCrew
                 int prefabIndex = PrefabsDirectory.GoodToItemIndex(goodIndex);
                 var prefab = PrefabsDirectory.instance.directory[prefabIndex];
                 var logItem = prefab ? prefab.GetComponent<ShipItem>() : item;
-                DayLogs.instance.dayLogs[currency].LogTransaction(sellPrice, logItem);
+                DayLogs.instance.dayLogs[currency].LogTransaction(amount, logItem);
             }
-
-            AddReceiptTransaction(goodIndex, -1, sellPrice, currency, portName);
         }
 
         private static void AddReceiptTransaction(int goodIndex, int amount, int price, int currency, string portName)
@@ -637,7 +648,7 @@ namespace SailwindVirtualCrew
             {
                 if (receipt.goods[i] == goodIndex
                     && receipt.tradeCurrencies[i] == currency
-                    && receipt.tradeAmounts[i] < 0)
+                    && receipt.tradeAmounts[i] != 0 && receipt.tradeAmounts[i] < 0 == amount < 0)
                 {
                     existing = i;
                     break;

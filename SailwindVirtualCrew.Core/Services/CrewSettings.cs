@@ -234,12 +234,25 @@ namespace SailwindVirtualCrew.Core
         public int TradeWeightLimit { get; set; } = DefaultTradeWeight;
         /// <summary>Percent of the free hold a trade plan may fill.</summary>
         public int TradeHoldShare { get; set; } = DefaultTradeShare;
-        /// <summary>The plan the Captain had noted down, as it was told; null when none.</summary>
-        public string TradeNote { get; set; }
+        /// <summary>The plan the Captain had noted down, and how much of it is bought; null when none.</summary>
+        public TradeOrderSaveData TradeOrder { get; private set; }
+        /// <summary>A plan noted before they could be bought by, as it was told: words only. Null when none.</summary>
+        public string TradeNote { get; private set; }
+        /// <summary>Buying by the Plan: moored where the noted plan has goods to buy, buy and load them without asking.</summary>
+        public bool TradeAutomatic { get; set; }
+
+        /// <summary>Notes a plan in place of the last one; null strikes it out.</summary>
+        public void NoteTrade(TradeOrderSaveData order)
+        {
+            TradeOrder = order;
+            TradeNote = null;
+        }
 
         /// <summary>Saves from before it hold 0 for both limits: the defaults.</summary>
-        public void RestoreTrade(int weightLimit, int holdShare, string note)
+        public void RestoreTrade(int weightLimit, int holdShare, string note, TradeOrderSaveData order, bool automatic)
         {
+            TradeOrder = order?.lines != null && order.lines.Count > 0 ? order : null;
+            TradeAutomatic = automatic;
             TradeWeightLimit = weightLimit > 0 ? weightLimit : DefaultTradeWeight;
             TradeHoldShare = holdShare > 0 && holdShare <= 100 ? holdShare : DefaultTradeShare;
             TradeNote = string.IsNullOrEmpty(note) ? null : note;

@@ -12,17 +12,21 @@ namespace SailwindVirtualCrew
     /// The Supercargo's standing policies, set in person (as <see cref="FirstOfficerPoliciesDialog"/> for the First
     /// Officer, on the same key). Looking at a Supercargo offers the key ("policies"). Cargo Load Direction: which end of
     /// each painted cargo area the stowing starts from, fore to aft (the default) or aft to fore
-    /// (<see cref="SupercargoSettings.LoadDirection"/>). It orders the spots for cargo loaded from then on.
+    /// (<see cref="SupercargoSettings.LoadDirection"/>). It orders the spots for cargo loaded from then on. Buying by the
+    /// Plan: moored where the noted trade plan has goods to buy, wait for the Captain's word (the default) or buy and load
+    /// them without asking (<see cref="SupercargoSettings.TradeAutomatic"/>, <see cref="TradeErrand"/>).
     /// </summary>
     internal sealed class SupercargoPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { LoadDirection }
+        private enum Policy { LoadDirection, BuyByPlan }
 
-        private static readonly Policy[] Policies = { Policy.LoadDirection };
+        private static readonly Policy[] Policies = { Policy.LoadDirection, Policy.BuyByPlan };
 
         private static readonly CargoLoadDirection[] Directions = { CargoLoadDirection.ForeToAft, CargoLoadDirection.AftToFore };
+
+        private static readonly string[] Buying = { "Wait for my word.", "Buy them and load them without asking." };
 
         private static SupercargoPoliciesDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._supercargo != null;
@@ -138,10 +142,11 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private static string PolicyName(Policy policy) => "Cargo Load Direction";
+        private static string PolicyName(Policy policy) => policy == Policy.BuyByPlan ? "Buying by the Plan" : "Cargo Load Direction";
 
         private string Question =>
             _policy == null ? "Which policy, Captain?"
+            : _policy == Policy.BuyByPlan ? "When we moor where our plan has goods to buy, shall I wait for you?"
             : "Which end of the hold shall we stow from first?";
 
         private static string DirectionAnswer(CargoLoadDirection direction) =>
@@ -158,6 +163,8 @@ namespace SailwindVirtualCrew
             {
                 if (_policy == null)
                     return Policies.Select(PolicyName).ToList();
+                if (_policy == Policy.BuyByPlan)
+                    return Buying.Select((b, i) => b + (i == 1 == Settings.TradeAutomatic ? "  (current)" : "")).ToList();
                 var current = Settings.LoadDirection;
                 return Directions.Select(d => DirectionAnswer(d) + (d == current ? "  (current)" : "")).ToList();
             }
@@ -169,16 +176,19 @@ namespace SailwindVirtualCrew
             {
                 if (choice < 0 || choice >= Policies.Length) return;
                 _policy = Policies[choice];
-                _choice = Math.Max(0, Array.IndexOf(Directions, Settings.LoadDirection));
+                bool buying = _policy == Policy.BuyByPlan;
+                _choice = buying ? (Settings.TradeAutomatic ? 1 : 0) : Math.Max(0, Array.IndexOf(Directions, Settings.LoadDirection));
                 Changed();
-                Say(_supercargo, "supercargo.policy.load.ask", CrewChats.Situation());
+                Say(_supercargo, buying ? "supercargo.policy.buy.ask" : "supercargo.policy.load.ask", CrewChats.Situation());
                 return;
             }
 
-            if (choice < 0 || choice >= Directions.Length) return;
+            if (choice < 0 || choice >= Options.Count) return;
             var by = _supercargo;
+            bool buy = _policy == Policy.BuyByPlan;
             Close();
-            SetLoadDirection(by, Directions[choice]);
+            if (buy) SetAutomatic(by, choice == 1);
+            else SetLoadDirection(by, Directions[choice]);
         }
 
         private void Back()
@@ -203,6 +213,15 @@ namespace SailwindVirtualCrew
                 .Set("aft_first", direction == CargoLoadDirection.AftToFore ? "yes" : "no")
                 .Set("changed", direction == was ? "no" : "yes");
             return Say(supercargo, "supercargo.policy.load.set", ctx);
+        }
+
+        private static string SetAutomatic(Crewman supercargo, bool automatic)
+        {
+            bool was = Settings.TradeAutomatic;
+            Settings.TradeAutomatic = automatic;
+            CrewDebugLog.Info(Phase, supercargo.Name + ": Buying by the Plan " + (automatic ? "without asking" : "on the Captain's word") + (was == automatic ? " (as before)." : "."));
+            return Say(supercargo, "supercargo.policy.buy.set", CrewChats.Situation()
+                .Set("unasked", automatic ? "yes" : "no").Set("changed", automatic == was ? "no" : "yes"));
         }
 
         private static string Say(Crewman c, string key, LineContext ctx)

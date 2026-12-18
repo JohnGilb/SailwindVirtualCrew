@@ -274,6 +274,101 @@ namespace SailwindVirtualCrew.Tests
             StringAssert.Contains("all the weight", said);
         }
 
+        // ---------------------------------------------------------------- buying by a noted plan
+
+        private static TradeOrderSaveData Order()
+        {
+            var plan = TradePlanner.Plan(
+                new[] { Offer(Port(1, here: true), Good(1, 100, 0.5f), 100, 50), Offer(Port(3), Good(2, 100, 0.5f), 500, 2) },
+                new[] { new TradeOutlet(Port(2), new Dictionary<int, TradeCurve> { { 1, Pays(200, -50) }, { 2, Pays(1000, -50) } }) },
+                Limits(weight: 550), Sharp).Single();
+            return TradeOrders.From(plan, 12, c => "lions");
+        }
+
+        [Test]
+        public void ANotedPlanKnowsWhatIsLeftToBuyWhere()
+        {
+            var order = Order();
+            Assert.That(order.lines.Select(l => l.portName + " " + l.wanted + " " + l.goodName), Is.EquivalentTo(new[] { "Port 1 3 good 1", "Port 3 2 good 2" }));
+            Assert.That(TradeOrders.LeftAt(order, 1).Single().good, Is.EqualTo(1));
+            Assert.That(TradeOrders.LeftAt(order, 2), Is.Empty, "only sold there");
+            Assert.That(TradeOrders.LeftAt(null, 1), Is.Empty);
+
+            Assert.That(TradeOrders.Count(order, 2, 1), Is.False, "the right good at the wrong port");
+            Assert.That(TradeOrders.Count(order, 1, 2), Is.False, "the wrong good");
+            for (int i = 0; i < 3; i++)
+                Assert.That(TradeOrders.Count(order, 1, 1));
+            Assert.That(TradeOrders.Count(order, 1, 1), Is.False, "the Captain bought more than the plan wanted");
+            Assert.That(order.lines.Single(l => l.port == 1).bought, Is.EqualTo(3));
+            Assert.That(TradeOrders.LeftAt(order, 1), Is.Empty);
+            Assert.That(TradeOrders.IsBought(order), Is.False);
+            TradeOrders.Count(order, 3, 2);
+            StringAssert.Contains("To buy at Port 3: 1 good 2.", TradeOrders.Text(order));
+            StringAssert.Contains("Bought at Port 1: 3 good 1.", TradeOrders.Text(order));
+            StringAssert.Contains("Noted on day 12: sell at Port 2.", TradeOrders.Text(order));
+            TradeOrders.Count(order, 3, 2);
+            Assert.That(TradeOrders.IsBought(order));
+        }
+
+        [Test]
+        public void EveryCrateOfAFreshPlanIsWorthBuying()
+        {
+            // At the prices it was planned with, the last and dearest crate still costs less than the least any fetches.
+            var order = Order();
+            var line = order.lines.Single(l => l.port == 1);
+            Assert.That(line.worth, Is.EqualTo(Price(200, -50 + 3)).Within(0.001));
+            for (int n = 0; n < line.wanted; n++)
+                Assert.That(TradeOrders.Decide(line, true, Price(100, 50 - n), Price(100, 50 - n), 100000), Is.EqualTo(TradeBuy.Buy));
+        }
+
+        [Test]
+        public void ACrateIsBoughtOnlyWhenThereIsOneThatPaysAndCoinForIt()
+        {
+            var line = new TradeOrderLineSaveData { wanted = 5, worth = 100 };
+            Assert.That(TradeOrders.Decide(line, true, 99, 20, 20), Is.EqualTo(TradeBuy.Buy), "the last coin may go");
+            Assert.That(TradeOrders.Decide(line, true, 99, 20, 19), Is.EqualTo(TradeBuy.NoCoin));
+            Assert.That(TradeOrders.Decide(line, true, 100, 20, 1000), Is.EqualTo(TradeBuy.TooDear));
+            Assert.That(TradeOrders.Decide(line, false, 99, 20, 1000), Is.EqualTo(TradeBuy.NoStock));
+        }
+
+        [Test]
+        public void TheReportSaysWhatWasBoughtAndWhatWasNot()
+        {
+            var none = new Dictionary<TradeBuy, List<TradeCount>>();
+            Assert.That(TradeOrders.Report(new[] { new TradeCount(3, "silk"), new TradeCount(2, "tea") }, 1250, "lions", none, null),
+                Is.EqualTo("I bought 3 silk and 2 tea for 1,250 lions. We'll get it aboard."));
+            var missed = new Dictionary<TradeBuy, List<TradeCount>>
+            {
+                { TradeBuy.NoCoin, new List<TradeCount> { new TradeCount(1, "gold") } }, { TradeBuy.TooDear, new List<TradeCount> { new TradeCount(4, "salt") } },
+            };
+            Assert.That(TradeOrders.Report(new TradeCount[0], 0, "lions", missed, null),
+                Is.EqualTo("I bought nothing. They want too much now for 4 salt. We hadn't the coin for 1 gold."));
+            StringAssert.EndsWith("It's on the dock: we've no deckhands to load it.",
+                TradeOrders.Report(new[] { new TradeCount(1, "silk") }, 10, "lions", none, "we've no deckhands to load it"));
+        }
+
+        [Test]
+        public void ANotedPlanAndThePolicyAreSaved()
+        {
+            var order = Order();
+            TradeOrders.Count(order, 1, 1);
+            var back = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { supercargoTradeOrder = order, supercargoTradeAutomatic = true }));
+            var settings = new SupercargoSettings();
+            settings.RestoreTrade(back.supercargoTradeWeightLimit, back.supercargoTradeHoldShare, back.supercargoTradeNote, back.supercargoTradeOrder, back.supercargoTradeAutomatic);
+            Assert.That(settings.TradeAutomatic);
+            Assert.That(TradeOrders.Text(settings.TradeOrder), Is.EqualTo(TradeOrders.Text(order)));
+            Assert.That(settings.TradeOrder.lines[0].worth, Is.EqualTo(order.lines[0].worth));
+
+            // A save from before: the words of the old note, no plan to buy by, and no buying unasked.
+            var old = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { supercargoTradeNote = "Sell at Port 2." }));
+            settings.RestoreTrade(0, 0, old.supercargoTradeNote, old.supercargoTradeOrder, old.supercargoTradeAutomatic);
+            Assert.That(settings.TradeNote, Is.EqualTo("Sell at Port 2."));
+            Assert.That(settings.TradeOrder, Is.Null);
+            Assert.That(settings.TradeAutomatic, Is.False);
+            settings.NoteTrade(order);
+            Assert.That(settings.TradeNote, Is.Null, "a new plan takes the old one's place");
+        }
+
         /// <summary>A made-up region: goods that are dear, heavy or bulky in every mix, and a ship that can't take them all.</summary>
         private sealed class World
         {

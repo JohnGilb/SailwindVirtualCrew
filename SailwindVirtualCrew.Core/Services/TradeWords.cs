@@ -18,15 +18,21 @@ namespace SailwindVirtualCrew.Core
             foreach (var port in plan.Lines.GroupBy(l => l.Port))
                 text.Add((port.Key.Here ? "Buy here: " : "Buy at " + port.Key.Name + Age(port.Key) + ": ")
                     + string.Join(", ", port.OrderByDescending(l => l.Cost).Select(l => l.Count + " " + l.Good.Name).ToArray()) + ".");
+            text.Add(Figures(plan, coin));
+            text.Add(Stop(plan.Stop));
+            return string.Join("\n", text.ToArray());
+        }
+
+        /// <summary>The outlay, the profit and the weight, as reckoned.</summary>
+        public static string Figures(TradePlan plan, Func<int, string> coin)
+        {
             // Each port is paid in its own coin; the profit is told in the first one's, to be set against the outlay.
             var outlay = plan.Lines.GroupBy(l => l.Port.Currency)
                 .Select(c => Coins(c.Sum(l => l.Cost * l.Port.CoinsPerUnit), c.Key, coin)).ToArray();
             var first = plan.Lines[0].Port;
-            text.Add("Outlay about " + string.Join(" and ", outlay) + ", for a profit of some "
+            return "Outlay about " + string.Join(" and ", outlay) + ", for a profit of some "
                 + Coins(plan.Profit * first.CoinsPerUnit, first.Currency, coin) + ". "
-                + Number(plan.Weight) + " pounds of cargo.");
-            text.Add(Stop(plan.Stop));
-            return string.Join("\n", text.ToArray());
+                + Number(plan.Weight) + " pounds of cargo.";
         }
 
         private static string Age(TradePort port)

@@ -137,8 +137,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Equal(3000, PlayerGold.currency[currency], "asking costs nothing");
 
             s.Step("note it down");
-            s.Equal("closed", Answer(0), "the conversation ends");
-            s.Check((mgr.Settings.Supercargo.TradeNote ?? "").Contains("Sell at"), "the plan is noted");
+            string offer = Answer(0);
+            s.Check(offer.StartsWith("Order") && offer.Contains("Still to buy here"), "here already, they offer to buy: " + offer);
+            s.Equal("closed", Answer(2), "not now: the conversation ends");
+            var order = mgr.Settings.Supercargo.TradeOrder;
+            s.Check(order != null && order.lines.Count > 0 && order.lines.All(l => l.bought == 0), "the plan is noted, nothing bought");
+            s.Equal(3000, PlayerGold.currency[currency], "nor paid");
 
             s.Step("the window: the plan noted, and the button with the mouse free");
             var window = UnityEngine.Object.FindObjectOfType<SupercargoWindow>();
@@ -155,7 +159,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Require((bool)H.Get(button, "interactable"), "the Trading Opportunities button can be clicked");
             H.Call(H.Get(button, "onClick"), "Invoke");
             yield return s.Seconds(0.5f);
-            s.Check(State().StartsWith("SellGroup"), "the button opens the conversation: " + State());
+            s.Check(State().StartsWith("Order"), "the button opens the conversation, at the plan: " + State());
+            s.Check(Answer(1).StartsWith("SellGroup"), "other trades");
             H.Set(window, "showWindow", false);
             H.Set("SailwindVirtualCrew.WindowLayoutUtility._modLayerVisible", false);
 
@@ -177,6 +182,123 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         {
             int from = state.LastIndexOf('[');
             return state.Substring(from + 1, state.Length - from - 2).Split(new[] { " / " }, StringSplitOptions.None);
+        }
+    }
+
+    [Scenario("supercargo.buy_plan", "goldrock_dhow_moored", Tags = "cargo,supercargo,trade", Dirties = true)]
+    public sealed class SupercargoBuyPlanScenario : Scenario
+    {
+        public override string Description => "The supercargo buys what the noted plan wants here: at the market's prices crate by crate, not what got too dear or can't be paid, counted off the plan, set down apart on the dock and loaded by the deckhands; under the policy, without asking, once a mooring.";
+        public override float TimeoutSec => 480f;
+
+        private static bool Busy => H.Get("SailwindVirtualCrew.TradeErrand._errand") != null;
+        private static string Dialog(string method, params object[] args) => (string)TaskKit.Internal("SupercargoTradeDialog", method, args);
+
+        private static TradeOrderSaveData Plan(Port port, params TradeOrderLineSaveData[] lines) => new TradeOrderSaveData
+            { day = GameState.day, destination = 0, destinationName = "a port elsewhere", lines = lines.ToList() };
+
+        private static TradeOrderLineSaveData Line(Port port, int good, int wanted, double worth) => new TradeOrderLineSaveData
+            { port = port.portIndex, portName = port.GetPortName(), good = good, goodName = PrefabsDirectory.instance.GetGood(good).name, wanted = wanted, worth = worth };
+
+        private static List<ShipItem> Cargo() => UnityEngine.Object.FindObjectsOfType<ShipItem>().Where(i => i.sold && i.GetComponent<Good>()).ToList();
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            var settings = mgr.Settings.Supercargo;
+            settings.NoteTrade(null);
+            settings.TradeAutomatic = false;
+            yield return TaskKit.ReadyRole(s, ShipRole.Supercargo, 1);
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 2);
+            var port = ResupplyKit.Trader(s).GetPort();
+            var market = port.GetComponent<IslandMarket>();
+            s.Equal(null, (string)TaskKit.Internal("TradeErrand", "WhyNoLoading"), "a hold and hands to load it");
+            int currency = (int)port.region;
+            // Gold Rock changes money: no other coin to pay with, but for the step that tries it.
+            for (int c = 0; c < PlayerGold.currency.Length; c++)
+                PlayerGold.currency[c] = 0;
+            PlayerGold.currency[currency] = 100000;
+            foreach (var checker in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Where(x => x && x.GetType().Assembly.GetName().Name.Contains("ModUpdater")))
+                checker.enabled = false;
+
+            // Small crates, so that they surely fit.
+            var goods = Enumerable.Range(1, market.currentSupply.Length - 1).Where(g => market.HasGood(g) && market.currentSupply[g] > market.supplyPurchaseLimit + 8)
+                .Select(g => (TradeGood)TaskKit.Internal("TradeDesk", "MakeGood", g)).Where(g => g != null).OrderBy(g => g.Volume).Select(g => g.Index).Take(3).ToList();
+            s.Require(goods.Count == 3, "three goods for sale");
+            int a = goods[0], b = goods[1], dear = goods[2];
+            s.Note("goods", string.Join(", ", goods.Select(g => PrefabsDirectory.instance.GetGood(g).name).ToArray()));
+
+            s.Step("on the Captain's word");
+            var order = Plan(port, Line(port, a, 3, 1e6), Line(port, b, 2, 1e6), Line(port, dear, 1, 0.5));
+            settings.NoteTrade(order);
+            yield return s.Seconds(13f);
+            s.Equal(100000, PlayerGold.currency[currency], "no policy, no word: nothing is bought");
+            var before = Cargo();
+            float stockA = market.currentSupply[a], stockB = market.currentSupply[b];
+            double reckoned = (double)TaskKit.Internal("TradeDesk", "CostHere", market, a, 3, currency) + (double)TaskKit.Internal("TradeDesk", "CostHere", market, b, 2, currency);
+            var supercargo = mgr.Crew.First(c => c.Role == ShipRole.Supercargo && mgr.IsCrewAssignable(c));
+            Dialog("AskFor", supercargo);
+            s.Note("offer", Dialog("State"));
+            s.Check(Dialog("State").StartsWith("Order"), "they bring up the plan");
+            yield return s.Seconds(1f);
+            yield return s.Screenshot("buy_offer", new { ui = true });
+            s.Equal("closed", Dialog("HarnessAnswer", 0), "buy it");
+            s.Check(Busy, "off to the trader");
+            yield return s.WaitUntil(() => order.lines.Sum(l => l.bought) == 5, 15f, "five crates bought");
+            var bought = Cargo().Where(i => !before.Contains(i)).ToList();
+            s.Equal(5, bought.Count, "crates on the dock");
+            s.Note("where", string.Join("; ", bought.Select(i => (i.transform.position - market.transform.position).ToString("0.0")).ToArray()));
+            s.Check(bought.All(i => bought.All(j => i == j || Vector3.ProjectOnPlane(i.transform.position - j.transform.position, Vector3.up).magnitude > 0.3f)), "side by side, not on one another");
+            yield return s.WaitUntil(() => !(bool)H.Get("SailwindVirtualCrew.TradeErrand.IsBuying"), 5f, "done buying");
+            int spent = 100000 - PlayerGold.currency[currency];
+            s.Note("spent / reckoned", spent + " / " + reckoned);
+            s.Check(Math.Abs(spent - reckoned) < 1.5, "paid what was said");
+            s.Check(Math.Abs(stockA - 3 - market.currentSupply[a]) < 1.5f && Math.Abs(stockB - 2 - market.currentSupply[b]) < 1.5f, "out of the port's stock");
+            s.Equal(0, order.lines.Single(l => l.good == dear).bought, "not the one that costs more than it fetches");
+            s.Equal(5, bought.Count(i => mgr.Payroll.Records.ContainsKey(i.GetComponent<SaveablePrefab>().instanceId)), "crates whose price the crew's shares know");
+            s.Note("banners", string.Join(" | ", ((IEnumerable<string>)H.Get("SailwindVirtualCrew.CrewAnnounce.Banners")).ToArray()));
+            s.Note("note", TradeOrders.Text(order));
+            yield return s.Screenshot("bought", new { ui = true });
+
+            s.Step("aboard");
+            yield return s.WaitUntil(() => !Busy, 20f, "loading ordered");
+            yield return s.WaitUntil(() => bought.All(i => i && i.currentActualBoat), 240f, "all five aboard", 3f);
+
+            s.Step("no coin");
+            PlayerGold.currency[currency] = 0;
+            settings.NoteTrade(order = Plan(port, Line(port, a, 2, 1e6)));
+            s.Equal(null, Dialog("BuyByPlan", new object[] { null }), "they try");
+            yield return s.WaitUntil(() => !Busy, 10f, "and are done");
+            s.Equal(0, order.lines[0].bought, "nothing bought");
+            s.Equal(0, PlayerGold.currency[currency], "nothing owed");
+
+            s.Step("another coin, when ours is short");
+            s.Check(market.allowCurrencyConversion, "this port changes money");
+            int other = (currency + 1) % 3;
+            PlayerGold.currency[currency] = 1;
+            PlayerGold.currency[other] = 100000;
+            s.Equal(null, Dialog("BuyByPlan", new object[] { null }), "they try again");
+            yield return s.WaitUntil(() => !Busy, 20f, "and are done");
+            s.Equal(2, order.lines[0].bought, "bought");
+            s.Check(PlayerGold.currency[currency] == 1 && PlayerGold.currency[other] < 100000, "with the other coin");
+
+            s.Step("the policy");
+            TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAsk");
+            s.Note("policies", TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAnswer", 1));
+            yield return s.Seconds(0.5f);
+            yield return s.Screenshot("policy", new { ui = true });
+            s.Equal("closed", (string)TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAnswer", 1), "without asking");
+            s.Check(settings.TradeAutomatic, "the policy is set");
+            PlayerGold.currency[currency] = 100000;
+            settings.NoteTrade(order = Plan(port, Line(port, b, 1, 1e6), Line(port, dear, 1, 0.5)));
+            yield return s.WaitUntil(() => order.lines[0].bought == 1, 20f, "bought without asking");
+            yield return s.WaitUntil(() => !Busy, 20f, "and sent aboard");
+            int purse = PlayerGold.currency[currency];
+            order.lines[1].worth = 1e6;
+            yield return s.Seconds(5f);
+            s.Equal(purse, PlayerGold.currency[currency], "what was passed over isn't tried again on the same mooring");
+            s.Equal(0, order.lines[1].bought, "nor bought");
+            settings.TradeAutomatic = false;
         }
     }
 }
