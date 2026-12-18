@@ -69,7 +69,7 @@ namespace SailwindVirtualCrew
                 _fix = body.Label("");
 
                 if (manager.CanSetFirstOfficerDestination)
-                    _builtIslands.AddRange(manager.NavigatorLog.PlottedIslands());
+                    _builtIslands.AddRange(IslandNaming.Destinations(manager.NavigatorLog));
                 if (!manager.CanSetFirstOfficerDestination)
                 {
                     body.Label("Plotted islands require a Navigator.");
@@ -102,7 +102,7 @@ namespace SailwindVirtualCrew
                 return;
             var manager = Manager;
 
-            var islands = manager.CanSetFirstOfficerDestination ? manager.NavigatorLog.PlottedIslands() : new List<Core.ChartIsland>();
+            var islands = manager.CanSetFirstOfficerDestination ? IslandNaming.Destinations(manager.NavigatorLog) : new List<Core.ChartIsland>();
             if (!SameIslands(islands))
             {
                 RequestRebuild();

@@ -274,7 +274,9 @@ Another time, then.
 
 [nav.map.nokit]
 @cooldown 0s
-I'd need a charting kit aboard to draw you anything, Captain.
+I'll need a Charting Kit aboard before I can make you anything, Captain.
+No Charting Kit aboard, Captain. Get me one and I'll draw you whatever chart you like.
+Can't make a chart without a Charting Kit, Captain. Pick one up and we'll talk.
 
 [nav.map.return]
 @cooldown 0s

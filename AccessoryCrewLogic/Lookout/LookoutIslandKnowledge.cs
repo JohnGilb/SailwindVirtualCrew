@@ -64,7 +64,9 @@ namespace SailwindVirtualCrew
                 info.AngleDeg = visibility.AngleDeg;
                 info.EffectiveAngleDeg = visibility.AngleDeg * Mathf.Max(1f, spyglassZoom);
                 info.CurrentlyVisible = visibility.IsVisible;
-                info.AngleLargeEnough = info.EffectiveAngleDeg > IdentificationAngleDeg;
+                // Scattered land is all low: once the Captain has landed there, seeing any of it is enough.
+                info.AngleLargeEnough = info.EffectiveAngleDeg > IdentificationAngleDeg
+                    || info.CurrentlyVisible && ScatteredLand.Is(island);
             }
 
             info.Identified = !string.IsNullOrEmpty(info.IslandName)

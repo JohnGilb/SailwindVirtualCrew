@@ -129,6 +129,7 @@
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutReport.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutShips.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\ModSightings.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\ScatteredLand.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\TraderColors.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />

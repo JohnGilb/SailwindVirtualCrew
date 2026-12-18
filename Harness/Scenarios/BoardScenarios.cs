@@ -27,7 +27,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("tasks.skulling", "at_sea_crewed", Tags = "tasks,board,movement")]
     public sealed class SkullingScenario : Scenario
     {
-        public override string Description => "Skulling Ahead puts one board task on the board for a team of deckhands picked by the order (TaskBoard.AssignNow), who walk to their stations and row; a bail order does not preempt them (not preemptible); Stop keeps them waiting at the stations, a second Stop dismisses them and frees every rower.";
+        public override string Description => "Skulling Ahead puts one board task on the board for a team of deckhands picked by the order (TaskBoard.AssignNow), who walk to their stations and row; a bail order does not preempt them (not preemptible); Stop keeps them waiting at the stations, a second Stop dismisses them and frees every rower. Rowers with animated bodies hold an oar throughout: stroking while they row, blade up while they hold, gone once dismissed.";
         public override float TimeoutSec => 200f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -54,6 +54,14 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return TaskKit.WaitQuiet(() => row.IsForceBurstActive, 5f);
             s.Check(row.IsForceBurstActive || row.IsReady, "the oars are pulling");
 
+            s.Step("rowers hold oars");
+            var bodied = rowers.Where(c => HasBody(c)).ToList();
+            s.Note("rowersWithBodies", bodied.Count);
+            yield return s.Seconds(1.5f);
+            s.Check(bodied.All(c => Oar(c, row) != null), "every rower with an animated body holds an oar");
+            s.Check(bodied.All(c => Oar(c, row) == null || BladeUp(Oar(c, row)) < 0f), "blades down while rowing");
+            yield return s.Screenshot("rowing");
+
             s.Step("bailing does not take a rower");
             BoatDamage bd = TaskKit.CurrentBoatDamage();
             float origLevel = bd ? bd.waterLevel : 0f;
@@ -72,11 +80,49 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("stop, then dismiss");
             mgr.StartSkulling(SkullingCommand.Stop, out _);
             s.Check(row.IsWaiting && row.Status != CrewTaskStatus.Finished, "first Stop: waiting at the stations");
+            yield return s.Seconds(1.5f);
+            s.Check(bodied.All(c => Oar(c, row) != null && BladeUp(Oar(c, row)) > 0.9f), "holding: every oar upright, blade up");
+            yield return s.Screenshot("holding");
             mgr.StartSkulling(SkullingCommand.Stop, out _);
             s.Check(row.Status == CrewTaskStatus.Finished, "second Stop: dismissed (" + row.Result + ")");
             s.Check(mgr.ActiveSkullingTask == null, "no skulling task left");
             s.Check(rowers.All(c => !ReferenceEquals(c.CurrentTask, row)), "every rower released");
+            s.Check(bodied.All(c => Oar(c, row) == null), "the oars are put away");
+
+            s.Step("dismiss while rowing");
+            ok = mgr.StartSkulling(SkullingCommand.Ahead, out reason);
+            var again = mgr.ActiveSkullingTask;
+            s.Require(ok && again != null, "skulling started again (" + reason + ")");
+            mgr.DismissSkulling();
+            s.Check(again.Status == CrewTaskStatus.Finished && mgr.ActiveSkullingTask == null, "Dismiss ends it at once, without a Stop first");
         }
+
+
+        private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+        private static bool HasBody(Crewman crewman)
+        {
+            object nav = H.Get("SailwindVirtualCrew.CrewNavigationCoordinator.Instance");
+            return nav != null && nav.GetType().GetMethod("TryGetCrewBody", Any).Invoke(nav, new object[] { crewman }) != null;
+        }
+
+        /// <summary>The oar a crewman holds for the task, or null.</summary>
+        private static Transform Oar(Crewman crewman, object task)
+        {
+            object nav = H.Get("SailwindVirtualCrew.CrewNavigationCoordinator.Instance");
+            if (nav == null || !(bool)nav.GetType().GetMethod("IsHoldingTemporaryItem", Any).Invoke(nav, new object[] { crewman, task }))
+                return null;
+            var actors = (System.Collections.IDictionary)nav.GetType().GetField("_actorsByCrew", Any).GetValue(nav);
+            object actor = actors[crewman];
+            object prop = actor.GetType().GetField("_heldProp", Any).GetValue(actor);
+            return (bool)prop.GetType().GetProperty("IsOar", Any).GetValue(prop, null)
+                ? (Transform)prop.GetType().GetProperty("Transform", Any).GetValue(prop, null)
+                : null;
+        }
+
+        // The blade is at the oar's bottom: 1 when it points straight up, negative when it points down.
+        private static float BladeUp(Transform oar) => -oar.up.y;
 
         private static TaskBoard board(VirtualCrewManager mgr) => mgr.Tasks;
     }

@@ -64,7 +64,7 @@ namespace SailwindVirtualCrew.Harness
 
             var timings = new Dictionary<string, object>();
             float t0 = Time.realtimeSinceStartup;
-            int generation = mod.Generation + 1;
+            int generation = NextGeneration(mod.Generation);
             string pluginType = mod.Name + ".Plugin";
 
             // ---------------------------------------------------------------- tear the old generation down
@@ -74,25 +74,28 @@ namespace SailwindVirtualCrew.Harness
             MethodInfo teardown = oldPlugin.GetMethod("Teardown", AnyInstance);
             if (teardown == null) { r.Error = "the running " + mod.Name + " has no Plugin.Teardown (built before hot reload support; relaunch once)"; yield break; }
 
+            // Loaded before the old generation goes: a build that can't be loaded must not cost the running one.
+            string renamedPath = System.IO.Path.Combine(System.IO.Path.Combine(HarnessPlugin.Options.OutputDir, "reload"), mod.Name + ".g" + generation + ".dll");
+            Assembly fresh;
+            Type plugin;
+            try
+            {
+                fresh = Load(RenamedCopy(path, mod.Name + ".g" + generation), renamedPath);
+                plugin = fresh.GetType(pluginType, true);
+            }
+            catch (Exception e)
+            {
+                r.Error = "could not load the new " + mod.Name + " build: " + e.Message + " (nothing changed: the old generation is still running)";
+                yield break;
+            }
+
             var teardownReport = (List<string>)teardown.Invoke(oldInstance, null);
             yield return null; // Destroy() takes effect at the end of the frame
             yield return null;
             int leftoverComponents = Resources.FindObjectsOfTypeAll<MonoBehaviour>().Count(b => b && b.GetType().Assembly == old && b.gameObject.scene.IsValid());
             timings["teardownMs"] = Ms(t0);
 
-            // ---------------------------------------------------------------- load the new generation
-            Assembly fresh;
-            string renamedPath = System.IO.Path.Combine(System.IO.Path.Combine(HarnessPlugin.Options.OutputDir, "reload"), mod.Name + ".g" + generation + ".dll");
-            try
-            {
-                fresh = LoadRenamed(path, mod.Name + ".g" + generation, renamedPath);
-            }
-            catch (Exception e)
-            {
-                r.Error = "could not load the new " + mod.Name + " build: " + e.Message + " (the old generation is already torn down; relaunch)";
-                yield break;
-            }
-            Type plugin = fresh.GetType(pluginType, true);
+            // ---------------------------------------------------------------- start the new generation
             plugin.GetField("Generation", AnyStatic)?.SetValue(null, generation);
 
             var host = new GameObject(mod.HostPrefix + generation);

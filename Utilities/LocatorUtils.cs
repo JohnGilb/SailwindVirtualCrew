@@ -81,7 +81,7 @@ namespace SailwindVirtualCrew
             var oars = new List<ShipItemOar>();
             foreach (ShipItemOar oar in GameObject.FindObjectsOfType<ShipItemOar>())
             {
-                if (oar && oar.sold && IsPlacedOnCurrentVessel(oar))
+                if (oar && oar.sold && !CrewTemporaryItems.IsTemporary(oar) && IsPlacedOnCurrentVessel(oar))
                     oars.Add(oar);
             }
 

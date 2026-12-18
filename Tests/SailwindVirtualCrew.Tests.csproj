@@ -39,6 +39,7 @@
     <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(ManagedDir)\UnityEngine.PhysicsModule.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>$(SailwindDir)\BepInEx\core\0Harmony.dll</HintPath></Reference>
     <Reference Include="BepInEx"><HintPath>$(SailwindDir)\BepInEx\core\BepInEx.dll</HintPath></Reference>
+    <Reference Include="Mono.Cecil"><HintPath>$(SailwindDir)\BepInEx\core\Mono.Cecil.dll</HintPath></Reference>
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 

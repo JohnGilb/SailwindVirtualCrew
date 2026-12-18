@@ -86,7 +86,8 @@ namespace SailwindVirtualCrew.Tests
         [TestCase("island 7 A (alchemist's island)", "Alchemist's Island", "A", 7)]
         [TestCase("island 36", null, null, 36)]
         [TestCase("island 42", null, null, 42)]
-        [TestCase("island 26 lagoon parent terrain (-1)", null, "Lagoon", 26)]
+        [TestCase("island 26 lagoon parent terrain (-1)", "Misty Fragments", "Lagoon", 26)]
+        [TestCase("island 26 Lagoon Temple", "Temple", "Lagoon", 26)]
         [TestCase("Island", null, null, -1)]
         public void IslandWorkingNamesParse(string working, string name, string region, int index)
         {

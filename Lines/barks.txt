@@ -207,6 +207,18 @@ To the oars!
 Pulling!
 (str>=4) Put your backs into it!
 
+[bark.skull.hold]
+@chance 80%
+Holding here, Captain. Dismiss us when you're done.
+Oars up! We'll stand by till you let us go.
+Resting oars. Standing by at our stations.
+
+[bark.skull.dismiss]
+@chance 60%
+Oars in!
+Stowing the oars.
+(str<=2) Oh, my poor arms.
+
 [bark.lantern.light]
 @chance 30%
 Lighting the lantern.

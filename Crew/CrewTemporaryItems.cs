@@ -292,8 +292,26 @@ namespace SailwindVirtualCrew
         internal float Sip { get; set; }
         internal Transform Transform => Object ? Object.transform : null;
 
+        // The game's oar: 2.3 m long with the blade at the bottom. The Player Model mod puts the hands at 0.3 and 0.7
+        // up its shaft and leaves the oar itself where we have it, so we move the oar and the hands follow.
+        private const float OarGripHeight = 0.5f;
+        private const float OarReadySeconds = 0.6f;
+        private const float OarDownAngle = 55f;
+        private const float OarSweepAngle = 30f;
+        private const float OarReachAngle = 14f;
+        private const float OarLiftAngle = 25f;
+
+        private float _oarReady;
+        private Vector3 _oarTravel;
+        private float _oarSweep;
+        private float _oarLift;
+
+        /// <summary>An oar, placed by <see cref="TickOar"/> rather than by the body.</summary>
+        internal bool IsOar { get; }
+
         private CrewHeldProp(GameObject copy, object task)
         {
+            IsOar = copy.GetComponent<ShipItemOar>() != null;
             Object = copy;
             Task = task;
             _colliders = copy.GetComponentsInChildren<Collider>(true);
@@ -350,6 +368,46 @@ namespace SailwindVirtualCrew
             _sweepFrame.localRotation = Quaternion.Slerp(_sweepFrame.localRotation, Quaternion.Euler(0f, 0f, _sweepTarget * _sweepRotation), t);
             _sweepFrame.localPosition = Vector3.Lerp(_sweepFrame.localPosition, new Vector3(_sweepTarget * _sweepOffset, 0f, 0f), t);
         }
+
+        /// <summary>
+        /// Row with the oar: the blade moves along <paramref name="travelWorld"/> as <paramref name="sweep"/> goes from
+        /// -1 to 1 and comes out of the water with <paramref name="lift"/> (see OarStroke). Zero travel holds it upright.
+        /// </summary>
+        internal void SetOarStroke(Vector3 travelWorld, float sweep, float lift)
+        {
+            _oarTravel = travelWorld;
+            _oarSweep = sweep;
+            _oarLift = lift;
+        }
+
+        /// <summary>Places the oar for a holder standing at <paramref name="root"/>. Call before the body is posed.</summary>
+        internal void TickOar(Transform root, float deltaTime)
+        {
+            bool rowing = _oarTravel.sqrMagnitude > 0.001f;
+            _oarReady = Mathf.MoveTowards(_oarReady, rowing ? 1f : 0f, deltaTime / OarReadySeconds);
+
+            // In the holder's own frame: x to their right, y up, z ahead.
+            Vector3 grip = new Vector3(0.05f, 1.15f, 0.32f);
+            Quaternion pose = OarRotation(Vector3.up, Vector3.right);
+            if (_oarReady > 0f)
+            {
+                Vector3 travel = root.InverseTransformDirection(_oarTravel);
+                // Across the holder the blade swings from side to side; toward or away from them it reaches out and in.
+                float yaw = travel.x * _oarSweep * OarSweepAngle;
+                float down = OarDownAngle - travel.z * _oarSweep * OarReachAngle - _oarLift * OarLiftAngle;
+                Quaternion swing = Quaternion.Euler(down, yaw, 0f);
+                float ready = Mathf.SmoothStep(0f, 1f, _oarReady);
+                grip = Vector3.Lerp(grip, new Vector3(0f, 1.14f, 0.27f), ready);
+                pose = Quaternion.Slerp(pose, OarRotation(swing * Vector3.forward, swing * Vector3.right), ready);
+            }
+
+            Vector3 origin = grip - pose * new Vector3(0f, OarGripHeight, 0f);
+            Transform.SetPositionAndRotation(root.TransformPoint(origin), root.rotation * pose);
+        }
+
+        // The oar's blade is at its bottom (-y) and flat across z.
+        private static Quaternion OarRotation(Vector3 bladeDirection, Vector3 bladeFace) =>
+            Quaternion.LookRotation(bladeFace, -bladeDirection);
 
         internal void Destroy()
         {

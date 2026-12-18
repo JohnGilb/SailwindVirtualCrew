@@ -1337,8 +1337,10 @@ namespace SailwindVirtualCrew
             reason = "";
             if (command == SkullingCommand.Stop)
             {
+                bool hadRowers = ActiveSkullingTask != null;
                 StopOrDismissSkulling();
-                reason = ActiveSkullingTask == null ? "Skulling dismissed." : "Skulling waiting.";
+                // Holding says nothing here: the window's status lines say it, and for as long as it lasts.
+                reason = !hadRowers ? "Nobody is at the oars." : ActiveSkullingTask == null ? "Rowers dismissed." : "";
                 return true;
             }
 
@@ -1376,9 +1378,30 @@ namespace SailwindVirtualCrew
                 return;
 
             if (active.IsWaiting)
-                CancelSkullingRequest();
-            else
-                active.Wait();
+            {
+                DismissSkulling();
+                return;
+            }
+            active.Wait();
+            SayAtTheOars(active, "bark.skull.hold");
+        }
+
+        /// <summary>The player sends the rowers back to other work, whether they are rowing or holding.</summary>
+        public void DismissSkulling()
+        {
+            var active = ActiveSkullingTask;
+            if (active == null)
+                return;
+
+            CancelSkullingRequest();
+            SayAtTheOars(active, "bark.skull.dismiss");
+        }
+
+        private static void SayAtTheOars(SkullingTask task, string key)
+        {
+            var speaker = task.Crew.FirstOrDefault();
+            if (speaker != null)
+                ChatterSystem.TrySay(speaker, key, new LineContext(), 1.0, null, 0);
         }
 
         public void CancelSkullingRequest()

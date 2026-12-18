@@ -68,7 +68,7 @@ namespace SailwindVirtualCrew
             Vector3 observerPos = GetObservationEyePosition(lookout);
             _nearest = tracker.islands
                 .Where(i => i != null)
-                .Select(i => (island: i, dist: Vector3.Distance(i.GetPosition(), observerPos)))
+                .Select(i => (island: i, dist: Vector3.Distance(ScatteredLand.PositionOf(i, observerPos), observerPos)))
                 .OrderBy(x => x.dist)
                 .Take(TrackedIslands)
                 .ToList();
@@ -84,7 +84,7 @@ namespace SailwindVirtualCrew
                 if (ignored || certainty < 1f)
                     continue;
 
-                string bearing = GetBearing(playerPos, island.GetPosition());
+                string bearing = GetBearing(playerPos, ScatteredLand.PositionOf(island, playerPos));
                 if (LookoutIslandKnowledge.TryIdentifyIsland(island, observerPos, lookout, SpyglassZoom, out string islandName, out _))
                 {
                     manager.RememberLookoutIslandName(island, islandName);

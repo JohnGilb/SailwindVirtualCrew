@@ -19,6 +19,15 @@ namespace SailwindVirtualCrew.Core
         private static readonly HashSet<string> SmallWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "of", "the", "and", "a", "an", "in", "on" };
 
         /// <summary>
+        /// The bed of Fire Fish Lagoon, "island 26 lagoon parent terrain (-1)": pieces of land the game never named,
+        /// scattered over kilometres. The name is ours.
+        /// </summary>
+        public const string ScatteredLandName = "Misty Fragments";
+
+        public static bool IsScatteredLand(string workingName) =>
+            workingName != null && workingName.IndexOf("lagoon parent terrain", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>
         /// The display name in a working name, or null when it has none ("island 36"). <paramref name="region"/> gets
         /// the region token (A, E, M, Lagoon) or null; <paramref name="index"/> the island index, or -1.
         /// </summary>
@@ -43,6 +52,9 @@ namespace SailwindVirtualCrew.Core
                 rest = rest.Substring(first.Length).Trim();
             }
 
+            if (IsScatteredLand(workingName))
+                return ScatteredLandName;
+
             // The parenthesised name, else the rest.
             int open = rest.IndexOf('(');
             int close = open >= 0 ? rest.IndexOf(')', open + 1) : -1;
@@ -50,7 +62,7 @@ namespace SailwindVirtualCrew.Core
             name = name.Trim();
             if (name.Length == 0)
             {
-                // "island 26 lagoon parent terrain (-1)": the bracket held no name; fall back to what precedes it.
+                // The bracket held no name; fall back to what precedes it.
                 name = open > 0 ? rest.Substring(0, open).Trim() : "";
             }
             if (name.Length == 0 || IsNumber(name))

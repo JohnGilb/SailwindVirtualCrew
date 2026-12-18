@@ -63,6 +63,7 @@ namespace SailwindVirtualCrew
             holdWindAngle = data.holdWindAngle && !data.holdDestination;
             holdDestination = data.holdDestination;
             destinationKey = data.destinationKey;
+            _markOffset = null;
             destinationName = data.destinationName;
             destinationLatitude = data.destinationLatitude;
             destinationLongitude = data.destinationLongitude;
@@ -130,6 +131,9 @@ namespace SailwindVirtualCrew
         // The destination is the land the lookout was tracking when it was ordered (LookoutMark), not a plotted island:
         // it has no charted position (latitude and longitude are 0), and the pilot steers for the land itself.
         internal bool   destinationIsMark = false;
+        /// <summary>The mark she steers for, from its island's transform: fixed when first steered for, so another piece
+        /// of scattered land coming into sight doesn't turn her. Not saved; worked out again after a load.</summary>
+        private Vector3? _markOffset;
         internal bool   destinationBeating = false;
         // True while the Lookout has the island in sight and is calling its live position.
         internal bool   destinationSighted = false;
@@ -1026,6 +1030,7 @@ namespace SailwindVirtualCrew
             destinationLatitude  = latitude;
             destinationLongitude = longitude;
             destinationIsMark    = isMark;
+            _markOffset          = null;
             holdDestination      = true;
             _dockingHeading      = null;
             NoteHelmOrder();
@@ -1109,7 +1114,9 @@ namespace SailwindVirtualCrew
                     Arrive("within " + LookoutMark.ArrivalMetres.ToString("0") + " m of the shore");
                     return;
                 }
-                toDestination = (mark.GetPosition() - worldBoat.position) / 9000f;
+                if (!_markOffset.HasValue)
+                    _markOffset = ScatteredLand.PositionOf(mark, worldBoat.position) - mark.transform.position;
+                toDestination = (mark.transform.position + _markOffset.Value - worldBoat.position) / 9000f;
                 toDestination.y = 0f;
             }
             else if (worldBoat != null && manager.TryGetLookoutSightedIsland(destinationKey, out Vector3 islandWorld))

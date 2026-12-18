@@ -648,7 +648,7 @@ namespace SailwindVirtualCrew
 
             var closest = tracker.islands
                 .Where(i => i != null)
-                .OrderBy(i => Vector3.Distance(i.GetPosition(), eyeWorld))
+                .OrderBy(i => Vector3.Distance(ScatteredLand.PositionOf(i, eyeWorld), eyeWorld))
                 .FirstOrDefault();
             if (closest == null
                 || !LookoutVisibility.TryEvaluate(closest, eyeWorld, lookout, GetLookoutSpyglassZoom(), out _, _losDebugSamples))
@@ -801,7 +801,7 @@ namespace SailwindVirtualCrew
                     float remaining = manager.GetLookoutIgnoreRemainingHours(island);
                     if (remaining <= 0f)
                         continue;
-                    _entries.Add(new Entry { Island = island, Remaining = remaining, Bearing = LookoutWindow.GetBearing(playerPos, island.GetPosition()) });
+                    _entries.Add(new Entry { Island = island, Remaining = remaining, Bearing = LookoutWindow.GetBearing(playerPos, ScatteredLand.PositionOf(island, playerPos)) });
                 }
                 // By bearing text (a stable sort, as OrderBy was).
                 var comparer = Comparer<string>.Default;

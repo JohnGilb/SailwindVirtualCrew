@@ -42,6 +42,7 @@ namespace SailwindVirtualCrew
         private const float PositioningGraceSeconds = 6f;
         private const float ForceBurstSeconds = 1f;
         private const float ForceRestSeconds = 1f;
+        private const float OarCheckSeconds = 0.5f;
 
         private readonly List<Crewman> crew;
         private readonly Dictionary<SkullingStationId, SkullingStation> stations;
@@ -52,6 +53,9 @@ namespace SailwindVirtualCrew
         private readonly Vector3 starboardLocal;
         private readonly float rowForce;
         private readonly float maxBoatSpeed;
+        // The prefabs of the ship's own oars, one for each rower to hold a copy of.
+        private readonly List<GameObject> oarPrefabs;
+        private float nextOarCheck;
 
         private bool waiting;
         private float burstStartTime;
@@ -63,7 +67,7 @@ namespace SailwindVirtualCrew
         public override bool Preemptible => false;
         public override bool CanBeDoneBy(ICrewMember member) =>
             member is Crewman c && VirtualCrewManager.Instance.IsDeckhandCapable(c);
-        public override string StatusText => waiting ? "waiting" : Status == CrewTaskStatus.Positioning ? "to stations" : GetCommandLabel(Command);
+        public override string StatusText => waiting ? "holding; dismiss to free them" : Status == CrewTaskStatus.Positioning ? "to stations" : GetCommandLabel(Command);
         public override double? Progress => Status == CrewTaskStatus.Positioning ? GetPositioningProgress() / 100.0 : (double?)null;
         public IReadOnlyList<Crewman> Crew => crew.AsReadOnly();
         public int AssignedCrewCount => crew.Count;
@@ -82,8 +86,10 @@ namespace SailwindVirtualCrew
             Vector3 forwardLocal,
             Vector3 starboardLocal,
             float rowForce,
-            float maxBoatSpeed)
+            float maxBoatSpeed,
+            List<GameObject> oarPrefabs)
         {
+            this.oarPrefabs = oarPrefabs;
             Command = command;
             crew = selectedCrew;
             this.stations = stations;
@@ -156,7 +162,8 @@ namespace SailwindVirtualCrew
                 forwardLocal,
                 starboardLocal,
                 forceOars.Average(o => o.rowForce),
-                forceOars.Average(o => o.maxBoatSpeed));
+                forceOars.Average(o => o.maxBoatSpeed),
+                oars.Select(o => CrewTemporaryItems.PrefabFor(o)).Where(p => p).ToList());
             reason = "Skulling started.";
             return true;
         }
@@ -187,7 +194,7 @@ namespace SailwindVirtualCrew
             Command = SkullingCommand.Stop;
             StartWorking();
             burstStartTime = Time.time;
-            statusMessage = "Waiting at skulling stations.";
+            statusMessage = crew.Count + " crew can't take other work until dismissed.";
             foreach (var assignment in assignments)
                 CrewNavigationCoordinator.Instance.TryStopOwnerMotion(assignment);
         }
@@ -226,6 +233,8 @@ namespace SailwindVirtualCrew
 
         protected override void OnFrame(double dtSeconds)
         {
+            TickOars();
+
             if (!IsForceBurstActive || boatRigidbody == null || worldBoat == null)
                 return;
 
@@ -249,6 +258,43 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// Every rower with an animated body holds an oar for as long as they are on the task: upright, blade in the
+        /// air, while walking or waiting, so it shows that they are still at the oars, and stroking while they row.
+        /// </summary>
+        private void TickOars()
+        {
+            var navigation = CrewNavigationCoordinator.Instance;
+            if (navigation == null || oarPrefabs.Count == 0)
+                return;
+
+            // Bodies can arrive late (or be rebuilt), so look again now and then for empty hands.
+            if (Time.time >= nextOarCheck)
+            {
+                nextOarCheck = Time.time + OarCheckSeconds;
+                for (int i = 0; i < crew.Count; i++)
+                {
+                    if (!navigation.IsHoldingTemporaryItem(crew[i], this))
+                        navigation.HoldTemporaryItem(crew[i], this, oarPrefabs[i % oarPrefabs.Count], "oar");
+                }
+            }
+
+            if (!IsReady || worldBoat == null || boatRigidbody == null)
+            {
+                foreach (var rower in crew)
+                    navigation.SetOarStroke(rower, this, Vector3.zero, 0f, 0f);
+                return;
+            }
+
+            OarStroke.At(Time.time - burstStartTime, ForceBurstSeconds, ForceRestSeconds, out float sweep, out float lift);
+            foreach (var assignment in assignments)
+            {
+                // The blade pushes the water the opposite way to the boat.
+                Vector3 push = GetForceDirectionWorld(assignment.Station, worldBoat.TransformPoint(assignment.Station.ForceLocal));
+                navigation.SetOarStroke(assignment.Crewman, this, -push.normalized, sweep, lift);
+            }
+        }
+
         public float GetPositioningProgress()
         {
             if (assignments.Count == 0)
@@ -263,6 +309,8 @@ namespace SailwindVirtualCrew
                 assignment.CancelPositioning();
 
             assignments.Clear();
+            foreach (var rower in crew)
+                CrewNavigationCoordinator.Instance?.ReleaseTemporaryItem(rower, this);
             statusMessage = "Skulling dismissed.";
         }
 
@@ -375,12 +423,7 @@ namespace SailwindVirtualCrew
 
         private bool IsForceBurstWindow()
         {
-            float cycle = ForceBurstSeconds + ForceRestSeconds;
-            if (cycle <= 0f)
-                return true;
-
-            float elapsed = Time.time - burstStartTime;
-            return elapsed - Mathf.Floor(elapsed / cycle) * cycle < ForceBurstSeconds;
+            return OarStroke.IsPulling(Time.time - burstStartTime, ForceBurstSeconds, ForceRestSeconds);
         }
 
         private static float GetStrengthScale(Crewman crewman)

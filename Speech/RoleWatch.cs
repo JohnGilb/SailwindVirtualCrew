@@ -300,7 +300,7 @@ namespace SailwindVirtualCrew
             var island = Island(islandKey);
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             if (island == null || !boat) return false;
-            Vector3 to = island.GetPosition() - boat.position;
+            Vector3 to = ScatteredLand.PositionOf(island, boat.position) - boat.position;
             to.y = 0f;
             if (to.sqrMagnitude < 1f) return false;
             bearing = ShipWatch.Bearing(to);

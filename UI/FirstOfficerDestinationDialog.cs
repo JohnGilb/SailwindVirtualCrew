@@ -128,7 +128,7 @@ namespace SailwindVirtualCrew
             if (!pilot || !navigator && mark == null)
                 return Say(officer, "fo.dest.nocrew", CrewChats.Situation().Set("missing", !navigator && mark == null ? "navigator" : "pilot"));
 
-            var plotted = navigator ? mgr.NavigatorLog.PlottedIslands() : new List<ChartIsland>();
+            var plotted = navigator ? IslandNaming.Destinations(mgr.NavigatorLog) : new List<ChartIsland>();
             if (plotted.Count == 0 && mark == null)
                 return Say(officer, "fo.dest.nofix", CrewChats.Situation());
             bool hasFix = mgr.TryGetNavigatorPosition(out _, out _);

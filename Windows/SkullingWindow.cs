@@ -8,7 +8,7 @@ namespace SailwindVirtualCrew
     {
         public override string WindowKey => "SkullingWindow";
         protected override string Title => "Skulling";
-        protected override Rect DefaultRect => new Rect(880, 340, 260, 260);
+        protected override Rect DefaultRect => new Rect(880, 340, 260, 320);
         // The oar pad's buttons are fixed-size: only the height (for the status lines) is worth changing.
         protected override KitResize Resizable => KitResize.Vertical;
 
@@ -22,7 +22,7 @@ namespace SailwindVirtualCrew
         private string lastMessage = "";
 
         private KitLabel _state, _counts, _status, _message;
-        private KitPanel _messageBlock;
+        private KitPanel _messageBlock, _dismissBlock;
         private int _oars;
         private float _nextOarScan;
 
@@ -68,6 +68,16 @@ namespace SailwindVirtualCrew
             CommandButton(turns, "Turn Port", SkullingCommand.TurnPort, WideButtonWidth);
             CommandButton(turns, "Turn Stbd", SkullingCommand.TurnStarboard, WideButtonWidth);
 
+            // Stop only rests the oars, so letting the rowers go has a button of its own. Shown while there are any.
+            _dismissBlock = body.Column(0f);
+            _dismissBlock.Space(8);
+            _dismissBlock.Button("Dismiss rowers", () =>
+            {
+                VirtualCrewManager.Instance.DismissSkulling();
+                lastMessage = "Rowers dismissed.";
+            }).Size(height: ButtonHeight);
+            _dismissBlock.Visible = false;
+
             _messageBlock = body.Column(0f);
             _messageBlock.Space(6);
             _message = _messageBlock.Label("");
@@ -84,6 +94,7 @@ namespace SailwindVirtualCrew
             }
 
             var request = VirtualCrewManager.Instance.ActiveSkullingTask;
+            _dismissBlock.Visible = request != null;
             if (request == null)
             {
                 if (_shownStateKind != -1 || _shownOars != _oars)
@@ -93,6 +104,7 @@ namespace SailwindVirtualCrew
                     _shownCrew = _shownStations = -1;
                     _shownStatusMessage = null;
                     _state.Set("Idle");
+                    _state.Color = null;
                     _counts.Set("Oars: " + _oars);
                     _status.Visible = false;
                 }
@@ -107,8 +119,10 @@ namespace SailwindVirtualCrew
                 {
                     _shownStateKind = stateKind;
                     _shownCommand = command;
-                    string state = stateKind == 0 ? "Waiting" : stateKind == 1 ? "Moving" : stateKind == 2 ? "Rowing" : "Recovering";
-                    _state.Set(state + ": " + SkullingTask.GetCommandLabel(command));
+                    string state = stateKind == 1 ? "Moving" : stateKind == 2 ? "Rowing" : "Recovering";
+                    _state.Set(stateKind == 0 ? "Holding at the oars" : state + ": " + SkullingTask.GetCommandLabel(command));
+                    // Stands out: the boat looks idle now, but these crew are still taken.
+                    _state.Color = stateKind == 0 ? Color.yellow : (Color?)null;
                 }
 
                 int crew = request.AssignedCrewCount;

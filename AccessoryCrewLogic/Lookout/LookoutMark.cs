@@ -48,7 +48,7 @@ namespace SailwindVirtualCrew
             var island = report.ReportedIsland;
             if (!island)
                 return null;
-            Vector3 to = island.GetPosition() - boat.position;
+            Vector3 to = ScatteredLand.PositionOf(island, boat.position) - boat.position;
             to.y = 0f;
             return new LookoutMark
             {
@@ -69,8 +69,8 @@ namespace SailwindVirtualCrew
             Vector3 toCentre = island.GetPosition() - ship;
             toCentre.y = 0f;
             float centre = toCentre.magnitude;
-            // The centre counts too, for an island whose ground the rays miss.
-            return centre <= ArrivalMetres || centre <= FarthestShore && ShoreDistance(island, ship, ArrivalMetres) <= ArrivalMetres;
+            // The centre counts too, for an island whose ground the rays miss; scattered land's is open water.
+            return centre <= ArrivalMetres && !ScatteredLand.Is(island) || centre <= FarthestShore && ShoreDistance(island, ship, ArrivalMetres) <= ArrivalMetres;
         }
 
         /// <summary>

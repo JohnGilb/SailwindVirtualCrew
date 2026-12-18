@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using Mono.Cecil;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -67,7 +66,44 @@ namespace SailwindVirtualCrew.Harness
             var timings = new Dictionary<string, object>();
             float t0 = Time.realtimeSinceStartup;
             Assembly old = ModAssembly;
-            int generation = ModGeneration + 1;
+            int generation = NextGeneration(ModGeneration);
+
+            // ---------------------------------------------------------------- load the new generation
+            // Before the old one is touched: a build that can't be loaded must not cost the player the running mod.
+            // Two assemblies (step 3): the core first, then the plugin with its reference to the core renamed to
+            // match, so this generation's plugin binds to this generation's core. Nothing in them runs yet.
+            string reloadDir = System.IO.Path.Combine(HarnessPlugin.Options.OutputDir, "reload");
+            string renamedPath = System.IO.Path.Combine(reloadDir, "SailwindVirtualCrew.g" + generation + ".dll");
+            string corePath = null;
+            Assembly fresh;
+            Type plugin;
+            try
+            {
+                var references = new Dictionary<string, RenamedAssembly>();
+                string coreSource = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), CoreName + ".dll");
+                RenamedAssembly core = null;
+                if (File.Exists(coreSource))
+                {
+                    core = RenamedCopy(coreSource, CoreName + ".g" + generation);
+                    references[CoreName] = core;
+                }
+                RenamedAssembly renamed = RenamedCopy(path, "SailwindVirtualCrew.g" + generation, references);
+
+                InstallResolver();
+                if (core != null)
+                {
+                    corePath = System.IO.Path.Combine(reloadDir, core.Name + ".dll");
+                    Load(core, corePath);
+                }
+                fresh = Load(renamed, renamedPath);
+                plugin = fresh.GetType("SailwindVirtualCrew.Plugin", true);
+            }
+            catch (Exception e)
+            {
+                r.Error = "could not load the new build: " + e.Message + " (nothing changed: the old generation is still running)";
+                yield break;
+            }
+            timings["loadMs"] = Ms(t0);
 
             // ---------------------------------------------------------------- capture the old generation
             Type oldPlugin = old.GetType("SailwindVirtualCrew.Plugin", true);
@@ -89,35 +125,10 @@ namespace SailwindVirtualCrew.Harness
             int leftoverComponents = Resources.FindObjectsOfTypeAll<MonoBehaviour>().Count(b => b && b.GetType().Assembly == old && b.gameObject.scene.IsValid());
             timings["teardownMs"] = Ms(t0);
 
-            // ---------------------------------------------------------------- load the new generation
-            Assembly fresh;
-            try
-            {
-                // Two assemblies (step 3): the core first, then the plugin with its reference to the core renamed
-                // to match, so this generation's plugin binds to this generation's core.
-                string reloadDir = System.IO.Path.Combine(HarnessPlugin.Options.OutputDir, "reload");
-                string coreSource = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), CoreName + ".dll");
-                string coreRenamed = CoreName + ".g" + generation;
-                var references = new Dictionary<string, string>();
-                if (File.Exists(coreSource))
-                {
-                    string corePath = System.IO.Path.Combine(reloadDir, coreRenamed + ".dll");
-                    LoadRenamed(coreSource, coreRenamed, corePath);
-                    CoreDllPath = corePath;
-                    references[CoreName] = coreRenamed;
-                }
-                string renamedPath = System.IO.Path.Combine(reloadDir, "SailwindVirtualCrew.g" + generation + ".dll");
-                fresh = LoadRenamed(path, "SailwindVirtualCrew.g" + generation, renamedPath, references);
-                ModDllPath = renamedPath;
-                InstallResolver();
-                Eval.InvalidateReferences();
-            }
-            catch (Exception e)
-            {
-                r.Error = "could not load the new build: " + e.Message + " (the old generation is already torn down; relaunch)";
-                yield break;
-            }
-            Type plugin = fresh.GetType("SailwindVirtualCrew.Plugin", true);
+            // ---------------------------------------------------------------- start the new generation
+            ModDllPath = renamedPath;
+            CoreDllPath = corePath ?? CoreDllPath;
+            Eval.InvalidateReferences();
             plugin.GetField("Generation", AnyStatic).SetValue(null, generation);
 
             var host = new GameObject("VC_PluginHost_g" + generation);
@@ -177,32 +188,23 @@ namespace SailwindVirtualCrew.Harness
             };
         }
 
-        /// <summary>
-        /// Reads a build, gives the assembly a unique name for this generation, points the references named in
-        /// <paramref name="renameReferences"/> at their renamed generations, and loads it from bytes.
-        /// </summary>
-        internal static Assembly LoadRenamed(string path, string newName, string writeTo = null, Dictionary<string, string> renameReferences = null)
+        // The number used by the last attempt (of any mod): a failed one may have left its assemblies loaded, and the
+        // next must not share their names.
+        private static int _lastGeneration;
+
+        /// <summary>A generation number no earlier attempt used.</summary>
+        internal static int NextGeneration(int running) => _lastGeneration = Math.Max(running, _lastGeneration) + 1;
+
+        /// <summary>A build under a unique name for this generation; see <see cref="AssemblyRenamer"/>.</summary>
+        internal static RenamedAssembly RenamedCopy(string path, string newName, Dictionary<string, RenamedAssembly> references = null) =>
+            new RenamedAssembly(newName, AssemblyRenamer.Rename(path, newName, references));
+
+        /// <summary>Loads a renamed build from bytes, and writes it to disk for eval to compile against.</summary>
+        internal static Assembly Load(RenamedAssembly renamed, string writeTo)
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            using (var input = new MemoryStream(bytes))
-            using (var definition = AssemblyDefinition.ReadAssembly(input))
-            using (var output = new MemoryStream())
-            {
-                definition.Name.Name = newName;
-                definition.MainModule.Name = newName + ".dll";
-                if (renameReferences != null)
-                    foreach (AssemblyNameReference reference in definition.MainModule.AssemblyReferences)
-                        if (renameReferences.TryGetValue(reference.Name, out string renamedReference))
-                            reference.Name = renamedReference;
-                definition.Write(output);
-                byte[] renamed = output.ToArray();
-                if (writeTo != null)
-                {
-                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(writeTo));
-                    File.WriteAllBytes(writeTo, renamed);
-                }
-                return Assembly.Load(renamed);
-            }
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(writeTo));
+            File.WriteAllBytes(writeTo, renamed.Bytes);
+            return Assembly.Load(renamed.Bytes);
         }
     }
 

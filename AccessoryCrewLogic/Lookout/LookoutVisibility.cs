@@ -46,6 +46,8 @@ namespace SailwindVirtualCrew
         internal const float FirstWaveSampleDistance = 2f;
         internal const float WaveOcclusionClearance = 0.2f;
         internal const int MaxWaveSamples = 100;
+        // High points of scattered land checked against the waves before giving up: each check samples the sea 100 times.
+        private const int MaxScatteredWaveChecks = 4;
 
         internal static bool TryEvaluate(
             IslandHorizon island,
@@ -60,8 +62,65 @@ namespace SailwindVirtualCrew
             if (island == null || lookout == null)
                 return false;
 
-            if (!TryGetPeakWorldPosition(island, out var peakWorld))
-                return false;
+            if (ScatteredLand.Is(island))
+            {
+                var points = ScatteredLand.HighPoints(island, observerWorld);
+                if (points.Count > 0)
+                    return TryEvaluateScattered(island, points, observerWorld, lookout, spyglassZoom, out result, waveSamples);
+            }
+
+            return TryGetPeakWorldPosition(island, out var peakWorld)
+                && TryEvaluatePeak(island, peakWorld, observerWorld, lookout, spyglassZoom, out result, waveSamples);
+        }
+
+        // The nearest high point in sight; with none, the one that stands highest to the eye.
+        private static bool TryEvaluateScattered(
+            IslandHorizon island,
+            List<Vector3> points,
+            Vector3 observerWorld,
+            Crewman lookout,
+            float spyglassZoom,
+            out LookoutVisibilityResult result,
+            List<LookoutWaveSample> waveSamples)
+        {
+            result = new LookoutVisibilityResult();
+            bool found = false;
+            int waveChecks = 0;
+            Vector3 best = Vector3.zero;
+            foreach (var point in points)
+            {
+                if (!TryEvaluatePeak(island, point, observerWorld, lookout, spyglassZoom, out var seen, null))
+                    continue;
+                if (!found || seen.IsVisible || seen.AngleDeg > result.AngleDeg)
+                {
+                    result = seen;
+                    best = point;
+                    found = true;
+                }
+                if (seen.IsVisible)
+                {
+                    ScatteredLand.NoteSighted(island, point);
+                    break;
+                }
+                if (seen.WaveBlocked && ++waveChecks >= MaxScatteredWaveChecks)
+                    break;
+            }
+            // The debug view wants the sight line of the point chosen.
+            if (found && waveSamples != null)
+                return TryEvaluatePeak(island, best, observerWorld, lookout, spyglassZoom, out result, waveSamples);
+            return found;
+        }
+
+        private static bool TryEvaluatePeak(
+            IslandHorizon island,
+            Vector3 peakWorld,
+            Vector3 observerWorld,
+            Crewman lookout,
+            float spyglassZoom,
+            out LookoutVisibilityResult result,
+            List<LookoutWaveSample> waveSamples)
+        {
+            result = new LookoutVisibilityResult();
 
             // The island stands where the game sank it for the player's camera. Sink it again for the observer's
             // own eye (a lookout aloft sees more of it), and move the peak to match for the wave check below.

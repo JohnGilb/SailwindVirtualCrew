@@ -35,6 +35,7 @@ namespace SailwindVirtualCrew
         private const float PredictionSeconds = 60f;
         private const float MinimumSpeed = 0.15f;
         private const float WarningCooldownSeconds = 20f * 60f;
+        private const float ScatteredWarningRadius = 500f;
         private const float WaterlineOffset = 0.25f;
         private const float NearestIslandMaxDistance = 2500f;
         private const string UnknownIslandKeyPrefix = "collider:";
@@ -42,6 +43,10 @@ namespace SailwindVirtualCrew
 
         private static readonly Dictionary<string, float> LastWarningRealTimeByIsland =
             new Dictionary<string, float>();
+
+        // Scattered land is one island to the game, but a warning for one reef must not silence the next.
+        private static readonly PlaceCooldowns ScatteredWarnings =
+            new PlaceCooldowns(ScatteredWarningRadius, WarningCooldownSeconds);
 
         private static float _nextSampleGameTime;
         private static bool _debugVisualsEnabled;
@@ -116,6 +121,7 @@ namespace SailwindVirtualCrew
         {
             _nextSampleGameTime = 0f;
             LastWarningRealTimeByIsland.Clear();
+            ScatteredWarnings.Clear();
             LastResult = new LookoutGroundingRiskResult();
             DestroyDebugObjects();
         }
@@ -192,7 +198,12 @@ namespace SailwindVirtualCrew
             result.VesselName = vessel ? vessel.name : null;
             result.IslandName = GetIslandName(island, hit.collider);
 
-            float cooldownRemaining = GetCooldownRemainingSeconds(cooldownKey, now);
+            bool scattered = !vessel && ScatteredLand.Is(island);
+            // From the island itself: the game shifts the whole world about.
+            Vector3 place = scattered ? hit.point - island.transform.position : Vector3.zero;
+            float cooldownRemaining = scattered
+                ? ScatteredWarnings.Remaining(place.x, place.z, now)
+                : GetCooldownRemainingSeconds(cooldownKey, now);
             result.CooldownRemainingSeconds = cooldownRemaining;
             if (cooldownRemaining > 0f)
             {
@@ -204,7 +215,9 @@ namespace SailwindVirtualCrew
 
             result.WarningEligible = true;
             result.Reason = vessel ? "Predicted collision with a vessel." : "Predicted grounding collision.";
-            if (recordCooldown)
+            if (recordCooldown && scattered)
+                ScatteredWarnings.Start(place.x, place.z, now);
+            else if (recordCooldown)
                 LastWarningRealTimeByIsland[cooldownKey] = now;
             LastResult = result;
             CrewDebugLog.Debug(Phase,

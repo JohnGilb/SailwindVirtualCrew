@@ -10,8 +10,9 @@ using UnityEngine.EventSystems;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Asking a navigator for a chart, in person (docs/NavigatorMaps.md 2.2-2.4). Looking at a navigator with a
-    /// charting kit aboard offers the map key ("ask for a chart"); holding a navigator map offers "return the chart".
+    /// Asking a navigator for a chart, in person (docs/NavigatorMaps.md 2.2-2.4). Looking at a navigator
+    /// offers the map key ("ask for a chart"); with no charting kit aboard they say they need one. Holding a navigator
+    /// map offers "return the chart" instead.
     /// The conversation pauses the Captain (cursor freed the way the game's menus do it): the navigator asks each
     /// question aloud and the answers are listed under it (wheel or arrows pick, click or Enter answers, Backspace
     /// goes back). Then the Captain frames the chart on a live preview (drag to move, wheel to zoom) and the
@@ -104,8 +105,6 @@ namespace SailwindVirtualCrew
 
         // The look hint.
         private string _hint;
-        private float _kitCheckedAt = -10f;
-        private bool _kitAboard;
 
         private void Awake()
         {
@@ -169,20 +168,9 @@ namespace SailwindVirtualCrew
             if (c == null || c.Role != ShipRole.Navigator || (c.CurrentTask?.IsRest ?? false))
                 return;
             var held = NavigatorMapService.HeldMap();
-            // Finding the kit walks every item: once a second at most while a navigator is looked at.
-            if (Time.unscaledTime >= _kitCheckedAt + 1f || Key.IsDown())
-            {
-                _kitCheckedAt = Time.unscaledTime;
-                _kitAboard = NavigatorMapService.HasChartingKitAboard();
-            }
-            bool kit = _kitAboard;
-            if (held != null)
-                _hint = KeyName + " return the chart";
-            else if (kit)
-                _hint = KeyName + " ask for a chart";
-            else
-                _hint = null;
-            if (_hint != null) CrewLookHint.Show(c, KeyName, _hint.Substring(KeyName.Length + 1));
+            // Offered without a charting kit too: the navigator then says what they need.
+            _hint = KeyName + (held != null ? " return the chart" : " ask for a chart");
+            CrewLookHint.Show(c, KeyName, _hint.Substring(KeyName.Length + 1));
             var caseKey = Plugin.ScrollCaseKey.Value;
             CrewLookHint.Show(c, caseKey.MainKey == KeyCode.None ? "?" : caseKey.MainKey.ToString(), "Scroll Case");
             if (caseKey.MainKey != KeyCode.None && caseKey.IsDown())
@@ -197,10 +185,11 @@ namespace SailwindVirtualCrew
                 if (NavigatorMapService.Instance.ReturnMap(held))
                     Say(c, "nav.map.return");
             }
-            else if (kit)
+            else if (NavigatorMapService.HasChartingKitAboard())
                 Open(c);
             else
-                Say(c, "nav.map.nokit");
+                // Loud: the answer to the key must reach the Captain, even where the deck test puts them on another deck.
+                Say(c, "nav.map.nokit", CrewChats.Situation(), loud: true);
         }
 
         private static void GiveScrollCase(Crewman navigator)
@@ -997,10 +986,10 @@ namespace SailwindVirtualCrew
 
         private static void Say(Crewman c, string key) => Say(c, key, CrewChats.Situation());
 
-        private static void Say(Crewman c, string key, LineContext ctx)
+        private static void Say(Crewman c, string key, LineContext ctx, bool loud = false)
         {
             if (c == null) return;
-            string result = ChatterSystem.TrySay(c, key, ctx, 1.0, null, 0, force: true);
+            string result = ChatterSystem.TrySay(c, key, ctx, 1.0, null, 0, force: true, loud: loud);
             CrewDebugLog.Debug(Phase, key + " " + c.Name + ": " + result);
         }
 

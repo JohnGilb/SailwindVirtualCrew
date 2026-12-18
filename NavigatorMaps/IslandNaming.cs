@@ -91,6 +91,10 @@ namespace SailwindVirtualCrew
             return tracker.islands.Where(AwaitsName).ToList();
         }
 
+        /// <summary>The charted islands the pilot can be sent to: not scattered land, whose centre is water among reefs.</summary>
+        internal static List<ChartIsland> Destinations(NavigatorLog log) =>
+            log.PlottedIslands().Where(i => !IslandNames.IsScatteredLand(i.Key)).ToList();
+
         internal static bool IsPort(IslandHorizon island) => TryGetPort(island, out _);
 
         internal static bool IsMajorPort(IslandHorizon island)

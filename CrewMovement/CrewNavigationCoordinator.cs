@@ -1079,6 +1079,16 @@ namespace SailwindVirtualCrew
                 actor.SetHeldSip(task, sip);
         }
 
+        /// <summary>
+        /// Move the oar a crewman holds for <paramref name="task"/>: the way its blade goes through the water (zero: hold
+        /// it upright) and where it is in the stroke. See <see cref="CrewHeldProp.SetOarStroke"/>.
+        /// </summary>
+        internal void SetOarStroke(Crewman crewman, object task, Vector3 travelWorld, float sweep, float lift)
+        {
+            if (crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor))
+                actor.SetOarStroke(task, travelWorld, sweep, lift);
+        }
+
         /// <summary>Whether the crewman holds a temporary item made for <paramref name="task"/>.</summary>
         internal bool IsHoldingTemporaryItem(Crewman crewman, object task) =>
             crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor) && actor.IsHolding(task);
@@ -1981,6 +1991,12 @@ namespace SailwindVirtualCrew
                     _heldProp.Sip = sip;
             }
 
+            internal void SetOarStroke(object task, Vector3 travelWorld, float sweep, float lift)
+            {
+                if (_heldProp != null && _heldProp.Task == task)
+                    _heldProp.SetOarStroke(travelWorld, sweep, lift);
+            }
+
             internal bool IsHolding(object task) => _heldProp != null && _heldProp.Task == task && _heldProp.Object;
 
             internal void SetLookoutSpyglass(object task, GameObject prefab)
@@ -2127,6 +2143,9 @@ namespace SailwindVirtualCrew
                     ReleaseTemporaryItem(null);
 
                 float deltaTime = Time.deltaTime;
+                // Before the body is posed, so the hands close on the oar where it is drawn this frame.
+                if (_heldProp != null && _heldProp.IsOar)
+                    _heldProp.TickOar(_visualAgent.VisualRoot.transform, deltaTime);
                 float speed = MeasureDeckSpeed(_visualAgent.VisualRoot.transform.localPosition, deltaTime);
                 body.SpeedMps = speed;
                 if (IsBodyPoseActive())
@@ -2173,7 +2192,7 @@ namespace SailwindVirtualCrew
                 if (_heldProp != null)
                 {
                     // With the Player Model mod's held items off, keep the prop in front of the chest.
-                    if (!propPlaced)
+                    if (!propPlaced && !_heldProp.IsOar)
                     {
                         Transform root = _visualAgent.VisualRoot.transform;
                         float sip = Mathf.Clamp01(_heldProp.Sip);
@@ -2654,7 +2673,7 @@ namespace SailwindVirtualCrew
 
                 var nearby = tracker.islands
                     .Where(i => i != null)
-                    .Select(i => new { Island = i, Distance = Vector3.Distance(i.GetPosition(), from) })
+                    .Select(i => new { Island = i, Distance = Vector3.Distance(ScatteredLand.PositionOf(i, from), from) })
                     .OrderBy(x => x.Distance)
                     .Take(8)
                     .ToList();
@@ -2672,7 +2691,7 @@ namespace SailwindVirtualCrew
                 {
                     if (GetLookoutCertainty(item.Island) >= 1f && !manager.IsLookoutIgnored(item.Island))
                     {
-                        islandPosition = item.Island.GetPosition();
+                        islandPosition = ScatteredLand.PositionOf(item.Island, from);
                         sightedIsland = item.Island;
                         return true;
                     }

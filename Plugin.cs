@@ -348,7 +348,7 @@ namespace SailwindVirtualCrew
                 "Developer mode only: claim that the looked-at item's current spot works, and log how the packing solver judges it.");
 
             NavigatorMapKey = Config.Bind("CrewHotkeys", "NavigatorMap", new KeyboardShortcut(KeyCode.J),
-                "Looking at a navigator: ask for a chart (with a charting kit aboard), or hand back the chart you hold. "
+                "Looking at a navigator: ask for a chart (they need a charting kit aboard to make one), or hand back the chart you hold. "
                 + "Looking at a navigator's chart set out aboard: ask for it to be redrawn.");
             FirstOfficerDestinationKey = Config.Bind("CrewHotkeys", "FirstOfficerDestination", new KeyboardShortcut(KeyCode.J),
                 "Looking at the First Officer: set a destination from the islands the navigator has charted.");
