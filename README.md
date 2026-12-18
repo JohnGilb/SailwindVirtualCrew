@@ -160,6 +160,10 @@ Tools:
   - You can configure front-to-back or back-to-front loading.
   - Cargo open to the sky (a top deck) is laid down in layers, lowest first, so the deck stays flat and walkable; under a deck, the hold is packed tight from the starting end.
   - "Layer cargo in closed holds" (Supercargo window, off by default) layers holds too, as long as you could still crouch over the cargo (about 1.35 m of headroom left), then packs the rest tight.
+- Can suggest trades: look at them and press J, or use "Trading Opportunities" in the Supercargo window.
+  - They copy a port's prices, and its news of other ports, while you are moored and they are awake.
+  - Tell them where to sell, where to buy, how much weight you can take and how much of the free cargo area they may use; they propose what to buy and where to sell it, within the coin you carry. With Scrambled Seas, island groups stand in for regions.
+  - "Note that down" keeps the plan in the Supercargo window. The buying is yours to do.
 - With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
   - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.

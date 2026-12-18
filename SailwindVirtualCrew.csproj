@@ -156,6 +156,8 @@
     <Compile Include="Cargo\FrozenCargo.cs" />
     <Compile Include="Cargo\PalletSlots.cs" />
     <Compile Include="Cargo\StoredGoods.cs" />
+    <Compile Include="Cargo\TradeDesk.cs" />
+    <Compile Include="Patches\TradeDeskPatches.cs" />
     <Compile Include="Cargo\CargoSolverClaims.cs" />
     <Compile Include="Core\BuiltInRoles.cs" />
     <Compile Include="Core\GameMoney.cs" />
@@ -304,6 +306,7 @@
     <Compile Include="UI\StewardOrderDialog.cs" />
     <Compile Include="UI\StewardPoliciesDialog.cs" />
     <Compile Include="UI\SupercargoPoliciesDialog.cs" />
+    <Compile Include="UI\SupercargoTradeDialog.cs" />
     <Compile Include="UI\PilotPoliciesDialog.cs" />
     <Compile Include="UI\LookoutPoliciesDialog.cs" />
     <Compile Include="UI\NavigatorPoliciesDialog.cs" />

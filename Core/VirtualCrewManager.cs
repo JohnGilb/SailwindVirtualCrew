@@ -151,6 +151,8 @@ namespace SailwindVirtualCrew
             SuppliesRules.ClockMinutes(GameState.day, Sun.sun != null ? Sun.sun.globalTime : 0f));
         /// <summary>Whose care each opened crate is in (a core service).</summary>
         public CrateOwnerBook CrateOwners { get; } = new CrateOwnerBook();
+        /// <summary>The latest prices known at each port (docs/TradingOpportunities.md).</summary>
+        public TradePriceBook PriceBook { get; } = new TradePriceBook();
 
         internal static bool IsFemaleCrewName(string name) => CrewRoster.IsFemaleName(name);
 

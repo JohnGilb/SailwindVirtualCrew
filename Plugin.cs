@@ -75,6 +75,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> NavigatorPoliciesKey;
         internal static ConfigEntry<KeyboardShortcut> StewardOrderKey;
         internal static ConfigEntry<KeyboardShortcut> QuartermasterSupplyKey;
+        internal static ConfigEntry<KeyboardShortcut> SupercargoTradeKey;
         internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
         internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
         internal static ConfigEntry<KeyboardShortcut> ScrollCaseKey;
@@ -358,6 +359,8 @@ namespace SailwindVirtualCrew
                 "Looking at a steward: order refreshments (coffee or tea, brewed in the galley and brought to you in a mug).");
             QuartermasterSupplyKey = Config.Bind("CrewHotkeys", "QuartermasterResupply", new KeyboardShortcut(KeyCode.J),
                 "Looking at a quartermaster, with the ship moored or anchored near a trader: ask what a resupply would cost.");
+            SupercargoTradeKey = Config.Bind("CrewHotkeys", "SupercargoTrade", new KeyboardShortcut(KeyCode.J),
+                "Looking at a supercargo: ask about trading opportunities (what to buy, and where to sell it).");
             IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
                 "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
                 + "from there), and strike out sights you don't trust. Needs no charting kit.");

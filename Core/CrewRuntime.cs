@@ -91,6 +91,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<QuartermasterSupplyDialog>();
             Host.AddComponent<QuartermasterPoliciesDialog>();
             Host.AddComponent<SupercargoPoliciesDialog>();
+            Host.AddComponent<SupercargoTradeDialog>();
             Host.AddComponent<PilotPoliciesDialog>();
             Host.AddComponent<LookoutPoliciesDialog>();
             Host.AddComponent<NavigatorPoliciesDialog>();
@@ -113,6 +114,8 @@ namespace SailwindVirtualCrew
             Add("Galley.Tick", Galley.Tick);
             // The quartermaster buys supplies at a port without being asked (a policy): looks once a second.
             Add("AutoResupply.Tick", AutoResupply.Tick);
+            // The supercargo copies the port's prices into the price book: looks once a second.
+            Add("TradeDesk.Tick", TradeDesk.Tick);
             Add("LateenTrimPlanner.Tick", LateenTrimPlanner.Tick);
             Add("Autopilot.Tick", Autopilot.Tick);
             // After the autopilot: the pilot's and the Captain's hands on the helm are known for this frame.

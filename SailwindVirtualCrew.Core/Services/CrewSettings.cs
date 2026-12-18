@@ -225,6 +225,25 @@ namespace SailwindVirtualCrew.Core
         /// sky is always layered. Off by default, and in saves from before it.
         /// </summary>
         public bool LayerEnclosedHolds { get; set; }
+
+        // ---- the Trading Opportunities conversation (docs/TradingOpportunities.md): the Captain's last answers
+
+        private const int DefaultTradeWeight = 1000, DefaultTradeShare = 50;
+
+        /// <summary>Pounds of new cargo a trade plan may add.</summary>
+        public int TradeWeightLimit { get; set; } = DefaultTradeWeight;
+        /// <summary>Percent of the free hold a trade plan may fill.</summary>
+        public int TradeHoldShare { get; set; } = DefaultTradeShare;
+        /// <summary>The plan the Captain had noted down, as it was told; null when none.</summary>
+        public string TradeNote { get; set; }
+
+        /// <summary>Saves from before it hold 0 for both limits: the defaults.</summary>
+        public void RestoreTrade(int weightLimit, int holdShare, string note)
+        {
+            TradeWeightLimit = weightLimit > 0 ? weightLimit : DefaultTradeWeight;
+            TradeHoldShare = holdShare > 0 && holdShare <= 100 ? holdShare : DefaultTradeShare;
+            TradeNote = string.IsNullOrEmpty(note) ? null : note;
+        }
     }
 
     public sealed class PilotSettings

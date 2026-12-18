@@ -549,6 +549,45 @@ Bow first or stern first, Captain, when we load?
 (changed=yes, aft_first=yes) Aft to fore, then. We'll fill from the stern and work forward.
 (changed=yes, aft_first=yes, int>=4) Stern first, then. Mind the trim as she fills, Captain.
 
+## ---------------------------------------------------------------- supercargo: trading opportunities
+# Looking at a supercargo and pressing the trade key (J) (docs/TradingOpportunities.md). The questions and the plan are in
+# the window. No line here may hang on int: how good their plans are is for the Captain to find out.
+[supercargo.trade.ask]
+@cooldown 0s
+Looking for a cargo, Captain?
+I've the price book here, Captain.
+(cha<=2) Trade, is it?
+
+[supercargo.trade.no_news]
+@cooldown 0s
+I've no prices to go on, Captain. Let me ask about in port first.
+
+[supercargo.trade.plan]
+@cooldown 0s
+Here's what I'd do, Captain.
+This is the one, Captain.
+(cha>=4) You'll like this one, Captain.
+
+[supercargo.trade.nothing]
+@cooldown 0s
+I can't see a profit in it, Captain.
+Nothing there for us, Captain.
+
+[supercargo.trade.no_coin]
+@cooldown 0s
+Our coin's no good there, Captain.
+We can't pay for any of it, Captain.
+
+[supercargo.trade.noted]
+@cooldown 0s
+Noted, Captain.
+It's in the book.
+
+[supercargo.trade.cancel]
+@cooldown 0s
+As you were, Captain.
+Another time, then.
+
 ## ---------------------------------------------------------------- pilot: policies (the Policies conversation)
 # Looking at a pilot and pressing the policies key (L). Wind Response: when the wind heads a heading the Captain
 # ordered, how far off the wind the pilot keeps her, or ignore it and hold the heading.

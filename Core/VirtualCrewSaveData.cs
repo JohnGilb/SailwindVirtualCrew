@@ -230,6 +230,12 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool supercargoHireDockhands;
         // Layer cargo in closed holds: off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool supercargoLayerEnclosedHolds;
+        // Trading Opportunities (docs/TradingOpportunities.md): the last limits given (0 in older saves: the defaults),
+        // the plan noted down, and the price book; null in older saves.
+        [System.Runtime.Serialization.OptionalField] public int supercargoTradeWeightLimit;
+        [System.Runtime.Serialization.OptionalField] public int supercargoTradeHoldShare;
+        [System.Runtime.Serialization.OptionalField] public string supercargoTradeNote;
+        [System.Runtime.Serialization.OptionalField] public List<SailwindVirtualCrew.Core.PortPricesSaveData> tradePriceBook;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
         // Lookout policies: ring the bell for ships; off in older saves.

@@ -10,8 +10,8 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "SupercargoWindow";
         protected override string Title => "Supercargo";
         // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40; two more rows for the dockhands,
-        // one for layering.
-        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 17 + 32f + 40f);
+        // one for layering, one for trading opportunities.
+        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 18 + 32f + 40f);
 
         private float _nextSnapshotRefreshTime;
         private int _keptCargoCount;
@@ -28,8 +28,8 @@ namespace SailwindVirtualCrew
         private float _confirmClearUntil;
         private const float ConfirmClearSeconds = 3f;
 
-        private KitLabel _mooring, _trader, _kept, _bulkSellReason;
-        private KitButton _tradeBook, _missionList, _sellAll, _loadAll;
+        private KitLabel _mooring, _trader, _kept, _bulkSellReason, _tradeNote;
+        private KitButton _tradeBook, _missionList, _sellAll, _loadAll, _opportunities, _forgetNote;
         private KitLabel _areaNone, _areaStats, _paintHint, _paintProblem;
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
@@ -49,6 +49,16 @@ namespace SailwindVirtualCrew
             var traderRow = body.Row();
             _tradeBook = traderRow.Button("Trade Book", () => { if (_tradeDude) _tradeDude.ActivateMissionListUI(openEconomyUI: true); });
             _missionList = traderRow.Button("Mission List", () => { if (_tradeDude) _tradeDude.ActivateMissionListUI(openEconomyUI: false); });
+
+            // What to buy where, worked out with the supercargo (docs/TradingOpportunities.md), and the plan noted down.
+            _opportunities = body.Button("Trading Opportunities", () =>
+            {
+                // The conversation takes the cursor itself.
+                FreeMouseMode.Disable();
+                SupercargoTradeDialog.AskAnyone();
+            });
+            _tradeNote = body.Label("");
+            _forgetNote = body.Button("Strike Out the Plan", () => Settings.TradeNote = null);
 
             _kept = body.Label("");
             _keepStamps = body.Toggle("Show KEEP marks on cargo", SupercargoTradeService.ShowKeepStamps, v =>
@@ -142,6 +152,15 @@ namespace SailwindVirtualCrew
             bool gameUiOpen = (EconomyUI.instance && EconomyUI.instance.uiActive) || GameState.inPortMissionList;
             _tradeBook.Interactable = haveDude && !gameUiOpen;
             _missionList.Interactable = haveDude && !gameUiOpen;
+
+            string whyNot = !CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo) ? "no supercargo awake"
+                : gameUiOpen || GameState.inCursorMenu && !FreeMouseMode.IsActive ? "close the menu first" : null;
+            _opportunities.Interactable = whyNot == null;
+            _opportunities.Set(whyNot == null ? "Trading Opportunities" : "Trading Opportunities (" + whyNot + ")");
+            string note = Settings.TradeNote;
+            _tradeNote.Visible = _forgetNote.Visible = note != null;
+            if (note != null)
+                _tradeNote.Set(note);
 
             _kept.Set("Kept cargo: " + _keptCargoCount);
             _keepStamps.Value = SupercargoTradeService.ShowKeepStamps;

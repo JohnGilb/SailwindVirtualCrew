@@ -34,6 +34,7 @@ namespace SailwindVirtualCrew
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
+                    "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
@@ -49,6 +50,7 @@ namespace SailwindVirtualCrew
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterModStores", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
+            { "trade", new[] { "tradePriceBook" } },
             { "vessels", new[] { "vessels" } },
             { "piloting", new[] { "piloting" } },
             { "windows", new[] { "windowPositions", "windowVisibility" } },
@@ -153,6 +155,10 @@ namespace SailwindVirtualCrew
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 supercargoLayerEnclosedHolds = mgr.Settings.Supercargo.LayerEnclosedHolds,
+                supercargoTradeWeightLimit = mgr.Settings.Supercargo.TradeWeightLimit,
+                supercargoTradeHoldShare = mgr.Settings.Supercargo.TradeHoldShare,
+                supercargoTradeNote = mgr.Settings.Supercargo.TradeNote,
+                tradePriceBook = mgr.PriceBook.Snapshot(),
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
                 lookoutSightingPolicies = mgr.Settings.Lookout.SaveSightingPolicies(),
@@ -246,6 +252,8 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds = data.supercargoLayerEnclosedHolds;
+            VirtualCrewManager.Instance.Settings.Supercargo.RestoreTrade(data.supercargoTradeWeightLimit, data.supercargoTradeHoldShare, data.supercargoTradeNote);
+            VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Lookout.RestoreSightingPolicies(data.lookoutSightingPolicies);

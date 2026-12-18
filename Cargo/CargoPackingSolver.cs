@@ -1961,6 +1961,66 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// Every column the cargo aboard (and cargo with a spot reserved) stands in, with the heights it takes there. Safe
+        /// to call between slices of a solve in progress.
+        /// </summary>
+        internal static void ForEachCargoColumn(Transform boatWalkCol, System.Action<int, int, float, float> column)
+        {
+            var savedWalkCol = walkCol;
+            var savedItem = selectedItem;
+            var savedBody = selectedBody;
+            var savedCargo = currentCargo;
+            var savedColumns = new Dictionary<long, List<Vector2>>(CargoColumns);
+            walkCol = boatWalkCol;
+            selectedItem = null;
+            selectedBody = null;
+            try
+            {
+                BuildCargoColumns();
+                foreach (var kv in CargoColumns)
+                {
+                    CargoArea.Unkey(kv.Key, out int ix, out int iz);
+                    foreach (var interval in kv.Value)
+                        column(ix, iz, interval.x, interval.y);
+                }
+            }
+            finally
+            {
+                walkCol = savedWalkCol;
+                selectedItem = savedItem;
+                selectedBody = savedBody;
+                currentCargo = savedCargo;
+                CargoColumns.Clear();
+                foreach (var kv in savedColumns)
+                    CargoColumns[kv.Key] = kv.Value;
+            }
+        }
+
+        /// <summary>
+        /// The size of an item that need not exist, from its prefab's collider, and which of its axes stands up when it is
+        /// stowed as preferred: a barrel's long one, a crate's shortest.
+        /// </summary>
+        internal static bool TryGetPrefabSize(ShipItem prefab, out Vector3 size, out int upright, out bool round)
+        {
+            size = Vector3.zero;
+            upright = 1;
+            round = false;
+            var collider = prefab ? prefab.GetComponent<Collider>() : null;
+            if (!collider || !TryGetColliderLocalBounds(collider, out Bounds bounds))
+                return false;
+            Vector3 scale = prefab.transform.localScale;
+            size = new Vector3(Mathf.Abs(bounds.size.x * scale.x), Mathf.Abs(bounds.size.y * scale.y), Mathf.Abs(bounds.size.z * scale.z));
+            if (size.x < 0.01f || size.y < 0.01f || size.z < 0.01f)
+                return false;
+            round = collider is CapsuleCollider;
+            if (collider is CapsuleCollider capsule)
+                upright = capsule.direction;
+            else
+                upright = size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;
+            return true;
+        }
+
         // Records a (turned) box of cargo in every column whose centre lies inside its footprint (scaled by
         // footprintScale about its centre). Returns the box and the columns it could mark.
         private static CargoBox MarkCargoBox(Vector3 center, Quaternion rotation, Vector3 boxSize, float footprintScale = 1f)
