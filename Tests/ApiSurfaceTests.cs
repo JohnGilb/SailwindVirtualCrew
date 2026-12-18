@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void TheContractDoesNotExposeInternalTypes()
         {
-            // A member of the contract may only use contract types, the BCL, or Unity: otherwise a mod would be
+            // A member of the contract may only use contract types, the BCL, Unity, or the game's goods and markets: otherwise a mod would be
             // bound to one of VC's internals through it.
             var contract = new HashSet<Type>(ContractTypes());
             var leaks = new List<string>();
@@ -213,9 +213,12 @@ namespace SailwindVirtualCrew.Tests
             return new[] { t };
         }
 
+        // The game's own types that hooks on goods and trade have to speak of. Add to these only with a reason.
+        private static readonly Type[] GameTypes = { typeof(ShipItem), typeof(IslandMarket) };
+
         private static bool IsAllowed(Type t, HashSet<Type> contract)
         {
-            if (contract.Contains(t)) return true;
+            if (contract.Contains(t) || GameTypes.Contains(t)) return true;
             string ns = t.Namespace ?? "";
             return ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal)
                 || ns == "UnityEngine" || ns.StartsWith("UnityEngine.", StringComparison.Ordinal);

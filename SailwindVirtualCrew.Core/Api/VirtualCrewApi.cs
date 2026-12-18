@@ -4,7 +4,7 @@ using SailwindVirtualCrew.Core;
 namespace SailwindVirtualCrew.Api
 {
     /// <summary>
-    /// The entry point for other mods (docs/CrewApi.md). Depend on Virtual Crew softly
+    /// The entry point for other mods; CrewApiGuide.md in the repository shows how to use it all. Depend on Virtual Crew softly
     /// (<c>[BepInDependency(VirtualCrewApi.PluginGuid, SoftDependency)]</c>) and touch these types only from a class
     /// of your own that runs after checking the plugin is loaded, so your mod still loads without it.
     ///
@@ -12,7 +12,7 @@ namespace SailwindVirtualCrew.Api
     ///
     /// Cost: every call is cheap enough to make whenever you need it, unless its remarks start "Cost:" and say
     /// otherwise. Callbacks Virtual Crew makes into your code say how often they come. Prefer the events to polling
-    /// anything (docs/CrewApi.md, Performance).
+    /// anything (the guide, Performance).
     /// </summary>
     public static class VirtualCrewApi
     {

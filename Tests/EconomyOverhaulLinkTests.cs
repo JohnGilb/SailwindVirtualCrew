@@ -44,6 +44,20 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(AccessTools.PropertyGetter(Ours("VirtualCrewManager"), "Instance")?.IsStatic, Is.True);
         }
 
+        /// <summary>Its trade office offers crew and hires them by adding to our list.</summary>
+        [Test]
+        public void WhatItsTradeOfficeHiresWithIsThere()
+        {
+            var manager = Ours("VirtualCrewManager");
+            Assert.That(typeof(System.Collections.IList).IsAssignableFrom(AccessTools.Property(manager, "Crew")?.PropertyType), Is.True);
+            Assert.That(AccessTools.Property(manager, "FirstOfficerCount")?.PropertyType, Is.EqualTo(typeof(int)));
+            Assert.That(typeof(Crewman).FullName, Is.EqualTo("SailwindVirtualCrew.Crewman"));
+            Assert.That(typeof(ShipRole).FullName, Is.EqualTo("SailwindVirtualCrew.ShipRole"));
+            Assert.That(typeof(Crewman).GetConstructor(new[] { typeof(string), typeof(ShipRole), typeof(Random) }), Is.Not.Null);
+            foreach (string role in new[] { "Deckhand", "Navigator", "Pilot", "ChiefOfficer", "Chef", "Quartermaster", "Supercargo", "Lookout", "Steward" })
+                Assert.That(Enum.IsDefined(typeof(ShipRole), role), Is.True, role);
+        }
+
         /// <summary>It asks to load after us, so a dependency of ours on it is a cycle, and then BepInEx loads no mods at all.</summary>
         [Test]
         public void WeDoNotDependOnIt() =>

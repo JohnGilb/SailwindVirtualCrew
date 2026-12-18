@@ -274,6 +274,10 @@ Press `B` to bring up the windows, and press `Tab` to free the mouse so you can 
 - This should have a button to add 3 randomized deckhands, 1 navigator, and 1 pilot to your ship.
 - Also enables various extra information on many panels.
 
+## For Mod Authors
+
+Other mods can give the crew work, roles, things to look out for, and a say in the ship's stores and trade. See the [Crew API guide](CrewApiGuide.md).
+
 ## Credits
 
 - Crew voices use the letter samples from ["Animalese Voices" by Pinguis](https://pinguisxii.itch.io/animalese-voices), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The files ship unchanged (renamed) in `Sounds/Animalese` in the release (`audio/Animalese` in this repo); see `LICENSE.txt` there.

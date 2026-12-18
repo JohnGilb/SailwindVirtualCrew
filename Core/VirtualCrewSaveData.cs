@@ -244,6 +244,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int quartermasterFoodDays;
         [System.Runtime.Serialization.OptionalField] public int quartermasterFirewood;
         [System.Runtime.Serialization.OptionalField] public int quartermasterHooks;
+        // Stores other mods have them keep: amounts by the store's id (none, every store on its default, in older saves).
+        [System.Runtime.Serialization.OptionalField] public Dictionary<string, int> quartermasterModStores;
         // Automatic resupply: off in older saves. The game minute (day * 1440) each port may next have one.
         [System.Runtime.Serialization.OptionalField] public bool quartermasterAutomatic;
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, int> quartermasterResupplyNextAllowedMinute;

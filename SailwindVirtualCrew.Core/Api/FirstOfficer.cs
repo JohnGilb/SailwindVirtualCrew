@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew.Api
         void RegisterTrigger(TriggerDefinition trigger);
 
         /// <summary>
-        /// Says whether the trigger's condition holds now. It stays as set until set again, so call it when it
+        /// Says whether the trigger's condition holds now. It stays as set until set again or a game is loaded, so call it when it
         /// changes, not every frame (calling it every frame is harmless, just pointless). The orders are given once
         /// the condition has held for the trigger's readings, and again only after it has stopped holding.
         /// </summary>
@@ -226,7 +226,7 @@ namespace SailwindVirtualCrew.Core
             return i >= 0 && i < _entries.Count && _entries[i].Holds;
         }
 
-        /// <summary>Every condition back to false: a load, or standing orders switched off.</summary>
+        /// <summary>Every condition back to false: a game was loaded.</summary>
         public void ClearConditions()
         {
             foreach (var e in _entries)

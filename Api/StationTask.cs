@@ -21,6 +21,7 @@ namespace SailwindVirtualCrew.Api
 
         private readonly Transform _anchor;
         private readonly bool _keyed;
+        private bool _captain;
 
         private CrewStationRef(string key, Transform anchor, Vector3[] standOffsets, Vector3 faceLocal, bool near, bool randomDeck, bool lowestDeck, bool keyed = false)
         {
@@ -104,8 +105,12 @@ namespace SailwindVirtualCrew.Api
         public static CrewStationRef RandomDeckSpot(bool lowestDeck = false) =>
             new CrewStationRef(null, null, null, Vector3.zero, false, true, lowestDeck);
 
+        /// <summary>Beside the Captain (the player), where they stand as the walk there begins: to bring them something.</summary>
+        public static CrewStationRef Captain() =>
+            new CrewStationRef(null, null, null, Vector3.zero, false, false, false) { _captain = true };
+
         public override string ToString() =>
-            Key ?? (IsRandomDeckSpot ? (LowestDeck ? "random spot in the hold" : "random deck spot") : _anchor ? _anchor.name : "gone");
+            _captain ? "the Captain" : Key ?? (IsRandomDeckSpot ? (LowestDeck ? "random spot in the hold" : "random deck spot") : _anchor ? _anchor.name : "gone");
 
         /// <summary>Boat-local stand point and facing for team slot <paramref name="slot"/>.</summary>
         internal bool TryResolve(int slot, out Vector3 standLocal, out Quaternion rotationLocal)
@@ -115,6 +120,8 @@ namespace SailwindVirtualCrew.Api
             var nav = CrewNavigationCoordinator.Instance;
             if (_keyed)
                 return nav != null && nav.TryResolveKeyedStation(Key, slot, out standLocal, out rotationLocal, out _, out _);
+            if (_captain)
+                return StewardRequestNavigation.TryGetNearPlayerLocalPose(out standLocal, out rotationLocal);
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             var Anchor = _anchor;
             if (!boat || nav == null || !Anchor || IsRandomDeckSpot)

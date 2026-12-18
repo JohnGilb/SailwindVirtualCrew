@@ -118,6 +118,8 @@ namespace SailwindVirtualCrew
         // When auto-trim was last switched on: a halyard the Captain works after this caps that sail's hoist.
         private float invokedAt;
         private readonly Dictionary<string, float> originLine = new Dictionary<string, float>();
+        // Lateens whose yards this round's plans have already ordered dipped: once a round each.
+        private readonly HashSet<string> dippedThisRound = new HashSet<string>();
 
         /// <summary>For the First Officer window: what the heel limit is doing.</summary>
         internal string Status { get; private set; } = "off";
@@ -285,6 +287,7 @@ namespace SailwindVirtualCrew
         internal void BeginRound()
         {
             roundAfterTack = false;
+            dippedThisRound.Clear();
             originLine.Clear();
             foreach (var sail in mgr.AllSails)
                 NoteOrigin(sail);
@@ -360,6 +363,7 @@ namespace SailwindVirtualCrew
             raisesInFlight = false;
             settleUntil = 0f;
             originLine.Clear();
+            dippedThisRound.Clear();
             roundAfterTack = false;
             invokedAt = Time.time;
             decision = "";
@@ -437,8 +441,41 @@ namespace SailwindVirtualCrew
 
             IssuePendingRaises();
 
-            if (builder == null && Time.time >= nextPlanAt && !WorkInHand())
+            if (builder == null && Time.time >= nextPlanAt && !WorkInHand() && !DipFirst())
                 StartBuild();
+        }
+
+        /// <summary>
+        /// A plan is due: yards on the bad tack are dipped first, and the plan made once that is done (it only weighs
+        /// trims on the side the yard is on). Over the limit the plan goes first, to reef. True when any dip was ordered.
+        /// </summary>
+        private bool DipFirst()
+        {
+            if (smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees + OverLimitMargin) return false;
+            var due = mgr.AllSails.OfType<SimpleSail>().Where(l => BreathingLateens.Handles(l)
+                && l.getRealSail().currentUnroll >= SailPlanBuilder.FurledUnroll && BreathingLateens.Get(l.getRealSail()).OnBadTack
+                && !dippedThisRound.Contains(l.getDefaultIdentifier()) && !CaptainHands(l)).ToList();
+            if (due.Count == 0) return false;
+            var dipped = new List<string>();
+            using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Heel limit: dip yards"))
+                foreach (var sail in due)
+                {
+                    var dip = new LateenDipTask(sail) { PriorityLevel = TrimTask.PriorityAutoTrim, CommandPrefix = "Heel Limit " };
+                    if (!mgr.SubmitLateenDip(dip, Issuer)) continue;
+                    issued.Add(dip);
+                    dippedThisRound.Add(sail.getDefaultIdentifier());
+                    dipped.Add(sail.getSailName());
+                }
+            if (dipped.Count == 0) return false;
+            // Those sails will draw differently: don't hold to the last plan.
+            issuedSteps = null;
+            estimator.ResetWindow();
+            string names = string.Join(", ", dipped);
+            decision = "on the bad tack; dipping " + names + " before planning.";
+            Status = "dipping " + dipped.Count + " yard(s) off the bad tack";
+            CrewDebugLog.Info("HeelTrim", "On the bad tack: dipping " + names + ", then planning.");
+            RoleWatch.OnAutoTrim();
+            return true;
         }
 
         // The heel now (degrees, unsigned), and the smoothed heel updated with it.

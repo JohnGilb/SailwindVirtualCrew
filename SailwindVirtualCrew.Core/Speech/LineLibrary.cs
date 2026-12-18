@@ -175,7 +175,7 @@ namespace SailwindVirtualCrew.Core
             // Shore leave: the goods a crewman looks at in a stall (Lines/barks.txt shore.shop).
             "item", "price",
             // The galley (docs/Galley.md): the drink brewed and served, and why a brew was given up.
-            "drink", "reason",
+            "drink", "reason", "why",
             // A port's citizens: the region's coin ("lions").
             "currency",
             // A measured oblivion (steward.brew.set): the hours of sleep the drink is poured for.

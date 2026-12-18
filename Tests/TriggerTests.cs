@@ -68,6 +68,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ALoadClearsTheConditionsAndTheyFireAgainWhenSet()
+        {
+            var state = Register("dw.grappled");
+            _triggers.SetCondition("dw.grappled", true);
+            Assert.That(Tick(), Is.EqualTo(new[] { state }));
+            _triggers.ClearConditions();
+            Assert.That(_triggers.GetCondition("dw.grappled"), Is.False);
+            Assert.That(Tick(), Is.Empty);
+            _triggers.SetCondition("dw.grappled", true);
+            Assert.That(Tick(), Is.EqualTo(new[] { state }));
+        }
+
+        [Test]
         public void ATriggerStandsInForTheOnesItSupersedes()
         {
             var battle = Register("dw.battle");

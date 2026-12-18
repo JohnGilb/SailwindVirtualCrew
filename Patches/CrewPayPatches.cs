@@ -137,6 +137,8 @@ namespace SailwindVirtualCrew
         private static void Prefix(EconomyUI __instance)
         {
             CrewPayPatchState.PendingEconomyPurchase = null;
+            if (Api.CrewTrade.TradeBookTaken)
+                return;
 
             var island = Traverse.Create(__instance).Field("currentIsland").GetValue<IslandMarket>();
             var currency = Traverse.Create(__instance).Field("currentPlayerCurrency").GetValue<Currency>();
@@ -188,6 +190,8 @@ namespace SailwindVirtualCrew
         private static void Prefix(EconomyUI __instance)
         {
             CrewPayPatchState.PendingEconomySale = null;
+            if (Api.CrewTrade.TradeBookTaken)
+                return;
 
             var island = Traverse.Create(__instance).Field("currentIsland").GetValue<IslandMarket>();
             var currency = Traverse.Create(__instance).Field("currentPlayerCurrency").GetValue<Currency>();

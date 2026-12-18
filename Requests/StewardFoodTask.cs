@@ -18,7 +18,7 @@ namespace SailwindVirtualCrew
         private const float MaxCarryHeight = 1.2f;
 
         // What they were sent for; once fetched, what they carry (one piece, if that was a bundle).
-        private ShipItemFood food;
+        private ShipItem food;
         private StoredGoods.Place takenFrom;
         private Transform originBoat;
         private Vector3 returnLocalPosition;
@@ -59,10 +59,10 @@ namespace SailwindVirtualCrew
         public override string StatusText => Status != CrewTaskStatus.Positioning ? null : phase == Phase.ToSource ? "fetching" : "bringing it";
         public override double? Progress => Status == CrewTaskStatus.Positioning ? GetPositioningProgress() / 100.0 : (double?)null;
         public override string Label => "Bring food (" + SourceName + ")";
-        public ShipItemFood Food => food;
+        public ShipItem Food => food;
         public string SourceName => food ? food.name : "food";
 
-        public StewardFoodTask(ShipItemFood food)
+        public StewardFoodTask(ShipItem food)
         {
             this.food = food;
             originBoat = food ? food.currentActualBoat : null;
@@ -190,11 +190,8 @@ namespace SailwindVirtualCrew
 
             RestoreFoodToBoatMass();
             RestoreFoodCollision();
-            if (PlayerNeeds.instance != null)
-                PlayerNeeds.instance.eatCooldown = 0f;
             fed = true;
-            StoredGoods.MakeSingle(food);
-            food.EatFood();
+            Api.CrewStores.EatByCaptain(food);
             Complete();
         }
 

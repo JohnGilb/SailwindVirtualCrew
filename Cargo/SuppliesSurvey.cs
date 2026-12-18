@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -22,6 +24,8 @@ namespace SailwindVirtualCrew
         internal readonly Fill Water = new Fill(), Alcohol = new Fill(), Oil = new Fill(), Oakum = new Fill();
         internal int Candles, Firewood, Hooks;
         internal int QuartermasterCrates, Slots, FreeSlots;
+        /// <summary>Other mods' stores (Api.CrewStores) aboard, in the order registered.</summary>
+        internal readonly List<KeyValuePair<Api.StockKind, int>> ModStores = new List<KeyValuePair<Api.StockKind, int>>();
 
         /// <summary>Containers of one supply, and how full they are between them.</summary>
         internal sealed class Fill
@@ -48,8 +52,12 @@ namespace SailwindVirtualCrew
             survey.WaterDays = SuppliesRules.WaterDays(water);
             survey.FoodDays = SuppliesRules.FoodDays(food);
             survey.SealedFoodDays = SuppliesRules.FoodDays(sealedFood);
-            foreach (var item in Object.FindObjectsOfType<ShipItem>())
+            var items = Object.FindObjectsOfType<ShipItem>();
+            foreach (var item in items)
                 survey.Count(item);
+            foreach (var kind in Api.CrewStores.StockKinds)
+                survey.ModStores.Add(new KeyValuePair<Api.StockKind, int>(kind,
+                    items.Where(i => Api.CrewStores.IsStock(kind, i) && IsOurs(i)).Sum(i => StoredGoods.Count(i))));
             return survey;
         }
 
@@ -79,7 +87,7 @@ namespace SailwindVirtualCrew
                     break;
                 case ShipItemFishingHook hook:
                     if (IsOurs(hook))
-                        Hooks += StoredGoods.HooksIn(hook);
+                        Hooks += StoredGoods.Count(hook);
                     break;
                 case ShipItemCrate crate:
                     if (CrateOwners.OwnerOf(crate) == ShipRole.Quartermaster && CrateOwners.CanAssign(crate))

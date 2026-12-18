@@ -4,111 +4,87 @@ using System.Linq;
 using System.Reflection;
 using BepInEx.Bootstrap;
 using HarmonyLib;
+using SailwindVirtualCrew.Api;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Goods kept the ways other mods add (both optional), used a piece at a time as from an opened crate:
-    ///
-    /// * Dizzy Bundle Up ties food, firewood, candles and more into bundles: one item that counts as several. The crew
-    ///   take one piece off and leave the rest. A piece of food comes from the mod's public BundleApi; for the rest this
-    ///   does what that does, through its internals (by reflection). Where those can't be found, a bundle counts as
-    ///   nothing to use, rather than being carried off whole.
-    /// * Dizzy Clothesline strings lines between lamp hooks to hang things on. What hangs there (or on a lamp hook, as in
-    ///   the game itself) is let go of before it is carried, and hung back up if it isn't used.
+    /// Goods kept the ways mods add, used a piece at a time as from an opened crate. Each way is an
+    /// <see cref="IPieceSource"/>: other mods' own (<see cref="CrewStores"/>), and ours for Dizzy Bundle Up
+    /// (<see cref="BundleUpGoods"/>), Dizzy Clothesline (<see cref="ClotheslineGoods"/>) and the game's lamp hooks
+    /// (<see cref="LampHookGoods"/>). Anything no source handles is one ordinary thing.
     /// </summary>
     internal static class StoredGoods
     {
-        private const string Phase = "StoredGoods";
-        private const string BundleGuid = "com.dizzy.sailwind.firewoodbundle";
-        private const string LineGuid = "com.dizzy.sailwind.clothesline";
-        private const BindingFlags Statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        internal const string Phase = "StoredGoods";
         // How far below something hanging to look for the deck it hangs over.
         private const float DeckSearchDepth = 4f;
 
         /// <summary>Where something was taken from, to put it back: off a bundle, or down from a hook or line.</summary>
         internal sealed class Place
         {
-            internal ShipItem Bundle;
-            internal Collider Hook;
-            // The clothes line, and where along it (in its own frame).
-            internal Component Line;
-            internal Vector3 LinePoint;
+            internal IPieceSource Source;
+            internal object Token;
         }
 
-        private static readonly AccessTools.FieldRef<HangableItem, Collider> CurrentHook =
-            AccessTools.FieldRefAccess<HangableItem, Collider>("currentHook");
-        private static readonly AccessTools.FieldRef<ShipItemLampHook, bool> Occupied =
-            AccessTools.FieldRefAccess<ShipItemLampHook, bool>("occupied");
+        // The more particular first: a line's hooks are lamp hooks too.
+        private static readonly BuiltInGoods[] BuiltIn = { new BundleUpGoods(), new ClotheslineGoods(), new LampHookGoods() };
 
-        private static bool looked;
-        private static Func<ShipItem, int> countOf, hooksOnLine;
-        private static Func<ShipItem, bool> isHungBundle, heldByOther;
-        private static Func<ShipItemFood, ShipItemFood> takeFood;
-        private static Func<ShipItem, ShipItem> spawnSingle;
-        private static Action<ShipItem, int> writeCount;
-        private static Action<ShipItem, ShipItem, int, int> mergeFood;
-        private static Action<ShipItem> redraw, restoreSingle, unhang, consume;
-        private static Action<SaveablePrefab> spawned;
-        private static Type lineAnchor;
-        private static FieldInfo anchorLine;
-        private static MethodInfo hangOnLine;
-
-        private static void Look()
+        /// <summary>
+        /// Who keeps this item. When several do (a bundle hung on a line), the one that counts the most pieces, so a whole
+        /// bundle isn't carried off as one thing; else mods' own before ours.
+        /// </summary>
+        private static IPieceSource SourceOf(ShipItem item, IPieceSource except = null)
         {
-            if (looked)
+            if (!item)
+                return null;
+            IPieceSource best = null;
+            int most = -1;
+            var mods = CrewStores.SourcesOf(item);
+            if (mods != null)
+                foreach (var source in mods)
+                    Consider(source, item, except, ref best, ref most);
+            foreach (var source in BuiltIn)
+                if ((source.Plugin == null || !CrewStores.IsReplaced(source.Plugin)) && Call(source, s => s.Handles(item), false))
+                    Consider(source, item, except, ref best, ref most);
+            return best;
+        }
+
+        private static void Consider(IPieceSource source, ShipItem item, IPieceSource except, ref IPieceSource best, ref int most)
+        {
+            if (ReferenceEquals(source, except))
                 return;
-            looked = true;
-
-            if (Chainloader.PluginInfos.ContainsKey(BundleGuid))
+            if (best == null)
             {
-                var pieces = AccessTools.TypeByName("Dizzy.FirewoodBundle.FirewoodPieces");
-                var builder = AccessTools.TypeByName("Dizzy.FirewoodBundle.FirewoodBundleBuilder");
-                var coop = AccessTools.TypeByName("Dizzy.FirewoodBundle.CoopBridge");
-                countOf = Bind<Func<ShipItem, int>>(pieces, "CountOf");
-                isHungBundle = Bind<Func<ShipItem, bool>>(pieces, "IsHungBundle");
-                spawnSingle = Bind<Func<ShipItem, ShipItem>>(pieces, "SpawnSingle");
-                writeCount = Bind<Action<ShipItem, int>>(pieces, "WriteCount");
-                consume = Bind<Action<ShipItem>>(pieces, "Consume");
-                redraw = Bind<Action<ShipItem>>(builder, "Apply");
-                restoreSingle = Bind<Action<ShipItem>>(builder, "RestoreSingle");
-                unhang = Bind<Action<ShipItem>>(builder, "Unhang");
-                heldByOther = Bind<Func<ShipItem, bool>>(coop, "HeldByOther");
-                spawned = Bind<Action<SaveablePrefab>>(coop, "Spawned");
-                takeFood = Bind<Func<ShipItemFood, ShipItemFood>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.BundleApi"), "TakeOneFood");
-                mergeFood = Bind<Action<ShipItem, ShipItem, int, int>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.SausageStacks"), "MergeFood");
-                hooksOnLine = Bind<Func<ShipItem, int>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.HookLinePieces"), "CountOf");
-                CrewDebugLog.Info(Phase, "Bundle Up found: bundles of food " + (countOf != null && (takeFood != null || CanSplitAny) ? "are" : "can't be")
-                    + " used, of firewood and candles " + (countOf != null && CanSplitAny ? "are" : "can't be") + ".");
+                best = source;
+                return;
             }
-
-            if (Chainloader.PluginInfos.ContainsKey(LineGuid))
-            {
-                lineAnchor = AccessTools.TypeByName("Dizzy.Clothesline.LineAnchor");
-                anchorLine = lineAnchor != null ? AccessTools.Field(lineAnchor, "Line") : null;
-                if (anchorLine != null)
-                    hangOnLine = AccessTools.TypeByName("Dizzy.Clothesline.Lines")?.GetMethod("HangByPlayer", Statics, null,
-                        new[] { anchorLine.FieldType, typeof(PickupableItem), typeof(Vector3) }, null);
-                CrewDebugLog.Info(Phase, "Clothesline found: things are taken off its lines" + (hangOnLine != null ? " and hung back." : ", but can't be hung back."));
-            }
+            if (most < 0)
+                most = Call(best, s => s.Count(item), 0);
+            int count = Call(source, s => s.Count(item), 0);
+            if (count <= most)
+                return;
+            best = source;
+            most = count;
         }
 
-        private static T Bind<T>(Type type, string name) where T : Delegate
+        // A mod's source that throws is reported and left out; ours only warn.
+        private static TResult Call<TResult>(IPieceSource source, Func<IPieceSource, TResult> ask, TResult otherwise, bool evenIfOff = false)
         {
-            var invoke = typeof(T).GetMethod("Invoke");
-            var method = type?.GetMethod(name, Statics, null, invoke.GetParameters().Select(p => p.ParameterType).ToArray(), null);
-            if (method != null && invoke.ReturnType == method.ReturnType)
-                return (T)Delegate.CreateDelegate(typeof(T), method);
-            CrewDebugLog.Warn(Phase, "Bundle Up has no " + name + " as expected.");
-            return null;
+            if (!(source is BuiltInGoods))
+                return CrewStores.Ask(source, ask, otherwise, evenIfOff);
+            try
+            {
+                return ask(source);
+            }
+            catch (Exception ex)
+            {
+                CrewDebugLog.WarnKeyed(Phase, "goods:" + source.Id, source.Id + " failed: " + ex);
+                return otherwise;
+            }
         }
-
-        // The steps the mod takes a piece of anything off a bundle with.
-        private static bool CanSplitAny => spawnSingle != null && writeCount != null && redraw != null && restoreSingle != null;
-
-        private static bool IsHangingBundle(ShipItem item) => isHungBundle != null && isHungBundle(item);
 
         // ---------------------------------------------------------------- looking
 
@@ -118,22 +94,15 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal static int Pieces(ShipItem item)
         {
-            Look();
-            if (!item || countOf == null)
-                return 1;
-            int count = countOf(item);
-            if (count <= 1)
-                return IsHangingBundle(item) && unhang == null ? 0 : 1;
-            if (heldByOther != null && heldByOther(item))
-                return 0;
-            return CanSplitAny || (takeFood != null && item is ShipItemFood) ? count : 0;
+            var source = SourceOf(item);
+            return source == null ? 1 : Math.Max(0, Call(source, s => s.Usable(item), 0));
         }
 
-        /// <summary>How many fishing hooks this is: a bundle of them is strung on a line.</summary>
-        internal static int HooksIn(ShipItemFishingHook hook)
+        /// <summary>How many this counts as in the stores, whether or not the crew can take one: hooks strung on a line.</summary>
+        internal static int Count(ShipItem item)
         {
-            Look();
-            return hooksOnLine != null ? Mathf.Max(1, hooksOnLine(hook)) : 1;
+            var source = SourceOf(item);
+            return source == null ? 1 : Math.Max(0, Call(source, s => s.Count(item), 1));
         }
 
         /// <summary>Each item as many times as it has pieces to use.</summary>
@@ -166,60 +135,197 @@ namespace SailwindVirtualCrew
             return nearest < float.MaxValue ? context.WorldBoat.TransformPoint(local + Vector3.down * nearest) : world;
         }
 
-        // ---------------------------------------------------------------- taking
+        // ---------------------------------------------------------------- taking and putting back
 
         /// <summary>
         /// Readies <paramref name="item"/> to be carried off: one piece off a bundle (the rest stays), or the item itself,
         /// let go of by its hook or line. Null if nothing can be taken. <paramref name="from"/> is set when it has a place
         /// to go back to (<see cref="PutBack"/>).
         /// </summary>
-        internal static T Take<T>(T item, out Place from) where T : ShipItem
+        internal static T Take<T>(T item, out Place from) where T : ShipItem => TakeFrom(item, null, out from);
+
+        private static T TakeFrom<T>(T item, IPieceSource except, out Place from) where T : ShipItem
         {
             from = null;
-            Look();
             if (!item)
                 return null;
+            var source = SourceOf(item, except);
+            if (source == null)
+                return item;
 
-            if (countOf != null && countOf(item) > 1)
+            Vector3 where = GalleyInventory.IsInCrate(item) ? GalleyInventory.Where(item) : item.transform.position;
+            object token = null;
+            var taken = Call(source, s =>
             {
-                try
-                {
-                    var piece = TakePiece(item) as T;
-                    if (piece)
-                        from = new Place { Bundle = item };
-                    else
-                        CrewDebugLog.Warn(Phase, "Could not take one off '" + item.name + "'.");
-                    return piece;
-                }
-                catch (Exception ex)
-                {
-                    CrewDebugLog.Warn(Phase, "Taking one off '" + item.name + "' failed: " + ex);
-                    return null;
-                }
+                var piece = s.Take(item, out object place);
+                token = place;
+                return piece;
+            }, null) as T;
+            if (!taken)
+            {
+                CrewDebugLog.Warn(Phase, source.Id + " could not take one off '" + (item ? item.name : "?") + "'.");
+                return null;
             }
-
-            from = TakeDown(item);
-            return item;
+            if (!ReferenceEquals(taken, item))
+            {
+                // New, it isn't aboard until the game's embark trigger notices it, which it can't while it's carried.
+                var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+                if (boat)
+                    taken.transform.SetParent(boat, true);
+                taken.transform.position = where;
+                CrewDebugLog.Debug(Phase, "One '" + taken.name + "' off '" + (item ? item.name : "the last one") + "'.");
+            }
+            if (token != null)
+                from = new Place { Source = source, Token = token };
+            return taken;
         }
 
-        private static ShipItem TakePiece(ShipItem bundle)
-        {
-            Vector3 where = GalleyInventory.IsInCrate(bundle) ? GalleyInventory.Where(bundle) : bundle.transform.position;
-            ShipItem piece = takeFood != null && bundle is ShipItemFood food ? takeFood(food) : Split(bundle);
-            if (!piece)
-                return null;
+        /// <summary>Lets go of a hanging item that <paramref name="keeper"/> also handles: whoever it hangs by does it.</summary>
+        internal static ShipItem TakeDown(ShipItem item, IPieceSource keeper, out Place from) => TakeFrom(item, keeper, out from);
 
-            // New, it isn't aboard until the game's embark trigger notices it, which it can't while it's carried.
-            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
-            if (boat)
-                piece.transform.SetParent(boat, true);
-            piece.transform.position = where;
-            CrewDebugLog.Debug(Phase, "One '" + piece.name + "' off '" + bundle.name + "'; " + countOf(bundle) + " left.");
+        /// <summary>
+        /// About to be eaten or cooked: the last piece of a hanging bundle is still one to its mod until now (so that it
+        /// could be hung back), and bundles can't be.
+        /// </summary>
+        internal static void MakeSingle(ShipItem item)
+        {
+            var source = SourceOf(item);
+            if (source != null)
+                Call(source, s => { s.Use(item); return true; }, false);
+        }
+
+        /// <summary>
+        /// Puts an unused item, its collisions back on, where <see cref="Take{T}"/> got it. False when it can't go there
+        /// any more: it stays where it lies. Tied back into its bundle, the item is gone.
+        /// </summary>
+        internal static bool PutBack(ShipItem item, Place from) =>
+            item && from != null && Call(from.Source, s => s.PutBack(item, from.Token), false, evenIfOff: true);
+    }
+
+    /// <summary>A way of keeping goods that we know ourselves, stood aside for once its mod registers its own.</summary>
+    internal abstract class BuiltInGoods : IPieceSource
+    {
+        protected const string Phase = StoredGoods.Phase;
+        protected const BindingFlags Statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        private bool _looked, _found;
+
+        public abstract string Id { get; }
+        /// <summary>The plugin whose goods these are; null for the game's own.</summary>
+        internal abstract string Plugin { get; }
+
+        public bool Handles(ShipItem item)
+        {
+            if (!_looked)
+            {
+                _looked = true;
+                _found = Plugin == null || Chainloader.PluginInfos.ContainsKey(Plugin);
+                if (_found)
+                    Look();
+            }
+            return _found && Has(item);
+        }
+
+        protected abstract void Look();
+        protected abstract bool Has(ShipItem item);
+        public virtual int Count(ShipItem item) => 1;
+        public virtual int Usable(ShipItem item) => 1;
+        public abstract ShipItem Take(ShipItem item, out object place);
+        public abstract bool PutBack(ShipItem piece, object place);
+        public virtual void Use(ShipItem piece) { }
+    }
+
+    /// <summary>
+    /// Dizzy Bundle Up ties food, firewood, candles and more into bundles: one item that counts as several. The crew take
+    /// one piece off and leave the rest. A piece of food comes from the mod's public BundleApi; for the rest this does what
+    /// that does, through its internals (by reflection). Where those can't be found, a bundle counts as nothing to use,
+    /// rather than being carried off whole.
+    /// </summary>
+    internal sealed class BundleUpGoods : BuiltInGoods
+    {
+        private Func<ShipItem, int> countOf, hooksOnLine;
+        private Func<ShipItem, bool> isHungBundle, heldByOther;
+        private Func<ShipItemFood, ShipItemFood> takeFood;
+        private Func<ShipItem, ShipItem> spawnSingle;
+        private Action<ShipItem, int> writeCount;
+        private Action<ShipItem, ShipItem, int, int> mergeFood;
+        private Action<ShipItem> redraw, restoreSingle, unhang, consume;
+        private Action<SaveablePrefab> spawned;
+
+        public override string Id => "vc.bundles";
+        internal override string Plugin => "com.dizzy.sailwind.firewoodbundle";
+
+        protected override void Look()
+        {
+            var pieces = AccessTools.TypeByName("Dizzy.FirewoodBundle.FirewoodPieces");
+            var builder = AccessTools.TypeByName("Dizzy.FirewoodBundle.FirewoodBundleBuilder");
+            var coop = AccessTools.TypeByName("Dizzy.FirewoodBundle.CoopBridge");
+            countOf = Bind<Func<ShipItem, int>>(pieces, "CountOf");
+            isHungBundle = Bind<Func<ShipItem, bool>>(pieces, "IsHungBundle");
+            spawnSingle = Bind<Func<ShipItem, ShipItem>>(pieces, "SpawnSingle");
+            writeCount = Bind<Action<ShipItem, int>>(pieces, "WriteCount");
+            consume = Bind<Action<ShipItem>>(pieces, "Consume");
+            redraw = Bind<Action<ShipItem>>(builder, "Apply");
+            restoreSingle = Bind<Action<ShipItem>>(builder, "RestoreSingle");
+            unhang = Bind<Action<ShipItem>>(builder, "Unhang");
+            heldByOther = Bind<Func<ShipItem, bool>>(coop, "HeldByOther");
+            spawned = Bind<Action<SaveablePrefab>>(coop, "Spawned");
+            takeFood = Bind<Func<ShipItemFood, ShipItemFood>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.BundleApi"), "TakeOneFood");
+            mergeFood = Bind<Action<ShipItem, ShipItem, int, int>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.SausageStacks"), "MergeFood");
+            hooksOnLine = Bind<Func<ShipItem, int>>(AccessTools.TypeByName("Dizzy.FirewoodBundle.HookLinePieces"), "CountOf");
+            CrewDebugLog.Info(Phase, "Bundle Up found: bundles of food " + (countOf != null && (takeFood != null || CanSplitAny) ? "are" : "can't be")
+                + " used, of firewood and candles " + (countOf != null && CanSplitAny ? "are" : "can't be") + ".");
+        }
+
+        private static T Bind<T>(Type type, string name) where T : Delegate
+        {
+            var invoke = typeof(T).GetMethod("Invoke");
+            var method = type?.GetMethod(name, Statics, null, invoke.GetParameters().Select(p => p.ParameterType).ToArray(), null);
+            if (method != null && invoke.ReturnType == method.ReturnType)
+                return (T)Delegate.CreateDelegate(typeof(T), method);
+            CrewDebugLog.Warn(Phase, "Bundle Up has no " + name + " as expected.");
+            return null;
+        }
+
+        // The steps the mod takes a piece of anything off a bundle with.
+        private bool CanSplitAny => spawnSingle != null && writeCount != null && redraw != null && restoreSingle != null;
+
+        private bool IsHangingBundle(ShipItem item) => isHungBundle != null && isHungBundle(item);
+        private int InBundle(ShipItem item) => countOf != null ? countOf(item) : 1;
+        // A bundle of fishing hooks is strung on a line, and only counted.
+        private int OnLine(ShipItem item) => hooksOnLine != null && item is ShipItemFishingHook ? hooksOnLine(item) : 0;
+
+        protected override bool Has(ShipItem item) => InBundle(item) > 1 || OnLine(item) > 1 || IsHangingBundle(item);
+
+        public override int Count(ShipItem item) => Mathf.Max(1, Mathf.Max(InBundle(item), OnLine(item)));
+
+        public override int Usable(ShipItem item)
+        {
+            int count = InBundle(item);
+            if (count <= 1)
+                return OnLine(item) > 1 || unhang == null ? 0 : 1;
+            if (heldByOther != null && heldByOther(item))
+                return 0;
+            return CanSplitAny || (takeFood != null && item is ShipItemFood) ? count : 0;
+        }
+
+        public override ShipItem Take(ShipItem item, out object place)
+        {
+            place = null;
+            if (InBundle(item) <= 1)
+            {
+                // The last of a hanging bundle: whatever it hangs by lets go of it.
+                var down = StoredGoods.TakeDown(item, this, out var from);
+                place = from;
+                return down;
+            }
+            var piece = takeFood != null && item is ShipItemFood food ? takeFood(food) : Split(item);
+            if (piece)
+                place = item;
             return piece;
         }
 
         // What BundleApi.TakeOneFood does, for anything (FirewoodPieces.TakePieceOff).
-        private static ShipItem Split(ShipItem bundle)
+        private ShipItem Split(ShipItem bundle)
         {
             if (!CanSplitAny || bundle.held != null || (heldByOther != null && heldByOther(bundle)))
                 return null;
@@ -247,63 +353,17 @@ namespace SailwindVirtualCrew
             return piece;
         }
 
-        // A hanging item is pinned to its hook and has no collision until it's let go. The line mod handles its own
-        // lines in the same call.
-        private static Place TakeDown(ShipItem item)
+        public override void Use(ShipItem piece)
         {
-            var hang = item.GetComponent<HangableItem>();
-            if (!hang || !hang.IsHanging())
-                return null;
-
-            var place = new Place { Hook = CurrentHook(hang) };
-            var anchor = lineAnchor != null && place.Hook ? place.Hook.GetComponent(lineAnchor) : null;
-            if (anchor && anchorLine != null)
-            {
-                place.Line = anchorLine.GetValue(anchor) as Component;
-                if (place.Line)
-                    place.LinePoint = place.Line.transform.InverseTransformPoint(place.Hook.transform.position);
-                // The hook on a line is made for what hangs on it, and goes with it.
-                place.Hook = null;
-            }
-            hang.DisconnectJoint();
-            CrewDebugLog.Debug(Phase, "'" + item.name + "' taken down from " + (place.Line ? "a line" : "a hook") + ".");
-            return place;
+            if (unhang != null && IsHangingBundle(piece))
+                unhang(piece);
         }
 
-        /// <summary>
-        /// About to be eaten or cooked: the last piece of a hanging bundle is still one to its mod until now (so that it
-        /// could be hung back), and bundles can't be.
-        /// </summary>
-        internal static void MakeSingle(ShipItem item)
+        public override bool PutBack(ShipItem piece, object place)
         {
-            if (item && unhang != null && IsHangingBundle(item))
-                unhang(item);
-        }
-
-        // ---------------------------------------------------------------- putting back
-
-        /// <summary>
-        /// Puts an unused item, its collisions back on, where <see cref="Take{T}"/> got it. False when it can't go there
-        /// any more: it stays where it lies. Tied back into its bundle, the item is gone.
-        /// </summary>
-        internal static bool PutBack(ShipItem item, Place from)
-        {
-            if (!item || from == null)
-                return false;
-
-            try
-            {
-                return (object)from.Bundle != null ? TieBack(item, from.Bundle) : HangBack(item, from);
-            }
-            catch (Exception ex)
-            {
-                CrewDebugLog.Warn(Phase, "Putting '" + item.name + "' back failed: " + ex);
-                return false;
-            }
-        }
-
-        private static bool TieBack(ShipItem piece, ShipItem bundle)
-        {
+            if (place is StoredGoods.Place hung)
+                return StoredGoods.PutBack(piece, hung);
+            var bundle = place as ShipItem;
             if (!bundle || bundle.held != null || (heldByOther != null && heldByOther(bundle))
                 || writeCount == null || redraw == null || consume == null || (mergeFood == null && piece is ShipItemFood))
                 return false;
@@ -316,21 +376,125 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, "Back on '" + bundle.name + "': " + (count + 1) + ".");
             return true;
         }
+    }
 
-        private static bool HangBack(ShipItem item, Place from)
+    /// <summary>
+    /// Things hanging on the game's lamp hooks. A hanging item is pinned to its hook and has no collision until it's let go
+    /// of; not used, it is hung back up.
+    /// </summary>
+    internal class LampHookGoods : BuiltInGoods
+    {
+        private const string HooksHangMoreGuid = "com.raddude.hookshangmore";
+        private static readonly AccessTools.FieldRef<HangableItem, Collider> CurrentHook =
+            AccessTools.FieldRefAccess<HangableItem, Collider>("currentHook");
+        private static readonly AccessTools.FieldRef<ShipItemLampHook, bool> Occupied =
+            AccessTools.FieldRefAccess<ShipItemLampHook, bool>("occupied");
+
+        private Type toolHolder;
+        private MethodInfo holderOccupied;
+
+        public override string Id => "vc.lamphooks";
+        internal override string Plugin => null;
+
+        protected override void Look()
+        {
+            if (Chainloader.PluginInfos.ContainsKey(HooksHangMoreGuid))
+            {
+                toolHolder = AccessTools.TypeByName("HooksHangMore.AttachableItemHolder");
+                holderOccupied = toolHolder != null ? AccessTools.PropertyGetter(toolHolder, "IsOccupied") : null;
+                if (holderOccupied == null)
+                    CrewDebugLog.Warn(Phase, "HooksHangMore has no AttachableItemHolder.IsOccupied as expected: a hook with a tool on it looks free.");
+            }
+        }
+
+        protected static Collider HookOf(ShipItem item)
         {
             var hang = item.GetComponent<HangableItem>();
-            if (!hang || hang.IsHanging())
-                return false;
+            return hang && hang.IsHanging() ? CurrentHook(hang) : null;
+        }
 
-            if (from.Line)
-                return hangOnLine != null && (bool)hangOnLine.Invoke(null, new object[] { from.Line, item, from.Line.transform.TransformPoint(from.LinePoint) });
+        protected override bool Has(ShipItem item) => StoredGoods.IsHanging(item);
 
-            var hook = from.Hook ? from.Hook.GetComponent<ShipItemLampHook>() : null;
-            if (!hook || hook.held != null || Occupied(hook))
+        public override ShipItem Take(ShipItem item, out object place)
+        {
+            place = HookOf(item);
+            item.GetComponent<HangableItem>().DisconnectJoint();
+            CrewDebugLog.Debug(Phase, "'" + item.name + "' taken down from a hook.");
+            return item;
+        }
+
+        public override bool PutBack(ShipItem piece, object place)
+        {
+            var hang = piece.GetComponent<HangableItem>();
+            var from = place as Collider;
+            var hook = from ? from.GetComponent<ShipItemLampHook>() : null;
+            if (!hang || hang.IsHanging() || !hook || hook.held != null || Occupied(hook) || HoldsTool(hook))
                 return false;
-            hang.ConnectJoint(from.Hook);
+            hang.ConnectJoint(from);
             return true;
+        }
+
+        // HooksHangMore hangs tools (a broom, a quadrant) on lamp hooks its own way: the game's own flag stays clear.
+        private bool HoldsTool(ShipItemLampHook hook)
+        {
+            var holder = holderOccupied != null ? hook.GetComponent(toolHolder) : null;
+            return holder && (bool)holderOccupied.Invoke(holder, null);
+        }
+    }
+
+    /// <summary>
+    /// Dizzy Clothesline strings lines between lamp hooks to hang things on. The hook on a line is made for what hangs on
+    /// it and goes with it, so what is hung back goes by its point along the line. The mod handles its own lines when an
+    /// item is let go of.
+    /// </summary>
+    internal sealed class ClotheslineGoods : LampHookGoods
+    {
+        private sealed class Spot
+        {
+            // The clothes line, and where along it (in its own frame).
+            internal Component Line;
+            internal Vector3 Point;
+        }
+
+        private Type lineAnchor;
+        private FieldInfo anchorLine;
+        private MethodInfo hangOnLine;
+
+        public override string Id => "vc.clotheslines";
+        internal override string Plugin => "com.dizzy.sailwind.clothesline";
+
+        protected override void Look()
+        {
+            lineAnchor = AccessTools.TypeByName("Dizzy.Clothesline.LineAnchor");
+            anchorLine = lineAnchor != null ? AccessTools.Field(lineAnchor, "Line") : null;
+            if (anchorLine != null)
+                hangOnLine = AccessTools.TypeByName("Dizzy.Clothesline.Lines")?.GetMethod("HangByPlayer", Statics, null,
+                    new[] { anchorLine.FieldType, typeof(PickupableItem), typeof(Vector3) }, null);
+            CrewDebugLog.Info(Phase, "Clothesline found: things are taken off its lines" + (hangOnLine != null ? " and hung back." : ", but can't be hung back."));
+        }
+
+        protected override bool Has(ShipItem item)
+        {
+            var hook = lineAnchor != null && anchorLine != null ? HookOf(item) : null;
+            return hook && hook.GetComponent(lineAnchor);
+        }
+
+        public override ShipItem Take(ShipItem item, out object place)
+        {
+            var hook = HookOf(item);
+            var line = anchorLine.GetValue(hook.GetComponent(lineAnchor)) as Component;
+            place = line ? new Spot { Line = line, Point = line.transform.InverseTransformPoint(hook.transform.position) } : null;
+            item.GetComponent<HangableItem>().DisconnectJoint();
+            CrewDebugLog.Debug(Phase, "'" + item.name + "' taken down from a line.");
+            return item;
+        }
+
+        public override bool PutBack(ShipItem piece, object place)
+        {
+            var hang = piece.GetComponent<HangableItem>();
+            var spot = place as Spot;
+            return hang && !hang.IsHanging() && spot != null && spot.Line && hangOnLine != null
+                && (bool)hangOnLine.Invoke(null, new object[] { spot.Line, piece, spot.Line.transform.TransformPoint(spot.Point) });
         }
     }
 }

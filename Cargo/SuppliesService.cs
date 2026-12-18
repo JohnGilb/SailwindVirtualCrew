@@ -131,6 +131,9 @@ namespace SailwindVirtualCrew
                 i => i is ShipItemStoveFuel, hold, notSold, noCrate, noRoom);
             AddPieces(quote, "fishing hooks", settings.Amount(SupplyAmount.Hooks) - survey.Hooks,
                 i => i is ShipItemFishingHook, hold, notSold, noCrate, noRoom);
+            foreach (var store in survey.ModStores)
+                AddPieces(quote, store.Key.DisplayName.ToLowerInvariant(), Api.CrewStores.AmountToKeep(store.Key) - store.Value,
+                    i => Api.CrewStores.IsStock(store.Key, i), hold, notSold, noCrate, noRoom);
 
             if (notSold.Count > 0)
                 quote.Remarks.Insert(0, "No " + SuppliesWords.Any(notSold.Distinct().ToList()) + " for sale here.");

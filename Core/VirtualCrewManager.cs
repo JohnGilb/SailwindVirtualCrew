@@ -1930,6 +1930,28 @@ namespace SailwindVirtualCrew
         // Rest spots a new hire picks keep at least this far from everyone else's.
         private const float NewHireRestSpacing = 1.2f;
 
+        /// <summary>Hired some other way than at a port's trader (Api.CrewHiring): onto the roster and aboard.</summary>
+        internal void TakeOn(Crewman c)
+        {
+            Roster.Add(c);
+            BringAboard(c);
+            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
+        }
+
+        /// <summary>
+        /// Crew another mod put straight into <see cref="Crew"/> (Economy Overhaul's trade office) are hired like any other:
+        /// on the roster, so they are paid and saved, with a place to rest.
+        /// </summary>
+        internal void AdoptCrewAddedDirectly()
+        {
+            foreach (var c in Roster.TakeAdopted())
+            {
+                CrewDebugLog.Info("Crew", c.Name + " (" + c.RoleId + ") was hired by another mod.");
+                BringAboard(c);
+                CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
+            }
+        }
+
         /// <summary>
         /// A new hire picks somewhere on deck to rest (the player can move it later), then walks from where they
         /// stood by the trader to the boat and comes aboard (<see cref="BoardTask"/>). With no body ashore, or no way
@@ -2839,12 +2861,15 @@ namespace SailwindVirtualCrew
         public void CancelLateenTrimRequest(LateenTrimTask request) => Tasks?.Cancel(request);
 
         /// <summary>Order a Breathing Lateens lateen's yard dipped across the mast (reef, align, dip, restore).</summary>
-        public void AddLateenDipRequest(LateenDipTask request)
+        public void AddLateenDipRequest(LateenDipTask request) => SubmitLateenDip(request, null);
+
+        /// <summary>As <see cref="AddLateenDipRequest"/>, for a given issuer; false when refused.</summary>
+        internal bool SubmitLateenDip(LateenDipTask request, Core.CommandSource? issuer)
         {
             if (request?.Sail == null || !BreathingLateens.Handles(request.Sail) || !CanQueueLiveSailWork(request.Sail)
                 || request.Sail.getHalyardWinch() == null || Tasks == null)
-                return;
-            SubmitOrder(request, request.Sail, request.CommandName, null);
+                return false;
+            return SubmitOrder(request, request.Sail, request.CommandName, null, issuer);
         }
 
         public void CancelLateenDipRequest(LateenDipTask request) => Tasks?.Cancel(request);
@@ -4029,10 +4054,10 @@ namespace SailwindVirtualCrew
             if (good != null && good.GetMissionIndex() > -1)
                 return false;
 
-            return IsItemOnActiveVessel(bottle, context);
+            return IsItemOnActiveVessel(bottle, context) && Api.CrewStores.MayUse(bottle, Api.StoreUse.Drink);
         }
 
-        private bool TryFindStewardFoodSource(out ShipItemFood food)
+        private bool TryFindStewardFoodSource(out ShipItem food)
         {
             food = null;
             if (!TryGetActiveVesselItemContext(out var vesselContext))
@@ -4042,8 +4067,11 @@ namespace SailwindVirtualCrew
             var options = GameObject.FindObjectsOfType<ShipItemFood>()
                 .Where(candidate => CanStewardServe(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
                                     && !Galley.IsClaimed(candidate))
-                .Select(candidate => new FoodOption<ShipItemFood>(candidate, candidate.GetEnergyPerBite(),
-                    GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate)));
+                .Select(candidate => new FoodOption<ShipItem>(candidate, candidate.GetEnergyPerBite(),
+                    GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate)))
+                .Concat(Api.CrewStores.ModFood()
+                    .Where(f => !HasActiveStewardFoodRequest(f.Key) && !Galley.IsClaimed(f.Key))
+                    .Select(f => new FoodOption<ShipItem>(f.Key, f.Value.Energy, f.Value.Protein, f.Value.Vitamins)));
             return StewardRules.TryChooseFood(options, PlayerNeeds.protein, PlayerNeeds.vitamins, out food);
         }
 
@@ -4083,7 +4111,7 @@ namespace SailwindVirtualCrew
             }
         }
 
-        private bool HasActiveStewardFoodRequest(ShipItemFood food)
+        private bool HasActiveStewardFoodRequest(ShipItem food)
         {
             return food != null && StewardFoodTasks.Any(r => r.Food == food);
         }
@@ -4099,7 +4127,7 @@ namespace SailwindVirtualCrew
             if (good != null && good.GetMissionIndex() > -1)
                 return false;
 
-            if (StoredGoods.Pieces(food) == 0)
+            if (StoredGoods.Pieces(food) == 0 || !Api.CrewStores.MayUse(food, Api.StoreUse.Eat))
                 return false;
 
             if (IsFoodInCrate(food))
@@ -4174,7 +4202,7 @@ namespace SailwindVirtualCrew
                 .ToList();
         }
 
-        internal static bool TryGetUnsealedFoodCrate(ShipItemFood food, out CrateInventory crate)
+        internal static bool TryGetUnsealedFoodCrate(ShipItem food, out CrateInventory crate)
         {
             crate = null;
             if (food == null)
@@ -4200,7 +4228,7 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        private static bool IsUnsealedFoodCrate(CrateInventory crate, int crateId, ShipItemFood food, ActiveVesselItemContext context)
+        private static bool IsUnsealedFoodCrate(CrateInventory crate, int crateId, ShipItem food, ActiveVesselItemContext context)
         {
             if (crate == null || food == null || !crate.containedItems.Contains(food))
                 return false;
@@ -4273,6 +4301,12 @@ namespace SailwindVirtualCrew
                 if (inReach && GetFoodVitaminsPerBite(food) > 0f) hasVitamins = true;
                 if (inReach && GetFoodProteinPerBite(food) > 0f) hasProtein = true;
             }
+            foreach (var food in Api.CrewStores.ModFood())
+            {
+                foodEnergy += StoredGoods.Pieces(food.Key) * SuppliesRules.FoodPerEnergy * food.Value.Energy;
+                if (food.Value.Vitamins > 0f) hasVitamins = true;
+                if (food.Value.Protein > 0f) hasProtein = true;
+            }
 
             foreach (var crate in crates.Values)
             {
@@ -4320,6 +4354,13 @@ namespace SailwindVirtualCrew
                     energy += pieces * EnergyAsEaten(food, food.amount, spoiled);
                     protein += pieces * GetFoodProteinPerBite(food);
                     vitamins += pieces * GetFoodVitaminsPerBite(food);
+                }
+                foreach (var food in Api.CrewStores.ModFood())
+                {
+                    int pieces = StoredGoods.Pieces(food.Key);
+                    energy += pieces * food.Value.Energy;
+                    protein += pieces * food.Value.Protein;
+                    vitamins += pieces * food.Value.Vitamins;
                 }
             }
             return new Nutrition(energy, protein, vitamins);
@@ -4396,7 +4437,8 @@ namespace SailwindVirtualCrew
             bool pumpsOnly = waterLevel <= MaintenanceRules.BailDoneLevel;
             int pumps = pumpsOnly && waterLevel > 0f ? BailTask.UsablePumps(damage).Count : 0;
             int targetRequests = MaintenanceRules.BailersWanted(waterLevel, Crew.Count(IsDeckhandCapable), pumps,
-                Settings.Maintenance, out bool wakeSleepers);
+                Settings.Maintenance, out bool wakeSleepers,
+                Api.CrewUpkeep.ThresholdScale(Api.UpkeepWork.Bail, waterLevel));
             if (wakeSleepers)
                 WakeSleepingDeckhands();
 
@@ -4434,7 +4476,9 @@ namespace SailwindVirtualCrew
 
             var damage = GetCurrentBoatDamage();
             if (damage == null
-                || !MaintenanceRules.CaulkWanted(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity, Settings.Maintenance))
+                || !MaintenanceRules.CaulkWanted(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity, Settings.Maintenance,
+                    Api.CrewUpkeep.ThresholdScale(Api.UpkeepWork.Caulk,
+                        MaintenanceRules.UncaulkedDamage(damage.hullDamage, damage.oakum, damage.waterUnitsCapacity))))
                 return;
 
             var oakum = FindOakumAboard();
@@ -5423,6 +5467,7 @@ namespace SailwindVirtualCrew
         // deckhands and marks completed tasks as done.
         public void Tick()
         {
+            AdoptCrewAddedDirectly();
             ApplyPendingCrewActivation();
 
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.Panic"))

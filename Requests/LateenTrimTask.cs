@@ -564,7 +564,8 @@ namespace SailwindVirtualCrew
     }
 
     /// <summary>
-    /// Dip a Breathing Lateens lateen's yard across the mast, on the player's order. At the reef winch the deckhand
+    /// Dip a Breathing Lateens lateen's yard across the mast, on the player's order or as part of
+    /// the First Officer's heel plan (<see cref="HeelTrimDirector"/>). At the reef winch the deckhand
     /// reefs to under half if needed (Breathing Lateens dips only at 50% or less), lines the yard up with the mast
     /// (within ±10 degrees), dips it (the mod animates the dip and shifts the running shrouds), then puts the yard
     /// pitch and the reef back where they were. If the yard cannot be readied, nothing is dipped and the reef and
@@ -572,9 +573,13 @@ namespace SailwindVirtualCrew
     /// </summary>
     public sealed class LateenDipTask : LateenWorkTask
     {
-        public override string CommandName => "Dip Yard";
-        public override string Label => "Dip Yard - " + (Sail?.getSailName() ?? "unknown");
-        public override int Priority => SailWorkTask.PrioritySailWork;
+        /// <summary>Who gave it, in the label: "Heel Limit " (empty for the Captain's own).</summary>
+        public string CommandPrefix { get; set; } = "";
+        public override string CommandName => CommandPrefix + "Dip Yard";
+        public override string Label => CommandName + " - " + (Sail?.getSailName() ?? "unknown");
+        /// <summary><see cref="SailWorkTask.PrioritySailWork"/>; the First Officer's dips run at auto-trim priority.</summary>
+        public int PriorityLevel { get; set; } = SailWorkTask.PrioritySailWork;
+        public override int Priority => PriorityLevel;
         public override bool TakenInOrder => true;
 
         /// <summary>Only the reef winch: the sheet can be worked meanwhile.</summary>

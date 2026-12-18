@@ -44,7 +44,8 @@ namespace SailwindVirtualCrew
         internal static bool CanAcceptFuel(ShipItemLight light, ShipItemLanternFuel fuel)
         {
             return IsCompatibleFuel(light, fuel)
-                && IsOnCurrentBoat(fuel);
+                && IsOnCurrentBoat(fuel)
+                && Api.CrewStores.MayUse(fuel, Api.StoreUse.Light);
         }
 
         internal static bool IsCompatibleFuel(ShipItemLight light, ShipItemLanternFuel fuel)

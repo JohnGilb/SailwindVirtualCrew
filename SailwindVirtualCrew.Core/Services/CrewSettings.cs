@@ -355,6 +355,20 @@ namespace SailwindVirtualCrew.Core
         public void Set(SupplyAmount supply, int amount) =>
             _amounts[supply] = Choices(supply).OrderBy(c => Math.Abs(c - amount)).First();
 
+        // Stores other mods have the quartermaster keep (docs/CrewApi.md): amounts by id, kept when the mod is missing.
+        private readonly Dictionary<string, int> _modAmounts = new Dictionary<string, int>();
+
+        public int ModAmount(string id, int otherwise) => id != null && _modAmounts.TryGetValue(id, out int amount) ? amount : otherwise;
+        public void SetModAmount(string id, int amount) => _modAmounts[id] = Math.Max(0, amount);
+        public Dictionary<string, int> SaveModAmounts() => new Dictionary<string, int>(_modAmounts);
+        public void RestoreModAmounts(Dictionary<string, int> saved)
+        {
+            _modAmounts.Clear();
+            if (saved != null)
+                foreach (var pair in saved)
+                    _modAmounts[pair.Key] = Math.Max(0, pair.Value);
+        }
+
         /// <summary>Version 0 saves predate the policies: the defaults.</summary>
         public void Restore(int version, int keptMask, int foodDays, int firewood, int hooks, bool automatic)
         {

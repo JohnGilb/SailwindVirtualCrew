@@ -226,7 +226,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The Captain is hungry and single items are hailed: the steward brings one to be taken with a click.</summary>
-        internal static bool OfferFood(ShipItemFood food)
+        internal static bool OfferFood(ShipItem food)
         {
             if (Pending("food") || !food)
                 return false;
@@ -263,7 +263,7 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- jobs
 
-        private static string CanServe()
+        internal static string CanServe()
         {
             var context = CrewBoatContextResolver.Resolve();
             if (context == null || !context.PlayerEmbarked)

@@ -43,6 +43,11 @@ namespace SailwindVirtualCrew
 
         /// <summary>The order for a soup (brews and alcohols are their LiquidType).</summary>
         internal const int SoupOrder = -1;
+        // Other mods' recipes (Api.CrewGalley), as they stood when the conversation opened: FirstRecipe, FirstRecipe - 1...
+        private const int FirstRecipe = -100;
+        private static List<Api.GalleyRecipe> _recipes = new List<Api.GalleyRecipe>();
+        private static Api.GalleyRecipe RecipeOf(int item) =>
+            item <= FirstRecipe && FirstRecipe - item < _recipes.Count ? _recipes[FirstRecipe - item] : null;
 
         private void Awake()
         {
@@ -116,6 +121,8 @@ namespace SailwindVirtualCrew
             _items.AddRange(GalleyRules.Brews);
             _items.Add(SoupOrder);
             _items.AddRange(Galley.AlcoholsAboard());
+            _recipes = Api.CrewGalley.All;
+            _items.AddRange(_recipes.Select((r, i) => FirstRecipe - i));
             foreach (int item in _items)
                 _missing[item] = Survey(item);
             // Start on the first that can be made.
@@ -187,11 +194,13 @@ namespace SailwindVirtualCrew
 
         /// <summary>What <paramref name="item"/> lacks now (null: it can be made).</summary>
         internal static string Survey(int item) =>
-            item == SoupOrder ? Galley.SurveySoup()
+            RecipeOf(item) is Api.GalleyRecipe recipe ? Api.CrewGalley.Survey(recipe)
+            : item == SoupOrder ? Galley.SurveySoup()
             : GalleyRules.IsAlcohol(item) ? Galley.SurveyDrink(item)
             : Galley.Survey(item);
 
-        internal static string ItemName(int item) => item == SoupOrder ? "soup" : GalleyRules.DrinkName(item);
+        internal static string ItemName(int item) =>
+            RecipeOf(item) is Api.GalleyRecipe recipe ? Api.CrewGalley.NameOf(recipe) : item == SoupOrder ? "soup" : GalleyRules.DrinkName(item);
 
         /// <summary>
         /// The Captain orders <paramref name="item"/> (a brew, an alcohol, or <see cref="SoupOrder"/>): the steward
@@ -199,18 +208,21 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal static string Order(Crewman steward, int item, CommandSource source, int hours = 0)
         {
-            string missing = item == SoupOrder ? Galley.StartSoup(source)
+            var recipe = RecipeOf(item);
+            string missing = recipe != null ? Api.CrewGalley.Start(recipe)
+                : item == SoupOrder ? Galley.StartSoup(source)
                 : GalleyRules.IsAlcohol(item) ? Galley.StartDrink(item, source, hours)
                 : Galley.StartBrew(item, source);
             var ctx = CrewChats.Situation().Set("drink", ItemName(item))
-                .Set("dish", item == SoupOrder ? "soup" : GalleyRules.IsAlcohol(item) ? "alcohol" : "brew")
+                .Set("dish", recipe != null ? "recipe" : item == SoupOrder ? "soup" : GalleyRules.IsAlcohol(item) ? "alcohol" : "brew")
                 .Set("oblivion", hours > 0 ? "yes" : "no").Set("hours", HoursText(hours));
             if (missing == null)
             {
                 Say(steward, "steward.brew.set", ctx);
                 return "ordered";
             }
-            Say(steward, "steward.brew.cant", ctx.Set("missing", missing));
+            Say(steward, "steward.brew.cant", ctx.Set("missing", recipe != null && MissingText(missing) == missing ? "recipe" : missing)
+                .Set("why", MissingText(missing)));
             return missing;
         }
 

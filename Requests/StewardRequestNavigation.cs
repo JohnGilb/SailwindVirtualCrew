@@ -58,7 +58,7 @@ namespace SailwindVirtualCrew
             return context != null && context.WorldBoat ? context.WorldBoat.up : Vector3.up;
         }
 
-        private static bool TryGetNearPlayerLocalPose(out Vector3 localPosition, out Quaternion localRotation)
+        internal static bool TryGetNearPlayerLocalPose(out Vector3 localPosition, out Quaternion localRotation)
         {
             localPosition = Vector3.zero;
             localRotation = Quaternion.identity;

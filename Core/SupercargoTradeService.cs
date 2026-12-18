@@ -69,7 +69,24 @@ namespace SailwindVirtualCrew
 
         internal static bool TryQueueSellAtPort(ShipItem item)
         {
+            bool queued = TryQueueSellAtPort(item, out string refused);
+            if (refused != null)
+                TellRefused(item, refused);
+            return queued;
+        }
+
+        private static void TellRefused(ShipItem item, string why) =>
+            CrewAnnounce.Banner("Can't sell the " + (Core.BarkKeys.SpokenName(item.name) ?? "cargo") + ": " + why);
+
+        // <paramref name="refused"/>: why another mod's rule won't have it sold.
+        private static bool TryQueueSellAtPort(ShipItem item, out string refused)
+        {
+            refused = null;
             if (!TryGetSellContext(item, out var portDude, out int goodIndex))
+                return false;
+
+            if (Api.CrewTrade.HasRules && TryGetSellMarket(out _, out var market)
+                && !Api.CrewTrade.MaySell(new Api.CargoSale(item, market, goodIndex, GameState.currentCurrency, null), out refused))
                 return false;
 
             var manager = VirtualCrewManager.Instance;
@@ -112,15 +129,25 @@ namespace SailwindVirtualCrew
                 return 0;
 
             int queued = 0;
+            ShipItem held = null;
+            string why = null;
             foreach (var item in FindCurrentVesselCargo())
             {
                 if (IsMarkedKeep(item) || IsMarkedForHaulSell(item))
                     continue;
 
-                if (TryQueueSellAtPort(item))
+                if (TryQueueSellAtPort(item, out string refused))
                     queued++;
+                else if (refused != null && held == null)
+                {
+                    held = item;
+                    why = refused;
+                }
             }
 
+            // One of them stands for the rest: a hold full of refusals would bury the screen.
+            if (held != null)
+                TellRefused(held, why);
             return queued;
         }
 
@@ -138,6 +165,7 @@ namespace SailwindVirtualCrew
                 return 0;
 
             int queued = 0;
+            string why = null;
             int prefabIndex = sampleSaveable.prefabIndex;
             foreach (var item in FindCurrentVesselCargo())
             {
@@ -148,10 +176,14 @@ namespace SailwindVirtualCrew
                 if (!saveable || saveable.prefabIndex != prefabIndex)
                     continue;
 
-                if (TryQueueSellAtPort(item))
+                if (TryQueueSellAtPort(item, out string refused))
                     queued++;
+                else
+                    why = why ?? refused;
             }
 
+            if (why != null)
+                TellRefused(sampleItem, why);
             return queued;
         }
 
@@ -253,7 +285,57 @@ namespace SailwindVirtualCrew
                     "Failed to sell - crate/barrel not full");
                 return false;
             }
-            return TrySellCargoAtPort(item, market, goodIndex);
+
+            _sale = new Api.CargoSale(item, market, goodIndex, GameState.currentCurrency, seller?.Id);
+            if (!Api.CrewTrade.MaySell(_sale, out string why))
+            {
+                _sale = null;
+                TellRefused(item, why);
+                return false;
+            }
+            _told = Api.CrewTrade.Selling(_sale);
+            try
+            {
+                _received = 0;
+                if (!TrySellCargoAtPort(item, market, goodIndex))
+                    return false;
+                // The crew's share of the profit, whoever carried it. Only now: Economy Overhaul repays a loan from what
+                // the sale above left in the purse. The item is going, but can be read until the end of the frame.
+                VirtualCrewManager.Instance?.RecordCargoSale(item, _received, _sale.Currency);
+                return true;
+            }
+            finally
+            {
+                SettleSale(false, 0); // unless the sale already did
+                _sale = null;
+            }
+        }
+
+        // The sale in hand, and the mods' rules waiting to hear how it ends.
+        private static Api.CargoSale _sale;
+        private static List<Api.CargoSaleRule> _told;
+        private static int _received;
+
+        private static void SettleSale(bool sold, int received)
+        {
+            var told = _told;
+            _told = null;
+            if (told != null)
+                Api.CrewTrade.Sold(told, _sale, sold, received);
+        }
+
+        /// <summary>What the crew would be paid for this cargo here, mods' rules included; null if it has no price.</summary>
+        internal static int? PriceFor(ShipItem item, IslandMarket market)
+        {
+            var saveable = item ? item.GetComponent<SaveablePrefab>() : null;
+            if (!saveable || !market || !CurrencyMarket.instance || market.knownPrices == null)
+                return null;
+            int goodIndex = PrefabsDirectory.ItemToGoodIndex(saveable.prefabIndex);
+            int port = market.GetPortIndex(), currency = GameState.currentCurrency;
+            if (goodIndex <= 0 || port < 0 || port >= market.knownPrices.Length || market.knownPrices[port]?.sellPrices == null
+                || goodIndex >= market.knownPrices[port].sellPrices.Length)
+                return null;
+            return Api.CrewTrade.Price(new Api.CargoSale(item, market, goodIndex, currency, null), GetSellPrice(market, goodIndex, currency));
         }
 
         /// <summary>
@@ -272,14 +354,18 @@ namespace SailwindVirtualCrew
 
             market.UpdateSelfPriceReportForPlayer();
             int sellPrice = GetSellPrice(market, goodIndex, currency);
+            if (_sale != null)
+                sellPrice = Api.CrewTrade.Price(_sale, sellPrice);
             market.SellGood(goodIndex);
             // Only this crate leaves the warehouse's count; Unity sends no trigger exit when it is destroyed.
             WarehouseLedger.ForgetSold(market, item);
 
             PlayerGold.currency[currency] += sellPrice;
+            _received = sellPrice;
             LogTransaction(item, goodIndex, sellPrice, currency, market.GetPortName());
             RemoveSellStamp(item);
             SetKeepState(item, false);
+            SettleSale(true, sellPrice);
             item.DestroyItem();
             UISoundPlayer.instance?.PlayGoldSound();
             return true;

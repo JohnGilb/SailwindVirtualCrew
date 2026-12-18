@@ -330,10 +330,10 @@ namespace SailwindVirtualCrew
     internal sealed class FoodPortion : GalleyPortion
     {
         private readonly GalleyTask _task;
-        private ShipItemFood _food;
+        private ShipItem _food;
         private readonly string _name;
 
-        internal FoodPortion(GalleyTask task, ShipItemFood food)
+        internal FoodPortion(GalleyTask task, ShipItem food)
         {
             _task = task;
             _food = food;
@@ -354,10 +354,7 @@ namespace SailwindVirtualCrew
             _food = null;
             // Eaten: the steward no longer holds it (EatFood destroys it).
             _task.ForgetCarried(food);
-            if (PlayerNeeds.instance != null)
-                PlayerNeeds.instance.eatCooldown = 0f;
-            StoredGoods.MakeSingle(food);
-            food.EatFood();
+            Api.CrewStores.EatByCaptain(food);
         }
 
         internal override void PutBack() { }

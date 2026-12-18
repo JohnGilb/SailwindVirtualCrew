@@ -48,7 +48,7 @@ namespace SailwindVirtualCrew
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
-            { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
+            { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterModStores", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "vessels", new[] { "vessels" } },
             { "piloting", new[] { "piloting" } },
             { "windows", new[] { "windowPositions", "windowVisibility" } },
@@ -121,6 +121,7 @@ namespace SailwindVirtualCrew
             var runtime = CrewRuntime.Current;
             var mgr = VirtualCrewManager.Instance;
 
+            mgr.AdoptCrewAddedDirectly();
             // Sync the current vessel's user-created groups into AllVesselsData before serialising.
             mgr.StoreCurrentSailGroups();
 
@@ -158,6 +159,7 @@ namespace SailwindVirtualCrew
                 navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
                 quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
                 quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
+                quartermasterModStores = mgr.Settings.Quartermaster.SaveModAmounts(),
                 quartermasterFoodDays = mgr.Settings.Quartermaster.Amount(SupplyAmount.Food),
                 quartermasterFirewood = mgr.Settings.Quartermaster.Amount(SupplyAmount.Firewood),
                 quartermasterHooks = mgr.Settings.Quartermaster.Amount(SupplyAmount.Hooks),
@@ -221,6 +223,8 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.RestorePanic(data.panicRemainingSeconds);
             // Holds aren't saved: a mod takes its holds again in the game it finds itself in.
             runtime?.Core.Controls.Clear();
+            // Nor are triggers' conditions: "grappled" in the last game says nothing of this one.
+            runtime?.Core.Triggers.ClearConditions();
             VirtualCrewManager.Instance.RestorePortPools(data.portCrewPools);
             VirtualCrewManager.Instance.RestorePortCrewRefreshDay(data.lastPortCrewRefreshDay);
             VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords);
@@ -248,6 +252,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
                 data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);
+            VirtualCrewManager.Instance.Settings.Quartermaster.RestoreModAmounts(data.quartermasterModStores);
             VirtualCrewManager.Instance.Resupplies.Restore(data.quartermasterResupplyNextAllowedMinute);
             VirtualCrewManager.Instance.RestoreMaintenanceSettings(
                 data.maintenanceSettingsVersion,

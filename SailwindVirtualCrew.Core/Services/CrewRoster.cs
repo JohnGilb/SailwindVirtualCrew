@@ -71,6 +71,7 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public List<Crewman> RefreshAboard()
         {
+            AdoptAdded();
             var left = new List<Crewman>();
             var aboard = All.Where(c => c != null && (_isAboard == null || _isAboard(c))).ToList();
             if (aboard.SequenceEqual(Members))
@@ -81,6 +82,34 @@ namespace SailwindVirtualCrew.Core
             Members.Clear();
             Members.AddRange(aboard);
             return left;
+        }
+
+        private readonly List<Crewman> _adopted = new List<Crewman>();
+
+        // Another mod put someone straight into Members (Economy Overhaul's trade office hires this way): without a place
+        // on the roster they would go unpaid and unsaved, and be gone at the next refresh.
+        private void AdoptAdded()
+        {
+            for (int i = 0; i < Members.Count; i++)
+                if (Members[i] != null && !All.Contains(Members[i]))
+                {
+                    All.Add(Members[i]);
+                    _adopted.Add(Members[i]);
+                }
+        }
+
+        /// <summary>
+        /// Puts on the roster anyone another mod added straight to <see cref="Members"/>, and returns those taken on since
+        /// the last call: the caller brings them aboard as it does its own hires.
+        /// </summary>
+        public List<Crewman> TakeAdopted()
+        {
+            AdoptAdded();
+            if (_adopted.Count == 0)
+                return _adopted;
+            var taken = _adopted.ToList();
+            _adopted.Clear();
+            return taken;
         }
 
         /// <summary>Joins the roster (and comes aboard unless the filter leaves them off the active vessel).</summary>
@@ -104,6 +133,7 @@ namespace SailwindVirtualCrew.Core
         {
             All.Clear();
             Members.Clear();
+            _adopted.Clear();
         }
 
         // ------------------------------------------------------------------ availability

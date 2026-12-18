@@ -323,7 +323,7 @@ Something warm, Captain? Coffee, or tea?
 (cha<=2) What now?
 
 [steward.brew.set]
-# An order taken. dish: brew, soup or alcohol.
+# An order taken. dish: brew, soup, alcohol or recipe (another mod's).
 @cooldown 0s
 {drink}, coming up.
 (dish=brew) I'll put the kettle on. Your {drink} won't be long.
@@ -354,6 +354,7 @@ Something warm, Captain? Coffee, or tea?
 (missing=food) There's nothing aboard I could put in a soup, Captain.
 (missing=oblivion) There's not enough {drink} aboard to see you through that long, Captain.
 (missing=drunken_sleep) I couldn't promise you any length of sleep, Captain.
+(missing=recipe) I can't make you {drink} just now, Captain: {why}.
 
 [steward.drink.ask]
 # An alcohol chosen, with NANDTweaks' Drunken Sleep on: the steward asks how much longer to sleep (only reachable lengths

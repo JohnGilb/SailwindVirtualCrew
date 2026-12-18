@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using SailwindVirtualCrew.Core;
 using SailwindVirtualCrew.UI;
@@ -40,6 +41,9 @@ namespace SailwindVirtualCrew
         private KitToggle _automatic;
         private KitToggle[] _keep;
         private KitSlider[] _amounts;
+        // Other mods' stores, as they stood when the window was built.
+        private KitSlider[] _stock = new KitSlider[0];
+        private IReadOnlyList<Api.StockKind> _stockKinds = new Api.StockKind[0];
         private KitButton _resupply;
         private KitLabel _water, _bucket, _dirty, _hull;
         private KitButton _bail, _swab, _caulk;
@@ -181,6 +185,15 @@ namespace SailwindVirtualCrew
                     v => Manager.Settings.Quartermaster.Set(supply, amount(v)),
                     v => QuartermasterPoliciesDialog.AmountText(supply, amount(v)), wholeNumbers: true);
             }).ToArray();
+            _stockKinds = Api.CrewStores.StockKinds;
+            _stock = _stockKinds.Select(kind =>
+            {
+                var choices = kind.Amounts;
+                System.Func<float, int> amount = v => choices[Mathf.Clamp(Mathf.RoundToInt(v), 0, choices.Count - 1)];
+                return body.Slider(kind.DisplayName, 0f, choices.Count - 1, IndexOf(kind),
+                    v => Api.CrewStores.SetAmount(kind, amount(v)),
+                    v => QuartermasterPoliciesDialog.StoreText(amount(v)), wholeNumbers: true);
+            }).ToArray();
             _resupply = body.Button("Resupply", () =>
             {
                 // The conversation takes the cursor itself.
@@ -193,8 +206,18 @@ namespace SailwindVirtualCrew
         private static int IndexOf(SupplyAmount supply) =>
             Mathf.Max(0, QuartermasterSettings.Choices(supply).ToList().IndexOf(Manager.Settings.Quartermaster.Amount(supply)));
 
+        private static int IndexOf(Api.StockKind kind) =>
+            Mathf.Max(0, kind.Amounts.ToList().IndexOf(Api.CrewStores.AmountToKeep(kind)));
+
         private void RefreshPolicies(bool kept)
         {
+            for (int i = 0; i < _stock.Length; i++)
+            {
+                _stock[i].Value = IndexOf(_stockKinds[i]);
+                _stock[i].Interactable = kept;
+            }
+            if (!_stockKinds.SequenceEqual(Api.CrewStores.StockKinds))
+                RequestRebuild();
             var settings = Manager.Settings.Quartermaster;
             _automatic.Value = settings.Automatic;
             _automatic.Interactable = kept;
@@ -248,7 +271,8 @@ namespace SailwindVirtualCrew
                 + "\nWater: " + Days(s.WaterDays));
             _barrels.Set("Water barrels: " + Filled(s.Water) + "\nAlcohol barrels: " + Filled(s.Alcohol));
             _light.Set("Lamp oil: " + Filled(s.Oil) + "\nCandles: " + s.Candles);
-            _stores.Set("Oakum: " + Filled(s.Oakum) + "\nFirewood: " + s.Firewood + "\nFishing hooks: " + s.Hooks);
+            _stores.Set("Oakum: " + Filled(s.Oakum) + "\nFirewood: " + s.Firewood + "\nFishing hooks: " + s.Hooks
+                + string.Concat(s.ModStores.Select(m => "\n" + m.Key.DisplayName + ": " + m.Value).ToArray()));
             _crates.Set(s.QuartermasterCrates == 0 ? "Assigned crates: none"
                 : "Crates: " + s.QuartermasterCrates + ", " + s.FreeSlots + " of " + s.Slots + " slots free");
         }

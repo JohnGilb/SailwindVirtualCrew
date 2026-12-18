@@ -114,29 +114,32 @@ namespace SailwindVirtualCrew.Core
         /// deckhands are woken), two (or the one there is) at the "two" threshold, one at the "one" threshold.
         /// At 5% and under only the usable bilge pumps can take up the water: no more deckhands than
         /// <paramref name="pumps"/>, nobody is woken for it, and thresholds under 1% act as 1%.
+        /// <paramref name="thresholdScale"/> moves all three thresholds (a mod's urgency): 0.5 bails at half the water.
         /// </summary>
-        public static int BailersWanted(float waterLevel, int deckhands, int pumps, MaintenanceSettings settings, out bool wakeSleepers)
+        public static int BailersWanted(float waterLevel, int deckhands, int pumps, MaintenanceSettings settings, out bool wakeSleepers,
+            double thresholdScale = 1)
         {
             wakeSleepers = false;
+            float all = (float)(settings.BailAllDeckhandsPercent * thresholdScale / 100);
+            float two = (float)(settings.BailTwoDeckhandsPercent * thresholdScale / 100);
+            float one = (float)(settings.BailOneDeckhandPercent * thresholdScale / 100);
             if (deckhands <= 0)
                 return 0;
             if (waterLevel <= BailDoneLevel)
             {
                 if (pumps <= 0 || waterLevel < MinBailPercentWithPump / 100f)
                     return 0;
-                int wanted = waterLevel >= settings.BailAllDeckhandsPercent / 100f ? deckhands
-                    : waterLevel >= settings.BailTwoDeckhandsPercent / 100f ? 2
-                    : waterLevel >= settings.BailOneDeckhandPercent / 100f ? 1 : 0;
+                int wanted = waterLevel >= all ? deckhands : waterLevel >= two ? 2 : waterLevel >= one ? 1 : 0;
                 return Math.Min(wanted, Math.Min(deckhands, pumps));
             }
-            if (waterLevel >= settings.BailAllDeckhandsPercent / 100f)
+            if (waterLevel >= all)
             {
                 wakeSleepers = true;
                 return deckhands;
             }
-            if (waterLevel >= settings.BailTwoDeckhandsPercent / 100f)
+            if (waterLevel >= two)
                 return deckhands >= 2 ? 2 : 1;
-            if (waterLevel >= settings.BailOneDeckhandPercent / 100f)
+            if (waterLevel >= one)
                 return 1;
             return 0;
         }
@@ -190,10 +193,10 @@ namespace SailwindVirtualCrew.Core
             waterUnitsCapacity <= 0f ? 0f : Math.Max(0f, hullDamage * waterUnitsCapacity - oakum);
 
         /// <summary>Whether the quartermaster should start caulking: uncaulked damage at or above the threshold.</summary>
-        public static bool CaulkWanted(float hullDamage, float oakum, float waterUnitsCapacity, MaintenanceSettings settings) =>
+        public static bool CaulkWanted(float hullDamage, float oakum, float waterUnitsCapacity, MaintenanceSettings settings, double thresholdScale = 1) =>
             settings.CaulkEnabled
             && OakumNeeded(hullDamage, oakum, waterUnitsCapacity) > CaulkMinUnits
-            && UncaulkedDamage(hullDamage, oakum, waterUnitsCapacity) * 100f >= settings.CaulkStartDamagePercent;
+            && UncaulkedDamage(hullDamage, oakum, waterUnitsCapacity) * 100f >= (float)(settings.CaulkStartDamagePercent * thresholdScale);
 
         /// <summary>
         /// Oakum units one caulking step moves from the item into the hull: a step's worth of a full oakum, no more

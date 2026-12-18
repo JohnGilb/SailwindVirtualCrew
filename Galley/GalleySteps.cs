@@ -729,7 +729,7 @@ namespace SailwindVirtualCrew
     {
         internal override bool Begin(GalleyTask t)
         {
-            var food = t.Carried ? t.Carried.GetComponent<ShipItemFood>() : null;
+            var food = t.Carried;
             if (!food)
                 return Refuse("no food in hand");
             t.Portion = new FoodPortion(t, food);

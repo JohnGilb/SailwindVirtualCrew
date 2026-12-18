@@ -14,6 +14,21 @@ enum SailwindVirtualCrew.Api.AlertLevel : System.IComparable, System.IConvertibl
   None = 0
   Watch = 1
 
+sealed class SailwindVirtualCrew.Api.CargoSale
+  IslandMarket Market { get }
+  ShipItem Item { get }
+  System.Int32 Currency { get }
+  System.Int32 GoodIndex { get }
+  System.String SellerId { get }
+
+abstract class SailwindVirtualCrew.Api.CargoSaleRule
+  abstract System.String Id { get }
+  protected .ctor()
+  virtual System.Boolean MaySell(SailwindVirtualCrew.Api.CargoSale sale, out System.String why)
+  virtual System.Int32 Price(SailwindVirtualCrew.Api.CargoSale sale, System.Int32 price)
+  virtual System.Void Selling(SailwindVirtualCrew.Api.CargoSale sale)
+  virtual System.Void Sold(SailwindVirtualCrew.Api.CargoSale sale, System.Boolean sold, System.Int32 received)
+
 sealed class SailwindVirtualCrew.Api.ControlHoldInfo
   SailwindVirtualCrew.Api.ControlKey Key { get }
   SailwindVirtualCrew.Api.HoldStrength Strength { get }
@@ -67,6 +82,16 @@ sealed class SailwindVirtualCrew.Api.CrewControlChanged : SailwindVirtualCrew.Ap
 static class SailwindVirtualCrew.Api.CrewControls
   static SailwindVirtualCrew.Api.ControlKey? SailKey(UnityEngine.Component sail)
   static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.ControlKey> SailKeys()
+
+static class SailwindVirtualCrew.Api.CrewGalley
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.GalleyRecipe recipe)
+  static System.String Order(SailwindVirtualCrew.Api.GalleyRecipe recipe)
+  static System.Void Register(SailwindVirtualCrew.Api.GalleyRecipe recipe)
+
+static class SailwindVirtualCrew.Api.CrewHiring
+  static SailwindVirtualCrew.Api.HireCandidate Draw(System.String roleId, System.Int32 seed, System.String name = null)
+  static System.Boolean CanHire(SailwindVirtualCrew.Api.HireCandidate candidate, out System.String why)
+  static System.Boolean Hire(SailwindVirtualCrew.Api.HireCandidate candidate, out System.String why)
 
 static class SailwindVirtualCrew.Api.CrewLookout
   static System.Boolean CanSee(UnityEngine.Vector3 world, System.Single heightAboveSea)
@@ -184,6 +209,7 @@ sealed class SailwindVirtualCrew.Api.CrewStationRef
   override System.String ToString()
   static SailwindVirtualCrew.Api.CrewStationRef At(UnityEngine.Transform anchor, UnityEngine.Vector3 standOffset, System.String key = null)
   static SailwindVirtualCrew.Api.CrewStationRef At(UnityEngine.Transform anchor, UnityEngine.Vector3[] standOffsets, UnityEngine.Vector3 faceTowardLocal, System.String key = null)
+  static SailwindVirtualCrew.Api.CrewStationRef Captain()
   static SailwindVirtualCrew.Api.CrewStationRef Near(UnityEngine.Transform target, System.String key = null)
   static SailwindVirtualCrew.Api.CrewStationRef RandomDeckSpot(System.Boolean lowestDeck = False)
 
@@ -205,6 +231,16 @@ struct SailwindVirtualCrew.Api.CrewStats
   readonly System.Int32 Intelligence
   readonly System.Int32 Strength
   readonly System.Int32 Wisdom
+
+static class SailwindVirtualCrew.Api.CrewStores
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.FoodKind food)
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.IPieceSource source)
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.StockKind kind)
+  static System.IDisposable AddVeto(System.String id, System.Func<ShipItem, SailwindVirtualCrew.Api.StoreUse, System.Boolean> mayUse)
+  static System.Int32 AmountToKeep(SailwindVirtualCrew.Api.StockKind kind)
+  static System.Void Register(SailwindVirtualCrew.Api.FoodKind food)
+  static System.Void Register(SailwindVirtualCrew.Api.IPieceSource source, System.String replacesMod = null)
+  static System.Void Register(SailwindVirtualCrew.Api.StockKind kind)
 
 sealed class SailwindVirtualCrew.Api.CrewTaskAssigned : SailwindVirtualCrew.Api.CrewApiEvent
   .ctor(System.Int64 taskId, System.String label, System.Collections.Generic.IReadOnlyList<System.String> crewIds)
@@ -246,6 +282,37 @@ sealed class SailwindVirtualCrew.Api.CrewTaskStatusChanged : SailwindVirtualCrew
   System.Int64 TaskId { get }
   System.String Label { get }
 
+static class SailwindVirtualCrew.Api.CrewTrade
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.CargoSaleRule rule)
+  static System.IDisposable TakeOverTradeBook(System.String modId)
+  static System.Int32? PriceFor(ShipItem item, IslandMarket market)
+  static System.Void RecordPurchase(ShipItem item, System.Int32 price, System.Int32 currency)
+  static System.Void RecordSale(ShipItem item, System.Int32 price, System.Int32 currency)
+  static System.Void Register(SailwindVirtualCrew.Api.CargoSaleRule rule)
+
+static class SailwindVirtualCrew.Api.CrewUpkeep
+  static System.IDisposable AddUrgency(System.String id, System.Func<SailwindVirtualCrew.Api.UpkeepWork, System.Double, System.Double> thresholdScale)
+
+abstract class SailwindVirtualCrew.Api.FoodKind
+  abstract SailwindVirtualCrew.Api.FoodValue ValueOf(ShipItem item)
+  abstract System.Boolean Matches(ShipItem item)
+  abstract System.String Id { get }
+  abstract System.Void Eat(ShipItem item)
+  protected .ctor()
+
+struct SailwindVirtualCrew.Api.FoodValue
+  .ctor(System.Single energy, System.Single protein, System.Single vitamins)
+  System.Single Energy
+  System.Single Protein
+  System.Single Vitamins
+
+abstract class SailwindVirtualCrew.Api.GalleyRecipe
+  abstract SailwindVirtualCrew.Core.CrewTask Make()
+  abstract System.String DisplayName { get }
+  abstract System.String Id { get }
+  protected .ctor()
+  virtual System.String WhyNot()
+
 struct SailwindVirtualCrew.Api.GameHours : System.IComparable<SailwindVirtualCrew.Api.GameHours>, System.IEquatable<SailwindVirtualCrew.Api.GameHours>
   .ctor(System.Double value)
   System.Boolean Equals(SailwindVirtualCrew.Api.GameHours other)
@@ -286,6 +353,13 @@ struct SailwindVirtualCrew.Api.GameSeconds : System.IComparable<SailwindVirtualC
   static System.Boolean op_LessThan(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
   static System.Boolean op_LessThanOrEqual(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
   static readonly SailwindVirtualCrew.Api.GameSeconds Zero
+
+sealed class SailwindVirtualCrew.Api.HireCandidate
+  SailwindVirtualCrew.Api.CrewStats Stats { get }
+  System.String Name { get }
+  System.String RoleId { get }
+  System.String RoleName { get }
+  override System.String ToString()
 
 enum SailwindVirtualCrew.Api.HoldStrength : System.IComparable, System.IConvertible, System.IFormattable
   Advise = 0
@@ -343,6 +417,15 @@ interface SailwindVirtualCrew.Api.ICrewTasks
   System.Void Cancel(SailwindVirtualCrew.Core.CrewTask task, System.String reason = null)
   System.Void OnFinished(SailwindVirtualCrew.Core.CrewTask task, System.Action<SailwindVirtualCrew.Core.CrewTask, SailwindVirtualCrew.Core.CrewTaskResult> callback)
   T Submit<T>(T task, System.String modId) where T : SailwindVirtualCrew.Core.CrewTask
+
+interface SailwindVirtualCrew.Api.IPieceSource
+  ShipItem Take(ShipItem item, out System.Object place)
+  System.Boolean Handles(ShipItem item)
+  System.Boolean PutBack(ShipItem piece, System.Object place)
+  System.Int32 Count(ShipItem item)
+  System.Int32 Usable(ShipItem item)
+  System.String Id { get }
+  System.Void Use(ShipItem piece)
 
 interface SailwindVirtualCrew.Api.ISightingSource
   SailwindVirtualCrew.Api.SightingImportance DefaultImportance { get }
@@ -498,6 +581,26 @@ abstract class SailwindVirtualCrew.Api.StationTask : SailwindVirtualCrew.Core.Cr
   protected virtual SailwindVirtualCrew.Api.StatCurve Speed { protected get }
   protected virtual System.Void OnWorking(SailwindVirtualCrew.Api.GameSeconds dt)
 
+abstract class SailwindVirtualCrew.Api.StewardTask : SailwindVirtualCrew.Api.StationTask
+  override System.Boolean CanBeDoneBy(SailwindVirtualCrew.Core.ICrewMember member)
+  override System.Int32 Priority { get }
+  protected .ctor(SailwindVirtualCrew.Api.CrewStationRef station)
+
+sealed class SailwindVirtualCrew.Api.StockKind
+  .ctor()
+  System.Func<ShipItem, System.Boolean> Matches
+  System.Int32 Default
+  System.Int32[] Choices
+  System.String DisplayName
+  System.String Id
+
+enum SailwindVirtualCrew.Api.StoreUse : System.IComparable, System.IConvertible, System.IFormattable
+  Burn = 3
+  Cook = 2
+  Drink = 0
+  Eat = 1
+  Light = 4
+
 sealed class SailwindVirtualCrew.Api.TriggerDefinition
   .ctor()
   System.Int32 SustainReadings
@@ -506,6 +609,10 @@ sealed class SailwindVirtualCrew.Api.TriggerDefinition
   System.String Id
   System.String SpokenName
   System.String[] Supersedes
+
+enum SailwindVirtualCrew.Api.UpkeepWork : System.IComparable, System.IConvertible, System.IFormattable
+  Bail = 0
+  Caulk = 1
 
 static class SailwindVirtualCrew.Api.VirtualCrewApi
   const System.String PluginGuid
