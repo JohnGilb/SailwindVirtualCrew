@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Api;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -12,23 +13,20 @@ namespace SailwindVirtualCrew
     /// hull is caulked or the oakum is used up. The oakum item stays where it is; the crewman holds a copy.
     /// A board task (architecture step 4).
     /// </summary>
-    public sealed class CaulkHullTask : CrewTask
+    public sealed class CaulkHullTask : StationTask
     {
         // Like the lantern refill: only quartermasters caulk, and it must not take anyone from other work in All Hands.
         internal const int PriorityCaulk = 0;
         private const float MinPauseSeconds = 3f;
         private const float MaxPauseSeconds = 10f;
-        /// <summary>A walk that hasn't arrived by now is given up for a new spot.</summary>
-        private const float WalkTimeoutSeconds = 30f;
 
         private readonly BoatDamage damage;
         private readonly ShipItemOakum oakum;
-        private float nextStepTime;
-        private float walkStartTime;
-        private float pauseUntil;
-        private bool walking;
+        private double untilStep = MaintenanceRules.CaulkStepSeconds;
 
-        public CaulkHullTask(BoatDamage damage, ShipItemOakum oakum)
+        // Roams the hold: a stop to caulk, then on to the next spot, until OnWorking finds the job done. Built on the
+        // Crew API's StationTask (docs/CrewApi.md, step C) as the proof that a real task fits it.
+        public CaulkHullTask(BoatDamage damage, ShipItemOakum oakum) : base(CrewStationRef.RandomDeckSpot(lowestDeck: true))
         {
             this.damage = damage;
             this.oakum = oakum;
@@ -44,12 +42,10 @@ namespace SailwindVirtualCrew
         public override int Priority => PriorityCaulk;
         public override IEnumerable<object> Claims => oakum ? new object[] { oakum } : System.Array.Empty<object>();
 
-        public override string StatusText =>
-            Status != CrewTaskStatus.Working ? null : walking ? "looking for seams" : "caulking";
-
+        // Progress toward the next oakum step, as before the move to StationTask.
         public override double? Progress =>
             Status == CrewTaskStatus.Working
-                ? Mathf.Clamp01(1f - (nextStepTime - Time.time) / MaintenanceRules.CaulkStepSeconds)
+                ? Mathf.Clamp01(1f - (float)untilStep / MaintenanceRules.CaulkStepSeconds)
                 : (double?)null;
 
         public override bool AlreadyDone => IsDone();
@@ -60,6 +56,8 @@ namespace SailwindVirtualCrew
         // The most rested quartermaster goes.
         public override double EstimateCost(ICrewMember member) =>
             member is Crewman c && c.MaxStamina > 0 ? -(double)c.CurrentStamina / c.MaxStamina : 0;
+
+        public override double EstimateCost(ICrewMember member, int slot) => EstimateCost(member);
 
         /// <summary>The hull takes no more oakum, or this oakum is gone, empty or off the boat.</summary>
         public bool IsDone() =>
@@ -75,57 +73,42 @@ namespace SailwindVirtualCrew
             && !CrewTemporaryItems.IsTemporary(item)
             && CrewLanternService.IsOnCurrentBoat(item);
 
-        protected override void OnBegin()
+        protected override IEnumerable<WorkStage> Stages
         {
-            StartWorking();
-            nextStepTime = Time.time + MaintenanceRules.CaulkStepSeconds;
-            WalkToNextSpot();
-            // Carried round the hold while working; it goes when the task does.
-            CrewNavigationCoordinator.Instance.HoldTemporaryItem(AssignedCrewman, this,
-                CrewTemporaryItems.PrefabFor(oakum) ?? CrewTemporaryItems.FindOakumPrefab(), "oakum");
+            get
+            {
+                while (true)
+                {
+                    yield return WorkStage.Work("caulking", Random.Range(MinPauseSeconds, MaxPauseSeconds), CrewPose.Stand);
+                    yield return WorkStage.Walk("looking for seams", CrewStationRef.RandomDeckSpot(lowestDeck: true));
+                }
+            }
         }
 
-        protected override void OnTick(double dtSeconds)
+        protected override void OnBegin()
         {
-            if (Status != CrewTaskStatus.Working)
-                return;
+            base.OnBegin();
+            // Carried round the hold while working; it goes when the task does.
+            HoldItem(CrewTemporaryItems.PrefabFor(oakum) ?? CrewTemporaryItems.FindOakumPrefab());
+        }
 
+        // Every CaulkStepSeconds of work (walking between seams included), 1% of a full oakum goes into the hull.
+        protected override void OnWorking(GameSeconds dt)
+        {
             if (IsDone())
             {
                 Complete();
                 return;
             }
 
-            if (Time.time >= nextStepTime)
-            {
-                // From the last step's time, not the tick's: the board ticks once a second, and restarting the clock
-                // at each tick stretched 5 s steps to 6.
-                nextStepTime = Mathf.Max(nextStepTime + MaintenanceRules.CaulkStepSeconds, Time.time);
-                ApplyStep();
-                if (IsDone())
-                {
-                    Complete();
-                    return;
-                }
-            }
-
-            var navigation = CrewNavigationCoordinator.Instance;
-            if (walking)
-            {
-                if (navigation.IsPositioningComplete(this))
-                {
-                    walking = false;
-                    pauseUntil = Time.time + Random.Range(MinPauseSeconds, MaxPauseSeconds);
-                }
-                else if (Time.time >= walkStartTime + WalkTimeoutSeconds)
-                {
-                    WalkToNextSpot();
-                }
-            }
-            else if (Time.time >= pauseUntil)
-            {
-                WalkToNextSpot();
-            }
+            untilStep -= dt.Value;
+            if (untilStep > 0)
+                return;
+            // Carried over, not restarted: the board ticks once a second, and restarting stretched 5 s steps to 6.
+            untilStep = System.Math.Max(0, untilStep + MaintenanceRules.CaulkStepSeconds);
+            ApplyStep();
+            if (IsDone())
+                Complete();
         }
 
         protected override void OnFinished()
@@ -135,15 +118,7 @@ namespace SailwindVirtualCrew
                 + " oakum=" + (damage ? damage.oakum.ToString("0.##") : "-")
                 + " itemLeft=" + (oakum ? oakum.amount.ToString("0.##") : "-") + ".");
             // Stops the walk and puts the oakum copy away, however the task ended.
-            CrewNavigationCoordinator.Instance.Cancel(this);
-        }
-
-        private void WalkToNextSpot()
-        {
-            walkStartTime = Time.time;
-            walking = CrewNavigationCoordinator.Instance.TryBeginRandomDeckMovement(this, AssignedCrewman, "caulk hull", lowestDeck: true);
-            if (!walking)
-                pauseUntil = Time.time + Random.Range(MinPauseSeconds, MaxPauseSeconds); // nowhere to go: keep working here
+            base.OnFinished();
         }
 
         private void ApplyStep()

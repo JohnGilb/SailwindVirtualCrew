@@ -14,5 +14,15 @@ namespace SailwindVirtualCrew
         internal bool Projected { get; set; }
         internal bool HasCustomLocation { get; set; }
         internal Component Control { get; set; }
+
+        // A mod's station (Crew API, step D): what its provider gave. Null/empty for the built-in ones.
+        internal string ModId { get; set; }
+        internal string RoleHint { get; set; }
+        internal Transform Anchor { get; set; }
+        internal Vector3[] StandOffsets { get; set; }
+        internal Vector3 FaceTowardLocal { get; set; }
+        /// <summary>Where the anchor was (boat-local) when the stand point was projected: it is projected again once it moves.</summary>
+        internal Vector3 AnchorLocalAtProject { get; set; }
+        internal bool HadAnchor { get; set; }
     }
 }

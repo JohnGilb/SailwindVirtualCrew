@@ -92,6 +92,31 @@ namespace SailwindVirtualCrew
             topBoat && _context != null && _context.TopBoat == topBoat
             && _navMeshProvider != null && _navMeshProvider.IsBaked && _stations != null && _stations.Count > 0;
 
+        /// <summary>
+        /// A station on the active boat by its stable key (a mod's, or a built-in "helm|path"): boat-local stand point
+        /// and facing for team slot <paramref name="slot"/>. <paramref name="gone"/>: the list is built and the
+        /// station isn't in it, or its anchor was destroyed. False with gone false: not ready yet, try later.
+        /// </summary>
+        internal bool TryResolveKeyedStation(string key, int slot, out Vector3 standLocal, out Quaternion rotationLocal, out Transform anchor, out bool gone)
+        {
+            standLocal = Vector3.zero;
+            rotationLocal = Quaternion.identity;
+            anchor = null;
+            gone = false;
+            if (string.IsNullOrEmpty(key) || !EnsureRuntimeReady())
+                return false;
+            CrewStation station = null;
+            foreach (var s in _stations)
+                if (s.StableKey == key) { station = s; break; }
+            if (station == null || (station.HadAnchor && !station.Anchor))
+            {
+                gone = true;
+                return false;
+            }
+            anchor = station.Anchor ? station.Anchor : station.Control ? station.Control.transform : null;
+            return Api.ModStations.Resolve(station, slot, _context, _navMeshProvider, out standLocal, out rotationLocal);
+        }
+
         internal void RebuildWorkstations()
         {
             _stations = new List<CrewStation>();
@@ -1147,6 +1172,19 @@ namespace SailwindVirtualCrew
                 actor.ReleaseTemporaryItem(task);
         }
 
+        /// <summary>
+        /// The pose <paramref name="owner"/>'s crewman takes once they arrive (and keeps while it stays their owner):
+        /// hands on <paramref name="target"/>. False when the owner isn't moving anyone.
+        /// </summary>
+        internal bool TrySetBodyAction(object owner, CrewBodyAction action, Transform target)
+        {
+            if (owner == null || !_actorsByOwner.TryGetValue(owner, out var actor))
+                return false;
+
+            actor.SetBodyAction(action, target);
+            return true;
+        }
+
         internal void Complete(object owner)
         {
             if (owner == null || !_actorsByOwner.TryGetValue(owner, out var actor))
@@ -1280,7 +1318,10 @@ namespace SailwindVirtualCrew
             }
 
             if (_stations == null || _stations.Count == 0)
+            {
                 _stations = new CrewStationScanner(_context, _navMeshProvider).Scan();
+                Api.ModStations.AddTo(_stations, _context, _navMeshProvider);
+            }
 
             return true;
         }

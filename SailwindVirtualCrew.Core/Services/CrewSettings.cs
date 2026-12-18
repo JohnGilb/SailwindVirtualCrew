@@ -260,6 +260,40 @@ namespace SailwindVirtualCrew.Core
         /// under way (<see cref="ShipBellRules"/>). Off by default, and in saves from before it.
         /// </summary>
         public bool RingBellForShips { get; set; }
+
+        // What the lookout does about each mod's kind of sighting (docs/CrewApi.md, Lookout: sighting sources), by
+        // kind id. Kept for kinds whose mod is missing, so the choice comes back with it.
+        private readonly Dictionary<string, Api.SightingPolicy> _sightingPolicies = new Dictionary<string, Api.SightingPolicy>(StringComparer.Ordinal);
+
+        /// <summary>The player's choice for <paramref name="kind"/>, or the importance's default.</summary>
+        public Api.SightingPolicy SightingPolicy(string kind, Api.SightingImportance importance) =>
+            kind != null && _sightingPolicies.TryGetValue(kind, out var p) ? p : Api.SightingPolicies.DefaultFor(importance);
+
+        public bool HasSightingPolicy(string kind) => kind != null && _sightingPolicies.ContainsKey(kind);
+
+        public void SetSightingPolicy(string kind, Api.SightingPolicy policy)
+        {
+            if (string.IsNullOrEmpty(kind)) throw new ArgumentException("give the kind", nameof(kind));
+            _sightingPolicies[kind] = policy;
+        }
+
+        /// <summary>For the save: "dw.pirate=Bell", one per kind the player chose for.</summary>
+        public List<string> SaveSightingPolicies() =>
+            _sightingPolicies.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value).ToList();
+
+        /// <summary>From a save (null in saves from before it: every kind on its default). Unreadable entries are skipped.</summary>
+        public void RestoreSightingPolicies(IEnumerable<string> saved)
+        {
+            _sightingPolicies.Clear();
+            if (saved == null) return;
+            foreach (var entry in saved)
+            {
+                int eq = entry?.LastIndexOf('=') ?? -1;
+                if (eq <= 0) continue;
+                if (Enum.TryParse(entry.Substring(eq + 1), out Api.SightingPolicy policy) && Enum.IsDefined(typeof(Api.SightingPolicy), policy))
+                    _sightingPolicies[entry.Substring(0, eq)] = policy;
+            }
+        }
     }
 
     public sealed class NavigatorSettings

@@ -587,6 +587,20 @@ Aye, Captain. Nothing changes.
 Shall I ring the bell when I sight another ship?
 If I sight a sail, Captain, do you want the bell?
 
+[lookout.policy.sight.ask]
+# Asking about a mod's kind of sighting: {kind_name}, the policies row, "Pirates".
+@cooldown 0s
+{kind_name}, Captain: what shall I do when I sight them?
+And if I see {kind_name}?
+
+[lookout.policy.sight.set]
+# sight_policy: bell, call or ignore; changed: no when the Captain kept it as it was.
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, sight_policy=bell) Aye. {kind_name}, and you'll hear the bell.
+(changed=yes, sight_policy=call) Aye. I'll call out {kind_name}, no bell.
+(changed=yes, sight_policy=ignore) Aye. I'll keep {kind_name} to myself.
+
 [lookout.policy.bell.set]
 @cooldown 0s
 (changed=no) As we were, Captain.
@@ -686,8 +700,8 @@ Buy oil at the next port, or we sail dark.
 (cha<=2, station=helm) {target}! Helm! Now!
 
 [bark.fo.standing_order]
-# A standing order fires. order: wind, heel or water; {order_name}: the order's condition as said ("Port Beam",
-# "Starboard Run", "heel over 20 degrees", "water over 30 percent"); {sail}.
+# A standing order fires. order: wind, heel, water, or trigger (another mod's: "Grappled"); {order_name}: the
+# order's condition as said ("Port Beam", "Starboard Run", "heel over 20 degrees", "water over 30 percent"); {sail}.
 @chance 60%
 (order=wind) Wind's shifted. Trim as ordered!
 (order=wind) {order_name}, lads! Trim as ordered!
@@ -696,6 +710,8 @@ Buy oil at the next port, or we sail dark.
 (order=heel) That's {order_name}. Ease her off!
 (order=water) Water in the bilge. To your stations!
 (order=water) Bilge has {order_name}. To your stations!
+(order=trigger) {order_name}! You know your orders, lads!
+(order=trigger) Standing orders for {order_name}. Jump to it!
 Standing orders, lads! {order_name}!
 
 [bark.fo.ready_about]
@@ -1289,6 +1305,28 @@ Can't see it anymore.
 (flagged=none) Ship off the {side} bow! Looks like {a_ship}, heading {course}. No colors on that one.
 (flagged=none) Sail on the horizon, {bearing16}. Looks like {a_ship}, flying no colors.
 (wis>=4, flagged=none) Sail to the {bearing16}. That's {a_ship}, making {course}. No flag, so an independent, I'd say.
+
+[bark.lookout.sight]
+# Something another mod asked the lookout to watch for comes in sight (docs/CrewApi.md, Lookout: sighting sources).
+# {thing}: what it looks like from here, "a sail", "something floating", or what it is when it is made out at once;
+# {bearing16}, {bearing8}; {distance}, metres. A mod can give its own kind its own lines in a section named
+# bark.lookout.sight.<kind> (and .identified, .lost), with tokens of its own. Yelled when the bell rings for it.
+There's {thing} to the {bearing16}!
+I see {thing}, {bearing16}, Captain!
+Look there, {thing} off to the {bearing8}!
+(wis>=4) Bearing {bearing16}: {thing}. Keep an eye on it, Captain.
+
+[bark.lookout.sight.identified]
+# The same thing, made out now that it is closer: {thing} is what it is, "a pirate brig".
+That's {thing}, to the {bearing16}!
+I can make it out now: {thing}.
+Captain, it's {thing}, {bearing16} of us.
+
+[bark.lookout.sight.lost]
+# Out of sight again: {thing}, as last made out.
+Lost sight of {thing}.
+No more sign of {thing}, Captain.
+I can't see {thing} anymore.
 
 [bark.lookout.shoal]
 # The lookout's check sees ground ahead within a minute of sailing (but more than half a minute). {bearing16}, {island}.

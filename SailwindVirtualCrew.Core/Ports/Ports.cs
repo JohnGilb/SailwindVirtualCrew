@@ -7,10 +7,14 @@ namespace SailwindVirtualCrew.Core
 
     public interface IGameClock
     {
-        /// <summary>The game's global time in hours (Sun.globalTime); keeps increasing across days.</summary>
+        /// <summary>The game's clock in hours: days * 24 + Sun.globalTime, so it keeps increasing across days.</summary>
         double GameHours { get; }
-        /// <summary>Real seconds since the game started (unaffected by time scale).</summary>
+        /// <summary>Real seconds since the game started (unaffected by time scale or pause).</summary>
         double RealSeconds { get; }
+        /// <summary>World time in seconds (Unity's scaled time): stops when paused, sped up by sleep's time warp.</summary>
+        double WorldSeconds { get; }
+        /// <summary>Play time in seconds: real time that stops while the game is paused (the plugin's PlayClock).</summary>
+        double PlaySeconds { get; }
     }
 
     public interface IRandom
@@ -35,5 +39,7 @@ namespace SailwindVirtualCrew.Core
     {
         public double GameHours { get; set; }
         public double RealSeconds { get; set; }
+        public double WorldSeconds { get; set; }
+        public double PlaySeconds { get; set; }
     }
 }

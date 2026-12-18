@@ -44,7 +44,7 @@ namespace SailwindVirtualCrew
         private bool _builtDeveloper;
         private KitButton _assign;
         private KitLabel _noLookout;
-        private KitLabel _lookoutLine, _spyglass, _noLand, _report;
+        private KitLabel _lookoutLine, _spyglass, _noLand, _report, _things;
         private KitLabel _station;
         private KitButton _stationButton;
         private KitToggle _shipBell;
@@ -140,6 +140,8 @@ namespace SailwindVirtualCrew
             _spyglass = body.Label("");
             BuildStationControls(body);
 
+            // What other mods ask the lookout to watch for, in sight now (docs/CrewApi.md, Lookout: sighting sources).
+            _things = body.Label("");
             _noLand = body.Label("No land sighted.");
             _report = body.Label("");
             _ignoreRow = body.Row();
@@ -169,7 +171,7 @@ namespace SailwindVirtualCrew
         private void ClearHandles()
         {
             _assign = null;
-            _noLookout = _lookoutLine = _spyglass = _noLand = _report = _station = null;
+            _noLookout = _lookoutLine = _spyglass = _noLand = _report = _things = _station = null;
             _stationButton = null;
             _shipBell = null;
             _ignoreRow = null;
@@ -251,6 +253,12 @@ namespace SailwindVirtualCrew
                     : "Spyglass: none");
 
             RefreshStationControls(manager);
+
+            var things = ModSightings.Instance?.InSight;
+            _things.Visible = things != null && things.Count > 0;
+            if (_things.Visible)
+                _things.Set("In sight: " + string.Join("; ", things.Select(t => t.Thing + ", " + Core.CompassWords.Point16(t.Bearing) + " "
+                    + (t.Distance >= 1000 ? (t.Distance / 1000).ToString("0.0") + " km" : Mathf.RoundToInt((float)t.Distance) + " m")).ToArray()));
 
             var tracker = IslandDistanceTracker.instance;
             bool hasLand = tracker != null && tracker.islands != null && tracker.islands.Count > 0;

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using SailwindVirtualCrew.Api;
 
 namespace SailwindVirtualCrew.Core
 {
     /// <summary>A crewman as the task board sees them. The plugin's Crewman implements it.</summary>
+    [PublicApi]
     public interface ICrewMember
     {
         string Id { get; }
@@ -22,6 +24,7 @@ namespace SailwindVirtualCrew.Core
         void Release(ICrewMember member, CrewTask task);
     }
 
+    [PublicApi]
     public enum CrewTaskStatus
     {
         /// <summary>Waiting for crew.</summary>
@@ -34,6 +37,7 @@ namespace SailwindVirtualCrew.Core
         Finished,
     }
 
+    [PublicApi]
     public enum CrewTaskOutcome
     {
         Completed,
@@ -45,6 +49,7 @@ namespace SailwindVirtualCrew.Core
         Abandoned,
     }
 
+    [PublicApi]
     public struct CrewTaskResult
     {
         public readonly CrewTaskOutcome Outcome;
@@ -73,6 +78,7 @@ namespace SailwindVirtualCrew.Core
     /// Tasks are not saved: they vanish on load, and issuers re-issue them (automatic issuers do so on their own
     /// next evaluation).
     /// </summary>
+    [PublicApi]
     public abstract class CrewTask
     {
         private readonly List<ICrewMember> _assigned = new List<ICrewMember>();
@@ -84,6 +90,7 @@ namespace SailwindVirtualCrew.Core
         public IReadOnlyList<ICrewMember> Assigned => _assigned;
         /// <summary>Who submitted the task (the command source in effect at submission).</summary>
         public CommandSource Issuer { get; internal set; }
+        [NotPublicApi]
         public TaskBoard Board { get; private set; }
         /// <summary>A cancel was requested and the task is finishing (e.g. returning cargo first).</summary>
         public bool Cancelling { get; private set; }
@@ -105,9 +112,13 @@ namespace SailwindVirtualCrew.Core
         public virtual int CrewNeeded => 1;
 
         /// <summary>Whether this crewman could do the task (role, stamina, location). The board checks freedom itself.</summary>
+        /// <remarks>Called once a second for each free crewman while the task waits for crew: keep it cheap, with no
+        /// physics, path or scene searches (cache what those find when the task is made).</remarks>
         public abstract bool CanBeDoneBy(ICrewMember member);
 
         /// <summary>Relative cost for this crewman, usually the distance to walk. Lower is preferred.</summary>
+        /// <remarks>Called as often as <see cref="CanBeDoneBy"/>, for those it allows: a straight-line distance is
+        /// cheap enough, a path query is not.</remarks>
         public virtual double EstimateCost(ICrewMember member) => 0;
 
         /// <summary>
@@ -183,6 +194,8 @@ namespace SailwindVirtualCrew.Core
         protected virtual void OnWaiting(double dtSeconds) { }
 
         /// <summary>Every frame while Positioning or Working.</summary>
+        /// <remarks>Every frame, for every such task: only what must follow the frame (holding an item, a pose). Put
+        /// the rest in <see cref="OnTick"/>.</remarks>
         protected virtual void OnFrame(double dtSeconds) { }
 
         /// <summary>

@@ -21,7 +21,7 @@ namespace SailwindVirtualCrew
         /// <summary>After offering the full report: the Captain's pause, kept looking at, reads as "yes".</summary>
         private const float AnswerGap = 2.5f;
 
-        private enum Tier { Offer, Land, Ships }
+        private enum Tier { Offer, Land, Ships, Things }
 
         private static string _crewId;
         private static readonly Queue<Tier> _toCome = new Queue<Tier>();
@@ -30,6 +30,7 @@ namespace SailwindVirtualCrew
         private static bool _hurry;
         private static List<LookoutSighting> _sightings = new List<LookoutSighting>();
         private static List<ShipSighting> _ships = new List<ShipSighting>();
+        private static List<Api.SightingInfo> _things = new List<Api.SightingInfo>();
 
         internal static bool Active => _crewId != null;
 
@@ -49,6 +50,7 @@ namespace SailwindVirtualCrew
             _crewId = c.Id;
             _sightings = Sightings();
             _ships = Ships();
+            _things = Things();
             if (LookoutSightings.Others(_sightings) > 0)
             {
                 _toCome.Enqueue(Tier.Offer);
@@ -56,6 +58,8 @@ namespace SailwindVirtualCrew
             }
             if (_ships.Count > 0)
                 _toCome.Enqueue(Tier.Ships);
+            if (_things.Count > 0)
+                _toCome.Enqueue(Tier.Things);
             return SayFirst(c, _sightings, _ships.Count > 0);
         }
 
@@ -92,8 +96,10 @@ namespace SailwindVirtualCrew
                 SayMore(lookedAt, LookoutSightings.Others(_sightings));
             else if (tier == Tier.Land)
                 SayReport(lookedAt, _sightings);
-            else
+            else if (tier == Tier.Ships)
                 SayShips(lookedAt, _ships);
+            else
+                SayThings(lookedAt, _things);
         }
 
         /// <summary>
@@ -106,11 +112,12 @@ namespace SailwindVirtualCrew
             Reset();
             var sightings = Sightings();
             var ships = Ships();
-            if (ships.Count == 0)
+            var things = Things();
+            if (ships.Count == 0 && things.Count == 0)
                 return sightings.Count > 0 ? SayReport(c, sightings, loud: true) : SayFirst(c, sightings, false, loud: true);
             var rows = sightings.Count > 0 ? LandRows(c, sightings).ToArray()
-                : Row(c, LookoutSightings.FirstKey(sightings), CrewChats.Situation().Set("has_ships", "yes"));
-            return SayRows(c, "look.lookout.report", rows.Concat(ShipRows(c, ships)), loud: true);
+                : Row(c, LookoutSightings.FirstKey(sightings), CrewChats.Situation().Set("has_ships", ships.Count > 0 ? "yes" : "no"));
+            return SayRows(c, "look.lookout.report", rows.Concat(ShipRows(c, ships)).Concat(ThingRows(c, things)), loud: true);
         }
 
         internal static void Reset()
@@ -122,6 +129,7 @@ namespace SailwindVirtualCrew
             _hurry = false;
             _sightings = new List<LookoutSighting>();
             _ships = new List<ShipSighting>();
+            _things = new List<Api.SightingInfo>();
         }
 
         // ------------------------------------------------------------------ what's in sight
@@ -154,6 +162,10 @@ namespace SailwindVirtualCrew
         internal static List<ShipSighting> Ships() =>
             LookoutShips.Instance?.InSight.ToList() ?? new List<ShipSighting>();
 
+        /// <summary>What other mods' sources have in sight, nearest first (docs/CrewApi.md, Lookout: sighting sources).</summary>
+        internal static List<Api.SightingInfo> Things() =>
+            ModSightings.Instance?.InSight.ToList() ?? new List<Api.SightingInfo>();
+
         // ------------------------------------------------------------------ the answers
 
         internal static string SayFirst(Crewman c, IReadOnlyList<LookoutSighting> ordered, bool ships, bool loud = false)
@@ -172,6 +184,13 @@ namespace SailwindVirtualCrew
 
         internal static string SayShips(Crewman c, IReadOnlyList<ShipSighting> ordered) =>
             SayRows(c, "look.lookout.ships", ShipRows(c, ordered), false);
+
+        internal static string SayThings(Crewman c, IReadOnlyList<Api.SightingInfo> things) =>
+            SayRows(c, "look.lookout.things", ThingRows(c, things), false);
+
+        private static IEnumerable<string> ThingRows(Crewman c, IReadOnlyList<Api.SightingInfo> things) =>
+            things.SelectMany(t => Row(c, "look.lookout.thing", CrewChats.Situation().Set("thing", t.Thing)
+                .Set("bearing16", CompassWords.Point16(t.Bearing)).Set("bearing8", CompassWords.Point8(t.Bearing))));
 
         private static string SayRows(Crewman c, string key, IEnumerable<string> lines, bool loud)
         {
@@ -233,6 +252,8 @@ namespace SailwindVirtualCrew
                 rows.Add(s.Kind + " " + (s.Name ?? "-") + " " + CompassWords.Point16(s.Bearing) + " " + Mathf.RoundToInt((float)s.Distance) + "m");
             string ships = LookoutShips.Describe();
             if (ships != "") rows.Add(ships);
+            string things = ModSightings.Describe();
+            if (things != "") rows.Add(things);
             return rows.Count == 0 ? "nothing in sight" : string.Join("\n", rows.ToArray());
         }
     }

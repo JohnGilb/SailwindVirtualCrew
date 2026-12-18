@@ -1,5 +1,6 @@
 namespace SailwindVirtualCrew.Core
 {
+    [Api.PublicApi]
     public enum CommandSourceKind
     {
         /// <summary>The player, through a window, a hotkey or (later) an in-world item.</summary>
@@ -19,6 +20,7 @@ namespace SailwindVirtualCrew.Core
     }
 
     /// <summary>Who asked for a command. Recorded with every command in the trace.</summary>
+    [Api.PublicApi]
     public struct CommandSource
     {
         public readonly CommandSourceKind Kind;

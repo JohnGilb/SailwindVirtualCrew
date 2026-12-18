@@ -9,7 +9,7 @@ namespace SailwindVirtualCrew.Core
         public bool Accepted { get; private set; }
         /// <summary>Why it was refused (null when accepted).</summary>
         public string Reason { get; private set; }
-        /// <summary>The higher-ranked order that refused it.</summary>
+        /// <summary>The higher-ranked order that refused it; null when a control hold did.</summary>
         public CrewTask RefusedBy { get; private set; }
         /// <summary>Orders on the same dimensions it replaces (cancelled by <see cref="TaskBoard.SubmitOrder"/>).</summary>
         public IReadOnlyList<CrewTask> Replaced { get; private set; } = Array.Empty<CrewTask>();

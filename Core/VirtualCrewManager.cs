@@ -1116,12 +1116,30 @@ namespace SailwindVirtualCrew
         public bool IsCrewAssignable(Crewman crewman) => Roster.IsAssignable(crewman);
 
         // ── Panic / All Hands on Deck ───────────────────────────────────────
-        /// <summary>The panic timer (step 6: a core service); what a panic does to the crew stays here.</summary>
-        public PanicClock Panic { get; } = new PanicClock(() => Time.realtimeSinceStartup);
+        // All hands on deck is one alert on the core's alert board (Crew API step E, docs/CrewApi.md "Alerts"): five
+        // minutes of play time (it stops while paused), then the adrenaline crash. Mods raise alerts there too; what
+        // each level does to the crew is here, in OnAlertChanged.
+        public const string AllHandsAlertId = "vc.allhands";
 
-        public bool IsPanicActive => Panic.IsActive;
+        /// <summary>The ship's alerts; null before the runtime exists.</summary>
+        public AlertBoard Alerts => CrewRuntime.Current?.Core.Alerts;
 
-        public float PanicRemainingSeconds => Panic.RemainingSeconds;
+        /// <summary>Mods' standing-order triggers; null before the runtime exists.</summary>
+        internal StandingOrderTriggers ModTriggers => CrewRuntime.Current?.Core.Triggers;
+
+        public SailwindVirtualCrew.Api.AlertLevel AlertLevel => Alerts?.Level ?? SailwindVirtualCrew.Api.AlertLevel.None;
+
+        /// <summary>All hands on deck: everyone up, stats raised (any AllHands alert, the player's or a mod's).</summary>
+        public bool IsPanicActive => AlertLevel >= SailwindVirtualCrew.Api.AlertLevel.AllHands;
+
+        /// <summary>A battle-stations alert is up: low work stops, nobody goes to bed or ashore.</summary>
+        public bool IsAtBattleStations =>
+            Alerts != null && Alerts.Active.Any(a => a.Level == SailwindVirtualCrew.Api.AlertLevel.BattleStations);
+
+        /// <summary>Panic or battle stations: the crew stay up and aboard.</summary>
+        public bool IsAlerted => IsPanicActive || IsAtBattleStations;
+
+        public float PanicRemainingSeconds => (float)(Alerts?.RemainingAt(SailwindVirtualCrew.Api.AlertLevel.AllHands) ?? 0);
 
         // Panic's stat, energy and speed boosts don't reach crew in an adrenaline crash.
         public bool IsPanicBoosted(Crewman crewman) =>
@@ -1139,23 +1157,93 @@ namespace SailwindVirtualCrew
 
         public void ActivatePanic()
         {
-            if (IsPanicActive)
+            if (IsPanicActive || Alerts == null)
+                return;
+            Alerts.Raise(AllHandsAlertId, SailwindVirtualCrew.Api.AlertLevel.AllHands, "All hands on deck", "vc", PanicClock.DurationSeconds);
+        }
+
+        // Set while a save restores the panic: the alert comes back without the crew reacting again.
+        private bool _quietAlerts;
+
+        /// <summary>What a change of alert level does to the crew. Called by the alert board on every change.</summary>
+        internal void OnAlertChanged(SailwindVirtualCrew.Api.AlertLevel before, SailwindVirtualCrew.Api.AlertLevel after, AlertChanged change)
+        {
+            ApplyBattleRules();
+            if (_quietAlerts)
                 return;
 
-            Panic.Activate();
-            foreach (var sleep in SleepTasks.ToList())
-                CancelSleepRequest(sleep, "all hands on deck");
-            foreach (var crewman in Crew)
+            const SailwindVirtualCrew.Api.AlertLevel allHands = SailwindVirtualCrew.Api.AlertLevel.AllHands;
+            if (after >= allHands && before < allHands)
             {
-                crewman.SetShiftSleepPending(false);
-                if (!crewman.AdrenalineCrash)
-                    crewman.SetStaminaToMax();
+                foreach (var sleep in SleepTasks.ToList())
+                    CancelSleepRequest(sleep, "all hands on deck");
+                foreach (var crewman in Crew)
+                {
+                    crewman.SetShiftSleepPending(false);
+                    if (!crewman.AdrenalineCrash)
+                        crewman.SetStaminaToMax();
+                }
+
+                // The first officer (or whoever can) calls it (react.panic); the banner only if nobody is heard to.
+                CrewAnnounce.UnlessSpoken("react.panic", change?.AlertId == AllHandsAlertId || string.IsNullOrEmpty(change?.Reason)
+                    ? "All hands on deck!" : "All hands on deck! " + change.Reason);
+                CrewNavigationCoordinator.Instance.ForceRingLookoutBell();
+            }
+            else if (before >= allHands && after < allHands)
+            {
+                foreach (var crewman in Crew)
+                {
+                    crewman.SetStaminaToZero();
+                    crewman.AdrenalineCrash = true;
+                }
+
+                // Each crewman says so as they crash (status.crash); the banner only if nobody is heard to.
+                CrewAnnounce.UnlessSpoken("status.crash", "The crew's adrenaline wears off.", 4f);
             }
 
-            // The first officer (or whoever can) calls it (react.panic); the banner only if nobody is heard to.
-            CrewAnnounce.UnlessSpoken("react.panic", "All hands on deck!");
+            if (change != null && change.How == "raised" && change.To < (int)allHands
+                && change.To >= (int)SailwindVirtualCrew.Api.AlertLevel.BattleStations && IsAtBattleStations)
+                BeatToQuarters(change.Reason);
+        }
+
+        // Battle stations: the off watch is woken (the player's own bed orders stand) and work below mooring stops.
+        private void BeatToQuarters(string reason)
+        {
+            foreach (var sleep in SleepTasks.Where(s => !s.OrderedByPlayer).ToList())
+                CancelSleepRequest(sleep, "battle stations");
+            foreach (var crewman in Crew)
+                crewman.SetShiftSleepPending(false);
+            if (Tasks != null)
+                foreach (var task in Tasks.Tasks.Where(t => t.Status != CrewTaskStatus.Finished && t.Status != CrewTaskStatus.Open
+                                                            && t.Preemptible && !t.IsRest && !(t is SleepTask)
+                                                            && Tasks.PriorityOf(t) < SailwindVirtualCrew.Api.CrewPriorities.Mooring).ToList())
+                    Tasks.Cancel(task, "battle stations");
+
+            CrewAnnounce.UnlessSpoken("react.battle", string.IsNullOrEmpty(reason) ? "Battle stations!" : "Battle stations! " + reason);
             CrewNavigationCoordinator.Instance.ForceRingLookoutBell();
         }
+
+        /// <summary>The board's floor and the raising mods' bonus follow the battle-stations alerts up now.</summary>
+        private void ApplyBattleRules()
+        {
+            var board = Tasks;
+            if (board == null)
+                return;
+            var battle = Alerts?.Active.Where(a => a.Level == SailwindVirtualCrew.Api.AlertLevel.BattleStations).ToList();
+            if (battle == null || battle.Count == 0)
+            {
+                board.StartFloor = int.MinValue;
+                board.PriorityBonus = null;
+                return;
+            }
+            board.StartFloor = SailwindVirtualCrew.Api.CrewPriorities.Mooring;
+            var mods = new HashSet<string>(battle.Select(a => a.RaisedBy));
+            board.PriorityBonus = t => t.Issuer.Kind == CommandSourceKind.Mod && t.Issuer.Detail != null && mods.Contains(t.Issuer.Detail)
+                ? BattleModBonus : 0;
+        }
+
+        /// <summary>Added to the tasks of a mod with a battle-stations alert up.</summary>
+        public const int BattleModBonus = 5;
 
         // A night at an inn leaves the whole crew fully rested, clearing any adrenaline crash. Crew still
         // asleep finish their SleepTask on the next tick.
@@ -1165,22 +1253,36 @@ namespace SailwindVirtualCrew
                 crewman.SetStaminaToMax();
         }
 
+        // Alerts whose time is up end here (the crash, if it was all hands, in OnAlertChanged), and so do control holds.
         private void TickPanic()
         {
-            if (!Panic.Expire())
-                return;
-
-            foreach (var crewman in Crew)
-            {
-                crewman.SetStaminaToZero();
-                crewman.AdrenalineCrash = true;
-            }
-
-            // Each crewman says so as they crash (status.crash); the banner only if nobody is heard to.
-            CrewAnnounce.UnlessSpoken("status.crash", "The crew's adrenaline wears off.", 4f);
+            Alerts?.Tick();
+            CrewRuntime.Current?.Core.Controls.Tick();
         }
 
-        public void RestorePanic(float remainingSeconds) => Panic.Restore(remainingSeconds);
+        /// <summary>
+        /// From a save (or a scenario): all hands on deck with this much time left, or none. Quiet: the crew don't
+        /// react again to a panic they were already in, and clearing it this way brings no crash.
+        /// </summary>
+        public void RestorePanic(float remainingSeconds)
+        {
+            var alerts = Alerts;
+            if (alerts == null)
+                return;
+            bool wasOn = alerts.IsUp(AllHandsAlertId);
+            _quietAlerts = !wasOn || remainingSeconds <= 0f;
+            try
+            {
+                if (remainingSeconds > 0f)
+                    alerts.Raise(AllHandsAlertId, SailwindVirtualCrew.Api.AlertLevel.AllHands, "All hands on deck", "vc", remainingSeconds);
+                else
+                    alerts.Clear(AllHandsAlertId, "restored");
+            }
+            finally
+            {
+                _quietAlerts = false;
+            }
+        }
 
         internal Crewman BestAvailableQuartermaster() =>
             Crew.Where(c => c.Role == ShipRole.Quartermaster && IsCrewAvailable(c))
@@ -1643,11 +1745,19 @@ namespace SailwindVirtualCrew
 
 
 
-        // A recruit's role is drawn from the role registry by its hire weights (step 7).
-        // A recruit's role is drawn from the role registry by its hire weights (step 7). Only built-in roles have
-        // their own logic and hiring today; a mod role will bring its own crewman.
-        private Crewman GenerateRandomCrewman(bool hub) =>
-            Roster.NewRecruit(next => BuiltInRoles.ToShipRole(BuiltInRoles.Current.PickForHire(hub, next).Id));
+        // A recruit's role is drawn from the role registry by its hire weights and hire filters (step 7; mods'
+        // roles through the Crew API). A mod's role is ShipRole.Other with the role's own id.
+        private Crewman GenerateRandomCrewman(string port, bool hub)
+        {
+            string roleId = null;
+            var crewman = Roster.NewRecruit(next =>
+            {
+                roleId = BuiltInRoles.Current.PickForHire(new SailwindVirtualCrew.Api.PortInfo(port, hub), next).Id;
+                return BuiltInRoles.ToShipRole(roleId);
+            });
+            crewman.SetRoleId(roleId);
+            return crewman;
+        }
 
         public Crewman CreateRandomCrewman(ShipRole role) => Roster.NewRecruit(role);
 
@@ -1727,7 +1837,7 @@ namespace SailwindVirtualCrew
             AvailableAtPort.Remove(c);
             Roster.Add(c);
             BringAboard(c);
-            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
+            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
         }
 
         public void FireCrew(Crewman c)
@@ -1756,7 +1866,7 @@ namespace SailwindVirtualCrew
 
             if (wasFirstOfficer && !HasFirstOfficer)
                 ResetAllCrewShiftsToAdHoc();
-            CrewRuntime.Publish(new Core.CrewFired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
+            CrewRuntime.Publish(new Core.CrewFired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
         }
 
         /// <summary>
@@ -1788,7 +1898,7 @@ namespace SailwindVirtualCrew
             PortCrewPools[portName].Remove(c);
             Roster.Add(c);
             BringAboard(c);
-            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.Role.ToString() });
+            CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
         }
 
         // Rest spots a new hire picks keep at least this far from everyone else's.
@@ -4464,6 +4574,9 @@ namespace SailwindVirtualCrew
             float currentLocalTime = Sun.sun.localTime;
             float currentGameHours = GetCurrentGameHours();
             var firstOfficer = Crew.FirstOrDefault(c => c.Role == ShipRole.ChiefOfficer && IsCrewAvailable(c));
+            // Mods' routines (docs/CrewApi.md): run while she has a first officer, passed over while not.
+            using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.ModRoutines"))
+                CrewRuntime.Current?.Core.Routines.Advance(currentGameHours, firstOfficer != null, Core.ApiHost.ReportFailure);
             if (firstOfficer == null)
             {
                 _firstOfficerSchedule.Observe(currentLocalTime);
@@ -4682,7 +4795,7 @@ namespace SailwindVirtualCrew
             float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
             // Changing tack the wind's orders wait; with sail struck to dock they would set it again.
             bool struck = DockingOrder.Current?.SailsStruck ?? false, holdWind = Tack.Active || struck;
-            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind))
+            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind, ModTriggers))
                 IssueStandingOrdersForWindState(state);
             // Nor are they made up for once she lies at the quay.
             if (struck && wind.HasValue)
@@ -5207,8 +5320,8 @@ namespace SailwindVirtualCrew
 
         private void SendShiftToSleep(CrewShift shift)
         {
-            // All hands stay on duty through a panic.
-            if (IsPanicActive)
+            // All hands stay on duty through a panic or at battle stations.
+            if (IsAlerted)
                 return;
 
             foreach (var crewman in Roster.EndWatch(shift, StopContinuousDutyForCrewman))
@@ -5364,7 +5477,7 @@ namespace SailwindVirtualCrew
         // The player can still order a crewman to bed manually.
         public void AddSleepRequest(Crewman crewman, bool automatic = true)
         {
-            if (crewman == null || crewman.IsOccupied || (automatic && IsPanicActive) || Tasks == null)
+            if (crewman == null || crewman.IsOccupied || (automatic && IsAlerted) || Tasks == null)
                 return;
             // A steward seeing a soup or a brew through stays up until it's done.
             if (automatic && Galley.KeepsOnDuty(crewman))

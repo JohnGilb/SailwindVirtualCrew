@@ -34,7 +34,7 @@ namespace SailwindVirtualCrew
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
-                    "pilotWindResponsePoints", "lookoutRingBellForShips", "navigatorDisallowedInstruments",
+                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -154,6 +154,7 @@ namespace SailwindVirtualCrew
                 supercargoLayerEnclosedHolds = mgr.Settings.Supercargo.LayerEnclosedHolds,
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
+                lookoutSightingPolicies = mgr.Settings.Lookout.SaveSightingPolicies(),
                 navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
                 quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
                 quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
@@ -202,7 +203,7 @@ namespace SailwindVirtualCrew
                 navigatorToolScan = runtime.NavigatorTools.GetSaveData(),
                 navigatorIslandMap = mgr.GetNavigatorIslandMapSnapshot(),
                 piloting = runtime.Autopilot.GetPilotingSaveData(),
-                panicRemainingSeconds = mgr.PanicRemainingSeconds,
+                panicRemainingSeconds = (float)(mgr.Alerts?.Remaining(VirtualCrewManager.AllHandsAlertId) ?? 0),
                 tendedMooringLines = MooringLineTender.Capture(),
                 shoreLeave = ShoreLeave.CaptureSave(),
                 navigatorBoardLedger = ScrambledSeasCharting.Ledger.Snapshot(),
@@ -218,6 +219,8 @@ namespace SailwindVirtualCrew
                 VirtualCrewManager.Instance.AllVesselsData = data.vessels;
             VirtualCrewManager.Instance.RestoreShipCrew(data.shipCrew);
             VirtualCrewManager.Instance.RestorePanic(data.panicRemainingSeconds);
+            // Holds aren't saved: a mod takes its holds again in the game it finds itself in.
+            runtime?.Core.Controls.Clear();
             VirtualCrewManager.Instance.RestorePortPools(data.portCrewPools);
             VirtualCrewManager.Instance.RestorePortCrewRefreshDay(data.lastPortCrewRefreshDay);
             VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords);
@@ -241,6 +244,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds = data.supercargoLayerEnclosedHolds;
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
+            VirtualCrewManager.Instance.Settings.Lookout.RestoreSightingPolicies(data.lookoutSightingPolicies);
             VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
                 data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);

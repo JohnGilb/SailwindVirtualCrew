@@ -12,21 +12,30 @@ namespace SailwindVirtualCrew
     /// The Lookout's standing policies, set in person (as <see cref="FirstOfficerPoliciesDialog"/> for the First Officer,
     /// on the same key). Looking at a lookout, on watch or off, offers the key ("policies"). Ship Bell: whether they ring
     /// the bell, and wake the Captain, for a new ship (<see cref="LookoutSettings.RingBellForShips"/>); the Lookout window
-    /// has the same choice as a checkbox.
+    /// has the same choice as a checkbox. After it, a row per kind of sighting other mods registered (docs/CrewApi.md,
+    /// Lookout: sighting sources): ring the bell, call it out, or leave it be.
     /// </summary>
     internal sealed class LookoutPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { ShipBell }
+        // A row: Ship Bell (no source), or a mod's kind of sighting.
+        private sealed class Policy
+        {
+            internal Api.ISightingSource Source;
+            internal string Name => Source == null ? "Ship Bell" : Source.DisplayName;
+        }
 
-        private static readonly Policy[] Policies = { Policy.ShipBell };
+        private List<Policy> _policies = new List<Policy>();
+
+        private static List<Policy> CurrentPolicies() =>
+            new[] { new Policy() }.Concat(Api.CrewLookout.Sources.Select(s => new Policy { Source = s })).ToList();
 
         private static LookoutPoliciesDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._lookout != null;
 
         private Crewman _lookout;
-        private Policy? _policy;
+        private Policy _policy;
         private int _choice;
         private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(Phase);
         private ConversationWindow _window;
@@ -101,6 +110,7 @@ namespace SailwindVirtualCrew
                 return "busy";
             _lookout = lookout;
             _policy = null;
+            _policies = CurrentPolicies();
             _choice = 0;
             _controls.Take();
             Changed();
@@ -134,24 +144,42 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private static string PolicyName(Policy policy) => "Ship Bell";
+        private static string PolicyName(Policy policy) => policy.Name;
 
         private string Question =>
             _policy == null ? "Which policy, Captain?"
-            : "Shall I ring the bell when I sight another ship?";
+            : _policy.Source == null ? "Shall I ring the bell when I sight another ship?"
+            : "What shall I do when I sight " + _policy.Name + "?";
 
         // The Captain's answers, as said aloud, in order: yes, no.
         private static readonly string[] Answers = { "Yes, ring for any new sail.", "No, the bell's for land." };
 
-        private static int Standing => VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips ? 0 : 1;
+        // For a mod's kind, in order: bell, call, ignore.
+        private static readonly string[] SightAnswers = { "Ring the bell for them.", "Call them out, no bell.", "Leave them be." };
+        private static readonly Api.SightingPolicy[] SightPolicies = { Api.SightingPolicy.Bell, Api.SightingPolicy.Call, Api.SightingPolicy.Ignore };
+
+        private int Standing
+        {
+            get
+            {
+                var settings = VirtualCrewManager.Instance.Settings.Lookout;
+                if (_policy?.Source == null)
+                    return settings.RingBellForShips ? 0 : 1;
+                var source = _policy.Source;
+                return Array.IndexOf(SightPolicies, settings.SightingPolicy(source.Kind, ModSightings.SafeImportance(source)));
+            }
+        }
+
+        private string[] CurrentAnswers => _policy?.Source == null ? Answers : SightAnswers;
 
         private List<string> Options
         {
             get
             {
                 if (_policy == null)
-                    return Policies.Select(PolicyName).ToList();
-                return Answers.Select((a, i) => a + (i == Standing ? "  (current)" : "")).ToList();
+                    return _policies.Select(PolicyName).ToList();
+                int standing = Standing;
+                return CurrentAnswers.Select((a, i) => a + (i == standing ? "  (current)" : "")).ToList();
             }
         }
 
@@ -159,19 +187,26 @@ namespace SailwindVirtualCrew
         {
             if (_policy == null)
             {
-                if (choice < 0 || choice >= Policies.Length) return;
-                _policy = Policies[choice];
+                if (choice < 0 || choice >= _policies.Count) return;
+                _policy = _policies[choice];
                 // Start on the standing value.
-                _choice = Standing;
+                _choice = Math.Max(0, Standing);
                 Changed();
-                Say(_lookout, "lookout.policy.bell.ask", CrewChats.Situation());
+                if (_policy.Source == null)
+                    Say(_lookout, "lookout.policy.bell.ask", CrewChats.Situation());
+                else
+                    Say(_lookout, "lookout.policy.sight.ask", CrewChats.Situation().Set("kind_name", _policy.Name));
                 return;
             }
 
-            if (choice < 0 || choice >= Answers.Length) return;
+            if (choice < 0 || choice >= CurrentAnswers.Length) return;
             var by = _lookout;
+            var policy = _policy;
             Close();
-            SetShipBell(by, choice == 0);
+            if (policy.Source == null)
+                SetShipBell(by, choice == 0);
+            else
+                SetSightPolicy(by, policy, SightPolicies[choice]);
         }
 
         private void Back()
@@ -181,7 +216,7 @@ namespace SailwindVirtualCrew
                 Cancel();
                 return;
             }
-            _choice = Math.Max(0, Array.IndexOf(Policies, _policy.Value));
+            _choice = Math.Max(0, _policies.IndexOf(_policy));
             _policy = null;
             Changed();
         }
@@ -195,6 +230,19 @@ namespace SailwindVirtualCrew
             return Say(lookout, "lookout.policy.bell.set", CrewChats.Situation()
                 .Set("ship_bell", ring ? "yes" : "no")
                 .Set("changed", ring == was ? "no" : "yes"));
+        }
+
+        private static string SetSightPolicy(Crewman lookout, Policy row, Api.SightingPolicy policy)
+        {
+            var settings = VirtualCrewManager.Instance.Settings.Lookout;
+            var source = row.Source;
+            var was = settings.SightingPolicy(source.Kind, ModSightings.SafeImportance(source));
+            settings.SetSightingPolicy(source.Kind, policy);
+            CrewDebugLog.Info(Phase, lookout.Name + ": " + source.Kind + " " + was + " -> " + policy + ".");
+            return Say(lookout, "lookout.policy.sight.set", CrewChats.Situation()
+                .Set("kind_name", row.Name)
+                .Set("sight_policy", policy.ToString().ToLowerInvariant())
+                .Set("changed", policy == was ? "no" : "yes"));
         }
 
         private static string Say(Crewman c, string key, LineContext ctx)
@@ -235,7 +283,7 @@ namespace SailwindVirtualCrew
         internal static string State() =>
             _instance == null ? "no dialog" :
             _instance._lookout == null ? "closed" :
-            (_instance._policy == null ? "policy" : PolicyName(_instance._policy.Value)) + " (choice " + _instance._choice + "): "
+            (_instance._policy == null ? "policy" : PolicyName(_instance._policy)) + " (choice " + _instance._choice + "): "
                 + string.Join(", ", _instance.Options.ToArray());
 
         internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FreshestCrewman(ShipRole.Lookout));

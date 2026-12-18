@@ -74,6 +74,22 @@ namespace SailwindVirtualCrew
             StateButton(special, "Heel > 40°", StandingOrderWindState.HeelAbove40, "Heel 40", "H40");
             StateButton(special, "Water > 30%", StandingOrderWindState.WaterAbove30, "Water 30", "W30");
 
+            // Other mods' triggers (docs/CrewApi.md, First officer: triggers): a row of buttons per mod.
+            var triggers = manager.ModTriggers;
+            if (triggers != null)
+                foreach (var group in triggers.Definitions.GroupBy(Core.StandingOrderTriggers.GroupOf))
+                {
+                    body.Label(group.Key);
+                    KitPanel row = null;
+                    int inRow = 0;
+                    foreach (var d in group)
+                    {
+                        if (row == null || inRow == 3) { row = body.Row(); inRow = 0; }
+                        inRow++;
+                        StateButton(row, d.DisplayName, triggers.StateFor(d.Id));
+                    }
+                }
+
             body.Space(6);
 
             // Group picker
@@ -162,6 +178,7 @@ namespace SailwindVirtualCrew
                 hash = hash * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(groups[i]);
             hash = hash * 31 + (_selectedGroup == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_selectedGroup));
             hash = hash * 31 + KitSailCommandPalette.StructureKey(manager, _selectedGroup);
+            hash = hash * 31 + (manager.ModTriggers?.RegisteredCount ?? 0);
             return hash;
         }
 

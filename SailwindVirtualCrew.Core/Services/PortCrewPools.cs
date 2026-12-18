@@ -16,7 +16,7 @@ namespace SailwindVirtualCrew.Core
         public const int PortPoolSize = 1;
 
         private readonly Func<int> _today;
-        private readonly Func<bool, Crewman> _recruit;
+        private readonly Func<string, bool, Crewman> _recruit;
         private readonly Func<string, bool> _isAboard;
         private readonly Dictionary<string, bool> _isHub = new Dictionary<string, bool>();
 
@@ -24,6 +24,14 @@ namespace SailwindVirtualCrew.Core
         /// <param name="recruit">A new random recruit, for a hub port or not.</param>
         /// <param name="isAboard">Whether a crewman with this id is on the ship's roster.</param>
         public PortCrewPools(Func<int> today, Func<bool, Crewman> recruit, Func<string, bool> isAboard)
+            : this(today, recruit == null ? null : (Func<string, bool, Crewman>)((port, hub) => recruit(hub)), isAboard)
+        {
+        }
+
+        /// <param name="today">The game's current day.</param>
+        /// <param name="recruit">A new random recruit for this port (by name; a hub or not).</param>
+        /// <param name="isAboard">Whether a crewman with this id is on the ship's roster.</param>
+        public PortCrewPools(Func<int> today, Func<string, bool, Crewman> recruit, Func<string, bool> isAboard)
         {
             _today = today ?? throw new ArgumentNullException(nameof(today));
             _recruit = recruit ?? throw new ArgumentNullException(nameof(recruit));
@@ -41,7 +49,7 @@ namespace SailwindVirtualCrew.Core
         {
             _isHub[port] = hub;
             if (!Pools.ContainsKey(port))
-                Pools[port] = Draw(hub);
+                Pools[port] = Draw(port, hub);
             PlaceLegendaryCrew(port);
             return Pools[port];
         }
@@ -88,7 +96,7 @@ namespace SailwindVirtualCrew.Core
 
             foreach (var kv in ports)
             {
-                Pools[kv.Key] = Draw(kv.Value);
+                Pools[kv.Key] = Draw(kv.Key, kv.Value);
                 _isHub[kv.Key] = kv.Value;
                 PlaceLegendaryCrew(kv.Key);
             }
@@ -135,12 +143,12 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Restores the refresh day alone (older call order: pools, then the day).</summary>
         public void RestoreLastRefreshDay(int day) => LastRefreshDay = day;
 
-        private List<Crewman> Draw(bool hub)
+        private List<Crewman> Draw(string port, bool hub)
         {
             int count = hub ? HubPoolSize : PortPoolSize;
             var pool = new List<Crewman>(count);
             for (int i = 0; i < count; i++)
-                pool.Add(_recruit(hub));
+                pool.Add(_recruit(port, hub));
             return pool;
         }
 

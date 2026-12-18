@@ -103,7 +103,7 @@ namespace SailwindVirtualCrew
         internal static bool CanGive()
         {
             var mgr = VirtualCrewManager.Instance;
-            if (Active || mgr == null || mgr.Crew.Count == 0 || mgr.IsPanicActive || HeaveInOperation.Current != null || KedgeOperation.Current != null)
+            if (Active || mgr == null || mgr.Crew.Count == 0 || mgr.IsAlerted || HeaveInOperation.Current != null || KedgeOperation.Current != null)
                 return false;
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             return boat && ShoreRoute.IsBoatHeld()
@@ -379,8 +379,8 @@ namespace SailwindVirtualCrew
 
             if (!Stranded && !ShoreRoute.IsBoatHeld())
                 Strand();
-            else if (!Recalling && mgr.IsPanicActive)
-                Recall("all hands on deck");
+            else if (!Recalling && mgr.IsAlerted)
+                Recall(mgr.IsPanicActive ? "all hands on deck" : "battle stations");
 
             foreach (var done in Tasks.Where(kv => kv.Value.Status == CrewTaskStatus.Finished).Select(kv => kv.Key).ToList())
                 Tasks.Remove(done);

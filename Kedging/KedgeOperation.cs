@@ -113,6 +113,13 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ starting
 
         /// <summary>Whether a kedge could be ordered now, wherever to; the words say why not.</summary>
+        /// <summary>
+        /// Kedging works the anchor on its own once ordered, so it asks as the crew's automation, whoever ordered it:
+        /// another mod's block on the anchor stops it (docs/CrewApi.md, Control holds).
+        /// </summary>
+        private static readonly CommandSource HoldSource = CommandSource.Crew("kedging");
+        private bool _stoppedForHold;
+
         internal static bool CanStart(out KedgeSurvey survey, out string why)
         {
             survey = null;
@@ -133,6 +140,8 @@ namespace SailwindVirtualCrew
                 why = "the anchor has to be up first";
             else if (mgr.HasPendingOrderFor(SailDimension.Of(survey.Winch)))
                 why = "the anchor winch is being worked";
+            else if (Api.CrewControls.BlockerFor(Api.ControlKey.Anchor, HoldSource) is Api.ControlHoldInfo held)
+                why = Api.CrewControls.Describe(held);
             else if (LevelSpeed(survey.Body) >= StillSpeed && !MooringLocator.IsCurrentBoatMooredFast())
                 why = "she has too much way on";
             else
@@ -565,6 +574,15 @@ namespace SailwindVirtualCrew
             if (gone != null)
             {
                 Abort(gone);
+                return;
+            }
+
+            // Another mod holds the anchor (docs/CrewApi.md, Control holds): all stop, the anchor left to it.
+            if (!_stoppedForHold && Api.CrewControls.BlockerFor(Api.ControlKey.Anchor, HoldSource) is Api.ControlHoldInfo hold)
+            {
+                _stoppedForHold = true;
+                CrewDebugLog.Info(LogPhase, "Stopped: " + Api.CrewControls.Describe(hold) + ".");
+                DropEverything(Api.CrewControls.Describe(hold));
                 return;
             }
 

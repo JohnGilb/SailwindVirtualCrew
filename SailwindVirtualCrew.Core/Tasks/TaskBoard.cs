@@ -44,6 +44,74 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public int PreemptFromPriority { get; set; } = int.MinValue;
 
+        /// <summary>
+        /// Open tasks ranking below this aren't started by <see cref="Assign"/> (battle stations); <see cref="AssignNow"/>,
+        /// the player's direct orders, still is. Every priority by default.
+        /// </summary>
+        public int StartFloor { get; set; } = int.MinValue;
+
+        /// <summary>Added to a task's own priority when ranking it (a mod's tasks at battle stations). Null: none.</summary>
+        public Func<CrewTask, int> PriorityBonus { get; set; }
+
+        /// <summary>The priority the board ranks a task at: its own plus <see cref="PriorityBonus"/>.</summary>
+        public int PriorityOf(CrewTask task)
+        {
+            if (PriorityBonus == null)
+                return task.Priority;
+            try { return task.Priority + PriorityBonus(task); }
+            catch { return task.Priority; }
+        }
+
+        /// <summary>
+        /// Holds on ship controls (Crew API step F). With <see cref="ControlsOf"/>, orders on a control held against
+        /// their issuer are refused, and work already given on one is stopped (cancelled, "held by ...").
+        /// </summary>
+        public ControlBoard Controls { get; set; }
+
+        /// <summary>The ship controls a task works (the plugin reads them off its sail dimensions). Null: none.</summary>
+        public Func<CrewTask, IEnumerable<Api.ControlKey>> ControlsOf { get; set; }
+
+        /// <summary>The hold that stops <paramref name="task"/>, given by <paramref name="issuer"/>, or null.</summary>
+        public Api.ControlHoldInfo BlockerFor(CrewTask task, CommandSource issuer)
+        {
+            if (Controls == null || ControlsOf == null || !Controls.AnyBlock)
+                return null;
+            IEnumerable<Api.ControlKey> keys;
+            try { keys = ControlsOf(task)?.ToList(); }
+            catch { return null; }
+            if (keys == null)
+                return null;
+            foreach (var key in keys)
+            {
+                var hold = Controls.BlockerFor(key, issuer);
+                if (hold != null)
+                    return hold;
+            }
+            return null;
+        }
+
+        /// <summary>Stops unfinished work on controls held against its issuer. Runs every tick while a block is held.</summary>
+        public int EndBlocked()
+        {
+            if (Controls == null || !Controls.AnyBlock)
+                return 0;
+            int ended = 0;
+            foreach (var task in _tasks.ToList())
+            {
+                if (task.Status == CrewTaskStatus.Finished || task.Cancelling)
+                    continue;
+                var hold = BlockerFor(task, task.Issuer);
+                if (hold == null)
+                    continue;
+                End(task, CrewTaskResult.Cancelled(Held(hold)));
+                ended++;
+            }
+            return ended;
+        }
+
+        private static string Held(Api.ControlHoldInfo hold) =>
+            hold.Key + " is held by " + hold.HolderId + (hold.Reason != null ? " (" + hold.Reason + ")" : "");
+
         /// <summary>Every task not yet pruned, in submission order (finished ones until the next tick).</summary>
         public IReadOnlyList<CrewTask> Tasks => _tasks;
 
@@ -78,6 +146,9 @@ namespace SailwindVirtualCrew.Core
             if (task == null) throw new ArgumentNullException(nameof(task));
             var source = issuer ?? _commands.Current?.Source ?? CommandSource.System();
             int rank = OrderRank(source);
+            var held = BlockerFor(task, source);
+            if (held != null)
+                return OrderAdmission.Refuse(null, Held(held));
             var dims = new HashSet<object>(task.Dimensions);
             var replaced = new List<CrewTask>();
             var waitsBehind = new List<CrewTask>();
@@ -155,6 +226,7 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Once a second: tick running tasks, prune finished ones. Assignment is <see cref="Assign"/>.</summary>
         public void Tick(double dtSeconds)
         {
+            EndBlocked();
             for (int i = 0; i < _tasks.Count; i++)
                 _tasks[i].TickInternal(dtSeconds);
             Prune();
@@ -188,7 +260,7 @@ namespace SailwindVirtualCrew.Core
 
             var free = (eligibleCrew ?? _roster.Members).Where(m => _roster.IsFree(m)).ToList();
             var options = new List<Pairing>();
-            var open = _tasks.Where(t => t.Status == CrewTaskStatus.Open && !t.Cancelling).ToList();
+            var open = _tasks.Where(t => t.Status == CrewTaskStatus.Open && !t.Cancelling && PriorityOf(t) >= StartFloor).ToList();
 
             // Every (crewman, task) pair; ties keep this order: crew in roster order, tasks in submission order.
             foreach (var member in free)
@@ -197,7 +269,7 @@ namespace SailwindVirtualCrew.Core
                 {
                     if (task.AlreadyDone || !task.CanBeDoneBy(member))
                         continue;
-                    options.Add(new Pairing { Task = task, Crew = member, Priority = task.Priority, Cost = task.EstimateCost(member) });
+                    options.Add(new Pairing { Task = task, Crew = member, Priority = PriorityOf(task), Cost = task.EstimateCost(member) });
                 }
             }
 
@@ -298,15 +370,16 @@ namespace SailwindVirtualCrew.Core
                 _preemptedFor.Remove(done);
 
             var waiting = _tasks.Where(t => t.Status == CrewTaskStatus.Open && !t.Cancelling
-                                            && (t.Priority >= PreemptFromPriority || t.PreemptsAtAnyPriority))
-                .OrderByDescending(t => t.Priority).ToList();
+                                            && PriorityOf(t) >= StartFloor
+                                            && (PriorityOf(t) >= PreemptFromPriority || t.PreemptsAtAnyPriority))
+                .OrderByDescending(PriorityOf).ToList();
             foreach (var task in waiting)
             {
                 // What it claims (a winch) must be released by whoever holds it: possible only when every holder
                 // ranks lower. Those holders go first.
                 var wanted = new HashSet<object>(task.Claims);
                 var holders = _tasks.Where(t => t != task && t.Status != CrewTaskStatus.Finished && t.Claims.Any(wanted.Contains)).ToList();
-                if (holders.Any(h => h.Priority >= task.Priority))
+                if (holders.Any(h => PriorityOf(h) >= PriorityOf(task)))
                     continue;
                 if (holders.Any(h => !h.Preemptible))
                     continue;
@@ -325,9 +398,9 @@ namespace SailwindVirtualCrew.Core
                 if (!crewMissing)
                     freed = Math.Max(freed, task.CrewNeeded);
                 foreach (var victim in _tasks
-                    .Where(t => IsActive(t) && !t.Cancelling && t.Preemptible && t.Priority < task.Priority
+                    .Where(t => IsActive(t) && !t.Cancelling && t.Preemptible && PriorityOf(t) < PriorityOf(task)
                                 && t.Assigned.Count > 0 && t.Assigned.All(task.CanBeDoneBy))
-                    .OrderBy(t => t.Priority))
+                    .OrderBy(PriorityOf))
                 {
                     if (freed >= task.CrewNeeded)
                         break;

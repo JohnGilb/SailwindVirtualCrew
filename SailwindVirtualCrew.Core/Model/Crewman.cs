@@ -115,7 +115,8 @@ namespace SailwindVirtualCrew
         public bool IsOccupied => CurrentTask != null;
 
         // The task board's view of this crewman (architecture step 4).
-        string ICrewMember.Role => Role.ToString();
+        // The role's id: a built-in role's name ("Deckhand"), or a mod's role id ("dw.gunner") for ShipRole.Other.
+        string ICrewMember.Role => RoleId;
         public bool ShiftSleepPending { get; private set; }
 
         // ── Stamina ─────────────────────────────────────────────────────────

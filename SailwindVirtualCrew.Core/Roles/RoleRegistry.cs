@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Api;
 
 namespace SailwindVirtualCrew.Core
 {
@@ -9,6 +10,7 @@ namespace SailwindVirtualCrew.Core
     /// two stats advertised when hiring, the profit share it earns, and how often port pools offer it. Built-in roles
     /// are registered by the plugin; after 1.0 other mods register theirs through the public API.
     /// </summary>
+    [PublicApi]
     public sealed class RoleDefinition
     {
         /// <summary>Stable id, saved with every crewman: the built-in roles use their names ("Deckhand").</summary>
@@ -25,6 +27,12 @@ namespace SailwindVirtualCrew.Core
         public string OwnerModId;
         /// <summary>True for a role a save names but nothing has registered (its mod is not loaded).</summary>
         public bool IsUnknown;
+        /// <summary>
+        /// Optional: whether the role may be offered at this port when its pool is drawn (e.g. only where a mod's
+        /// merchant is). Null: offered everywhere, by the hire weights. Asked on every draw; a filter that throws
+        /// counts as "no".
+        /// </summary>
+        public Func<PortInfo, bool> HireFilter;
     }
 
     /// <summary>
@@ -76,9 +84,16 @@ namespace SailwindVirtualCrew.Core
         /// A role for a new port recruit, weighted by <see cref="RoleDefinition.HireWeight"/> (or the hub weight).
         /// <paramref name="nextInt"/> returns a number in [0, n) for a given n, as System.Random.Next does.
         /// </summary>
-        public RoleDefinition PickForHire(bool hub, Func<int, int> nextInt)
+        public RoleDefinition PickForHire(bool hub, Func<int, int> nextInt) => PickForHire(new PortInfo(null, hub), nextInt);
+
+        /// <summary>
+        /// A role for a new recruit at <paramref name="port"/>: weighted as above, among the roles whose
+        /// <see cref="RoleDefinition.HireFilter"/> accepts the port. A port with no name (unknown) passes every filter.
+        /// </summary>
+        public RoleDefinition PickForHire(PortInfo port, Func<int, int> nextInt)
         {
-            var offered = _roles.Where(r => (hub ? r.HubHireWeight : r.HireWeight) > 0).ToList();
+            bool hub = port != null && port.IsHub;
+            var offered = _roles.Where(r => (hub ? r.HubHireWeight : r.HireWeight) > 0 && Accepts(r, port)).ToList();
             if (offered.Count == 0)
                 throw new InvalidOperationException("no role can be hired");
             int total = offered.Sum(r => hub ? r.HubHireWeight : r.HireWeight);
@@ -91,6 +106,24 @@ namespace SailwindVirtualCrew.Core
                     return role;
             }
             return offered[offered.Count - 1];
+        }
+
+        /// <summary>A filter that throws is reported here (the plugin logs it) and counts as "no".</summary>
+        public event Action<RoleDefinition, Exception> HireFilterFailed;
+
+        private bool Accepts(RoleDefinition role, PortInfo port)
+        {
+            if (role.HireFilter == null || port == null || string.IsNullOrEmpty(port.Name))
+                return true;
+            try
+            {
+                return role.HireFilter(port);
+            }
+            catch (Exception ex)
+            {
+                HireFilterFailed?.Invoke(role, ex);
+                return false;
+            }
         }
     }
 }

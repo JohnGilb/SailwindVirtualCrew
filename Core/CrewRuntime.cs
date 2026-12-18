@@ -48,6 +48,8 @@ namespace SailwindVirtualCrew
         internal NavigatorTools NavigatorTools { get; } = new NavigatorTools();
         internal LookoutReport LookoutReport { get; } = new LookoutReport();
         internal LookoutShips LookoutShips { get; } = new LookoutShips();
+        /// <summary>What other mods ask the lookout to watch for (Crew API step G).</summary>
+        internal ModSightings ModSightings { get; } = new ModSightings();
         internal NavigatorMapService NavigatorMaps { get; } = new NavigatorMapService();
         internal bool IsTornDown { get; private set; }
 
@@ -119,6 +121,7 @@ namespace SailwindVirtualCrew
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
             Add("LookoutReport.Tick", LookoutReport.Tick);
             Add("LookoutShips.Tick", LookoutShips.Tick);
+            Add("ModSightings.Tick", ModSightings.Tick);
             Add("NavigatorMaps.Tick", NavigatorMaps.Tick);
             Add("IslandLandings.Tick", IslandLandings.Tick);
             Add("Coastlines.Tick", Coastlines.Tick);
@@ -150,7 +153,44 @@ namespace SailwindVirtualCrew
             Add("CommandWheel.Tick", UI.CommandWheelController.Tick);
             Add("Hotkeys", TickHotkeys);
             Add("VesselScanner", TickVesselScan);
+
+            AttachApi();
         }
+
+        // The Crew API for other mods (docs/CrewApi.md): live once everything above exists, so a mod's Ready handler
+        // can register roles before a save loads.
+        private void AttachApi()
+        {
+            Core.Alerts.Changed += (before, after, change) => VirtualCrewManager.Instance?.OnAlertChanged(before, after, change);
+            Core.Tasks.ControlsOf = Api.CrewControls.ControlsOf;
+            Core.Controls.Changed += OnControlChanged;
+            ApiHost.HandlerFailed += OnApiHandlerFailed;
+            Core.Roles.HireFilterFailed += OnHireFilterFailed;
+            ApiHost.Attach(Core, new CrewQueryService(
+                () => VirtualCrewManager.Instance?.Crew,
+                () => Core.Tasks.Roster,
+                c => VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.IsDeckhandCapable(c)));
+        }
+
+        // A hold taken stops the work it blocks at once, not at the next tick; every change is logged.
+        private void OnControlChanged(ControlChanged e)
+        {
+            CrewDebugLog.Info("Controls", e.ToString() + (e.Reason != null ? ": " + e.Reason : ""));
+            if (e.Strength == (int)Api.HoldStrength.Block && (e.How == "taken" || e.How == "renewed"))
+            {
+                int ended = Core.Tasks.EndBlocked();
+                if (ended > 0)
+                    CrewDebugLog.Info("Controls", "Stopped " + ended + " piece(s) of work on it.");
+            }
+        }
+
+        private static void OnApiHandlerFailed(string who, Exception ex) =>
+            CrewDebugLog.WarnKeyed("Api", "api:" + who + ":" + ex.GetType().Name,
+                "A handler from " + who + " threw (the crew carry on): " + ex);
+
+        private static void OnHireFilterFailed(RoleDefinition role, Exception ex) =>
+            CrewDebugLog.WarnKeyed("Api", "hirefilter:" + role.Id,
+                "The hire filter of role '" + role.Id + "' (" + role.OwnerModId + ") threw; the role isn't offered: " + ex);
 
         /// <summary>
         /// A refused order: the Captain's own say why on screen and in the log; automatic ones (standing orders, auto
@@ -397,6 +437,11 @@ namespace SailwindVirtualCrew
             Step(report, "remove crew name tags", CrewNameTags.Shutdown);
             Step(report, "remove crew look hint", CrewLookHint.Shutdown);
             Step(report, "stop crew speech (voice samples, lines)", CrewSpeech.Shutdown);
+            Step(report, "take the Crew API offline (mods' subscriptions dropped)", () =>
+            {
+                ApiHost.Detach();
+                ApiHost.HandlerFailed -= OnApiHandlerFailed;
+            });
             Step(report, "stop the pause-aware clock", PlayClock.Shutdown);
             Step(report, "release navigator map faces", () => { NavigatorMaps.Shutdown(); Coastlines.Shutdown(); });
 

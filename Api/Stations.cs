@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.Core;
+using UnityEngine;
+
+namespace SailwindVirtualCrew.Api
+{
+    /// <summary>
+    /// A mod's source of stations (docs/CrewApi.md, Stations). Asked for the boat's stations whenever VC builds its
+    /// station list: when the crew's boat changes, the NavMesh is rebuilt, the player rescans in the Workstation
+    /// Customizer, or the mod calls <see cref="CrewStations.Invalidate"/>.
+    /// </summary>
+    public interface IStationProvider
+    {
+        /// <summary>The mod's id; every key it gives starts with it and a dot: "dw.gun@3.1,0.4".</summary>
+        string ModId { get; }
+
+        /// <summary>The stations on <paramref name="boat"/> (the boat's root). Return none for a boat that has none.</summary>
+        /// <remarks>Called when the station list is built: on load, on boarding another boat, and after
+        /// <see cref="CrewStations.Invalidate"/>. Not per frame, so it may search the boat, but it delays that build.</remarks>
+        IEnumerable<StationSpec> GetStations(Transform boat);
+    }
+
+    /// <summary>One of a mod's stations.</summary>
+    public sealed class StationSpec
+    {
+        /// <summary>
+        /// Stable across saves and unique: "&lt;ModId&gt;." first. A custom stand point the player sets in the Workstation
+        /// Customizer is saved per vessel under this key.
+        /// </summary>
+        public string Key;
+        /// <summary>Shown in the Workstation Customizer: "Larboard long gun 2".</summary>
+        public string DisplayName;
+        /// <summary>The object worked at. The stand point follows it; destroying it ends the tasks on it.</summary>
+        public Transform Anchor;
+        /// <summary>Anchor-local stand points, one per team slot (slot 0 first). At least one.</summary>
+        public Vector3[] StandOffsets;
+        /// <summary>Anchor-local point the crew face (the breech).</summary>
+        public Vector3 FaceTowardLocal;
+        /// <summary>Optional: the role that usually works here ("dw.gunner"). Informational for now.</summary>
+        public string RoleHint;
+    }
+
+    /// <summary>A station on the crew's boat, built-in or a mod's, as a read-only snapshot.</summary>
+    public sealed class StationInfo
+    {
+        internal StationInfo(string key, string displayName, string modId, bool reachable, bool custom)
+        {
+            Key = key;
+            DisplayName = displayName;
+            ModId = modId;
+            Reachable = reachable;
+            HasCustomLocation = custom;
+        }
+
+        public string Key { get; }
+        public string DisplayName { get; }
+        /// <summary>The providing mod; null for VC's own (helm, rope winches, bilge pumps).</summary>
+        public string ModId { get; }
+        /// <summary>The stand point landed on deck.</summary>
+        public bool Reachable { get; }
+        /// <summary>The player moved the stand point in the Workstation Customizer.</summary>
+        public bool HasCustomLocation { get; }
+
+        public override string ToString() => Key + (ModId != null ? " (" + ModId + ")" : "") + (Reachable ? "" : " unreachable");
+    }
+
+    /// <summary>Stations: register a provider, refresh, and look a station up by key.</summary>
+    public static class CrewStations
+    {
+        /// <summary>Adds a provider; its stations join the list on the next build (which this asks for).</summary>
+        /// <remarks>Cost: expensive, as <see cref="Invalidate"/>. Once, at start.</remarks>
+        public static void Register(IStationProvider provider)
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            string problem = StationCatalog.CheckKey(provider.ModId, provider.ModId + ".x");
+            if (problem != null) throw new ArgumentException(problem, nameof(provider));
+            lock (ModStations.Providers)
+            {
+                if (ModStations.Providers.Contains(provider)) return;
+                ModStations.Providers.Add(provider);
+            }
+            Invalidate();
+        }
+
+        public static void Unregister(IStationProvider provider)
+        {
+            bool removed;
+            lock (ModStations.Providers)
+                removed = ModStations.Providers.Remove(provider);
+            if (removed)
+                Invalidate();
+        }
+
+        /// <summary>
+        /// The mod's stations changed (a gun mounted or picked up): the list is built again on next use. Tasks on a
+        /// station that is no longer given end as abandoned ("station gone").
+        /// </summary>
+        /// <remarks>Cost: expensive. The whole list is built again: every provider is asked, and each stand point is
+        /// found on deck with physics casts. Call it when your stations really change, not on a timer or every frame;
+        /// several changes in one frame need one call.</remarks>
+        public static void Invalidate() => CrewNavigationCoordinator.Instance?.RebuildWorkstations();
+
+        /// <summary>
+        /// A station by key, for a <see cref="StationTask"/>: built-in ("helm|...") or a mod's. The key is looked up
+        /// each time the crew walk there, so the ref stays good across rebuilds and boat changes.
+        /// </summary>
+        public static CrewStationRef Get(string key) => CrewStationRef.Keyed(key);
+
+        /// <summary>The crew's boat's stations now (builds the list if needed; empty without a boat).</summary>
+        /// <remarks>Cost: moderate, a new list each call; expensive the first time after a change, when it builds the
+        /// list. Not every frame.</remarks>
+        public static IReadOnlyList<StationInfo> OnBoat()
+        {
+            var nav = CrewNavigationCoordinator.Instance;
+            var list = nav?.GetWorkstations();
+            if (list == null) return Array.Empty<StationInfo>();
+            return list.Select(s => new StationInfo(s.StableKey, s.Id, s.ModId, s.Projected, s.HasCustomLocation)).ToList();
+        }
+    }
+
+    /// <summary>The plugin's half of mods' stations: asking the providers and placing the stand points.</summary>
+    internal static class ModStations
+    {
+        private const string Phase = "Stations";
+        /// <summary>An anchor that moved this far (boat-local) has its stand point projected again.</summary>
+        internal const float ReprojectDistance = 0.3f;
+        private const float NavSearch = 4f;
+
+        internal static readonly List<IStationProvider> Providers = new List<IStationProvider>();
+        private static readonly StationCatalog Catalog = NewCatalog();
+
+        private static StationCatalog NewCatalog()
+        {
+            var c = new StationCatalog();
+            c.Problem += (mod, message) => CrewDebugLog.WarnKeyed("Api", "station:" + message, mod + ": " + message);
+            return c;
+        }
+
+        internal static void AddTo(List<CrewStation> stations, CrewBoatContext context, ProxyNavMeshNavigationProvider nav)
+        {
+            List<IStationProvider> providers;
+            lock (Providers)
+                providers = Providers.ToList();
+            if (providers.Count == 0 || context == null || !context.WorldBoat)
+                return;
+
+            Catalog.BeginScan();
+            Transform boatRoot = context.TopBoat ? context.TopBoat : context.WorldBoat;
+            int added = 0;
+            foreach (var provider in providers)
+            {
+                List<StationSpec> specs;
+                string modId;
+                try
+                {
+                    modId = provider.ModId;
+                    specs = provider.GetStations(boatRoot)?.Where(x => x != null).ToList() ?? new List<StationSpec>();
+                }
+                catch (Exception ex)
+                {
+                    ApiHost.ReportFailure(provider.GetType().Assembly.GetName().Name, ex);
+                    continue;
+                }
+
+                foreach (var spec in specs)
+                {
+                    if (!Catalog.Accept(modId, spec.Key))
+                        continue;
+                    if (!spec.Anchor || spec.StandOffsets == null || spec.StandOffsets.Length == 0)
+                    {
+                        CrewDebugLog.WarnKeyed("Api", "station-incomplete:" + spec.Key, modId + ": station '" + spec.Key + "' needs an Anchor and a stand offset.");
+                        continue;
+                    }
+                    var station = new CrewStation
+                    {
+                        Id = string.IsNullOrEmpty(spec.DisplayName) ? spec.Key : spec.DisplayName,
+                        StableKey = spec.Key,
+                        TypeName = StationCatalog.TypeNameFor(modId),
+                        TransformPath = spec.Anchor.name,
+                        ModId = modId,
+                        RoleHint = spec.RoleHint,
+                        Anchor = spec.Anchor,
+                        HadAnchor = true,
+                        StandOffsets = spec.StandOffsets.ToArray(),
+                        FaceTowardLocal = spec.FaceTowardLocal,
+                    };
+                    Project(station, context, nav);
+                    if (VirtualCrewManager.Instance != null
+                        && VirtualCrewManager.Instance.TryGetCustomWorkstationLocation(station.StableKey, out var customLocal, out var customRotation))
+                    {
+                        station.ProjectedLocalStand = customLocal;
+                        station.LocalRotation = customRotation;
+                        station.Projected = true;
+                        station.HasCustomLocation = true;
+                    }
+                    stations.Add(station);
+                    added++;
+                }
+            }
+            if (added > 0)
+                CrewDebugLog.Debug(Phase, "Mod stations added count=" + added);
+        }
+
+        /// <summary>Slot 0's stand point from the anchor as it is now; Projected says whether it landed on deck.</summary>
+        private static void Project(CrewStation station, CrewBoatContext context, ProxyNavMeshNavigationProvider nav)
+        {
+            Transform boat = context.WorldBoat;
+            station.AnchorLocalAtProject = boat.InverseTransformPoint(station.Anchor.position);
+            Vector3 requested = boat.InverseTransformPoint(station.Anchor.TransformPoint(station.StandOffsets[0]));
+            station.RequestedLocalStand = requested;
+            station.Projected = TryProject(requested, nav, out var stand);
+            station.ProjectedLocalStand = station.Projected ? stand : requested;
+            station.LocalRotation = Facing(station.ProjectedLocalStand, boat.InverseTransformPoint(station.Anchor.TransformPoint(station.FaceTowardLocal)));
+        }
+
+        internal static bool Resolve(CrewStation station, int slot, CrewBoatContext context, ProxyNavMeshNavigationProvider nav,
+            out Vector3 standLocal, out Quaternion rotationLocal)
+        {
+            standLocal = station.ProjectedLocalStand;
+            rotationLocal = station.LocalRotation;
+            if (!station.Anchor)
+                return station.Projected;   // a built-in station: as scanned (or the player's custom spot)
+
+            Transform boat = context.WorldBoat;
+            if (slot == 0 || station.StandOffsets.Length == 1)
+            {
+                if (station.HasCustomLocation)
+                    return true;   // the player's spot, boat-local, wherever the anchor is now
+                if (Vector3.Distance(boat.InverseTransformPoint(station.Anchor.position), station.AnchorLocalAtProject) > ReprojectDistance)
+                    Project(station, context, nav);
+                standLocal = station.ProjectedLocalStand;
+                rotationLocal = station.LocalRotation;
+                return station.Projected;
+            }
+
+            Vector3 requested = boat.InverseTransformPoint(station.Anchor.TransformPoint(station.StandOffsets[slot % station.StandOffsets.Length]));
+            if (!TryProject(requested, nav, out standLocal))
+                return false;
+            rotationLocal = Facing(standLocal, boat.InverseTransformPoint(station.Anchor.TransformPoint(station.FaceTowardLocal)));
+            return true;
+        }
+
+        private static bool TryProject(Vector3 requestedLocal, ProxyNavMeshNavigationProvider nav, out Vector3 standLocal)
+        {
+            standLocal = requestedLocal;
+            if (nav == null || !nav.IsBaked || !nav.TryGetWorldOnNavMeshQuiet(requestedLocal, NavSearch, out var hit))
+                return false;
+            standLocal = nav.WorldToProxyLocal(hit);
+            return true;
+        }
+
+        private static Quaternion Facing(Vector3 from, Vector3 toward)
+        {
+            Vector3 look = toward - from;
+            look.y = 0f;
+            return look.sqrMagnitude >= 0.001f ? Quaternion.LookRotation(look.normalized, Vector3.up) : Quaternion.identity;
+        }
+    }
+}

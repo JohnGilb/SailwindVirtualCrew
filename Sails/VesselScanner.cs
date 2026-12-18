@@ -298,32 +298,22 @@ namespace SailwindVirtualCrew
         private static T GetPrivateField<T>(object obj, string fieldName)
             => Traverse.Create(obj).Field(fieldName).GetValue<T>();
 
-        private static Sail findAttachedSailForWinchIfExists(GPButtonRopeWinch winch)
+        private static Sail findAttachedSailForWinchIfExists(GPButtonRopeWinch winch) => SailOfRope(winch.rope);
+
+        /// <summary>The sail a rope works (its sheet or halyard), or null (an anchor rode, a mooring line, a mod's rope).</summary>
+        internal static Sail SailOfRope(RopeController rope)
         {
-            //Console.WriteLine("Checking winch " + winch.name);
             // Check for single-sheeted sails
-            if (winch.rope is RopeControllerSailAngle)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>((RopeControllerSailAngle)winch.rope, "sail");
-            }
-            if (winch.rope is RopeControllerSailReef)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>((RopeControllerSailReef)winch.rope, "sail");
-            }
+            if (rope is RopeControllerSailAngle)
+                return GetPrivateField<Sail>((RopeControllerSailAngle)rope, "sail");
+            if (rope is RopeControllerSailReef)
+                return GetPrivateField<Sail>((RopeControllerSailReef)rope, "sail");
 
             // Check for double-sheeted sails
-            if (winch.rope is RopeControllerSailAngleJib)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>(((RopeControllerSailAngleJib)winch.rope).jibAngleMaster, "sail");
-            }
-            if(winch.rope is RopeControllerSailAngleSquare)
-            {
-                //Console.WriteLine("Winch has associated rope type of " + winch.rope.name);
-                return GetPrivateField<Sail>(((RopeControllerSailAngleSquare)winch.rope).squareAngleMaster, "sail");
-            }
+            if (rope is RopeControllerSailAngleJib)
+                return GetPrivateField<Sail>(((RopeControllerSailAngleJib)rope).jibAngleMaster, "sail");
+            if (rope is RopeControllerSailAngleSquare)
+                return GetPrivateField<Sail>(((RopeControllerSailAngleSquare)rope).squareAngleMaster, "sail");
 
             //Console.WriteLine("Could not determine associated sail");
             return null;

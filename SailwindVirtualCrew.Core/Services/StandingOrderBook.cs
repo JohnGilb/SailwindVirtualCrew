@@ -29,11 +29,14 @@ namespace SailwindVirtualCrew.Core
     public sealed class StandingOrderBook
     {
         private readonly Func<List<StandingOrderConditionSaveData>> _orders;
+        private readonly StandingOrderTriggers _triggers;
 
         /// <param name="orders">The current vessel's list of conditions (created if missing), or null with no vessel.</param>
-        public StandingOrderBook(Func<List<StandingOrderConditionSaveData>> orders)
+        /// <param name="triggers">Mods' triggers, whose orders are kept by id; null: the running core's.</param>
+        public StandingOrderBook(Func<List<StandingOrderConditionSaveData>> orders, StandingOrderTriggers triggers = null)
         {
             _orders = orders ?? throw new ArgumentNullException(nameof(orders));
+            _triggers = triggers;
         }
 
         public bool TryGet(StandingOrderWindState state, string sailId, out StandingOrderTargets targets)
@@ -165,9 +168,17 @@ namespace SailwindVirtualCrew.Core
             var orders = _orders();
             if (orders == null || state == StandingOrderWindState.None)
                 return null;
-            var condition = orders.FirstOrDefault(c => c != null && c.windState == state);
+            // A mod's trigger is saved by its id, not this session's number for it.
+            string trigger = StandingOrderTriggers.IsModState(state) ? (_triggers ?? StandingOrderTriggers.Current)?.IdOf(state) : null;
+            if (StandingOrderTriggers.IsModState(state) && trigger == null)
+                return null;
+            var condition = trigger != null
+                ? orders.FirstOrDefault(c => c != null && c.trigger == trigger)
+                : orders.FirstOrDefault(c => c != null && c.trigger == null && c.windState == state);
             if (condition == null && create)
-                orders.Add(condition = new StandingOrderConditionSaveData { windState = state });
+                orders.Add(condition = trigger != null
+                    ? new StandingOrderConditionSaveData { windState = StandingOrderWindState.None, trigger = trigger }
+                    : new StandingOrderConditionSaveData { windState = state });
             if (condition != null && condition.sails == null)
                 condition.sails = new List<StandingOrderSailSaveData>();
             return condition;

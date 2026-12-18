@@ -194,7 +194,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             // The panic ends: everyone crashes; somebody who can talk says so.
             long mark = s.TraceMark();
             TaskKit.Internal("ChatterSystem", "ResetGate");
-            mgr.Panic.Restore(0.05f);
+            mgr.RestorePanic(0.05f);
             yield return s.WaitUntil(() => SpeechKit.Spoke(s, mark, r => r == "status.crash").Count > 0, 10f, "someone says they've crashed");
             s.Note("crash", SpeechKit.Spoke(s, mark, r => r.StartsWith("status.") || r.StartsWith("fail.")).Select(SpeechKit.Describe).ToList());
             TaskKit.Internal("ChatterSystem", "SetAlwaysBark", false);

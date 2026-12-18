@@ -18,6 +18,14 @@ namespace SailwindVirtualCrew.Core
         public TaskBoard Tasks { get; }
         /// <summary>The registered crew roles (step 7); the plugin registers the built-in ones.</summary>
         public RoleRegistry Roles { get; } = new RoleRegistry();
+        /// <summary>Ship-wide alerts (Crew API step E); times in play seconds.</summary>
+        public AlertBoard Alerts { get; }
+        /// <summary>Who holds which ship controls (Crew API step F); times in play seconds.</summary>
+        public ControlBoard Controls { get; }
+        /// <summary>Mods' standing-order triggers (docs/CrewApi.md, First officer: triggers).</summary>
+        public StandingOrderTriggers Triggers { get; } = new StandingOrderTriggers();
+        /// <summary>Mods' routines on the game's clock, run by the first officer.</summary>
+        public FirstOfficerRoutines Routines { get; } = new FirstOfficerRoutines();
 
         /// <summary>Subscriber failures, for the plugin to log (the core cannot reach the game's logger).</summary>
         public event Action<string> Warning;
@@ -30,6 +38,10 @@ namespace SailwindVirtualCrew.Core
             Commands = new CommandLog(Events);
             Trace = new TraceBuffer(traceCapacity);
             Tasks = new TaskBoard(Events, Commands);
+            Alerts = new AlertBoard(() => Clock.PlaySeconds, Events);
+            Controls = new ControlBoard(() => Clock.PlaySeconds, Events);
+            StandingOrderTriggers.Current = Triggers;
+            Tasks.Controls = Controls;
             Events.Published += e => Trace.Record(TraceKind.Event, e, Clock.GameHours, Clock.RealSeconds, Commands.Current?.Id ?? 0);
             Events.HandlerFailed += (ex, e) => Warning?.Invoke("Event subscriber failed on " + e.GetType().Name + ": " + ex);
         }

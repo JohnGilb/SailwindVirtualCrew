@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using NUnit.Framework;
+using SailwindVirtualCrew.Api;
+
+namespace SailwindVirtualCrew.Tests
+{
+    /// <summary>
+    /// The Crew API's public surface (docs/CrewApi.md): every type in the SailwindVirtualCrew.Api namespaces and
+    /// every type marked [PublicApi], with their public and protected members, compared with Tests/ApiSurface.txt.
+    ///
+    /// When the surface changes on purpose: bump VirtualCrewApi.ApiVersion (minor for additions, major for anything
+    /// removed or changed), then run the tests once with VC_UPDATE_API_SURFACE=1 to rewrite the snapshot. The
+    /// rewrite is refused while the version is the snapshot's, so the contract can't change without a bump.
+    /// </summary>
+    [TestFixture]
+    public class ApiSurfaceTests
+    {
+        private const string SnapshotName = "ApiSurface.txt";
+        private const BindingFlags Declared =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        [Test]
+        public void TheSurfaceMatchesTheSnapshot()
+        {
+            string path = SnapshotPath();
+            string actual = Describe();
+            string expected = File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n") : null;
+            if (expected == actual)
+                return;
+
+            string version = VersionLine();
+            bool update = Environment.GetEnvironmentVariable("VC_UPDATE_API_SURFACE") == "1";
+            bool bumped = expected == null || FirstLine(expected) != version;
+            if (update && bumped)
+            {
+                File.WriteAllText(path, actual);
+                Assert.Pass("snapshot rewritten for " + version);
+            }
+
+            string diff = Diff(expected ?? "", actual);
+            Assert.Fail(bumped
+                ? "The API surface changed and " + version + " is new: rerun with VC_UPDATE_API_SURFACE=1 to accept it.\n" + diff
+                : "The API surface changed without a version bump: bump VirtualCrewApi.ApiVersion (minor to add, major to change or remove), then rerun with VC_UPDATE_API_SURFACE=1.\n" + diff);
+        }
+
+        [Test]
+        public void TheContractDoesNotExposeInternalTypes()
+        {
+            // A member of the contract may only use contract types, the BCL, or Unity: otherwise a mod would be
+            // bound to one of VC's internals through it.
+            var contract = new HashSet<Type>(ContractTypes());
+            var leaks = new List<string>();
+            foreach (var type in contract)
+                foreach (var member in Members(type))
+                    foreach (var used in TypesUsedBy(member))
+                        if (!IsAllowed(used, contract))
+                            leaks.Add(type.Name + "." + member.Name + " uses " + used.FullName);
+            Assert.That(leaks, Is.Empty);
+        }
+
+        // ------------------------------------------------------------------ describing the surface
+
+        private static string VersionLine() => "ApiVersion " + VirtualCrewApi.ApiVersion;
+
+        private static string Describe()
+        {
+            var sb = new StringBuilder();
+            sb.Append(VersionLine()).Append('\n');
+            foreach (var type in ContractTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
+            {
+                sb.Append('\n').Append(TypeHeader(type)).Append('\n');
+                foreach (var line in Members(type).Select(Signature).OrderBy(s => s, StringComparer.Ordinal))
+                    sb.Append("  ").Append(line).Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        private static IEnumerable<Type> ContractTypes() =>
+            new[] { typeof(VirtualCrewApi).Assembly, typeof(StationTask).Assembly }.SelectMany(a => a.GetTypes()).Where(t =>
+                (t.IsPublic || t.IsNestedPublic)
+                && !t.IsDefined(typeof(NotPublicApiAttribute), false)
+                && (t.Namespace != null && (t.Namespace == "SailwindVirtualCrew.Api" || t.Namespace.StartsWith("SailwindVirtualCrew.Api.", StringComparison.Ordinal))
+                    || t.IsDefined(typeof(PublicApiAttribute), false)));
+
+        private static IEnumerable<MemberInfo> Members(Type type)
+        {
+            foreach (var m in type.GetMembers(Declared))
+            {
+                if (m.IsDefined(typeof(NotPublicApiAttribute), false) || m is Type)
+                    continue;
+                if (m is FieldInfo field && field.IsSpecialName)
+                    continue;   // an enum's value__
+                if (m is MethodBase method && (method.IsSpecialName && !(method is ConstructorInfo) && !method.Name.StartsWith("op_", StringComparison.Ordinal)))
+                    continue;   // property and event accessors: the property or event is listed
+                if (IsVisible(m))
+                    yield return m;
+            }
+        }
+
+        private static bool IsVisible(MemberInfo m)
+        {
+            switch (m)
+            {
+                case FieldInfo f: return f.IsPublic || f.IsFamily || f.IsFamilyOrAssembly;
+                case MethodBase b: return b.IsPublic || b.IsFamily || b.IsFamilyOrAssembly;
+                case PropertyInfo p: return new[] { p.GetMethod, p.SetMethod }.Any(a => a != null && (a.IsPublic || a.IsFamily || a.IsFamilyOrAssembly));
+                case EventInfo e: return e.AddMethod != null && (e.AddMethod.IsPublic || e.AddMethod.IsFamily);
+                default: return false;
+            }
+        }
+
+        private static string TypeHeader(Type t)
+        {
+            string kind = t.IsEnum ? "enum" : t.IsInterface ? "interface" : t.IsValueType ? "struct"
+                : typeof(Delegate).IsAssignableFrom(t) ? "delegate" : t.IsAbstract && t.IsSealed ? "static class"
+                : t.IsAbstract ? "abstract class" : t.IsSealed ? "sealed class" : "class";
+            var bases = new List<string>();
+            if (t.BaseType != null && t.BaseType != typeof(object) && t.BaseType != typeof(ValueType) && t.BaseType != typeof(Enum)
+                && t.BaseType != typeof(MulticastDelegate))
+                bases.Add(Name(t.BaseType));
+            bases.AddRange(t.GetInterfaces().Select(Name).OrderBy(s => s, StringComparer.Ordinal));
+            return kind + " " + t.FullName + (bases.Count > 0 ? " : " + string.Join(", ", bases) : "");
+        }
+
+        private static string Signature(MemberInfo m)
+        {
+            switch (m)
+            {
+                case FieldInfo f:
+                    if (f.DeclaringType.IsEnum)
+                        return f.Name + " = " + Convert.ToInt64(f.GetRawConstantValue());
+                    return Access(f.IsPublic) + (f.IsLiteral ? "const " : f.IsStatic ? "static " : "") + (f.IsInitOnly ? "readonly " : "")
+                        + Name(f.FieldType) + " " + f.Name;
+                case PropertyInfo p:
+                    var accessors = new List<string>();
+                    if (p.GetMethod != null && (p.GetMethod.IsPublic || p.GetMethod.IsFamily)) accessors.Add(Access(p.GetMethod.IsPublic) + "get");
+                    if (p.SetMethod != null && (p.SetMethod.IsPublic || p.SetMethod.IsFamily)) accessors.Add(Access(p.SetMethod.IsPublic) + "set");
+                    var accessor = p.GetMethod ?? p.SetMethod;
+                    string index = p.GetIndexParameters().Length > 0 ? "[" + Params(p.GetIndexParameters()) + "]" : "";
+                    return Modifiers(accessor) + Name(p.PropertyType) + " " + p.Name + index + " { " + string.Join("; ", accessors) + " }";
+                case EventInfo e:
+                    return Modifiers(e.AddMethod) + "event " + Name(e.EventHandlerType) + " " + e.Name;
+                case ConstructorInfo c:
+                    return Access(c.IsPublic) + (c.IsStatic ? "static " : "") + ".ctor(" + Params(c.GetParameters()) + ")";
+                case MethodInfo mi:
+                    string generic = mi.IsGenericMethod ? "<" + string.Join(", ", mi.GetGenericArguments().Select(Name)) + ">" : "";
+                    string constraints = string.Concat(mi.GetGenericArguments().SelectMany(g =>
+                        g.GetGenericParameterConstraints().Select(c => " where " + g.Name + " : " + Name(c))));
+                    return Modifiers(mi) + Name(mi.ReturnType) + " " + mi.Name + generic + "(" + Params(mi.GetParameters()) + ")" + constraints;
+                default:
+                    return m.ToString();
+            }
+        }
+
+        private static string Access(bool isPublic) => isPublic ? "" : "protected ";
+
+        private static string Modifiers(MethodInfo m)
+        {
+            if (m == null) return "";
+            string s = Access(m.IsPublic);
+            if (m.IsStatic) s += "static ";
+            else if (m.DeclaringType.IsInterface) s += "";
+            else if (m.IsAbstract) s += "abstract ";
+            else if (m.IsVirtual && !m.IsFinal) s += m.GetBaseDefinition() == m ? "virtual " : "override ";
+            return s;
+        }
+
+        private static string Params(ParameterInfo[] ps) =>
+            string.Join(", ", ps.Select(p => (p.IsOut ? "out " : p.ParameterType.IsByRef ? "ref " : "") + Name(p.ParameterType)
+                + " " + p.Name + (p.HasDefaultValue ? " = " + (p.DefaultValue ?? "null") : "")));
+
+        private static string Name(Type t)
+        {
+            if (t.IsByRef) return Name(t.GetElementType());
+            if (t.IsArray) return Name(t.GetElementType()) + "[]";
+            if (t.IsGenericParameter) return t.Name;
+            if (t.IsGenericType)
+            {
+                if (t.GetGenericTypeDefinition() == typeof(Nullable<>))
+                    return Name(t.GetGenericArguments()[0]) + "?";
+                string bare = t.Name.Substring(0, t.Name.IndexOf('`'));
+                return (t.Namespace != null ? t.Namespace + "." : "") + bare + "<" + string.Join(", ", t.GetGenericArguments().Select(Name)) + ">";
+            }
+            return t.FullName ?? t.Name;
+        }
+
+        // ------------------------------------------------------------------ leaks
+
+        private static IEnumerable<Type> TypesUsedBy(MemberInfo m)
+        {
+            switch (m)
+            {
+                case FieldInfo f: return Expand(f.FieldType);
+                case PropertyInfo p: return Expand(p.PropertyType).Concat(p.GetIndexParameters().SelectMany(i => Expand(i.ParameterType)));
+                case EventInfo e: return Expand(e.EventHandlerType);
+                case MethodInfo mi: return Expand(mi.ReturnType).Concat(mi.GetParameters().SelectMany(i => Expand(i.ParameterType)));
+                case ConstructorInfo c: return c.GetParameters().SelectMany(i => Expand(i.ParameterType));
+                default: return Enumerable.Empty<Type>();
+            }
+        }
+
+        private static IEnumerable<Type> Expand(Type t)
+        {
+            if (t.IsByRef || t.IsArray) return Expand(t.GetElementType());
+            if (t.IsGenericParameter) return Enumerable.Empty<Type>();
+            if (t.IsGenericType) return new[] { t.GetGenericTypeDefinition() }.Concat(t.GetGenericArguments().SelectMany(Expand));
+            return new[] { t };
+        }
+
+        private static bool IsAllowed(Type t, HashSet<Type> contract)
+        {
+            if (contract.Contains(t)) return true;
+            string ns = t.Namespace ?? "";
+            return ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal)
+                || ns == "UnityEngine" || ns.StartsWith("UnityEngine.", StringComparison.Ordinal);
+        }
+
+        // ------------------------------------------------------------------ files
+
+        private static string SnapshotPath([CallerFilePath] string thisFile = null) =>
+            Path.Combine(Path.GetDirectoryName(thisFile), SnapshotName);
+
+        private static string FirstLine(string s)
+        {
+            int i = s.IndexOf('\n');
+            return i < 0 ? s : s.Substring(0, i);
+        }
+
+        private static string Diff(string expected, string actual)
+        {
+            var was = new HashSet<string>(expected.Split('\n'));
+            var now = new HashSet<string>(actual.Split('\n'));
+            var sb = new StringBuilder();
+            foreach (var line in expected.Split('\n').Where(l => l.Length > 0 && !now.Contains(l)).Take(40))
+                sb.Append("- ").Append(line).Append('\n');
+            foreach (var line in actual.Split('\n').Where(l => l.Length > 0 && !was.Contains(l)).Take(40))
+                sb.Append("+ ").Append(line).Append('\n');
+            return sb.ToString();
+        }
+    }
+}

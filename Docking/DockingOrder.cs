@@ -145,6 +145,17 @@ namespace SailwindVirtualCrew
                 End("the Captain ordered otherwise");
                 return;
             }
+            // Another mod holds the helm (docs/CrewApi.md, Control holds): the way in can't be sailed, so the docking
+            // is called off; the destination stands. On passage the pilot just stands by.
+            if (Now == Stage.Looking || Now == Stage.Sailing)
+            {
+                var held = Api.CrewControls.BlockerFor(Api.ControlKey.Helm, Source);
+                if (held != null)
+                {
+                    End(Api.CrewControls.Describe(held));
+                    return;
+                }
+            }
             Chart?.Follow();
             switch (Now)
             {

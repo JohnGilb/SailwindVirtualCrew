@@ -120,7 +120,8 @@ namespace SailwindVirtualCrew
             var fo = VirtualCrewManager.Instance?.FirstOfficer;
             if (fo == null) return;
             string name = state.ToString();
-            var ctx = new LineContext().Set("order", name.StartsWith("Heel") ? "heel" : name.StartsWith("Water") ? "water" : "wind")
+            var ctx = new LineContext().Set("order", StandingOrderTriggers.IsModState(state) ? "trigger"
+                    : name.StartsWith("Heel") ? "heel" : name.StartsWith("Water") ? "water" : "wind")
                 .Set("order_name", StandingOrderStates.SpokenLabel(state));
             string spoken = sail != null ? BarkKeys.SpokenName(sail.getSailName()) : null;
             if (spoken != null) ctx.Set("sail", spoken);
@@ -214,8 +215,12 @@ namespace SailwindVirtualCrew
         internal static void LookoutLand(string islandKey, string island, bool visited)
         {
             // The bell has just called this landfall (loud); the watch's own "Land ho" would only repeat it.
-            if (PlayClock.Now - _landBellAt < LandBellQuietSeconds) return;
             var lookout = VirtualCrewManager.Instance?.Lookout;
+            if (PlayClock.Now - _landBellAt < LandBellQuietSeconds)
+            {
+                ChatterSystem.Dropped(lookout?.Name, "bark.lookout.land", "the land bell called it " + (PlayClock.Now - _landBellAt).ToString("0.0") + " s ago");
+                return;
+            }
             if (lookout == null) return;
             ChatterSystem.TrySay(lookout, "bark.lookout.land", LandContext(islandKey, island, visited), 1, null, 0);
         }
@@ -228,11 +233,16 @@ namespace SailwindVirtualCrew
         internal static void LookoutLandBell(string islandKey)
         {
             _landBellAt = PlayClock.Now;
+            CrewDebugLog.Debug(Phase, "land bell rung for " + islandKey + " (lookout now: " + (VirtualCrewManager.Instance?.Lookout?.Name ?? "none") + ")");
             CrewReactions.QueueAlarm(() =>
             {
                 var mgr = VirtualCrewManager.Instance;
                 var lookout = mgr?.Lookout;
-                if (lookout == null) return;
+                if (lookout == null)
+                {
+                    ChatterSystem.Dropped(null, "bark.lookout.land", "the land bell's call: no lookout on watch");
+                    return;
+                }
                 string island = null;
                 mgr.LookoutMemory.TryGetName(islandKey, out island);
                 var ctx = LandContext(islandKey, island, Visited(islandKey));
@@ -690,6 +700,8 @@ namespace SailwindVirtualCrew
         internal static void ResetForHarness()
         {
             _gameCooldowns.Clear();
+            // A land bell rung while the fixture loaded would keep the lookout's own call quiet for its first 30 s.
+            _landBellAt = float.MinValue;
             _sail = null;
             _nextSupplyScan = _nextNutritionScan = 0f;
             _lastSellOrder = -999f;

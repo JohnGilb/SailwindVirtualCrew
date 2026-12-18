@@ -49,6 +49,43 @@ namespace SailwindVirtualCrew.Core
         public override string ToString() => Post + ": " + (Name ?? "vacant");
     }
 
+    /// <summary>The ship's alert level changed (docs/CrewApi.md, Alerts): raised, cleared, expired or stood down.</summary>
+    public sealed class AlertChanged : ICrewEvent
+    {
+        public string AlertId;   // the alert that caused the change ("vc.allhands", "dw.battle")
+        public string RaisedBy;  // the mod or "vc"
+        public int From;         // Api.AlertLevel values
+        public int To;
+        public string Reason;    // the alert's text; why it ended when it ended
+        public string How;       // raised, renewed, cleared, expired, stood down
+        public override string ToString() => AlertId + " " + How + ": " + From + " -> " + To + (Reason != null ? " (" + Reason + ")" : "");
+    }
+
+    /// <summary>A ship control was held or let go (docs/CrewApi.md, Control holds).</summary>
+    public sealed class ControlChanged : ICrewEvent
+    {
+        public int Kind;         // Api.ControlKind values
+        public string KeyId;     // the sail's identifier for a sail
+        public string HolderId;  // "dw.shot_away"
+        public string ModId;
+        public int Strength;     // Api.HoldStrength values
+        public string Reason;
+        public string How;       // taken, renewed, released, lapsed
+        public override string ToString() => (KeyId ?? ((Api.ControlKind)Kind).ToString()) + " " + How + " by " + HolderId + " (" + (Api.HoldStrength)Strength + ")";
+    }
+
+    /// <summary>The lookout sighted, made out or lost sight of something a mod watches for (docs/CrewApi.md, Lookout: sighting sources).</summary>
+    public sealed class SightingChanged : ICrewEvent
+    {
+        public string SightingKind;  // "dw.pirate"
+        public string Key;
+        public string Thing;         // what the lookout calls it now
+        public bool Identified;
+        public double Bearing, Distance;
+        public string How;           // sighted, identified, lost
+        public override string ToString() => SightingKind + " " + Key + " " + How + ": " + Thing + " " + System.Math.Round(Bearing) + "° " + System.Math.Round(Distance) + " m";
+    }
+
     /// <summary>A trade good the crew has a share in (bought while they were aboard) was sold.</summary>
     public sealed class CargoSold : ICrewEvent
     {

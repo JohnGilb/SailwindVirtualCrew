@@ -297,6 +297,16 @@ Something, not sure yet: {bearing16}.
 @cooldown 0s
 {report}
 
+[look.lookout.things]
+# The things other mods ask the lookout to watch for, after the ships: {report}, one look.lookout.thing line each.
+@cooldown 0s
+{report}
+
+[look.lookout.thing]
+# {thing}: "a pirate brig", or "a sail" not yet made out; {bearing16}.
+@cooldown 0s
+To the {bearing16}, {thing}.
+
 [look.lookout.ship.underway]
 # {ship}: "brig", or "the Albatross" for one of the Captain's own; {course}: where she seems to be heading.
 # flagged: yes when she flies colors the lookout knows (Economy Overhaul's traders), none when she is an

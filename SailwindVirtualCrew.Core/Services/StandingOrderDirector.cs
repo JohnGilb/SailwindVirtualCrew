@@ -13,7 +13,10 @@ namespace SailwindVirtualCrew.Core
     /// <item>Wind-state orders are issued when the apparent wind settles into a new state; going back to the state
     /// before waits an hour of game time, so a wind wavering on a boundary doesn't flip the sails back and forth.</item>
     /// </list>
-    /// Triggers come first, so their (usually safety) orders claim the winches before a wind change's in the same tick.
+    /// <item>Mods' triggers (docs/CrewApi.md, First officer: triggers) fire once their condition has held for the
+    /// trigger's readings, and re-arm once it stops holding; one that fires counts those it supersedes as fired.</item>
+    /// Triggers come first, the built-in ones then mods', so their (usually safety) orders claim the winches before a
+    /// wind change's in the same tick.
     /// A reefed sail takes no orders that don't set it, so one that starts to deploy is given its heading's orders then
     /// (<see cref="TickDeploys"/>).
     /// </summary>
@@ -90,7 +93,7 @@ namespace SailwindVirtualCrew.Core
         /// wind is still noted, and <see cref="Settle"/> takes up from there.
         /// </summary>
         public List<StandingOrderWindState> Tick(float gameHours, float? apparentWindAngle, float? heelDegrees, float? waterPercent,
-                                                 bool holdWind = false)
+                                                 bool holdWind = false, StandingOrderTriggers mods = null)
         {
             var issue = new List<StandingOrderWindState>();
 
@@ -105,6 +108,8 @@ namespace SailwindVirtualCrew.Core
             }
             if (waterPercent.HasValue)
                 TickTrigger(StandingOrderWindState.WaterAbove30, waterPercent.Value, 30f, WaterRearmMarginPercent, issue);
+            if (mods != null)
+                TickModTriggers(mods, issue);
 
             if (!apparentWindAngle.HasValue)
                 return issue;
@@ -174,6 +179,58 @@ namespace SailwindVirtualCrew.Core
             _deployedOffIssued.Clear(); // every set sail gets these
             _pendingReturn = StandingOrderWindState.None;
             _returnStartedHours = -1f;
+        }
+
+        private void TickModTriggers(StandingOrderTriggers mods, List<StandingOrderWindState> issue)
+        {
+            var firing = new List<StandingOrderWindState>();
+            foreach (var state in mods.RegisteredStates)
+            {
+                bool holds = mods.Holds(state);
+                if (_fired.Contains(state))
+                {
+                    if (!holds)
+                    {
+                        _fired.Remove(state);
+                        Log?.Invoke(mods.Label(state) + " re-armed.");
+                    }
+                    continue;
+                }
+                if (!holds)
+                {
+                    _sustain[state] = 0;
+                    continue;
+                }
+                _sustain.TryGetValue(state, out int readings);
+                _sustain[state] = ++readings;
+                if (readings >= Math.Max(1, mods.DefinitionOf(state).SustainReadings))
+                    firing.Add(state);
+            }
+
+            // What a firing trigger stands in for counts as fired if it holds, whether it was due now or not: it re-arms
+            // once it stops holding, like any trigger.
+            var superseded = new HashSet<StandingOrderWindState>();
+            foreach (var state in firing)
+                foreach (var id in mods.DefinitionOf(state).Supersedes ?? new string[0])
+                {
+                    var other = mods.StateFor(id);
+                    if (other != state && mods.DefinitionOf(other) != null && mods.Holds(other))
+                        superseded.Add(other);
+                }
+            foreach (var state in firing)
+            {
+                if (superseded.Contains(state))
+                    continue;
+                _sustain[state] = 0;
+                _fired.Add(state);
+                Log?.Invoke(mods.Label(state) + " triggered.");
+                issue.Add(state);
+            }
+            foreach (var other in superseded)
+            {
+                _fired.Add(other);
+                _sustain[other] = 0;
+            }
         }
 
         private bool TickTrigger(StandingOrderWindState trigger, float value, float threshold, float rearmMargin,

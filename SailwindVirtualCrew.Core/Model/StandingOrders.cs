@@ -55,6 +55,8 @@ namespace SailwindVirtualCrew
     public class StandingOrderConditionSaveData
     {
         public StandingOrderWindState windState;
+        /// <summary>A mod's trigger these orders are for ("dw.grappled"; windState is then None), or null.</summary>
+        [OptionalField] public string trigger;
         public List<StandingOrderSailSaveData> sails = new List<StandingOrderSailSaveData>();
     }
 
@@ -234,10 +236,12 @@ namespace SailwindVirtualCrew
             || state == StandingOrderWindState.StbdPreTack
             || state == StandingOrderWindState.StbdPostTack;
 
+        /// <summary>Heel, water and mods' triggers: orders that fire once on a condition, not the wind's.</summary>
         public static bool IsSpecialTrigger(StandingOrderWindState state) =>
             state == StandingOrderWindState.HeelAbove20
             || state == StandingOrderWindState.HeelAbove40
-            || state == StandingOrderWindState.WaterAbove30;
+            || state == StandingOrderWindState.WaterAbove30
+            || SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state);
 
         /// <summary>Apparent wind angle in degrees (positive from starboard): within 10 of dead ahead is no state.</summary>
         public static StandingOrderWindState Classify(float angle)
@@ -286,7 +290,10 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.PortPostTack: return "Port Post-Tack";
                 case StandingOrderWindState.StbdPreTack: return "Stbd Pre-Tack";
                 case StandingOrderWindState.StbdPostTack: return "Stbd Post-Tack";
-                default: return "Ahead";
+                default:
+                    if (SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state))
+                        return SailwindVirtualCrew.Core.StandingOrderTriggers.Current?.Label(state) ?? state.ToString();
+                    return "Ahead";
             }
         }
 
@@ -305,7 +312,10 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.HeelAbove20: return "heel over 20 degrees";
                 case StandingOrderWindState.HeelAbove40: return "heel over 40 degrees";
                 case StandingOrderWindState.WaterAbove30: return "water over 30 percent";
-                default: return Label(state);
+                default:
+                    if (SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state))
+                        return SailwindVirtualCrew.Core.StandingOrderTriggers.Current?.SpokenLabel(state) ?? Label(state);
+                    return Label(state);
             }
         }
 

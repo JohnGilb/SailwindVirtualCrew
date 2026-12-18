@@ -128,6 +128,7 @@
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutMark.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutReport.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutShips.cs" />
+    <Compile Include="AccessoryCrewLogic\Lookout\ModSightings.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\TraderColors.cs" />
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />
@@ -438,6 +439,10 @@
     <Compile Include="Requests\JibTrimTask.cs" />
     <Compile Include="Requests\LanternRefillTask.cs" />
     <Compile Include="Requests\LanternTask.cs" />
+    <Compile Include="Api\CrewControls.cs" />
+    <Compile Include="Api\Lookout.cs" />
+    <Compile Include="Api\StationTask.cs" />
+    <Compile Include="Api\Stations.cs" />
     <Compile Include="Requests\SquareTrimTask.cs" />
     <Compile Include="Patches\SaveLoadPatches.cs" />
     <Compile Include="Requests\SailWorkTask.cs" />

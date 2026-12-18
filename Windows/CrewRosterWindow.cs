@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
@@ -45,6 +46,8 @@ namespace SailwindVirtualCrew
         private int _shape;
 
         private KitLabel _capacity, _salary, _shares, _panic, _availableHeader;
+        private KitButton _standDown;
+        private KitLabel _holds;
         private readonly List<KeyValuePair<Crewman, KitButton>> _shipRows = new List<KeyValuePair<Crewman, KitButton>>();
         private readonly List<KeyValuePair<Crewman, KitButton>> _availableRows = new List<KeyValuePair<Crewman, KitButton>>();
         private KitLabel _shipStats, _shipScrutiny, _availableStats, _hireReason;
@@ -80,6 +83,10 @@ namespace SailwindVirtualCrew
 
             // ── On Ship ─────────────────────────────────────────────────────
             _panic = body.Label("");
+            // Any alert (all hands, or a mod's battle stations) can be ended here by the player.
+            _standDown = body.Button("Stand Down", () => VirtualCrewManager.Instance?.Alerts?.StandDown());
+            // Ship controls other mods hold: the crew's automation leaves the blocked ones alone.
+            _holds = body.Label("");
             var sortRow = FixedRow(body);
             sortRow.Button("Sort Order: " + SortOrderName(SortOrder), CycleSortOrder)
                 .Short("Sort: " + SortOrderName(SortOrder)).Prefer(200f);
@@ -255,12 +262,23 @@ namespace SailwindVirtualCrew
             _shares.Set($"Pay - shares: {mgr.CrewProfitSharePercent}% of ship profits");
 
             // ── On Ship ─────────────────────────────────────────────────────
-            _panic.Visible = mgr.IsPanicActive;
+            var top = mgr.Alerts?.Top;
+            _panic.Visible = top != null;
+            _standDown.Visible = top != null;
             if (mgr.IsPanicActive)
             {
                 var remaining = System.TimeSpan.FromSeconds(Mathf.CeilToInt(mgr.PanicRemainingSeconds));
                 _panic.Set($"ALL HANDS ON DECK — {remaining.Minutes}:{remaining.Seconds:00} remaining");
             }
+            else if (top != null)
+            {
+                string what = top.Level == SailwindVirtualCrew.Api.AlertLevel.BattleStations ? "BATTLE STATIONS" : "ON WATCH";
+                _panic.Set(what + (string.IsNullOrEmpty(top.Reason) ? "" : " — " + top.Reason));
+            }
+            var holds = CrewRuntime.Current?.Core.Controls.Active;
+            _holds.Visible = holds != null && holds.Count > 0;
+            if (_holds.Visible)
+                _holds.Set(string.Join("\n", holds.Select(DescribeHold).ToArray()));
 
             for (int i = 0; i < _shipRows.Count; i++)
             {
@@ -358,6 +376,16 @@ namespace SailwindVirtualCrew
             int count = System.Enum.GetValues(typeof(CrewRosterSortOrder)).Length;
             SortOrder = (CrewRosterSortOrder)(((int)SortOrder + 1) % count);
             _shape = ComputeShape(Manager);
+        }
+
+        // "Held by dw (shot away): sail 'Jib'" / "Watched by dw: the helm".
+        private static string DescribeHold(SailwindVirtualCrew.Api.ControlHoldInfo h)
+        {
+            string what = h.Key.Kind == SailwindVirtualCrew.Api.ControlKind.Sail
+                ? "the " + (VirtualCrewManager.Instance?.AllSails?.FirstOrDefault(s => s.getDefaultIdentifier() == h.Key.Id)?.getSailName() ?? h.Key.Id)
+                : h.Key.ToString();
+            return (h.Strength == SailwindVirtualCrew.Api.HoldStrength.Block ? "Held by " : "Watched by ") + h.ModId
+                + (string.IsNullOrEmpty(h.Reason) ? "" : " (" + h.Reason + ")") + ": " + what;
         }
 
         private static string SortOrderName(CrewRosterSortOrder order)

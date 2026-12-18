@@ -87,7 +87,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(spoken > 0 ^ panicBanners.Contains("All hands on deck!"), "said or shown, not both");
 
             mark = s.TraceMark();
-            mgr.Panic.Restore(0.05f);
+            mgr.RestorePanic(0.05f);
             yield return s.Seconds(5.5f);
             spoken = Heard(s, mark, "status.crash").Count;
             var crashBanners = Take();

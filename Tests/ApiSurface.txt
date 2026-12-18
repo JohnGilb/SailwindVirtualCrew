@@ -1,0 +1,579 @@
+ApiVersion 1.0
+
+sealed class SailwindVirtualCrew.Api.AlertInfo
+  SailwindVirtualCrew.Api.AlertLevel Level { get }
+  SailwindVirtualCrew.Api.RealSeconds Expires { get }
+  System.String Id { get }
+  System.String RaisedBy { get }
+  System.String Reason { get }
+  override System.String ToString()
+
+enum SailwindVirtualCrew.Api.AlertLevel : System.IComparable, System.IConvertible, System.IFormattable
+  AllHands = 3
+  BattleStations = 2
+  None = 0
+  Watch = 1
+
+sealed class SailwindVirtualCrew.Api.ControlHoldInfo
+  SailwindVirtualCrew.Api.ControlKey Key { get }
+  SailwindVirtualCrew.Api.HoldStrength Strength { get }
+  SailwindVirtualCrew.Api.RealSeconds Expires { get }
+  System.String HolderId { get }
+  System.String ModId { get }
+  System.String Reason { get }
+  override System.String ToString()
+
+struct SailwindVirtualCrew.Api.ControlKey : System.IEquatable<SailwindVirtualCrew.Api.ControlKey>
+  System.Boolean Equals(SailwindVirtualCrew.Api.ControlKey other)
+  System.Boolean Overlaps(SailwindVirtualCrew.Api.ControlKey other)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  readonly SailwindVirtualCrew.Api.ControlKind Kind
+  readonly System.String Id
+  static SailwindVirtualCrew.Api.ControlKey AllSails { get }
+  static SailwindVirtualCrew.Api.ControlKey Anchor { get }
+  static SailwindVirtualCrew.Api.ControlKey Helm { get }
+  static SailwindVirtualCrew.Api.ControlKey Sail(System.String sailId)
+  static System.Boolean op_Equality(SailwindVirtualCrew.Api.ControlKey a, SailwindVirtualCrew.Api.ControlKey b)
+  static System.Boolean op_Inequality(SailwindVirtualCrew.Api.ControlKey a, SailwindVirtualCrew.Api.ControlKey b)
+
+enum SailwindVirtualCrew.Api.ControlKind : System.IComparable, System.IConvertible, System.IFormattable
+  AllSails = 1
+  Anchor = 3
+  Helm = 0
+  Sail = 2
+
+sealed class SailwindVirtualCrew.Api.CrewAlertChanged : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.String alertId, System.String raisedBy, SailwindVirtualCrew.Api.AlertLevel from, SailwindVirtualCrew.Api.AlertLevel to, System.String reason, System.String how)
+  SailwindVirtualCrew.Api.AlertLevel From { get }
+  SailwindVirtualCrew.Api.AlertLevel To { get }
+  System.String AlertId { get }
+  System.String How { get }
+  System.String RaisedBy { get }
+  System.String Reason { get }
+
+abstract class SailwindVirtualCrew.Api.CrewApiEvent
+  protected .ctor()
+
+sealed class SailwindVirtualCrew.Api.CrewControlChanged : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(SailwindVirtualCrew.Api.ControlKey key, System.String holderId, System.String modId, SailwindVirtualCrew.Api.HoldStrength strength, System.String how)
+  SailwindVirtualCrew.Api.ControlKey Key { get }
+  SailwindVirtualCrew.Api.HoldStrength Strength { get }
+  System.String HolderId { get }
+  System.String How { get }
+  System.String ModId { get }
+
+static class SailwindVirtualCrew.Api.CrewControls
+  static SailwindVirtualCrew.Api.ControlKey? SailKey(UnityEngine.Component sail)
+  static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.ControlKey> SailKeys()
+
+static class SailwindVirtualCrew.Api.CrewLookout
+  static System.Boolean CanSee(UnityEngine.Vector3 world, System.Single heightAboveSea)
+  static System.Boolean Unregister(SailwindVirtualCrew.Api.ISightingSource source)
+  static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.SightingInfo> InSight()
+  static System.Void Register(SailwindVirtualCrew.Api.ISightingSource source)
+
+sealed class SailwindVirtualCrew.Api.CrewMemberFired : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.String crewId, System.String name, System.String roleId)
+  System.String CrewId { get }
+  System.String Name { get }
+  System.String RoleId { get }
+
+sealed class SailwindVirtualCrew.Api.CrewMemberHired : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.String crewId, System.String name, System.String roleId)
+  System.String CrewId { get }
+  System.String Name { get }
+  System.String RoleId { get }
+
+sealed class SailwindVirtualCrew.Api.CrewMemberInfo
+  .ctor(System.String id, System.String name, System.String roleId, System.Boolean awake, System.Boolean free, System.Double stamina01, SailwindVirtualCrew.Api.CrewStats effective, System.Int64? taskId)
+  SailwindVirtualCrew.Api.CrewStats Effective { get }
+  System.Boolean Awake { get }
+  System.Boolean Free { get }
+  System.Double Stamina01 { get }
+  System.Int64? TaskId { get }
+  System.String Id { get }
+  System.String Name { get }
+  System.String RoleId { get }
+  override System.String ToString()
+
+enum SailwindVirtualCrew.Api.CrewPose : System.IComparable, System.IConvertible, System.IFormattable
+  Carry = 4
+  Crank = 3
+  Crouch = 5
+  Heave = 2
+  Ram = 6
+  Stand = 0
+  Work = 1
+
+sealed class SailwindVirtualCrew.Api.CrewPostChanged : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.String post, System.String crewId, System.String name)
+  System.String CrewId { get }
+  System.String Name { get }
+  System.String Post { get }
+
+static class SailwindVirtualCrew.Api.CrewPriorities
+  static readonly System.Int32 AutoTrim
+  static readonly System.Int32 Bailing
+  static readonly System.Int32 HaulCargo
+  static readonly System.Int32 Idle
+  static readonly System.Int32 Lanterns
+  static readonly System.Int32 Mooring
+  static readonly System.Int32 RescueLine
+  static readonly System.Int32 SailOrders
+  static readonly System.Int32 SailStorage
+  static readonly System.Int32 ShoreLeave
+  static readonly System.Int32 SwabDecks
+
+sealed class SailwindVirtualCrew.Api.CrewSightingChanged : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.String kind, System.String key, System.String thing, System.Boolean identified, System.Double bearing, System.Double distance, System.String how)
+  System.Boolean Identified { get }
+  System.Double Bearing { get }
+  System.Double Distance { get }
+  System.String How { get }
+  System.String Key { get }
+  System.String Kind { get }
+  System.String Thing { get }
+
+sealed class SailwindVirtualCrew.Api.CrewStationRef
+  System.Boolean IsGone { get }
+  System.Boolean IsKeyed { get }
+  System.Boolean IsRandomDeckSpot { get }
+  System.Boolean LowestDeck { get }
+  System.String Key { get }
+  UnityEngine.Transform Anchor { get }
+  override System.String ToString()
+  static SailwindVirtualCrew.Api.CrewStationRef At(UnityEngine.Transform anchor, UnityEngine.Vector3 standOffset, System.String key = null)
+  static SailwindVirtualCrew.Api.CrewStationRef At(UnityEngine.Transform anchor, UnityEngine.Vector3[] standOffsets, UnityEngine.Vector3 faceTowardLocal, System.String key = null)
+  static SailwindVirtualCrew.Api.CrewStationRef Near(UnityEngine.Transform target, System.String key = null)
+  static SailwindVirtualCrew.Api.CrewStationRef RandomDeckSpot(System.Boolean lowestDeck = False)
+
+static class SailwindVirtualCrew.Api.CrewStations
+  static SailwindVirtualCrew.Api.CrewStationRef Get(System.String key)
+  static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.StationInfo> OnBoat()
+  static System.Void Invalidate()
+  static System.Void Register(SailwindVirtualCrew.Api.IStationProvider provider)
+  static System.Void Unregister(SailwindVirtualCrew.Api.IStationProvider provider)
+
+struct SailwindVirtualCrew.Api.CrewStats
+  .ctor(System.Int32 strength, System.Int32 dexterity, System.Int32 constitution, System.Int32 intelligence, System.Int32 wisdom, System.Int32 charisma)
+  System.Int32 Item[System.String code] { get }
+  override System.String ToString()
+  readonly System.Int32 Charisma
+  readonly System.Int32 Constitution
+  readonly System.Int32 Dexterity
+  readonly System.Int32 Intelligence
+  readonly System.Int32 Strength
+  readonly System.Int32 Wisdom
+
+sealed class SailwindVirtualCrew.Api.CrewTaskAssigned : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.Int64 taskId, System.String label, System.Collections.Generic.IReadOnlyList<System.String> crewIds)
+  System.Collections.Generic.IReadOnlyList<System.String> CrewIds { get }
+  System.Int64 TaskId { get }
+  System.String Label { get }
+
+sealed class SailwindVirtualCrew.Api.CrewTaskCreated : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.Int64 taskId, System.String label, System.String issuer, System.Int32 priority)
+  System.Int32 Priority { get }
+  System.Int64 TaskId { get }
+  System.String Issuer { get }
+  System.String Label { get }
+
+sealed class SailwindVirtualCrew.Api.CrewTaskFinished : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.Int64 taskId, System.String label, System.String issuer, SailwindVirtualCrew.Core.CrewTaskOutcome outcome, System.String reason)
+  SailwindVirtualCrew.Core.CrewTaskOutcome Outcome { get }
+  System.Int64 TaskId { get }
+  System.String Issuer { get }
+  System.String Label { get }
+  System.String Reason { get }
+
+sealed class SailwindVirtualCrew.Api.CrewTaskInfo
+  .ctor(System.Int64 id, System.String label, System.Int32 priority, SailwindVirtualCrew.Core.CrewTaskStatus status, System.String issuer, System.Collections.Generic.IReadOnlyList<System.String> crewIds, System.String statusText, System.Double? progress)
+  SailwindVirtualCrew.Core.CrewTaskStatus Status { get }
+  System.Collections.Generic.IReadOnlyList<System.String> CrewIds { get }
+  System.Double? Progress { get }
+  System.Int32 Priority { get }
+  System.Int64 Id { get }
+  System.String Issuer { get }
+  System.String Label { get }
+  System.String StatusText { get }
+  override System.String ToString()
+
+sealed class SailwindVirtualCrew.Api.CrewTaskStatusChanged : SailwindVirtualCrew.Api.CrewApiEvent
+  .ctor(System.Int64 taskId, System.String label, SailwindVirtualCrew.Core.CrewTaskStatus from, SailwindVirtualCrew.Core.CrewTaskStatus to)
+  SailwindVirtualCrew.Core.CrewTaskStatus From { get }
+  SailwindVirtualCrew.Core.CrewTaskStatus To { get }
+  System.Int64 TaskId { get }
+  System.String Label { get }
+
+struct SailwindVirtualCrew.Api.GameHours : System.IComparable<SailwindVirtualCrew.Api.GameHours>, System.IEquatable<SailwindVirtualCrew.Api.GameHours>
+  .ctor(System.Double value)
+  System.Boolean Equals(SailwindVirtualCrew.Api.GameHours other)
+  System.Double HourOfDay { get }
+  System.Int32 CompareTo(SailwindVirtualCrew.Api.GameHours other)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  readonly System.Double Value
+  static SailwindVirtualCrew.Api.GameHours Now { get }
+  static SailwindVirtualCrew.Api.GameHours op_Addition(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static SailwindVirtualCrew.Api.GameHours op_Multiply(SailwindVirtualCrew.Api.GameHours a, System.Double k)
+  static SailwindVirtualCrew.Api.GameHours op_Subtraction(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_Equality(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_GreaterThan(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_GreaterThanOrEqual(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_Inequality(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_LessThan(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static System.Boolean op_LessThanOrEqual(SailwindVirtualCrew.Api.GameHours a, SailwindVirtualCrew.Api.GameHours b)
+  static readonly SailwindVirtualCrew.Api.GameHours Zero
+
+struct SailwindVirtualCrew.Api.GameSeconds : System.IComparable<SailwindVirtualCrew.Api.GameSeconds>, System.IEquatable<SailwindVirtualCrew.Api.GameSeconds>
+  .ctor(System.Double value)
+  System.Boolean Equals(SailwindVirtualCrew.Api.GameSeconds other)
+  System.Int32 CompareTo(SailwindVirtualCrew.Api.GameSeconds other)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  readonly System.Double Value
+  static SailwindVirtualCrew.Api.GameSeconds Now { get }
+  static SailwindVirtualCrew.Api.GameSeconds op_Addition(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static SailwindVirtualCrew.Api.GameSeconds op_Multiply(SailwindVirtualCrew.Api.GameSeconds a, System.Double k)
+  static SailwindVirtualCrew.Api.GameSeconds op_Subtraction(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_Equality(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_GreaterThan(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_GreaterThanOrEqual(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_Inequality(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_LessThan(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static System.Boolean op_LessThanOrEqual(SailwindVirtualCrew.Api.GameSeconds a, SailwindVirtualCrew.Api.GameSeconds b)
+  static readonly SailwindVirtualCrew.Api.GameSeconds Zero
+
+enum SailwindVirtualCrew.Api.HoldStrength : System.IComparable, System.IConvertible, System.IFormattable
+  Advise = 0
+  Block = 1
+
+interface SailwindVirtualCrew.Api.IControlHold : System.IDisposable
+  SailwindVirtualCrew.Api.ControlKey Key { get }
+  System.Boolean IsActive { get }
+  System.String HolderId { get }
+  System.Void Renew()
+
+interface SailwindVirtualCrew.Api.ICrewAlerts
+  SailwindVirtualCrew.Api.AlertLevel Level { get }
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.AlertInfo> Active { get }
+  System.Void Clear(System.String alertId)
+  System.Void Raise(System.String alertId, SailwindVirtualCrew.Api.AlertLevel level, System.String reason, System.String modId, SailwindVirtualCrew.Api.RealSeconds? timeout = null)
+
+interface SailwindVirtualCrew.Api.ICrewControls
+  SailwindVirtualCrew.Api.IControlHold Hold(SailwindVirtualCrew.Api.ControlKey key, System.String holderId, SailwindVirtualCrew.Api.HoldStrength strength, System.String modId, System.String reason = null, SailwindVirtualCrew.Api.RealSeconds? timeout = null)
+  System.Boolean CanAct(SailwindVirtualCrew.Api.ControlKey key, SailwindVirtualCrew.Core.CommandSource source)
+  System.Boolean Release(SailwindVirtualCrew.Api.ControlKey key, System.String holderId)
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.ControlHoldInfo> Active { get }
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.ControlHoldInfo> HoldsOn(SailwindVirtualCrew.Api.ControlKey key)
+
+interface SailwindVirtualCrew.Api.ICrewEvents
+  System.IDisposable Subscribe<T>(System.Action<T> handler) where T : SailwindVirtualCrew.Api.CrewApiEvent
+
+interface SailwindVirtualCrew.Api.ICrewFirstOfficer
+  System.Boolean GetCondition(System.String triggerId)
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.TriggerDefinition> Triggers { get }
+  System.IDisposable Every(SailwindVirtualCrew.Api.GameHours interval, SailwindVirtualCrew.Api.GameHours at, System.Action action)
+  System.Void RegisterTrigger(SailwindVirtualCrew.Api.TriggerDefinition trigger)
+  System.Void SetCondition(System.String triggerId, System.Boolean holds)
+
+interface SailwindVirtualCrew.Api.ICrewQuery
+  System.Boolean CanDo(System.Func<SailwindVirtualCrew.Core.ICrewMember, System.Boolean> who)
+  System.Boolean IsDeckhand(SailwindVirtualCrew.Core.ICrewMember member)
+  System.Boolean IsRole(SailwindVirtualCrew.Core.ICrewMember member, System.String roleId)
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.CrewMemberInfo> Aboard()
+
+interface SailwindVirtualCrew.Api.ICrewRoles
+  System.Boolean IsKnown(System.String roleId)
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Core.RoleDefinition> All { get }
+  System.Void Register(SailwindVirtualCrew.Core.RoleDefinition role)
+
+interface SailwindVirtualCrew.Api.ICrewTasks
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.CrewTaskInfo> Snapshot()
+  System.Void Cancel(SailwindVirtualCrew.Core.CrewTask task, System.String reason = null)
+  System.Void OnFinished(SailwindVirtualCrew.Core.CrewTask task, System.Action<SailwindVirtualCrew.Core.CrewTask, SailwindVirtualCrew.Core.CrewTaskResult> callback)
+  T Submit<T>(T task, System.String modId) where T : SailwindVirtualCrew.Core.CrewTask
+
+interface SailwindVirtualCrew.Api.ISightingSource
+  SailwindVirtualCrew.Api.SightingImportance DefaultImportance { get }
+  System.String DisplayName { get }
+  System.String Kind { get }
+  System.Void Sweep(SailwindVirtualCrew.Api.LookoutObserver observer, System.Collections.Generic.List<SailwindVirtualCrew.Api.SightingCandidate> into)
+
+interface SailwindVirtualCrew.Api.IStationProvider
+  System.Collections.Generic.IEnumerable<SailwindVirtualCrew.Api.StationSpec> GetStations(UnityEngine.Transform boat)
+  System.String ModId { get }
+
+sealed class SailwindVirtualCrew.Api.LookoutObserver
+  System.Boolean BehindLand(UnityEngine.Vector3 world, System.Single heightAboveSea)
+  System.Boolean CanSee(UnityEngine.Vector3 world, System.Single heightAboveSea)
+  System.Single RangeFor(System.Single heightAboveSea)
+  System.Single SeaLevel { get }
+  System.String LookoutName { get }
+  UnityEngine.Transform Boat { get }
+  UnityEngine.Vector3 EyePosition { get }
+
+sealed class SailwindVirtualCrew.Api.NotPublicApiAttribute : System.Attribute, System.Runtime.InteropServices._Attribute
+  .ctor()
+
+sealed class SailwindVirtualCrew.Api.PortInfo
+  .ctor(System.String name, System.Boolean isHub)
+  System.Boolean IsHub { get }
+  System.String Name { get }
+  override System.String ToString()
+
+sealed class SailwindVirtualCrew.Api.PublicApiAttribute : System.Attribute, System.Runtime.InteropServices._Attribute
+  .ctor()
+
+struct SailwindVirtualCrew.Api.RealSeconds : System.IComparable<SailwindVirtualCrew.Api.RealSeconds>, System.IEquatable<SailwindVirtualCrew.Api.RealSeconds>
+  .ctor(System.Double value)
+  System.Boolean Equals(SailwindVirtualCrew.Api.RealSeconds other)
+  System.Int32 CompareTo(SailwindVirtualCrew.Api.RealSeconds other)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  readonly System.Double Value
+  static SailwindVirtualCrew.Api.RealSeconds FromMinutes(System.Double minutes)
+  static SailwindVirtualCrew.Api.RealSeconds Now { get }
+  static SailwindVirtualCrew.Api.RealSeconds op_Addition(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static SailwindVirtualCrew.Api.RealSeconds op_Multiply(SailwindVirtualCrew.Api.RealSeconds a, System.Double k)
+  static SailwindVirtualCrew.Api.RealSeconds op_Subtraction(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_Equality(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_GreaterThan(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_GreaterThanOrEqual(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_Inequality(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_LessThan(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static System.Boolean op_LessThanOrEqual(SailwindVirtualCrew.Api.RealSeconds a, SailwindVirtualCrew.Api.RealSeconds b)
+  static readonly SailwindVirtualCrew.Api.RealSeconds Zero
+
+struct SailwindVirtualCrew.Api.SightingCandidate
+  System.Boolean CanBeMarked
+  System.Boolean SeenInstantly
+  System.Collections.Generic.IDictionary<System.String, System.String> Tokens
+  System.Single HeightAboveSea
+  System.Single IdentifyFraction
+  System.String Identified
+  System.String Key
+  System.String Unidentified
+  UnityEngine.Vector3 WorldPosition
+
+enum SailwindVirtualCrew.Api.SightingImportance : System.IComparable, System.IConvertible, System.IFormattable
+  Alarm = 2
+  Notable = 1
+  Routine = 0
+
+sealed class SailwindVirtualCrew.Api.SightingInfo
+  .ctor(System.String kind, System.String key, System.String thing, System.Boolean identified, System.Double bearing, System.Double distance, System.Boolean canBeMarked)
+  System.Boolean CanBeMarked { get }
+  System.Boolean Identified { get }
+  System.Double Bearing { get }
+  System.Double Distance { get }
+  System.String Key { get }
+  System.String Kind { get }
+  System.String Thing { get }
+  override System.String ToString()
+
+static class SailwindVirtualCrew.Api.SightingPolicies
+  static SailwindVirtualCrew.Api.SightingPolicy DefaultFor(SailwindVirtualCrew.Api.SightingImportance importance)
+
+enum SailwindVirtualCrew.Api.SightingPolicy : System.IComparable, System.IConvertible, System.IFormattable
+  Bell = 2
+  Call = 1
+  Ignore = 0
+
+delegate SailwindVirtualCrew.Api.StatCurve : System.ICloneable, System.Runtime.Serialization.ISerializable
+  .ctor(System.Object object, System.IntPtr method)
+  virtual System.Double EndInvoke(System.IAsyncResult result)
+  virtual System.Double Invoke(SailwindVirtualCrew.Api.CrewStats effective)
+  virtual System.IAsyncResult BeginInvoke(SailwindVirtualCrew.Api.CrewStats effective, System.AsyncCallback callback, System.Object object)
+
+static class SailwindVirtualCrew.Api.StatCurves
+  static SailwindVirtualCrew.Api.GameSeconds Scale(SailwindVirtualCrew.Api.StatCurve curve, SailwindVirtualCrew.Api.CrewStats stats, SailwindVirtualCrew.Api.GameSeconds baseTime, out System.String problem)
+  static SailwindVirtualCrew.Api.StatCurve Blend(System.Double atOne, System.Double atFive, System.ValueTuple<System.String, System.Double>[] stats)
+  static SailwindVirtualCrew.Api.StatCurve Linear(System.String stat, System.Double atOne, System.Double atFive)
+  static readonly SailwindVirtualCrew.Api.StatCurve Fixed
+
+sealed class SailwindVirtualCrew.Api.StationInfo
+  System.Boolean HasCustomLocation { get }
+  System.Boolean Reachable { get }
+  System.String DisplayName { get }
+  System.String Key { get }
+  System.String ModId { get }
+  override System.String ToString()
+
+sealed class SailwindVirtualCrew.Api.StationSpec
+  .ctor()
+  System.String DisplayName
+  System.String Key
+  System.String RoleHint
+  UnityEngine.Transform Anchor
+  UnityEngine.Vector3 FaceTowardLocal
+  UnityEngine.Vector3[] StandOffsets
+
+abstract class SailwindVirtualCrew.Api.StationTask : SailwindVirtualCrew.Core.CrewTask
+  SailwindVirtualCrew.Api.CrewStationRef Station { get }
+  SailwindVirtualCrew.Api.WorkStage CurrentStage { get }
+  override System.Boolean CanBeDoneBy(SailwindVirtualCrew.Core.ICrewMember member)
+  override System.Collections.Generic.IEnumerable<System.Object> Claims { get }
+  override System.Double EstimateCost(SailwindVirtualCrew.Core.ICrewMember member)
+  override System.Double EstimateCost(SailwindVirtualCrew.Core.ICrewMember member, System.Int32 slot)
+  override System.Double? Progress { get }
+  override System.String StatusText { get }
+  protected .ctor(SailwindVirtualCrew.Api.CrewStationRef station)
+  protected System.Void HoldItem(UnityEngine.GameObject prefab)
+  protected abstract System.Collections.Generic.IEnumerable<SailwindVirtualCrew.Api.WorkStage> Stages { protected get }
+  protected override System.Void OnBegin()
+  protected override System.Void OnFinished()
+  protected override System.Void OnTick(System.Double dtSeconds)
+  protected virtual SailwindVirtualCrew.Api.StatCurve Speed { protected get }
+  protected virtual System.Void OnWorking(SailwindVirtualCrew.Api.GameSeconds dt)
+
+sealed class SailwindVirtualCrew.Api.TriggerDefinition
+  .ctor()
+  System.Int32 SustainReadings
+  System.String DisplayName
+  System.String Group
+  System.String Id
+  System.String SpokenName
+  System.String[] Supersedes
+
+static class SailwindVirtualCrew.Api.VirtualCrewApi
+  const System.String PluginGuid
+  static SailwindVirtualCrew.Api.ICrewAlerts Alerts { get }
+  static SailwindVirtualCrew.Api.ICrewControls Controls { get }
+  static SailwindVirtualCrew.Api.ICrewEvents Events { get }
+  static SailwindVirtualCrew.Api.ICrewFirstOfficer FirstOfficer { get }
+  static SailwindVirtualCrew.Api.ICrewQuery Crew { get }
+  static SailwindVirtualCrew.Api.ICrewRoles Roles { get }
+  static SailwindVirtualCrew.Api.ICrewTasks Tasks { get }
+  static System.Boolean IsReady { get }
+  static event System.Action Ready
+  static readonly System.Version ApiVersion
+
+sealed class SailwindVirtualCrew.Api.WorkContext
+  SailwindVirtualCrew.Api.StationTask Task { get }
+  SailwindVirtualCrew.Api.WorkStage Stage { get }
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Core.ICrewMember> Crew { get }
+  System.Int32 StageIndex { get }
+  System.Void Complete()
+  System.Void Fail(System.String reason)
+
+sealed class SailwindVirtualCrew.Api.WorkStage
+  .ctor()
+  SailwindVirtualCrew.Api.CrewPose Pose
+  SailwindVirtualCrew.Api.CrewStationRef MoveTo
+  SailwindVirtualCrew.Api.GameSeconds Duration
+  SailwindVirtualCrew.Api.StatCurve Speed
+  System.Action<SailwindVirtualCrew.Api.WorkContext> OnDone
+  System.Boolean DropHeld
+  System.String Label
+  UnityEngine.GameObject Fetch
+  UnityEngine.GameObject HeldPrefab
+  override System.String ToString()
+  static SailwindVirtualCrew.Api.WorkStage FetchItem(System.String label, UnityEngine.GameObject item)
+  static SailwindVirtualCrew.Api.WorkStage Walk(System.String label, SailwindVirtualCrew.Api.CrewStationRef to)
+  static SailwindVirtualCrew.Api.WorkStage Work(System.String label, System.Double seconds, SailwindVirtualCrew.Api.CrewPose pose = Work, System.Action<SailwindVirtualCrew.Api.WorkContext> onDone = null)
+
+struct SailwindVirtualCrew.Core.CommandSource
+  .ctor(SailwindVirtualCrew.Core.CommandSourceKind kind, System.String detail = null)
+  override System.String ToString()
+  readonly SailwindVirtualCrew.Core.CommandSourceKind Kind
+  readonly System.String Detail
+  static SailwindVirtualCrew.Core.CommandSource AutoTrim { get }
+  static SailwindVirtualCrew.Core.CommandSource Crew(System.String role)
+  static SailwindVirtualCrew.Core.CommandSource Harness { get }
+  static SailwindVirtualCrew.Core.CommandSource Mod(System.String modId)
+  static SailwindVirtualCrew.Core.CommandSource Player(System.String via = null)
+  static SailwindVirtualCrew.Core.CommandSource StandingOrders { get }
+  static SailwindVirtualCrew.Core.CommandSource System(System.String what = null)
+
+enum SailwindVirtualCrew.Core.CommandSourceKind : System.IComparable, System.IConvertible, System.IFormattable
+  AutoTrim = 2
+  Crew = 3
+  Harness = 6
+  Mod = 5
+  Player = 0
+  StandingOrders = 1
+  System = 4
+
+abstract class SailwindVirtualCrew.Core.CrewTask
+  SailwindVirtualCrew.Core.CommandSource Issuer { get }
+  SailwindVirtualCrew.Core.CrewTaskResult? PendingCancel { get }
+  SailwindVirtualCrew.Core.CrewTaskResult? Result { get }
+  SailwindVirtualCrew.Core.CrewTaskStatus Status { get }
+  System.Boolean Cancelling { get }
+  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Core.ICrewMember> Assigned { get }
+  System.Int64 Id { get }
+  abstract System.Boolean CanBeDoneBy(SailwindVirtualCrew.Core.ICrewMember member)
+  abstract System.String Label { get }
+  override System.String ToString()
+  protected .ctor()
+  protected System.Void Complete()
+  protected System.Void Fail(System.String reason)
+  protected System.Void Finish(SailwindVirtualCrew.Core.CrewTaskResult result)
+  protected System.Void StartPositioning()
+  protected System.Void StartWorking()
+  protected abstract System.Void OnBegin()
+  protected virtual System.Void OnCancel(SailwindVirtualCrew.Core.CrewTaskResult why)
+  protected virtual System.Void OnFinished()
+  protected virtual System.Void OnFrame(System.Double dtSeconds)
+  protected virtual System.Void OnTick(System.Double dtSeconds)
+  protected virtual System.Void OnWaiting(System.Double dtSeconds)
+  virtual System.Boolean AlreadyDone { get }
+  virtual System.Boolean IsRest { get }
+  virtual System.Boolean PausesStaminaDrain { get }
+  virtual System.Boolean Preemptible { get }
+  virtual System.Boolean PreemptsAtAnyPriority { get }
+  virtual System.Boolean Replaceable { get }
+  virtual System.Boolean TakenInOrder { get }
+  virtual System.Collections.Generic.IEnumerable<System.Object> Claims { get }
+  virtual System.Collections.Generic.IEnumerable<System.Object> Dimensions { get }
+  virtual System.Double EstimateCost(SailwindVirtualCrew.Core.ICrewMember member)
+  virtual System.Double EstimateCost(SailwindVirtualCrew.Core.ICrewMember member, System.Int32 slot)
+  virtual System.Double? Progress { get }
+  virtual System.Int32 CrewNeeded { get }
+  virtual System.Int32 Priority { get }
+  virtual System.String StatusText { get }
+
+enum SailwindVirtualCrew.Core.CrewTaskOutcome : System.IComparable, System.IConvertible, System.IFormattable
+  Abandoned = 3
+  Cancelled = 2
+  Completed = 0
+  Failed = 1
+
+struct SailwindVirtualCrew.Core.CrewTaskResult
+  .ctor(SailwindVirtualCrew.Core.CrewTaskOutcome outcome, System.String reason = null)
+  override System.String ToString()
+  readonly SailwindVirtualCrew.Core.CrewTaskOutcome Outcome
+  readonly System.String Reason
+  static SailwindVirtualCrew.Core.CrewTaskResult Abandoned(System.String reason)
+  static SailwindVirtualCrew.Core.CrewTaskResult Cancelled(System.String reason = null)
+  static SailwindVirtualCrew.Core.CrewTaskResult Completed { get }
+  static SailwindVirtualCrew.Core.CrewTaskResult Failed(System.String reason)
+
+enum SailwindVirtualCrew.Core.CrewTaskStatus : System.IComparable, System.IConvertible, System.IFormattable
+  Finished = 3
+  Open = 0
+  Positioning = 1
+  Working = 2
+
+interface SailwindVirtualCrew.Core.ICrewMember
+  System.String Id { get }
+  System.String Name { get }
+  System.String Role { get }
+
+sealed class SailwindVirtualCrew.Core.RoleDefinition
+  .ctor()
+  System.Boolean IsUnknown
+  System.Func<SailwindVirtualCrew.Api.PortInfo, System.Boolean> HireFilter
+  System.Int32 HireWeight
+  System.Int32 HubHireWeight
+  System.Int32 ProfitSharePercent
+  System.String DisplayName
+  System.String Id
+  System.String OwnerModId
+  System.String[] PrimaryStats

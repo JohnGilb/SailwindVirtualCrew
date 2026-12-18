@@ -234,6 +234,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
         // Lookout policies: ring the bell for ships; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
+        // Lookout policies for mods' kinds of sighting: "dw.pirate=Bell" (none, every kind on its default, in older saves).
+        [System.Runtime.Serialization.OptionalField] public List<string> lookoutSightingPolicies;
         // Navigator policies: the instruments not used for the First Officer, a bit per NavigationMethod (0, all allowed, in older saves).
         [System.Runtime.Serialization.OptionalField] public int navigatorDisallowedInstruments;
         // Quartermaster policies: what a resupply buys (settings version 1; the defaults in older saves).

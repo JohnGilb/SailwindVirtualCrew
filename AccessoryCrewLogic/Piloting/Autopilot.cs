@@ -339,6 +339,7 @@ namespace SailwindVirtualCrew
             if (!autopilotEngaged)
             {
                 // However the autopilot let go, the player (or nobody) gets the game's own rudder back.
+                _helmHeldBy = null;
                 RestoreRudderSpring();
                 return;
             }
@@ -399,6 +400,14 @@ namespace SailwindVirtualCrew
                 ReleaseWheel();
                 autopilotEngaged = false;
                 _disengageCause = "player_wheel";
+                return;
+            }
+
+            // Another mod holds the helm (docs/CrewApi.md, Control holds): the pilot lets go and stands by, still
+            // engaged, and takes it again when the hold ends.
+            if (HelmHeld())
+            {
+                ReleaseWheel();
                 return;
             }
 
@@ -466,8 +475,26 @@ namespace SailwindVirtualCrew
                 _captainLastAtHelmTime = Time.time;
 
             bool captainHasHelm = holding
-                || (!autopilotEngaged && Time.time - _captainLastAtHelmTime < CaptainReleaseDelay);
+                || (!autopilotEngaged && Time.time - _captainLastAtHelmTime < CaptainReleaseDelay)
+                || _helmHeldBy != null;
             CrewNavigationCoordinator.Instance?.SetPilotStandAside(task, captainHasHelm);
+        }
+
+        private string _helmHeldBy;
+
+        /// <summary>Whether a mod's block on the helm keeps the pilot off it; logs when that starts and ends.</summary>
+        private bool HelmHeld()
+        {
+            var hold = Api.CrewControls.BlockerFor(Api.ControlKey.Helm, CommandSource.Crew("pilot"));
+            string by = hold?.HolderId;
+            if (by != _helmHeldBy)
+            {
+                CrewDebugLog.Info("Autopilot", by != null
+                    ? "Pilot stands by: " + Api.CrewControls.Describe(hold) + "."
+                    : "The helm is free again (" + _helmHeldBy + "); the pilot takes it.");
+                _helmHeldBy = by;
+            }
+            return by != null;
         }
 
         internal void FindHelmComponents()
