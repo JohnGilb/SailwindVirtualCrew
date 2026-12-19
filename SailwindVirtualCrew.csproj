@@ -154,6 +154,7 @@
     <Compile Include="Cargo\IslandScavengeService.cs" />
     <Compile Include="Cargo\CargoPackingSolver.cs" />
     <Compile Include="Cargo\FrozenCargo.cs" />
+    <Compile Include="Cargo\EconomyDock.cs" />
     <Compile Include="Cargo\PalletSlots.cs" />
     <Compile Include="Cargo\StoredGoods.cs" />
     <Compile Include="Cargo\TradeDesk.cs" />

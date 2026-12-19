@@ -15,6 +15,8 @@ namespace SailwindVirtualCrew
     internal static class TradeErrand
     {
         private const float SecondsPerCrate = 0.25f;
+        // A block set out by Economy Overhaul comes to rest before the next is fitted around it.
+        private const float SecondsPerBlock = 1f;
         // Unpaused real time: lines still being made fast and shops still loading; the last crates coming to rest.
         private const float AutomaticAfterSeconds = 10f;
         private const float SettleSeconds = 2f;
@@ -193,10 +195,19 @@ namespace SailwindVirtualCrew
                 Finish(errand);
                 return;
             }
-            TradeBuy result;
+            bool block = EconomyDock.Available;
+            int before = errand.Bought.Count;
+            var result = TradeBuy.Buy;
             try
             {
-                result = BuyOne(errand, line);
+                for (int n = block ? EconomyDock.BlockSize : 1; n > 0 && line.Left > 0 && errand.May[line] > 0; n--)
+                {
+                    result = BuyOne(errand, line, block);
+                    if (result != TradeBuy.Buy)
+                        break;
+                    errand.May[line]--;
+                    errand.Got[line] = (errand.Got.TryGetValue(line, out int got) ? got : 0) + 1;
+                }
             }
             catch (Exception e)
             {
@@ -204,18 +215,22 @@ namespace SailwindVirtualCrew
                 Finish(errand);
                 return;
             }
-            if (result == TradeBuy.Buy)
+            finally
             {
-                errand.May[line]--;
-                errand.Got[line] = (errand.Got.TryGetValue(line, out int got) ? got : 0) + 1;
-                return;
+                if (block && errand.Bought.Count > before)
+                {
+                    EconomyDock.SetOut(errand.Market, errand.Bought.Skip(before).ToList());
+                    errand.Next = Mathf.Max(errand.Next, PlayClock.Now + SecondsPerBlock);
+                }
             }
+            if (result == TradeBuy.Buy)
+                return;
             Miss(errand, result, line, Math.Min(line.Left, errand.May[line]));
             errand.May[line] = 0;
         }
 
         // As EconomyUI.BuyGood does it. The crate comes first and the coin last, so a failure costs nothing.
-        private static TradeBuy BuyOne(Errand errand, TradeOrderLineSaveData line)
+        private static TradeBuy BuyOne(Errand errand, TradeOrderLineSaveData line, bool block)
         {
             var market = errand.Market;
             bool forSale = market.HasGood(line.good);
@@ -227,7 +242,7 @@ namespace SailwindVirtualCrew
 
             var prefab = PrefabsDirectory.instance.GetGood(line.good);
             var rotation = market.transform.rotation;
-            var made = UnityEngine.Object.Instantiate(prefab.gameObject, DockSpot.Find(market.transform, prefab), rotation);
+            var made = UnityEngine.Object.Instantiate(prefab.gameObject, block ? EconomyDock.Start(market) : DockSpot.Find(market.transform, prefab), rotation);
             var item = made.GetComponent<ShipItem>();
             item.sold = true;
             made.GetComponent<SaveablePrefab>().RegisterToSave();

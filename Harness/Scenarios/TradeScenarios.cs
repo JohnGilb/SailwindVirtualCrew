@@ -248,7 +248,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var bought = Cargo().Where(i => !before.Contains(i)).ToList();
             s.Equal(5, bought.Count, "crates on the dock");
             s.Note("where", string.Join("; ", bought.Select(i => (i.transform.position - market.transform.position).ToString("0.0")).ToArray()));
-            s.Check(bought.All(i => bought.All(j => i == j || Vector3.ProjectOnPlane(i.transform.position - j.transform.position, Vector3.up).magnitude > 0.3f)), "side by side, not on one another");
+            // Economy Overhaul lays them out in blocks, which may have layers; we ourselves have room for five side by side.
+            bool blocks = (bool)H.Get("SailwindVirtualCrew.EconomyDock.Available");
+            s.Note("set out by Economy Overhaul", blocks);
+            s.Check(bought.All(i => bought.All(j => i == j || (blocks ? i.transform.position - j.transform.position : Vector3.ProjectOnPlane(i.transform.position - j.transform.position, Vector3.up)).magnitude > 0.3f)), "set out apart");
+            if (blocks)
+                s.Check(bought.All(i => (i.transform.position - (market.transform.position + Vector3.up)).magnitude > 0.05f), "none left where they were made");
             yield return s.WaitUntil(() => !(bool)H.Get("SailwindVirtualCrew.TradeErrand.IsBuying"), 5f, "done buying");
             int spent = 100000 - PlayerGold.currency[currency];
             s.Note("spent / reckoned", spent + " / " + reckoned);

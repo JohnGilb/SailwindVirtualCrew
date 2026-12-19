@@ -304,10 +304,12 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(TradeOrders.IsBought(order), Is.False);
             TradeOrders.Count(order, 3, 2);
             StringAssert.Contains("To buy at Port 3: 1 good 2.", TradeOrders.Text(order));
-            StringAssert.Contains("Bought at Port 1: 3 good 1.", TradeOrders.Text(order));
+            StringAssert.DoesNotContain("good 1", TradeOrders.Text(order), "bought, so off the list");
             StringAssert.Contains("Noted on day 12: sell at Port 2.", TradeOrders.Text(order));
             TradeOrders.Count(order, 3, 2);
             Assert.That(TradeOrders.IsBought(order));
+            StringAssert.DoesNotContain("To buy", TradeOrders.Text(order));
+            StringAssert.Contains("sell at Port 2.\nEverything on it is bought.", TradeOrders.Text(order));
         }
 
         [Test]

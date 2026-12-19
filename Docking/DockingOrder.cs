@@ -246,13 +246,13 @@ namespace SailwindVirtualCrew
             Now = Stage.Sailing;
             if (_missesYard && !missedBefore) TellYardMissed();
             else if (first)
-                Call("fo.dock.begin", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
+                WakeAndCall("the way in to dock is planned", "fo.dock.begin", new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant()),
                     "The crew are taking her in to dock at " + _name + ".", ShipRole.Pilot, ShipRole.ChiefOfficer);
         }
 
         /// <summary>The berth isn't one the shipyard serves: the Captain should know before she is tied up there.</summary>
         private void TellYardMissed() =>
-            Call(_yardBlocked ? "fo.dock.begin.no_yard.vessels" : "fo.dock.begin.no_yard", new LineContext().Set("destination", _name),
+            WakeAndCall("the way in to dock misses the shipyard", _yardBlocked ? "fo.dock.begin.no_yard.vessels" : "fo.dock.begin.no_yard", new LineContext().Set("destination", _name),
                 (_yardBlocked ? "Another ship bars the way in to the shipyard at " + _name + ". The crew" : "The crew can't bring her in to the shipyard at " + _name + " and") + " are making for the nearest quay they can. The shipyard can't work on her there.",
                 ShipRole.Pilot, ShipRole.ChiefOfficer);
 
@@ -546,10 +546,21 @@ namespace SailwindVirtualCrew
         private void Fail(string why, DockingTrouble trouble)
         {
             CrewDebugLog.Info(Phase, "Can't dock at " + _name + ": " + why);
-            Call(DockingDiagnosis.LineKey(trouble), new LineContext().Set("destination", _name),
+            WakeAndCall("can't dock", DockingDiagnosis.LineKey(trouble), new LineContext().Set("destination", _name),
                 DockingDiagnosis.Notice(trouble) + " Guide them in, Captain!", ShipRole.ChiefOfficer, ShipRole.Pilot);
             Autopilot.Instance?.ClearDestination();
             End("failed, " + why);
+        }
+
+        /// <summary>
+        /// <see cref="Call"/> for what the Captain must be up for: they are woken, or their wait ended, first. While their eyes
+        /// are still closing they can't be woken yet, so the call is held until they are.
+        /// </summary>
+        private static void WakeAndCall(string why, string key, LineContext ctx, string notice, params ShipRole[] roles)
+        {
+            PlayerWaitingState.Interrupt(why);
+            if (GameState.sleeping && CrewSpeech.Enabled) CrewReactions.QueueAlarm(() => Call(key, ctx, notice, roles), 60f);
+            else Call(key, ctx, notice, roles);
         }
 
         /// <summary>Yelled, so it is heard and shown wherever the Captain is; with nobody to say it, or the Captain busy, a notice.</summary>

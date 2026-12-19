@@ -87,19 +87,14 @@ namespace SailwindVirtualCrew.Core
 
         // ------------------------------------------------------------------ in words
 
-        /// <summary>The plan as it stands, for the Supercargo window.</summary>
+        /// <summary>The plan as it stands, for the Supercargo window: a shopping list, so what is bought is off it.</summary>
         public static string Text(TradeOrderSaveData order)
         {
             var text = new List<string> { "Noted on day " + order.day + ": sell at " + order.destinationName + "." };
-            foreach (var port in order.lines.GroupBy(l => l.portName))
-            {
-                var left = port.Where(l => l.Left > 0).Select(l => new TradeCount(l.Left, l.goodName)).ToList();
-                var bought = port.Where(l => l.bought > 0).Select(l => new TradeCount(l.bought, l.goodName)).ToList();
-                if (left.Count > 0)
-                    text.Add("To buy at " + port.Key + ": " + List(left) + ".");
-                if (bought.Count > 0)
-                    text.Add("Bought at " + port.Key + ": " + List(bought) + ".");
-            }
+            foreach (var port in order.lines.Where(l => l.Left > 0).GroupBy(l => l.portName))
+                text.Add("To buy at " + port.Key + ": " + List(port.Select(l => new TradeCount(l.Left, l.goodName)).ToList()) + ".");
+            if (IsBought(order))
+                text.Add("Everything on it is bought.");
             if (!string.IsNullOrEmpty(order.reckoned))
                 text.Add("Reckoned that day: " + order.reckoned);
             return string.Join("\n", text.ToArray());
