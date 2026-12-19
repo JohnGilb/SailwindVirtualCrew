@@ -15,7 +15,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         private static Type Wheel => typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.UI.CommandWheelController", true);
         private static string Describe() => (string)Wheel.GetMethod("Describe", Any).Invoke(null, null);
 
-        public override string Description => "Shove Off isn't offered while she is made fast. With the lines off it is, on the dock's side only; ordered from the wheel it pushes her clear of the dock without hull damage or much of a swing, and once she is clear it is no longer offered.";
+        public override string Description => "Shove Off isn't offered while she is made fast. With the lines off it is, on the dock's side only; ordered from the wheel it pushes her clear of the dock without hull damage.";
         public override float TimeoutSec => 600f;
 
         public override IEnumerator Run(ScenarioContext s)
