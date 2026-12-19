@@ -7,7 +7,9 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The ship's navigator takes one reading with an instrument (a copy of the ship's own is held while they work)
     /// and reports a result. A reading that must be taken in its time window and misses it is dropped with a
-    /// message. A board task (architecture step 4); replaces NavigateRequest.
+    /// message. While the Captain sleeps a reading is instant: sleep runs up to 9 times as many game hours per second
+    /// (moored), so a few timed readings in a row would outlast the noon window.
+    /// A board task (architecture step 4); replaces NavigateRequest.
     /// </summary>
     public sealed class NavigateTask : CrewTask
     {
@@ -61,6 +63,13 @@ namespace SailwindVirtualCrew
             startTime = Time.time;
             StartWorking();
 
+            // Done before the board looks at the next pair, so every reading waiting is taken in the same pass.
+            if (GameState.sleeping)
+            {
+                TakeReading();
+                return;
+            }
+
             // Take the reading with a copy of the ship's own instrument; it goes when the task does.
             var tool = LocatorUtils.FindItemOnCurrentVessel(VirtualCrewManager.GetNavigationToolItemName(Method));
             CrewNavigationCoordinator.Instance.HoldTemporaryItem(
@@ -69,8 +78,13 @@ namespace SailwindVirtualCrew
 
         protected override void OnTick(double dtSeconds)
         {
-            if (Status != CrewTaskStatus.Working || Time.time < startTime + duration)
-                return;
+            // One under way when the Captain falls asleep is finished at once too.
+            if (Status == CrewTaskStatus.Working && (GameState.sleeping || Time.time >= startTime + duration))
+                TakeReading();
+        }
+
+        private void TakeReading()
+        {
             Complete();
             VirtualCrewManager.Instance.ReportNavigationReading(this);
         }

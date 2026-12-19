@@ -24,11 +24,17 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public const string ScatteredLandName = "Misty Fragments";
 
+        /// <summary>
+        /// Names of ours for game islands the developers left unnamed, by island index. 36 is the lighthouse with the
+        /// green flame. Used only while the working name has none, so a name the game adds later wins.
+        /// </summary>
+        private static readonly Dictionary<int, string> OurNames = new Dictionary<int, string> { { 36, "Spectral Isle" } };
+
         public static bool IsScatteredLand(string workingName) =>
             workingName != null && workingName.IndexOf("lagoon parent terrain", StringComparison.OrdinalIgnoreCase) >= 0;
 
         /// <summary>
-        /// The display name in a working name, or null when it has none ("island 36"). <paramref name="region"/> gets
+        /// The display name in a working name, or null when it has none ("island 42"). <paramref name="region"/> gets
         /// the region token (A, E, M, Lagoon) or null; <paramref name="index"/> the island index, or -1.
         /// </summary>
         public static string Parse(string workingName, out string region, out int index)
@@ -66,7 +72,7 @@ namespace SailwindVirtualCrew.Core
                 name = open > 0 ? rest.Substring(0, open).Trim() : "";
             }
             if (name.Length == 0 || IsNumber(name))
-                return null;
+                return OurNames.TryGetValue(index, out string ours) ? ours : null;
             return TitleCase(SplitCamel(name));
         }
 

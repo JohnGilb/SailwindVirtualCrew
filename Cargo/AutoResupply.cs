@@ -70,7 +70,7 @@ namespace SailwindVirtualCrew
             string report = SuppliesWords.Report(quote.Total, quote.Purse, SuppliesService.CoinWord(quote.Currency),
                 quote.HasAnything, key == "bark.qm.resupply.bought", quote.Remarks);
             CrewDebugLog.Info(Phase, "Automatic resupply by " + quartermaster.Name + ": " + report);
-            CrewAnnounce.Say(quartermaster, key, new LineContext().Set("report", report), quartermaster.Name + ": " + report);
+            CrewAnnounce.Yell(quartermaster, key, new LineContext().Set("report", report), quartermaster.Name + ": " + report);
         }
     }
 }

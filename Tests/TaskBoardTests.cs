@@ -59,7 +59,8 @@ namespace SailwindVirtualCrew.Tests
         public override IEnumerable<object> Claims => Claim == null ? Array.Empty<object>() : new[] { Claim };
         public override bool CanBeDoneBy(ICrewMember m) => m.Role == RoleNeeded;
         public override double EstimateCost(ICrewMember m) => CostOf?.Invoke(m) ?? 0;
-        protected override void OnBegin() { if (WorkImmediately) StartWorking(); }
+        public bool Instant;
+        protected override void OnBegin() { if (WorkImmediately) StartWorking(); if (Instant) Complete(); }
         protected override void OnTick(double dt) => Ticks++;
         public string ExpireWith;
         public int WaitingTicks;
@@ -461,6 +462,19 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(a.Busy, Is.SameAs(t));
             Assert.That(Seen<TaskAssigned>(), Is.EqualTo(new[] { "#1 Philosophy -> a" }));
             Assert.That(_board.AssignNow(t, a), Is.False, "already started");
+        }
+
+        [Test]
+        public void TasksDoneAsTheyBeginAllGoInOnePass()
+        {
+            // The navigator's readings while the Captain sleeps.
+            var nav = _roster.Add("nav", "Navigator");
+            var readings = new[] { "Chronometer", "Sun Compass", "Chip Log" }
+                .Select(n => _board.Submit(new FakeTask(n, role: "Navigator") { Instant = true })).ToList();
+            _board.Assign();
+            Assert.That(readings.Select(t => t.Status), Is.All.EqualTo(CrewTaskStatus.Finished));
+            Assert.That(Seen<TaskAssigned>(), Is.EqualTo(new[] { "#1 Chronometer -> nav", "#2 Sun Compass -> nav", "#3 Chip Log -> nav" }));
+            Assert.That(nav.Busy, Is.Null);
         }
 
         [Test]

@@ -19,8 +19,10 @@ namespace SailwindVirtualCrew
         private readonly List<string> _said = new List<string>();
         private float _at;
 
-        internal YelledReport(Crewman crew, string phase)
+        /// <param name="delay">Seconds before the first line.</param>
+        internal YelledReport(Crewman crew, string phase, float delay = 0f)
         {
+            _at = delay;
             _crew = crew;
             _phase = phase;
         }

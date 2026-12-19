@@ -449,6 +449,7 @@ namespace SailwindVirtualCrew
         internal List<string> Teardown()
         {
             MapLookTextPlacementPatch.RestoreName();
+            MoneyPopupPatch.Restore();
             var report = _runtime != null ? _runtime.Teardown() : new List<string>();
             try
             {

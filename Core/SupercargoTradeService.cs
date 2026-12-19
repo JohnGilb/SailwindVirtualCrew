@@ -368,6 +368,9 @@ namespace SailwindVirtualCrew
             SettleSale(true, sellPrice);
             item.DestroyItem();
             UISoundPlayer.instance?.PlayGoldSound();
+            // Shown beside what comes off it: the crew's share, a dockhand's fee, a loan repaid.
+            if (MoneyNotification.instance)
+                MoneyNotification.instance.PlayNotif(sellPrice, currency);
             return true;
         }
 

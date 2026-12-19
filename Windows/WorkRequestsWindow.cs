@@ -151,13 +151,13 @@ namespace SailwindVirtualCrew
                 _lookoutLabel.Set($"[{CrewTag(_lookoutTask.AssignedCrewman, compact)}] On Watch");
         }
 
-        // "Homer (Pilot)": the name with the role, so the board shows at a glance who is doing what.
+        // "Homer (Pilot)": the name with the role, so the board shows at a glance who is doing what. Dockhands have no role: name only.
         private static string CrewTag(ICrewMember member, bool compact)
         {
             if (member == null)
                 return "?";
             var crewman = member as Crewman;
-            return crewman != null && !compact ? $"{crewman.Name} ({crewman.RoleInfo.DisplayName})" : member.Name;
+            return crewman != null && !compact && !Dockhands.Is(crewman) ? $"{crewman.Name} ({crewman.RoleInfo.DisplayName})" : member.Name;
         }
 
         // A row whose fixed-width cells keep their widths instead of sharing out the spare room.

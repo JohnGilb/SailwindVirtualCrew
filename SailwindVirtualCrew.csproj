@@ -391,6 +391,7 @@
     <Compile Include="Patches\BedReservationPatches.cs" />
     <Compile Include="Patches\CrateOwnerPatches.cs" />
     <Compile Include="Patches\PointerWindShadowPatch.cs" />
+    <Compile Include="Patches\MoneyPopupPatch.cs" />
     <Compile Include="Patches\GameInputSuppressionPatches.cs" />
     <Compile Include="Patches\CargoSolverPatches.cs" />
     <Compile Include="Patches\CrewPayPatches.cs" />

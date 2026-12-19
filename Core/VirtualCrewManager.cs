@@ -1517,7 +1517,7 @@ namespace SailwindVirtualCrew
 
             QuartermasterWaterRefills.Start(portName, MaintenanceRules.WaterRefillCooldownDays);
 
-            CrewAnnounce.Say(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
+            CrewAnnounce.Yell(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
                 $"{quartermaster.Name} refilled {refilled} water barrel{(refilled == 1 ? "" : "s")}.");
         }
 
@@ -1557,7 +1557,7 @@ namespace SailwindVirtualCrew
             if (refilled <= 0)
                 return;
 
-            CrewAnnounce.Say(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
+            CrewAnnounce.Yell(quartermaster, "bark.qm.water_refill", new Core.LineContext().Set("count", refilled),
                 $"{quartermaster.Name} refilled {refilled} water barrel{(refilled == 1 ? "" : "s")} at the oasis.");
         }
 
@@ -5484,7 +5484,10 @@ namespace SailwindVirtualCrew
                 AddSleepRequest(crewman);
         }
 
-        private bool IsCrewEligibleForContinuousDuty(Crewman crewman) =>
+        private bool IsCrewEligibleForContinuousDuty(Crewman crewman) => IsOnWatch(crewman);
+
+        /// <summary>Not off watch: their shift is the one on now, or they are ad-hoc (always on watch).</summary>
+        internal bool IsOnWatch(Crewman crewman) =>
             crewman != null && !CrewRoster.IsOffShift(crewman, GetCurrentLocalHour());
 
         private static bool CrossedLocalHour(float previous, float current, float hour) => WatchClock.CrossedHour(previous, current, hour);

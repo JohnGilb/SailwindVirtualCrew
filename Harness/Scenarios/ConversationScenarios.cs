@@ -85,11 +85,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             // Only crew with work or a rest location have a body. Run on its own (not after the other scenarios on this
             // fixture), few do: give two idle ones a rest spot by the crewman looked at, which brings them aboard.
             if (mgr.Crew.Count(c => (bool)TaskKit.Internal("ChatterSystem", "CanTalk", c)) < 2)
-                foreach (var c in mgr.Crew.Where(c => c.CurrentTask == null && Head(c) == null).Take(2).ToList())
+                foreach (var c in mgr.Crew.Where(c => c.CurrentTask == null && c.Role != ShipRole.ChiefOfficer && Head(c) == null).Take(2).ToList())
                     s.Note("brought aboard " + c.Name, TaskKit.Internal("CrewChats", "RestNear", c.Id, seen.Id, 2f));
             yield return s.WaitUntil(() => mgr.Crew.Count(c => (bool)TaskKit.Internal("ChatterSystem", "CanTalk", c)) >= 2, 30f, "two crewmen free to talk");
             s.Note("free to talk", mgr.Crew.Where(c => (bool)TaskKit.Internal("ChatterSystem", "CanTalk", c)).Select(c => c.Name).ToList());
-            var idle = mgr.Crew.Where(c => c.CurrentTask == null && (bool)TaskKit.Internal("ChatterSystem", "CanTalk", c)).ToList();
+            // Not a first officer: on watch they stand at their rest location and join nobody.
+            var idle = mgr.Crew.Where(c => c.CurrentTask == null && c.Role != ShipRole.ChiefOfficer && (bool)TaskKit.Internal("ChatterSystem", "CanTalk", c)).ToList();
             s.Note("idle crew", idle.Select(c => c.Name).ToList());
             // Downtime needs a rest location: where each stands now (as the roster's button would set it). Wherever
             // they are (maybe different decks), anyone sent over to another must get there, not stall part way.

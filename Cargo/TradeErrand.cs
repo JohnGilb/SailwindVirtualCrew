@@ -288,7 +288,7 @@ namespace SailwindVirtualCrew
             }
             string key = errand.Bought.Count > 0 ? "supercargo.trade.bought" : "supercargo.trade.bought_nothing";
             if (errand.By != null)
-                CrewAnnounce.Say(errand.By, key, new LineContext().Set("report", report), errand.By.Name + ": " + report);
+                CrewAnnounce.Yell(errand.By, key, new LineContext().Set("report", report), errand.By.Name + ": " + report);
             if (errand.Bought.Count == 0 || trouble != null)
             {
                 _errand = null;
@@ -337,7 +337,7 @@ namespace SailwindVirtualCrew
             // Unasked, they don't buy what can't be brought aboard.
             var by = Awake();
             string report = "There's cargo to buy here by the plan, but " + trouble + ".";
-            CrewAnnounce.Say(by, "supercargo.trade.bought_nothing", new LineContext().Set("report", report), by.Name + ": " + report);
+            CrewAnnounce.Yell(by, "supercargo.trade.bought_nothing", new LineContext().Set("report", report), by.Name + ": " + report);
         }
     }
 

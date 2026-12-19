@@ -13,6 +13,7 @@ namespace SailwindVirtualCrew
     /// is lost.
     /// <list type="bullet">
     /// <item><see cref="Say"/>: a given crewman says a line now, else the banner.</item>
+    /// <item><see cref="Yell"/>: the same, yelled, so it is heard and shown however far off the Captain is.</item>
     /// <item><see cref="SayByRole"/>: the first of some roles who can be heard says it, else the banner.</item>
     /// <item><see cref="UnlessSpoken"/>: for news the crew already react to on their own (the panic call, a new hire's
     /// welcome): the banner only if none of those lines was heard within a moment.</item>
@@ -63,6 +64,29 @@ namespace SailwindVirtualCrew
             }
             Banner(banner);
             return false;
+        }
+
+        /// <summary>
+        /// <paramref name="c"/> yells a line from <paramref name="key"/> to the Captain, wherever the Captain is (ashore at
+        /// the trader, on another deck), once they have finished what they are saying. The <paramref name="banner"/> shows
+        /// only when they have no body aboard, speech is off or the Captain is busy. True if said.
+        /// </summary>
+        internal static bool Yell(Crewman c, string key, LineContext ctx, string banner)
+        {
+            string said = CannotYell(c)
+                ?? new YelledReport(c, Phase, ChatterSystem.QuietIn(c)).Say(key, ctx ?? new LineContext());
+            if (said.StartsWith("said")) return true;
+            CrewDebugLog.Debug(Phase, "announce [" + key + "] by " + c?.Name + ": " + said + "; banner instead");
+            Banner(banner);
+            return false;
+        }
+
+        private static string CannotYell(Crewman c)
+        {
+            if (c == null || Dockhands.Is(c)) return "not one of the crew";
+            if (!CrewSpeech.Enabled || ChatterSystem.PlayerBusy) return ChatterSystem.MayNotTalkReason();
+            var nav = CrewNavigationCoordinator.Instance;
+            return nav != null && nav.TryGetCrewWorldPose(c, out _, out _) ? null : "no body aboard";
         }
 
         /// <summary>The first crewman of <paramref name="roles"/> (in that order) who can be heard says it; else the banner.</summary>

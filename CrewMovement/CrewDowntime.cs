@@ -17,7 +17,8 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// Downtime: what idle crew do between tasks. Only crew with a rest location take part, and never while they
     /// have a task: wandering claims nothing, so any task takes a wandering crewman at once, resets their idle
-    /// clock, and sends them back to their rest location afterwards as before.
+    /// clock, and sends them back to their rest location afterwards as before. A first officer on watch takes no
+    /// part either: they stand at their rest location until their watch ends.
     /// </summary>
     internal sealed partial class CrewNavigationCoordinator
     {
@@ -172,7 +173,14 @@ namespace SailwindVirtualCrew
             private bool _socialLeader;
             private float _socialUntil;
 
-            private bool IsDowntimeEligible => ActiveOwner == null && !Crew.IsOccupied && _hasRestLocation;
+            private bool IsFreeAtRest => ActiveOwner == null && !Crew.IsOccupied && _hasRestLocation;
+
+            // A first officer on watch with nothing else to do: stands at their rest location, never wandering,
+            // sitting or joining anyone. On the ad-hoc shift they are on watch whenever they are up.
+            private bool IsStandingWatch =>
+                Crew.Role == ShipRole.ChiefOfficer && IsFreeAtRest && VirtualCrewManager.Instance.IsOnWatch(Crew);
+
+            private bool IsDowntimeEligible => IsFreeAtRest && !IsStandingWatch;
 
             internal CrewDowntimeLevel DowntimeLevel
             {

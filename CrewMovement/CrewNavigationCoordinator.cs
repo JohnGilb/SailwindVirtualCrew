@@ -2108,11 +2108,16 @@ namespace SailwindVirtualCrew
                 if (_lookoutActive && ActiveOwner != null)
                     TickLookout();
 
-                if (!IsDowntimeEligible)
+                bool standingWatch = IsStandingWatch;
+                // Their watch began while they were wandering, sitting or lying about: back to their post.
+                if (standingWatch && _idleClockRunning)
+                    RefreshRestLocation();
+
+                if (!standingWatch && !IsDowntimeEligible)
                 {
                     ResetDowntime();
                 }
-                else if (TickDowntime())
+                else if (!standingWatch && TickDowntime())
                 {
                     // Wandering, sitting or lying about; see CrewDowntime.
                 }

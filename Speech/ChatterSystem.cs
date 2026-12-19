@@ -146,6 +146,8 @@ namespace SailwindVirtualCrew
         private readonly List<Queued> _queue = new List<Queued>();
         // A yelled line is in the balloon: it shows wherever the speaker is (see BalloonLayer).
         private bool _loud;
+        // When the last line queued so far should end (PlayClock.Now).
+        private float _quietAt;
 
         internal CrewSpeaker(Crewman crew, Transform parent)
         {
@@ -160,6 +162,9 @@ namespace SailwindVirtualCrew
         internal bool Busy => _stack.Revealing || _queue.Count > 0;
         internal SpeechStack Stack => _stack;
 
+        /// <summary>Seconds until everything queued has been said; 0 when quiet.</summary>
+        internal float QuietIn => Mathf.Max(0f, _quietAt - PlayClock.Now);
+
         /// <summary>
         /// Says each part in turn, the first after <paramref name="delay"/> seconds; returns when the last should end.
         /// <paramref name="loud"/>: yelled for the Captain, so it is heard and shown wherever the Captain is.
@@ -172,6 +177,7 @@ namespace SailwindVirtualCrew
                 _queue.Add(new Queued { Text = RecruitPitch.Wrap(part, Wrap), Reason = reason, At = at, Loud = loud });
                 at += (float)AnimaleseScheduler.Duration(part, CrewSpeech.VoiceOf(Crew)) + PartPause;
             }
+            _quietAt = Mathf.Max(_quietAt, at);
             return at - PlayClock.Now;
         }
 
@@ -220,6 +226,7 @@ namespace SailwindVirtualCrew
             foreach (var q in _queue)
                 ChatterSystem.Dropped(Crew.Name, q.Reason, "cut off by an alarm: " + q.Text.Replace('\n', ' '));
             _queue.Clear();
+            _quietAt = 0f;
             _voice.Stop();
         }
 
@@ -527,6 +534,9 @@ namespace SailwindVirtualCrew
             Gate.Spoke(c.Id, end);
             return end;
         }
+
+        /// <summary>Seconds until <paramref name="c"/> has said all they have queued; 0 when quiet.</summary>
+        internal static float QuietIn(Crewman c) => _speakers.TryGetValue(c.Id, out var s) ? s.QuietIn : 0f;
 
         internal static Crewman CrewById(string crewId) => Crew(crewId);
 

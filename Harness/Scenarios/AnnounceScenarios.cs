@@ -55,6 +55,22 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(said && lines.Count == 1, heard.Name + " says it (" + string.Join(" | ", lines.ToArray()) + ")");
             s.Check(Take().Count == 0, "no banner");
 
+            s.Step("too far off to hear: yelled, the second line after the first");
+            yield return s.Seconds(8f);
+            Vector3 stood = Camera.main.transform.position;
+            yield return s.Cmd("teleport", new { position = Head(heard).Value + away.normalized * 60f, lookAt = Head(heard).Value });
+            yield return s.Frames(2);
+            s.Check(!(bool)TaskKit.Internal("CrewAnnounce", "CanBeHeard", heard), "out of earshot");
+            mark = s.TraceMark();
+            said = (bool)TaskKit.Internal("CrewAnnounce", "Yell", heard, "bark.qm.water_refill", new LineContext().Set("count", 2), "water banner")
+                && (bool)TaskKit.Internal("CrewAnnounce", "Yell", heard, "bark.qm.resupply.bought", new LineContext().Set("report", "Supplies came to 89 crowns."), "supplies banner");
+            yield return s.Seconds(0.5f);
+            s.Check(said && Heard(s, mark, "bark.qm.water_refill").Count == 1 && Heard(s, mark, "bark.qm.resupply.bought").Count == 0, "the first is said, the second waits");
+            yield return s.WaitUntil(() => Heard(s, mark, "bark.qm.resupply.bought").Count == 1, 15f, "then the second");
+            s.Check(Take().Count == 0, "no banner");
+            yield return s.Cmd("teleport", new { position = stood, lookAt = Head(heard).Value });
+            yield return s.Frames(5);
+
             s.Step("nobody to say it: the banner");
             if (bodiless == null)
                 s.Note("bodiless", "everyone has a body; skipped");
