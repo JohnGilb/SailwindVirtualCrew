@@ -174,7 +174,8 @@ Tools:
 
 #### Steward
 - Keeps the captain healthy and can pass the time in philosophical discussion.
-  - Will keep the captain quenched with water, and fed with food, selecting the best food for the captain's long-term health.
+  - Will keep the captain quenched with water, and fed with food, selecting the best food for the captain's long-term health. Rotten food is never served.
+  - Throws rotten food overboard once a day, at 08:00 local time (on by default). Shops still buy rotten food, so switch it off in the Steward window if you'd rather sell it.
   - Can cook soups or prepare stimulating drinks (e.g. coffee) if you have the right supplies.
   - Discussing philosophy keeps you distracted, accelerating time until WASD is pressed. 
   - Uses food and firewood from bundles (Dizzy Bundle Up) a piece at a time, and food hung on hooks or clothes lines (Dizzy Clothesline).

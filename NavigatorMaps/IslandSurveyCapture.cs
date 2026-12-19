@@ -15,6 +15,8 @@ namespace SailwindVirtualCrew
     /// <list type="number">
     /// <item>ground heights on a 5 m grid, the higher of the island's terrain heightmaps and its ground colliders (the
     /// coastline bake's notion of ground: layer 14 plus visible rock), in metres above the default sea level;</item>
+    /// <item>where that ground is a roof over water the sea runs into (Firefly Grotto's harbour), the cavern's floor and
+    /// roof too (<see cref="CoveredWater"/>);</item>
     /// <item>the live town's meshes, top-down, into a 2 px/m class raster (quay or low building, building);</item>
     /// <item>the port trader, the shipyard keeper and the tavern, the region and Simple Tides' tide there.</item>
     /// </list>
@@ -51,6 +53,7 @@ namespace SailwindVirtualCrew
         private readonly Vector3 _shiftAtStart;
         private readonly float _topRel, _rayLength;
         private readonly IslandSurvey _survey;
+        private readonly List<float> _tops = new List<float>();
         private int _nextCell;
 
         // Town.
@@ -75,7 +78,7 @@ namespace SailwindVirtualCrew
             var fom = FloatingOriginManager.instance;
             _shiftAtStart = fom != null ? fom.outCurrentOffset : Vector3.zero;
 
-            var meta = new IslandSurveyMeta { island = island.islandIndex, name = island.name, cell = Cell, region = RegionName() };
+            var meta = new IslandSurveyMeta { island = island.islandIndex, name = island.name, cell = Cell, region = RegionName(), caverns_read = true };
             _defaultSea = SimpleTidesBridge.DefaultSeaLevel();
             NoteTides(meta);
 
@@ -179,7 +182,10 @@ namespace SailwindVirtualCrew
                 if (c._meshes == null)
                 {
                     if (c.StepGrid())
+                    {
+                        c.KeepCaverns();
                         c.StartTown();
+                    }
                     return;
                 }
                 if (c.StepTown())
@@ -205,6 +211,8 @@ namespace SailwindVirtualCrew
             return worldY - dy - _defaultSea;
         }
 
+        private float WorldY(float realY) => realY - RealY(0f);
+
         // ------------------------------------------------------------------ grid
 
         private bool StepGrid()
@@ -217,6 +225,7 @@ namespace SailwindVirtualCrew
                 int ix = _nextCell % s.Nx, iz = _nextCell / s.Nx;
                 float wx = o.x + s.X0 + ix * Cell, wz = o.z + s.Z0 + iz * Cell;
                 float h = float.NaN;
+                bool underMesh = false;
                 foreach (var t in _terrains)
                 {
                     var p = t.transform.position;
@@ -226,6 +235,7 @@ namespace SailwindVirtualCrew
                     float y = RealY(p.y + d.GetInterpolatedHeight(u, v));
                     if (float.IsNaN(h) || y > h) h = y;
                 }
+                float terrainTop = h;
                 var ray = new Ray(new Vector3(wx, o.y + _topRel, wz), Vector3.down);
                 foreach (var c in _ground)
                 {
@@ -233,11 +243,81 @@ namespace SailwindVirtualCrew
                     if (wx < b.min.x || wx > b.max.x || wz < b.min.z || wz > b.max.z) continue;
                     if (!c.Raycast(ray, out var hit, _rayLength)) continue;
                     float y = RealY(hit.point.y);
+                    underMesh |= y > 0f;
                     if (float.IsNaN(h) || y > h) h = y;
                 }
                 s.Heights[_nextCell] = h;
+                if (underMesh)
+                    SoundCavern(_nextCell, wx, wz, terrainTop, o.y + _topRel);
             }
             return _nextCell >= s.Heights.Length;
+        }
+
+        /// <summary>
+        /// Looks under the ground of one cell for a cavern: the lowest space over the sea, or over a floor above it, with
+        /// <see cref="CoveredWater.MinHeadroom"/> under a roof. A ray meets only the faces turned to it, so coming down it
+        /// finds floors and going up it finds roofs; a point is inside the rock when the next face over it is a floor.
+        /// </summary>
+        private void SoundCavern(int cell, float wx, float wz, float terrainTop, float fromY)
+        {
+            _tops.Clear();
+            if (!float.IsNaN(terrainTop)) _tops.Add(terrainTop);
+            foreach (var c in _ground)
+            {
+                var b = c.bounds;
+                if (wx < b.min.x || wx > b.max.x || wz < b.min.z || wz > b.max.z) continue;
+                float y = fromY;
+                for (int k = 0; k < 16 && y > b.min.y; k++)
+                {
+                    if (!c.Raycast(new Ray(new Vector3(wx, y, wz), Vector3.down), out var hit, y - b.min.y + 1f)) break;
+                    _tops.Add(RealY(hit.point.y));
+                    y = hit.point.y - 0.05f;
+                }
+            }
+            _tops.Sort();
+            float bed = float.NaN;
+            int next = 0;
+            while (next < _tops.Count && _tops[next] <= 0f) bed = _tops[next++];
+            // From the sea, then from each floor above it but the topmost, which has the sky over it.
+            for (float floor = 0f; next < _tops.Count; floor = _tops[next++])
+            {
+                float roof = RoofOver(wx, wz, floor + 0.1f);
+                if (float.IsNaN(roof)) return;
+                if (roof >= _tops[next] || roof - floor < CoveredWater.MinHeadroom) continue;
+                var s = _survey;
+                if (s.Roof == null)
+                {
+                    s.Roof = Enumerable.Repeat(float.NaN, s.Heights.Length).ToArray();
+                    s.Under = Enumerable.Repeat(float.NaN, s.Heights.Length).ToArray();
+                }
+                s.Roof[cell] = roof;
+                s.Under[cell] = floor > 0f ? floor : bed;
+                return;
+            }
+        }
+
+        private float RoofOver(float wx, float wz, float height)
+        {
+            float roof = float.NaN;
+            var ray = new Ray(new Vector3(wx, WorldY(height), wz), Vector3.up);
+            foreach (var c in _ground)
+            {
+                var b = c.bounds;
+                if (wx < b.min.x || wx > b.max.x || wz < b.min.z || wz > b.max.z || !c.Raycast(ray, out var hit, _rayLength)) continue;
+                float y = RealY(hit.point.y);
+                if (float.IsNaN(roof) || y < roof) roof = y;
+            }
+            return roof;
+        }
+
+        // The grid is done: only caverns the sea runs into are kept.
+        private void KeepCaverns()
+        {
+            var s = _survey;
+            if (s.Roof == null) return;
+            int kept = CoveredWater.Keep(s.Heights, s.Under, s.Roof, s.Nx, s.Nz);
+            if (kept == 0) s.Roof = s.Under = null;
+            CrewDebugLog.Debug(Phase, "Survey of " + _key + ": " + kept + " cell(s) in caverns.");
         }
 
         // The coastline bake's rock rule (Coastlines.IsRockMesh): visible, rising from the sea to 10 m above it, 40 m or more across.
@@ -329,12 +409,18 @@ namespace SailwindVirtualCrew
         }
 
         // The ground under a point (unknown = the floor, never below the sea), from the nearest grid cell.
-        private float GroundAt(float x, float z)
+        // In a cavern, its floor; roof is the rock over it (infinite under the sky).
+        private float GroundAt(float x, float z, out float roof)
         {
             var s = _survey;
             int ix = Mathf.Clamp(Mathf.RoundToInt((x - s.X0) / Cell), 0, s.Nx - 1);
             int iz = Mathf.Clamp(Mathf.RoundToInt((z - s.Z0) / Cell), 0, s.Nz - 1);
-            return Mathf.Max(s.Filled(ix, iz), 0f);
+            roof = float.PositiveInfinity;
+            if (!s.Covered(ix, iz))
+                return Mathf.Max(s.Filled(ix, iz), 0f);
+            roof = s.Roof[iz * s.Nx + ix];
+            float floor = s.Under[iz * s.Nx + ix];
+            return float.IsNaN(floor) ? 0f : Mathf.Max(floor, 0f);
         }
 
         private int DrawMesh(MeshFilter mf, Vector3 o)
@@ -357,7 +443,9 @@ namespace SailwindVirtualCrew
                     Vector3 a = w[t[i]], b = w[t[i + 1]], c = w[t[i + 2]];
                     float top = Mathf.Max(a.y, Mathf.Max(b.y, c.y));
                     if (top <= TownMinTop) continue;
-                    float above = top - GroundAt((a.x + b.x + c.x) / 3f, (a.z + b.z + c.z) / 3f);
+                    float above = top - GroundAt((a.x + b.x + c.x) / 3f, (a.z + b.z + c.z) / 3f, out float roof);
+                    // Standing on the hill over a cavern: not in the harbour the chart shows there.
+                    if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > roof) continue;
                     FillTriangle(dock || above <= BuildingAboveGround ? _low : _high, a, b, c);
                 }
                 return t.Length / 3;
@@ -365,13 +453,14 @@ namespace SailwindVirtualCrew
             // Not readable: its bounds, as a box seen from above.
             var bb = m.bounds;
             var corners = new List<float[]>();
-            float maxY = float.MinValue, sx = 0f, sz = 0f, minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            float maxY = float.MinValue, minY = float.MaxValue, sx = 0f, sz = 0f, minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
             for (int k = 0; k < 8; k++)
             {
                 var corner = bb.center + Vector3.Scale(bb.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
                 var p = mf.transform.TransformPoint(corner) - o;
                 float y = RealY(p.y + o.y);
                 maxY = Mathf.Max(maxY, y);
+                minY = Mathf.Min(minY, y);
                 sx += p.x; sz += p.z;
                 minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
                 minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z);
@@ -380,7 +469,8 @@ namespace SailwindVirtualCrew
             if (Mathf.Max(maxX - minX, maxZ - minZ) > 300f || maxY < TownMinTop) return 1;
             var hull = DepthChartRules.ConvexHull(corners);
             if (hull.Length < 6) return 1;
-            float aboveBox = maxY - GroundAt(sx / 8f, sz / 8f);
+            float aboveBox = maxY - GroundAt(sx / 8f, sz / 8f, out float over);
+            if (minY > over) return 1;
             var target = m.name.ToLowerInvariant().Contains("dock") || aboveBox <= BuildingAboveGround ? _low : _high;
             // The convex outline as a fan from its first point.
             int n = hull.Length / 2;

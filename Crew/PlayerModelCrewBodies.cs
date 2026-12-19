@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx.Bootstrap;
 using SailwindPlayerModel;
@@ -487,6 +488,7 @@ namespace SailwindVirtualCrew
             if (_faulted)
                 return;
             _body.SetLying(headWorld, alongWorld, upWorld);
+            _lieRest.Set(_root, headWorld, alongWorld, upWorld);
             _boundThisFrame = true;
         }
 
@@ -502,6 +504,8 @@ namespace SailwindVirtualCrew
             if (_faulted)
                 return;
             _body.SetSeat(hipsWorld, forwardWorld, ToSeatPose(pose), floorWorldY);
+            _seatRest.Set(_root, hipsWorld, forwardWorld, Vector3.up);
+            _seatFloorBelowHips = hipsWorld.y - floorWorldY;
             _boundThisFrame = true;
         }
 
@@ -582,12 +586,154 @@ namespace SailwindVirtualCrew
                 RestorePelvis();
                 RestoreCurve();
                 RestoreHead();
+                CarryRestPoses(deltaTime);
                 _body.Tick(deltaTime);
                 ApplyCurve(deltaTime, curve);
                 ApplyHeelBrace(deltaTime, bound, heldInHand);
                 ApplyNod();
+                CheckDisplaced();
             }
             catch (Exception e) { Fault("Tick", e); }
+        }
+
+        // Where the body last sat or lay, held in the space of whatever the root stands on (the boat).
+        private struct RestAnchor
+        {
+            internal int Frame;
+            internal float StaleSeconds;
+            internal bool Active;
+            private Transform _space;
+            private Vector3 _point, _along, _up;
+
+            internal void Set(Transform root, Vector3 point, Vector3 along, Vector3 up)
+            {
+                _space = root ? root.parent : null;
+                Active = _space;
+                Frame = Time.frameCount;
+                StaleSeconds = 0f;
+                if (!Active)
+                    return;
+                _point = _space.InverseTransformPoint(point);
+                _along = _space.InverseTransformDirection(along);
+                _up = _space.InverseTransformDirection(up);
+            }
+
+            // True when the pose has ended and the body may still be easing out of it.
+            internal bool NeedsCarry(float deltaTime)
+            {
+                if (!Active || Frame == Time.frameCount)
+                    return false;
+                StaleSeconds += deltaTime;
+                Active = _space && StaleSeconds < RestCarrySeconds;
+                return Active;
+            }
+
+            internal Vector3 Point => _space.TransformPoint(_point);
+            internal Vector3 Along => _space.TransformDirection(_along);
+            internal Vector3 Up => _space.TransformDirection(_up);
+        }
+
+        // Longer than the Player Model mod takes to ease fully out of a seat or a bed (about 1.3 s of body time).
+        private const float RestCarrySeconds = 3f;
+        private RestAnchor _seatRest, _lieRest;
+        private float _seatFloorBelowHips;
+
+        // The Player Model mod's own record of the last seat and bed. Plain FieldInfo, so no static here names one
+        // of its types.
+        private static bool _restFieldsLooked;
+        private static FieldInfo _fSeatHips, _fSeatForward, _fSeatFloorY, _fLieHead, _fLieAlong, _fLieUp;
+
+        private static bool FindRestFields()
+        {
+            if (!_restFieldsLooked)
+            {
+                _restFieldsLooked = true;
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                FieldInfo Find(string name, Type type)
+                {
+                    var field = typeof(SyntyBody).GetField(name, flags);
+                    return field != null && field.FieldType == type ? field : null;
+                }
+                _fSeatHips = Find("_seatHips", typeof(Vector3));
+                _fSeatForward = Find("_seatForward", typeof(Vector3));
+                _fSeatFloorY = Find("_seatFloorY", typeof(float));
+                _fLieHead = Find("_lieHead", typeof(Vector3));
+                _fLieAlong = Find("_lieAlong", typeof(Vector3));
+                _fLieUp = Find("_lieUp", typeof(Vector3));
+                if (!RestFieldsFound)
+                    CrewDebugLog.Warn("PlayerModel", "This Player Model version keeps its seat and bed poses elsewhere; crew getting up may slide in from where the ship was.");
+            }
+            return RestFieldsFound;
+        }
+
+        private static bool RestFieldsFound =>
+            _fSeatHips != null && _fSeatForward != null && _fSeatFloorY != null
+            && _fLieHead != null && _fLieAlong != null && _fLieUp != null;
+
+        /// <summary>
+        /// Once a sitting or lying pose ends, the Player Model mod eases the body up from the last world position it
+        /// was given. The ship sails on from there, and when the game shifts its floating origin meanwhile the ship
+        /// moves 512 m in one go, so the body came sliding in from far out at sea. Moves that position with the boat
+        /// until the body is up.
+        /// </summary>
+        private void CarryRestPoses(float deltaTime)
+        {
+            bool seat = _seatRest.NeedsCarry(deltaTime);
+            bool lie = _lieRest.NeedsCarry(deltaTime);
+            if ((!seat && !lie) || !FindRestFields())
+                return;
+            if (seat)
+            {
+                Vector3 hips = _seatRest.Point;
+                _fSeatHips.SetValue(_body, hips);
+                _fSeatForward.SetValue(_body, _seatRest.Along);
+                _fSeatFloorY.SetValue(_body, hips.y - _seatFloorBelowHips);
+            }
+            if (lie)
+            {
+                _fLieHead.SetValue(_body, _lieRest.Point);
+                _fLieAlong.SetValue(_body, _lieRest.Along);
+                _fLieUp.SetValue(_body, _lieRest.Up);
+            }
+        }
+
+        // A drawn body belongs within a body's length or so of its root, hammocks included.
+        private const float DisplacedMeters = 5f;
+        private bool _displaced;
+        private float _displacedMax, _displacedSince;
+
+        /// <summary>
+        /// Notices a body drawn far from where its crewman stands, and logs the start and end of it. The crewman's
+        /// own position is right all the while, so nothing else in the log shows it.
+        /// </summary>
+        private void CheckDisplaced()
+        {
+            Transform hips = _legL?.Thigh ? _legL.Thigh.parent : null;
+            if (!hips || !_root)
+                return;
+            Vector3 off = hips.position - _root.position;
+            float distance = off.magnitude;
+            if (distance > DisplacedMeters)
+            {
+                if (!_displaced)
+                {
+                    _displaced = true;
+                    _displacedMax = 0f;
+                    _displacedSince = Time.time;
+                    CrewDebugLog.Warn("PlayerModel", "Body '" + _name + "' is drawn " + distance.ToString("F1")
+                        + " m from its crewman, offset=" + off.ToString("F1") + " root=" + _root.position.ToString("F1")
+                        + " seated=" + _body.IsSeated + " downed=" + _body.IsDowned + " swimming=" + _body.IsSwimming
+                        + " seatEnded=" + (Time.frameCount - _seatRest.Frame) + " lieEnded=" + (Time.frameCount - _lieRest.Frame)
+                        + " frames ago, lastOriginShift=" + FloatingOriginManager.CurrentShiftVector.ToString("F0"));
+                }
+                _displacedMax = Mathf.Max(_displacedMax, distance);
+            }
+            else if (_displaced)
+            {
+                _displaced = false;
+                CrewDebugLog.Info("PlayerModel", "Body '" + _name + "' is back with its crewman after "
+                    + (Time.time - _displacedSince).ToString("F1") + " s, at most " + _displacedMax.ToString("F1") + " m away.");
+            }
         }
 
         private sealed class LegBones

@@ -276,9 +276,13 @@ namespace SailwindVirtualCrew
         {
             if (q.Id != "island")
                 return q.Get(_draft.settings);
-            if (_depthRegion == null)
+            // The island picked before (back from a later question), else the one the vessel lies at: Enter takes it.
+            var offered = _depthChoices.FirstOrDefault(c => c.Key == _depthKey) ?? _depthChoices.FirstOrDefault(c => c.MooredHere);
+            if (offered == null)
                 return 0;
-            return Math.Max(0, DepthIslands(_depthRegion.Value).FindIndex(c => c.Key == _depthKey));
+            return Math.Max(0, _depthRegion == null
+                ? _depthRegions.IndexOf(offered.Region)
+                : DepthIslands(_depthRegion.Value).FindIndex(c => c.Key == offered.Key));
         }
 
         private void AskCurrent()
@@ -435,7 +439,7 @@ namespace SailwindVirtualCrew
             {
                 if (choice < 0 || choice >= _depthRegions.Count) return false;
                 _depthRegion = _depthRegions[choice];
-                _choice = 0;
+                _choice = ChoiceOf(Current);
                 Changed();
                 Say(_navigator, "nav.map.ask.island.pick", CrewChats.Situation().Set("region", ChartRegions.Name(_depthRegion.Value)));
                 return false;
@@ -528,7 +532,7 @@ namespace SailwindVirtualCrew
             _depthPick = pick;
             _depthCtx = ctx;
 
-            if (!DepthChartRules.NeedsSurvey(mooredThere, surveyed))
+            if (!DepthChartRules.NeedsSurvey(mooredThere, surveyed, surveyed && service.Survey(pick.Key)?.Meta.caverns_read == true))
             {
                 StartDepthFraming();
                 return;
@@ -543,6 +547,13 @@ namespace SailwindVirtualCrew
                 },
                 why =>
                 {
+                    // An older survey was to be taken again: it still serves.
+                    if (surveyed)
+                    {
+                        if (_stage == Stage.Sounding && _draft == draft)
+                            StartDepthFraming();
+                        return;
+                    }
                     if (_stage == Stage.Sounding && _draft == draft)
                         Close(false);
                     Say(nav, "nav.map.depth.failed", ctx);
@@ -551,6 +562,11 @@ namespace SailwindVirtualCrew
             if (!started)
             {
                 CrewDebugLog.Debug(Phase, "No survey of " + pick.Key + ": " + notNow);
+                if (surveyed)
+                {
+                    StartDepthFraming();
+                    return;
+                }
                 Close(false);
                 Say(nav, "nav.map.depth.failed", ctx);
                 return;

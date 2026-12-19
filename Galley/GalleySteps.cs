@@ -732,6 +732,8 @@ namespace SailwindVirtualCrew
             var food = t.Carried;
             if (!food)
                 return Refuse("no food in hand");
+            if (VirtualCrewManager.IsRotten(food))
+                return Refuse("the food has gone off");
             t.Portion = new FoodPortion(t, food);
             t.Mug = GalleyMug.Wrap(t, food);
             Skipped = true;

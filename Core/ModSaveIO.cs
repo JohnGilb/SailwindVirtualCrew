@@ -31,7 +31,7 @@ namespace SailwindVirtualCrew
                     "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
-                    "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour",
+                    "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour", "stewardThrowOutRotten",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
@@ -151,6 +151,7 @@ namespace SailwindVirtualCrew
                 stewardHailMask = mgr.Settings.Steward.HailMask,
                 stewardRouseEnabled = mgr.Settings.Steward.RouseEnabled,
                 stewardRouseHour = mgr.Settings.Steward.RouseHour,
+                stewardThrowOutRotten = mgr.Settings.Steward.ThrowOutRotten,
                 stewardColdPillowEnabled = mgr.Settings.Steward.ColdPillowEnabled,
                 stewardWakeUpCallEnabled = mgr.Settings.Steward.WakeUpCallEnabled,
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
@@ -250,6 +251,7 @@ namespace SailwindVirtualCrew
                 data.stewardHailMask < 0 ? StewardSettings.DefaultHailMask : data.stewardHailMask);
             VirtualCrewManager.Instance.Settings.Steward.RestoreRouse(data.stewardSettingsVersion, data.stewardRouseEnabled,
                 data.stewardRouseHour);
+            VirtualCrewManager.Instance.Settings.Steward.RestoreThrowOutRotten(data.stewardSettingsVersion, data.stewardThrowOutRotten);
             VirtualCrewManager.Instance.Settings.Steward.ColdPillowEnabled = data.stewardColdPillowEnabled;
             VirtualCrewManager.Instance.Settings.Steward.WakeUpCallEnabled = data.stewardWakeUpCallEnabled;
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);

@@ -63,6 +63,11 @@ namespace SailwindVirtualCrew.Tests
             s.RestoreRouse(4, true, 4.6f);
             Assert.That((s.RouseEnabled, s.RouseHour), Is.EqualTo((true, 4.5f)), "quarter hours");
             Assert.That(s.ColdPillowEnabled, Is.False, "cold pillow is off by default");
+            Assert.That(s.ThrowOutRotten, Is.True, "rotten food goes overboard by default");
+            s.RestoreThrowOutRotten(5, false);
+            Assert.That(s.ThrowOutRotten, Is.False);
+            s.RestoreThrowOutRotten(4, false);
+            Assert.That(s.ThrowOutRotten, Is.True, "it came with version 5: on in older saves");
 
             var f = new FirstOfficerSettings();
             f.Restore(0, false, true);

@@ -100,7 +100,7 @@ namespace SailwindVirtualCrew.Core
 
     public sealed class StewardSettings
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
         public const float DefaultLimitPercent = 50f;
 
         // ---- policies (the Steward's Policies conversation; docs/Galley.md)
@@ -170,6 +170,17 @@ namespace SailwindVirtualCrew.Core
             RouseEnabled = version >= 4 && enabled;
             SetRouseHour(version >= 4 ? hour : DefaultRouseHour);
         }
+
+        // ---- rotten food
+
+        /// <summary>The local hour the steward's daily round of the rotten food comes due.</summary>
+        public const float ThrowOutRottenHour = 8f;
+
+        /// <summary>Once a day the steward throws the rotten food aboard overboard. On by default.</summary>
+        public bool ThrowOutRotten { get; set; } = true;
+
+        /// <summary>Versions before 5 predate it: on.</summary>
+        public void RestoreThrowOutRotten(int version, bool enabled) => ThrowOutRotten = version < 5 || enabled;
 
         // ---- Cold Pillow
 

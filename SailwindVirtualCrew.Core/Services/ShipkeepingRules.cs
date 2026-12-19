@@ -6,12 +6,13 @@ namespace SailwindVirtualCrew.Core
     /// <summary>A food the steward could bring, as the steward weighs it.</summary>
     public struct FoodOption<T>
     {
-        public FoodOption(T item, float energy, float protein, float vitamins)
+        public FoodOption(T item, float energy, float protein, float vitamins, float spoiled = 0f)
         {
             Item = item;
             Energy = energy;
             Protein = protein;
             Vitamins = vitamins;
+            Spoiled = spoiled;
         }
 
         public T Item { get; }
@@ -20,6 +21,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Protein and vitamins per bite, after spoilage and burning.</summary>
         public float Protein { get; }
         public float Vitamins { get; }
+        /// <summary>How far it has spoiled: rotten beyond <see cref="SuppliesRules.RottenAbove"/>.</summary>
+        public float Spoiled { get; }
     }
 
     /// <summary>
@@ -56,7 +59,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// The food to bring: short of vitamins, the most energy with vitamins; else short of protein, the most
         /// energy with protein; else the most energy that tops neither up past 100%; else anything with protein;
-        /// else the most energy. Ties go to the first seen.
+        /// else the most energy. Ties go to the first seen. Rotten food is never brought: eating it makes the Captain
+        /// hungrier.
         /// </summary>
         public static bool TryChooseFood<T>(IEnumerable<FoodOption<T>> options, float playerProtein, float playerVitamins, out T food)
         {
@@ -64,6 +68,8 @@ namespace SailwindVirtualCrew.Core
             FoodOption<T> vitamin = default(FoodOption<T>), protein = default(FoodOption<T>), safe = default(FoodOption<T>), any = default(FoodOption<T>);
             foreach (var o in options)
             {
+                if (SuppliesRules.IsRotten(o.Spoiled))
+                    continue;
                 if (o.Vitamins > 0f && (!haveVitamin || o.Energy > vitamin.Energy)) { vitamin = o; haveVitamin = true; }
                 if (o.Protein > 0f && (!haveProtein || o.Energy > protein.Energy)) { protein = o; haveProtein = true; }
                 if (playerProtein + o.Protein <= 100f && playerVitamins + o.Vitamins <= 100f && (!haveSafe || o.Energy > safe.Energy))

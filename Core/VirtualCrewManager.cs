@@ -73,6 +73,9 @@ namespace SailwindVirtualCrew
         private float _nextStewardTuckInBedScanRealtime;
         private float _stewardTuckInSuppressedUntilGameHours = -1f;
         private readonly DailyAlarm _rouseAlarm = new DailyAlarm();
+        // The steward's daily round of the rotten food: due from its hour until it has been done.
+        private readonly DailyAlarm _rottenAlarm = new DailyAlarm();
+        private bool _rottenRoundDue;
         // The hour came while the player was in bed: the first free steward rouses them.
         private bool _rousePending;
         /// <summary>Rouse's hour has passed with the player in bed, and the steward is yet to get them up.</summary>
@@ -1039,6 +1042,8 @@ namespace SailwindVirtualCrew
             _stewardTuckInSuppressedUntilGameHours = -1f;
             _nextStewardTuckInBedScanRealtime = 0f;
             _rouseAlarm.Reset();
+            _rottenAlarm.Reset();
+            _rottenRoundDue = false;
             _rousePending = false;
             _tuckInOrigin = null;
             crewWinchInstructions = new Dictionary<GPButtonRopeWinch, WinchTarget>();
@@ -3865,6 +3870,8 @@ namespace SailwindVirtualCrew
         private void TickSteward()
         {
             TickRouseAlarm();
+            if (Sun.sun != null && _rottenAlarm.Advance(Sun.sun.localTime, StewardSettings.ThrowOutRottenHour))
+                _rottenRoundDue = true;
 
             if (!IsPlayerEmbarkedOnActiveVessel())
             {
@@ -3894,6 +3901,12 @@ namespace SailwindVirtualCrew
                     Tasks.Cancel(tuckIn, "the steward is busy");
                 return;
             }
+
+            // Cut short (the Captain ashore), the round stays due and starts again.
+            if (_rottenRoundDue && !Settings.Steward.ThrowOutRotten)
+                _rottenRoundDue = false;
+            if (_rottenRoundDue && !Galley.Busy<RottenFoodJob>())
+                Galley.StartRottenRound(() => _rottenRoundDue = false);
 
             // When the player needs what is the core's (step 6: StewardRules); finding it on board is ours. The Dining
             // Style says whether it is set before them (the old tasks) or offered with a hail (the galley's rounds).
@@ -4072,12 +4085,21 @@ namespace SailwindVirtualCrew
                 .Where(candidate => CanStewardServe(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
                                     && !Galley.IsClaimed(candidate))
                 .Select(candidate => new FoodOption<ShipItem>(candidate, candidate.GetEnergyPerBite(),
-                    GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate)))
+                    GetFoodProteinPerBite(candidate), GetFoodVitaminsPerBite(candidate), SpoiledOf(candidate)))
                 .Concat(Api.CrewStores.ModFood()
                     .Where(f => !HasActiveStewardFoodRequest(f.Key) && !Galley.IsClaimed(f.Key))
                     .Select(f => new FoodOption<ShipItem>(f.Key, f.Value.Energy, f.Value.Protein, f.Value.Vitamins)));
             return StewardRules.TryChooseFood(options, PlayerNeeds.protein, PlayerNeeds.vitamins, out food);
         }
+
+        private static float SpoiledOf(ShipItem food)
+        {
+            var state = food ? food.GetComponent<FoodState>() : null;
+            return state ? state.spoiled : 0f;
+        }
+
+        /// <summary>Rotten food is never served: eating it makes the Captain hungrier (ShipItemFood.EatFood).</summary>
+        internal static bool IsRotten(ShipItem food) => SuppliesRules.IsRotten(SpoiledOf(food));
 
         internal static float GetFoodProteinPerBite(ShipItemFood food)
         {

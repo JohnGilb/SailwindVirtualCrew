@@ -39,6 +39,20 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void RottenFoodIsNeverBrought()
+        {
+            // As in play: protein nearly full, a rotten orange (its protein and vitamins gone) and good dates.
+            var rotten = new FoodOption<string>("orange", 26f, 0f, 0f, 1.73f);
+            Assert.That(Choose(99f, 95f, rotten, F("dates", 9f)), Is.EqualTo("dates"));
+            Assert.That(StewardRules.TryChooseFood(new[] { rotten }, 50f, 50f, out string none), Is.False, "hungry is better");
+            Assert.That(none, Is.Null);
+
+            // Going off, but not yet what the game calls rotten: still food, even for a nutrient.
+            var turning = new FoodOption<string>("orange", 26f, 0f, 8f, SuppliesRules.RottenAbove);
+            Assert.That(Choose(50f, 10f, turning, F("dates", 9f)), Is.EqualTo("orange"));
+        }
+
+        [Test]
         public void NeedsAndTuckIn()
         {
             var s = new StewardSettings();

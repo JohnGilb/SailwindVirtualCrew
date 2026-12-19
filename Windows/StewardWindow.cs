@@ -32,6 +32,7 @@ namespace SailwindVirtualCrew
         private KitButton[] _brews;
         private KitButton _soup;
         private KitToggle _soupMaking;
+        private KitToggle _throwOutRotten;
         private float _nextGalleySurvey;
 
 
@@ -86,6 +87,8 @@ namespace SailwindVirtualCrew
             // Meals policy (also set in person: the Steward's Policies conversation).
             _soupMaking = body.Toggle("Meals: soup first (else single items first)", manager.Settings.Steward.PreferSoup,
                 v => Manager.Settings.Steward.PreferSoup = v);
+            _throwOutRotten = body.Toggle("Throw rotten food overboard (daily)", manager.Settings.Steward.ThrowOutRotten,
+                v => Manager.Settings.Steward.ThrowOutRotten = v);
 
             body.Button("Scan for Food", () =>
             {
@@ -126,6 +129,7 @@ namespace SailwindVirtualCrew
             _wakeUpCall.Label = unavailable == null ? WakeUpCallLabel : WakeUpCallLabel + " - " + unavailable;
             _rouseHour.Interactable = manager.Settings.Steward.RouseEnabled;
             _soupMaking.Value = manager.Settings.Steward.PreferSoup;
+            _throwOutRotten.Value = manager.Settings.Steward.ThrowOutRotten;
             _philosophize.Interactable = manager.CanStartStewardPhilosophy();
             RefreshGalley();
         }

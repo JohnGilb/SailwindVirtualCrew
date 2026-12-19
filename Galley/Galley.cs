@@ -29,7 +29,7 @@ namespace SailwindVirtualCrew
         /// watch or by exhaustion until it's done or given up. The Captain can still order them to bed.
         /// </summary>
         internal static bool KeepsOnDuty(Crewman crewman) =>
-            crewman != null && _jobs.Any(j => !j.IsFinished && j.Cook == crewman);
+            crewman != null && _jobs.Any(j => !j.IsFinished && j.KeepsCook && j.Cook == crewman);
 
         /// <summary>Is this kind offered with a hail (the steward's Dining Style)?</summary>
         internal static bool Hailed(DiningCategory category) =>
@@ -261,6 +261,22 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        // ---------------------------------------------------------------- rotten food
+
+        /// <summary>Rotten food the steward can reach: ours, aboard, loose or in an opened crate, and no one's work.</summary>
+        internal static IEnumerable<ShipItemFood> RottenFood() =>
+            Object.FindObjectsOfType<ShipItemFood>()
+                .Where(f => GalleyInventory.IsFree(f) && f.health > 0f && VirtualCrewManager.IsRotten(f)
+                            && (GalleyInventory.IsInCrate(f) ? GalleyInventory.TryGetOpenCrate(f, out _) : GalleyInventory.IsAboard(f))
+                            && StoredGoods.Pieces(f) > 0 && Api.CrewStores.MayUse(f, Api.StoreUse.Eat) && !SoupSetup.Claimed(f));
+
+        /// <summary>The daily round: all the rotten food goes overboard. <paramref name="done"/> is called once there's none left to do.</summary>
+        internal static void StartRottenRound(System.Action done)
+        {
+            if (!Busy<RottenFoodJob>())
+                Start(new RottenFoodJob(done));
+        }
+
         // ---------------------------------------------------------------- jobs
 
         internal static string CanServe()
@@ -333,6 +349,8 @@ namespace SailwindVirtualCrew
         /// the job runs they stay on duty, however tired or whatever the watch (<see cref="Galley.KeepsOnDuty"/>).
         /// </summary>
         internal Crewman Cook { get; private set; }
+        /// <summary>Leaving it half done would spoil it, so the steward isn't sent to bed meanwhile.</summary>
+        internal virtual bool KeepsCook => true;
 
         /// <summary>Notes who took the job's task (once a second).</summary>
         internal void NoteCook()

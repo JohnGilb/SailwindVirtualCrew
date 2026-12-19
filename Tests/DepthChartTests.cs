@@ -141,6 +141,9 @@ namespace SailwindVirtualCrew.Tests
             // A stored survey: charted from anywhere, never resampled (even moored there).
             Assert.That(DepthChartRules.CanChart(false, true) && !DepthChartRules.NeedsSurvey(false, true));
             Assert.That(DepthChartRules.NeedsSurvey(true, true), Is.False);
+            // A survey from before caverns were looked for: taken again when moored there, used as it is elsewhere.
+            Assert.That(DepthChartRules.NeedsSurvey(true, true, cavernsRead: false));
+            Assert.That(DepthChartRules.NeedsSurvey(false, true, cavernsRead: false), Is.False);
         }
 
         // ------------------------------------------------------------------ questions
@@ -388,6 +391,91 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(DepthChartRules.VesselLabel("BOAT medi small (40)"), Is.EqualTo("Small medi"));
             Assert.That(DepthChartRules.VesselLabel("cog"), Is.EqualTo("Cog"));
             Assert.That(DepthChartRules.VesselLabel(null), Is.EqualTo("Our vessel"));
+        }
+
+        // ------------------------------------------------------------------ harbours under rock
+
+        /// <summary>
+        /// A 40 m hill, 24 by 20 cells in deep water. Under it a hall 10 m deep with its roof 30 m up, reached from the west
+        /// through a passage of <paramref name="passageRoof"/> metres; a dry floor at the hall's east end; and a sealed pool.
+        /// </summary>
+        private static IslandSurvey Grotto(float passageRoof = 30f)
+        {
+            int nx = 30, nz = 26;
+            float[] Grid() => Enumerable.Repeat(float.NaN, nx * nz).ToArray();
+            var s = new IslandSurvey { Nx = nx, Nz = nz, Heights = Grid(), Under = Grid(), Roof = Grid() };
+            s.Meta.seabed_floor = -20f;
+            s.Meta.caverns_read = true;
+            void Fill(float[] g, int x0, int x1, int z0, int z1, float h)
+            {
+                for (int z = z0; z <= z1; z++)
+                    for (int x = x0; x <= x1; x++) g[z * nx + x] = h;
+            }
+            Fill(s.Heights, 3, 26, 3, 22, 40f);
+            Fill(s.Under, 10, 19, 10, 15, -10f); Fill(s.Roof, 10, 19, 10, 15, 30f);
+            Fill(s.Under, 20, 21, 10, 15, 2f); Fill(s.Roof, 20, 21, 10, 15, 30f);
+            Fill(s.Under, 3, 9, 12, 13, -8f); Fill(s.Roof, 3, 9, 12, 13, passageRoof);
+            Fill(s.Under, 5, 14, 17, 21, -5f); Fill(s.Roof, 5, 14, 17, 21, 20f);
+            return s;
+        }
+
+        [Test]
+        public void CavernsAreKeptOnlyWhereTheSeaRunsIn()
+        {
+            var s = Grotto();
+            Assert.That(CoveredWater.Keep(s.Heights, s.Under, s.Roof, s.Nx, s.Nz), Is.EqualTo(60 + 12 + 14));
+            Assert.That(s.Covered(15, 12) && s.Covered(21, 12) && s.Covered(3, 12), "the hall, its dry floor and the passage");
+            Assert.That(s.Covered(8, 19), Is.False, "the sealed pool");
+
+            // Cut off from the sea, or only an overhang's worth of water: nothing kept.
+            s = Grotto();
+            for (int x = 3; x <= 9; x++) for (int z = 12; z <= 13; z++) s.Roof[z * s.Nx + x] = s.Under[z * s.Nx + x] = float.NaN;
+            Assert.That(CoveredWater.Keep(s.Heights, s.Under, s.Roof, s.Nx, s.Nz), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void AChartTakesTheRoofOffWhereTheMastsClear()
+        {
+            var s = Grotto(passageRoof: 15f);
+            CoveredWater.Keep(s.Heights, s.Under, s.Roof, s.Nx, s.Nz);
+            int hall = 12 * s.Nx + 15, hill = 20 * s.Nx + 24, wall = 12 * s.Nx + 22;
+
+            var h = DepthChartRules.OpenWater(CoveredWater.LiftRoofs(s, 0f, 12f, out var lifted), s.Nx, s.Nz, 0f);
+            Assert.That(lifted[hall] && h[hall] == -10f, "a small boat's chart shows the hall");
+            Assert.That(h[hill], Is.EqualTo(40f), "the hill away from it as it is");
+            Assert.That(h[12 * s.Nx + 21], Is.EqualTo(2f), "the dry floor");
+            Assert.That(h[16 * s.Nx + 15], Is.EqualTo(CoveredWater.WallHeight), "the wall cut down");
+            Assert.That(h[wall], Is.GreaterThan(0f));
+
+            // Masts too tall for the passage: she can't get in, so the hall isn't water to her either.
+            h = DepthChartRules.OpenWater(CoveredWater.LiftRoofs(s, 0f, 20f, out _), s.Nx, s.Nz, 0f);
+            Assert.That(h[hall], Is.GreaterThan(0f));
+            // High water takes headroom.
+            CoveredWater.LiftRoofs(s, 2.5f, 12f, out lifted);
+            Assert.That(lifted[12 * s.Nx + 5], Is.False);
+
+            // No caverns: the survey as it is.
+            s.Under = s.Roof = null;
+            h = CoveredWater.LiftRoofs(s, 0f, 12f, out lifted);
+            Assert.That(lifted == null && h[hall] == 40f && h[0] == -20f);
+        }
+
+        [Test]
+        public void CavernsRoundTripAndOldSurveysHaveNone()
+        {
+            var s = Grotto();
+            s.Under[12 * s.Nx + 15] = float.NaN; // deeper than was sounded
+            var blob = IslandSurveyCodec.Encode(s);
+            var back = IslandSurveyCodec.Decode(blob);
+            Assert.That(back.Roof, Is.EqualTo(s.Roof));
+            Assert.That(back.Under, Is.EqualTo(s.Under));
+            Assert.That(back.Meta.caverns_read);
+            Assert.That(IslandSurveyCodec.Encode(back), Is.EqualTo(blob));
+
+            s.Under = s.Roof = null;
+            back = IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(s));
+            Assert.That(back.Roof == null && back.Meta.caverns_read, "looked for, none found");
+            Assert.That(IslandSurveyCodec.Decode(IslandSurveyCodec.Encode(SampleSurvey())).Meta.caverns_read, Is.False);
         }
 
         [Test]

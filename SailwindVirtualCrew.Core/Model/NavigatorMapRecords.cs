@@ -176,6 +176,8 @@ namespace SailwindVirtualCrew
         public string vesselName;
         /// <summary>The vessel's draft (sea level to keel), metres.</summary>
         public float draft;
+        /// <summary>How high she stands over the sea (to the masthead), metres: the headroom she needs in a cavern. 0 on older charts.</summary>
+        public float mastHeight;
         /// <summary>The hull's convex outline in boat-local metres, x (starboard) then z (bow) per point.</summary>
         public float[] hullOutline;
         /// <summary>

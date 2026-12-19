@@ -265,7 +265,7 @@ namespace SailwindVirtualCrew
             if (renderer == null || renderer.bounds.max.y <= currentMaxY)
                 return false;
 
-            if (IsSeagullFlock(renderer))
+            if (IsSeagullFlock(renderer) || IsLiveCloth(renderer))
                 return false;
 
             float minHeightAboveIsland = renderer.bounds.min.y - islandRootY;
@@ -293,6 +293,11 @@ namespace SailwindVirtualCrew
             }
             return false;
         }
+
+        // Live cloth (the torn sails on Terra Incognita's wrecks) can have its bounds balloon by hundreds of metres
+        // for a moment, which would raise land far below the horizon into sight. The masts still count.
+        internal static bool IsLiveCloth(Renderer renderer) =>
+            renderer is SkinnedMeshRenderer && renderer.GetComponent<Cloth>() != null;
 
         internal static bool IsPeakCandidateTerrain(Terrain terrain, float islandRootY, float currentMaxY)
         {

@@ -269,6 +269,7 @@
     <Compile Include="Galley\GalleyInventory.cs" />
     <Compile Include="Galley\GalleyMug.cs" />
     <Compile Include="Galley\GalleyPortion.cs" />
+    <Compile Include="Galley\RottenFoodJob.cs" />
     <Compile Include="Galley\SoupJob.cs" />
     <Compile Include="Galley\GalleySteps.cs" />
     <Compile Include="Galley\GalleyTask.cs" />

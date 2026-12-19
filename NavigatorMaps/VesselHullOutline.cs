@@ -79,11 +79,12 @@ namespace SailwindVirtualCrew
             {
                 vesselName = DepthChartRules.VesselLabel(context.TopBoat ? context.TopBoat.name : boat.name),
                 draft = draft,
+                mastHeight = Mathf.Max(0f, -depths.Min()),
                 hullOutline = outline,
             };
             CrewDebugLog.Debug(Phase, "Vessel for a depth chart: " + vessel.vesselName + ", " + (outline.Length / 2) + " outline points from "
                 + frame.name + " (" + hull.Count + " of " + points.Count + " hull points), " + flotation.Summary + ", draft " + draft.ToString("0.00")
-                + " m by " + deepest + " (visible hull " + depths.Max().ToString("0.00") + " m).");
+                + " m, masthead " + vessel.mastHeight.ToString("0.0") + " m, by " + deepest + " (visible hull " + depths.Max().ToString("0.00") + " m).");
             return true;
         }
 

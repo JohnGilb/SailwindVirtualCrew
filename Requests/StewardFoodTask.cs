@@ -209,7 +209,7 @@ namespace SailwindVirtualCrew
 
         private bool IsFoodStillUsable()
         {
-            if (!food || !food.sold || food.held != null)
+            if (!food || !food.sold || food.held != null || VirtualCrewManager.IsRotten(food))
                 return false;
 
             var good = food.GetComponent<Good>();

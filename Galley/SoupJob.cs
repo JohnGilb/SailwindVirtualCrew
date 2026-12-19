@@ -125,7 +125,7 @@ namespace SailwindVirtualCrew
             pot.currentWater > 0f && pot.currentEnergy + pot.currentUncookedEnergy > 0f && SpoiledShare(pot) > SoupRules.MaxSpoiled;
 
         // Food another task already has its eye on.
-        private static bool Claimed(ShipItemFood food)
+        internal static bool Claimed(ShipItemFood food)
         {
             var board = VirtualCrewManager.Instance?.Tasks;
             return board != null && board.Tasks.Any(t => t.Status != CrewTaskStatus.Finished

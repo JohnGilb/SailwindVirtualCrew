@@ -220,6 +220,8 @@ namespace SailwindVirtualCrew
         // Rouse (settings version 4): wake the Captain at this local hour.
         [System.Runtime.Serialization.OptionalField] public bool stewardRouseEnabled;
         [System.Runtime.Serialization.OptionalField] public float stewardRouseHour;
+        // Throw out rotten food daily (settings version 5): on in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool stewardThrowOutRotten = true;
         // Cold Pillow: sleep until fully rested; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool stewardColdPillowEnabled;
         // Keep them coming until my wake-up call: off in older saves.

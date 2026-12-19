@@ -305,6 +305,14 @@ This one's gone off. Out it goes.
 (cha>=4) Phew. That soup's had its day. I'll start fresh.
 (cha<=2) Ugh. Rotten.
 
+[bark.steward.rotten]
+# The daily round: rotten food goes overboard. Said once, setting off with the first piece.
+@chance 70%
+Some of the stores have turned, Captain. Over the side they go.
+Clearing out what's gone off.
+(cha>=4) A gift for the fishes, Captain. You'd not want it.
+(cha<=2) Something stinks. I'll see to it.
+
 [bark.steward.stoke]
 @chance 50%
 The galley fire's dying. More wood.

@@ -61,8 +61,11 @@ namespace SailwindVirtualCrew.Core
 
         public static bool CanChart(bool mooredThere, bool hasSurvey) => Refusal(mooredThere, hasSurvey) == DepthChartRefusal.None;
 
-        /// <summary>A survey has to be taken first (none kept, the vessel lies there).</summary>
-        public static bool NeedsSurvey(bool mooredThere, bool hasSurvey) => !hasSurvey && mooredThere;
+        /// <summary>
+        /// A survey has to be taken first: the vessel lies there, and none is kept or the one kept is from before caverns
+        /// were looked for (<paramref name="cavernsRead"/>). Elsewhere an older survey is drawn as it is.
+        /// </summary>
+        public static bool NeedsSurvey(bool mooredThere, bool hasSurvey, bool cavernsRead = true) => mooredThere && !(hasSurvey && cavernsRead);
 
         // ------------------------------------------------------------------ questions
 

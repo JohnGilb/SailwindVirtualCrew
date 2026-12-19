@@ -27,6 +27,8 @@ namespace SailwindVirtualCrew
         /// <summary>Wash strength by 2 m band (0-2 m … 8-10 m, then deeper): each a clear step darker, all light.</summary>
         private static readonly float[] BandAlpha = { 0.05f, 0.14f, 0.23f, 0.32f, 0.40f, 0.44f };
         private const float LandAlpha = 0.92f, OchreAlpha = 0.50f, RedAlpha = 0.30f, HatchAlpha = 0.55f;
+        /// <summary>How far a cavern's water is tinted towards the land over it.</summary>
+        private const float CavernTint = 0.32f;
         private const float QuayAlpha = 0.90f, BuildingAlpha = 0.95f;
 
         private static readonly Color DepthLine = Shown(70, 105, 110, 0.6f);
@@ -116,13 +118,19 @@ namespace SailwindVirtualCrew
             Func<float, float, Vector2> toWorld = (px, py) => new Vector2(x0 + (px - ox) / ppm, z0 + (py - oy) / ppm);
 
             // What the sea reaches at this tide: sunk ground it can't reach is drawn as land.
-            var field = OpenWaterField(survey, datum);
-            DrawRaster(survey, field, map, frame, datum, draft, paperScale, paperSeed, ppm, ox, oy, toWorld, rasterWidth);
+            // Caverns are drawn with their roofs off, where the vessel's masts clear them.
+            var field = OpenWaterField(survey, datum, subject?.mastHeight ?? 0f, out var cavern);
+            DrawRaster(survey, field, cavern, map, frame, datum, draft, paperScale, paperSeed, ppm, ox, oy, toWorld, rasterWidth);
             // The paper's darkened edges again, over the raster (its stains are soft ones of its own).
             for (int ring = 0; ring < 10; ring++)
                 R.RectOutline(0f, 0f, w, h, 6f + ring * 5f, new Color(R.PaperDark.r, R.PaperDark.g, R.PaperDark.b, 0.045f));
 
             var smooth = Smoothed(survey, field);
+            // The hill over a cavern has no contours: the chart shows what lies under it.
+            var hills = cavern == null ? smooth : Smoothed(survey, HillsOver(survey, field));
+            Func<int, bool> overCavern = null;
+            if (cavern != null) overCavern = i => !float.IsNaN(survey.Roof[i]);
+            Func<int, bool> unsounded = i => float.IsNaN(cavern != null && cavern[i] ? survey.Under[i] : survey.Heights[i]);
             // Only the grid cells inside the frame (a framed chart may show a small part of the island).
             var lo = toWorld(frame.xMin, frame.yMin);
             var hi = toWorld(frame.xMax, frame.yMax);
@@ -135,22 +143,29 @@ namespace SailwindVirtualCrew
             {
                 float top = meta.summit != null && meta.summit.Length >= 3 ? meta.summit[2] : 0f;
                 for (int level = 25; level <= top; level += 25)
-                    Contour(survey, smooth, cells, level, false, ink, toPx, level % 100 == 0 ? 1.6f : 1f, ContourInk, false);
+                    Contour(survey, hills, cells, level, overCavern, ink, toPx, level % 100 == 0 ? 1.6f : 1f, ContourInk, false);
                 float[] depths = { 10f, 8f, 6f, 4f, 2f };
                 float[] widths = { 1.3f, 1.1f, 1.1f, 1.2f, 1.4f };
                 for (int i = 0; i < depths.Length; i++)
-                    Contour(survey, smooth, cells, datum - depths[i], true, ink, toPx, widths[i], DepthLine, depths[i] >= 10f);
-                Contour(survey, smooth, cells, datum, false, ink, toPx, 2f, R.Ink, false);
+                    Contour(survey, smooth, cells, datum - depths[i], unsounded, ink, toPx, widths[i], DepthLine, depths[i] >= 10f);
+                Contour(survey, smooth, cells, datum, null, ink, toPx, 2f, R.Ink, false);
+                // A cavern's mouth: the edge of the rock overhead, across the water.
+                if (cavern != null)
+                {
+                    var roofed = new float[cavern.Length];
+                    for (int i = 0; i < roofed.Length; i++) roofed[i] = cavern[i] ? 1f : 0f;
+                    Contour(survey, Smoothed(survey, roofed), cells, 0.5f, i => smooth[i] >= datum, ink, toPx, 2f, R.Ink, true);
+                }
             }
 
             // Marks off a framed chart are left out (their lettering would land on the margin).
             var inside = new Rect(frame.xMin + 16f, frame.yMin + 16f, frame.width - 32f, frame.height - 32f);
-            DrawSummit(survey, datum, toPx, inside, texts);
+            DrawSummit(survey, cavern, datum, toPx, inside, texts);
             DrawIcon(survey, "port_trader", "P", toPx, inside, texts);
             DrawIcon(survey, "shipyard_npc", "S", toPx, inside, texts);
             DrawIcon(survey, "tavern", "T", toPx, inside, texts);
 
-            DrawFurniture(map, survey, frame, w, h, tides.On, tideLevel, draft, ppm, texts);
+            DrawFurniture(map, survey, cavern != null, frame, w, h, tides.On, tideLevel, draft, ppm, texts);
         }
 
         // ------------------------------------------------------------------ raster
@@ -203,13 +218,13 @@ namespace SailwindVirtualCrew
         private static Color32 Stained(Color32 c, float f) =>
             new Color32((byte)Mathf.Min(255f, c.r * f), (byte)Mathf.Min(255f, c.g * f), (byte)Mathf.Min(255f, c.b * f), 255);
 
-        private static void DrawRaster(IslandSurvey s, float[] field, NavigatorMapSaveData map, Rect frame, float datum, float draft, float paperScale, int paperSeed,
+        private static void DrawRaster(IslandSurvey s, float[] field, bool[] cavern, NavigatorMapSaveData map, Rect frame, float datum, float draft, float paperScale, int paperSeed,
             float ppm, float ox, float oy, Func<float, float, Vector2> toWorld, int rasterWidth)
         {
             int tw = Mathf.Clamp(Mathf.RoundToInt(frame.width), 2, rasterWidth > 0 ? Mathf.Min(rasterWidth, MaxTexture) : MaxTexture);
             int th = Mathf.Clamp(Mathf.RoundToInt(frame.height * tw / frame.width), 2, MaxTexture);
             // The same chart drawn again (a redraw's progress, a face refreshed): the raster is as it was.
-            string key = map.instanceId + "|" + paperSeed + "|" + s.GetHashCode() + "|" + datum + "|" + draft + "|" + map.settings.wind + "|" + tw + "x" + th + "|" + ppm + "," + ox + "," + oy;
+            string key = map.instanceId + "|" + paperSeed + "|" + s.GetHashCode() + "|" + datum + "|" + draft + "|" + (map.depth?.mastHeight ?? 0f) + "|" + map.settings.wind + "|" + tw + "x" + th + "|" + ppm + "," + ox + "," + oy;
             if (_texture && key == _textureKey)
             {
                 Blit(frame);
@@ -241,6 +256,7 @@ namespace SailwindVirtualCrew
                     int i = py * tw + px;
                     byte town = s.TownAt(world.x, world.y);
                     int index;
+                    bool roofed = false;
                     if (town == 2) { index = BuildingIndex; _busy[i] = 1; }
                     else if (town == 1) { index = QuayIndex; _busy[i] = 1; }
                     else
@@ -262,8 +278,9 @@ namespace SailwindVirtualCrew
                                 break;
                             default: index = band; break;
                         }
+                        roofed = cavern != null && index != LandIndex && InCavern(s, cavern, world.x, world.y);
                     }
-                    pixels[i] = Stained(palette[index], stains[i]);
+                    pixels[i] = Stained(roofed ? UnderRock(palette[index]) : palette[index], stains[i]);
                 }
             }
             _texture.SetPixels32(pixels);
@@ -293,6 +310,26 @@ namespace SailwindVirtualCrew
             p[QuayIndex] = Store(Color.Lerp(paper, QuayShown, QuayAlpha));
             p[BuildingIndex] = Store(Color.Lerp(paper, BuildingShown, BuildingAlpha));
             return _palette = p;
+        }
+
+        private static Color32 UnderRock(Color32 c) => Color32.Lerp(c, Palette()[LandIndex], CavernTint);
+
+        // Is the water at a point a cavern's? Of the four grid points round it, cavern water outweighs open water (the rest
+        // may be wall).
+        private static bool InCavern(IslandSurvey s, bool[] cavern, float x, float z)
+        {
+            float fx = (x - s.X0) / s.Cell, fz = (z - s.Z0) / s.Cell;
+            int ix = Mathf.FloorToInt(fx), iz = Mathf.FloorToInt(fz);
+            if (ix < 0 || iz < 0 || ix + 1 >= s.Nx || iz + 1 >= s.Nz) return false;
+            float covered = 0f, open = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                int i = (iz + (k >> 1)) * s.Nx + ix + (k & 1);
+                float weight = ((k & 1) == 0 ? ix + 1 - fx : fx - ix) * ((k >> 1) == 0 ? iz + 1 - fz : fz - iz);
+                if (cavern[i]) covered += weight;
+                else if (float.IsNaN(s.Heights[i]) || s.Heights[i] < 0f) open += weight;
+            }
+            return covered > open;
         }
 
         private static Color32 Store(Color shown)
@@ -371,21 +408,42 @@ namespace SailwindVirtualCrew
 
         /// <summary>The height field (unknown as the floor) under a 3×3 box, edges as they are: contours without stair-steps.</summary>
         private static IslandSurvey _fieldSurvey;
-        private static float _fieldDatum;
+        private static float _fieldDatum, _fieldMast;
         private static float[] _field;
+        private static bool[] _fieldCavern;
 
-        /// <summary>The survey's heights (unknown as the floor) with ground the sea can't reach at this datum raised to land.</summary>
-        private static float[] OpenWaterField(IslandSurvey s, float datum)
+        /// <summary>
+        /// The survey's heights (unknown as the floor) with the roofs off its caverns and ground the sea can't reach at this
+        /// datum raised to land; <paramref name="cavern"/> marks the cavern water the sea reaches, null when there's none.
+        /// </summary>
+        private static float[] OpenWaterField(IslandSurvey s, float datum, float mastHeight, out bool[] cavern)
         {
-            if (_field != null && ReferenceEquals(_fieldSurvey, s) && _fieldDatum == datum)
-                return _field;
-            var filled = new float[s.Nx * s.Nz];
-            for (int iz = 0; iz < s.Nz; iz++)
-                for (int ix = 0; ix < s.Nx; ix++)
-                    filled[iz * s.Nx + ix] = s.Filled(ix, iz);
-            _fieldSurvey = s;
-            _fieldDatum = datum;
-            return _field = DepthChartRules.OpenWater(filled, s.Nx, s.Nz, datum);
+            if (_field == null || !ReferenceEquals(_fieldSurvey, s) || _fieldDatum != datum || _fieldMast != mastHeight)
+            {
+                var lifted = CoveredWater.LiftRoofs(s, datum, mastHeight, out _fieldCavern);
+                _field = DepthChartRules.OpenWater(lifted, s.Nx, s.Nz, datum);
+                if (_fieldCavern != null)
+                {
+                    bool any = false;
+                    for (int i = 0; i < _fieldCavern.Length; i++)
+                        any |= _fieldCavern[i] &= _field[i] < datum;
+                    if (!any) _fieldCavern = null;
+                }
+                _fieldSurvey = s;
+                _fieldDatum = datum;
+                _fieldMast = mastHeight;
+            }
+            cavern = _fieldCavern;
+            return _field;
+        }
+
+        // The ground seen from above again, where the field has a cavern's floor or its walls cut down.
+        private static float[] HillsOver(IslandSurvey s, float[] field)
+        {
+            var hills = new float[field.Length];
+            for (int i = 0; i < hills.Length; i++)
+                hills[i] = float.IsNaN(s.Heights[i]) ? field[i] : Mathf.Max(field[i], s.Heights[i]);
+            return hills;
         }
 
         /// <summary>Bilinear height from <paramref name="field"/> at island metres; outside the grid, the floor.</summary>
@@ -426,11 +484,11 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// One level's contour by marching squares; <paramref name="knownOnly"/> keeps to cells the survey sounded
-        /// (bottom lines don't wander into the unsounded deep). A dashed line drops the pieces on alternate squares of a
+        /// One level's contour by marching squares; squares with a corner <paramref name="skip"/> picks are left
+        /// out (bottom lines don't wander into the unsounded deep). A dashed line drops the pieces on alternate squares of a
         /// checkerboard, which dashes it whichever way it runs.
         /// </summary>
-        private static void Contour(IslandSurvey s, float[] field, RectInt cells, float level, bool knownOnly, LineBatch ink, Func<float, float, Vector2> toPx,
+        private static void Contour(IslandSurvey s, float[] field, RectInt cells, float level, Func<int, bool> skip, LineBatch ink, Func<float, float, Vector2> toPx,
             float width, Color colour, bool dashed)
         {
             int nx = s.Nx, nz = s.Nz;
@@ -442,7 +500,7 @@ namespace SailwindVirtualCrew
                     float a = field[i] - level, b = field[i + 1] - level, c = field[i + nx + 1] - level, d = field[i + nx] - level;
                     int idx = (a > 0 ? 1 : 0) | (b > 0 ? 2 : 0) | (c > 0 ? 4 : 0) | (d > 0 ? 8 : 0);
                     if (idx == 0 || idx == 15) continue;
-                    if (knownOnly && (float.IsNaN(s.Heights[i]) || float.IsNaN(s.Heights[i + 1]) || float.IsNaN(s.Heights[i + nx]) || float.IsNaN(s.Heights[i + nx + 1])))
+                    if (skip != null && (skip(i) || skip(i + 1) || skip(i + nx) || skip(i + nx + 1)))
                         continue;
                     int n = 0;
                     Cross(pts, ref n, a, b, ix, iz, ix + 1, iz, s, toPx);
@@ -471,10 +529,12 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ marks
 
-        private static void DrawSummit(IslandSurvey s, float datum, Func<float, float, Vector2> toPx, Rect inside, List<R.TextDraw> texts)
+        private static void DrawSummit(IslandSurvey s, bool[] cavern, float datum, Func<float, float, Vector2> toPx, Rect inside, List<R.TextDraw> texts)
         {
             var top = s.Meta.summit;
             if (top == null || top.Length < 3 || top[2] <= datum) return;
+            // Over a cavern it would stand in the water.
+            if (cavern != null && InCavern(s, cavern, top[0], top[1])) return;
             var p = toPx(top[0], top[1]);
             if (!inside.Contains(p)) return;
             GL.Begin(GL.TRIANGLES);
@@ -502,7 +562,7 @@ namespace SailwindVirtualCrew
         /// The cartouche, the key and the rose with its scale, biggest first, each in the corner with the least land and
         /// danger under it.
         /// </summary>
-        private static void DrawFurniture(NavigatorMapSaveData map, IslandSurvey survey, Rect frame, float w, float h, bool tides, float tideLevel, float draft, float ppm, List<R.TextDraw> texts)
+        private static void DrawFurniture(NavigatorMapSaveData map, IslandSurvey survey, bool caverns, Rect frame, float w, float h, bool tides, float tideLevel, float draft, float ppm, List<R.TextDraw> texts)
         {
             var meta = survey.Meta;
             string name = IslandName(map, survey);
@@ -518,10 +578,12 @@ namespace SailwindVirtualCrew
             string redLabel = "Grounding certain (under " + (draft + typical).ToString("0.0") + "m)";
             string ochreLabel = "Grounding likely (under " + (draft + worst).ToString("0.0") + "m)";
             string windLine = Capitalise(DepthChartRules.WindLabel(map.settings.wind)) + " - depth in 2m bands";
-            float legendW = Mathf.Max(430f, Mathf.Max(Mathf.Max(R.Measure(R.LabelFont, redLabel, 18), R.Measure(R.LabelFont, ochreLabel, 18)) + 80f, Mathf.Max(R.Measure(R.LabelFont, windLine, 17) + 40f, HullRowWidth(map, ppm, draft) + 22f)));
+            float mast = map.depth?.mastHeight ?? 0f;
+            string cavernLabel = !caverns ? null : mast > 0f ? "Under rock, clear of our masts (" + mast.ToString("0") + "m)" : "Under rock";
+            float legendW = Mathf.Max(430f, Mathf.Max(Mathf.Max(R.Measure(R.LabelFont, redLabel, 18), Mathf.Max(R.Measure(R.LabelFont, ochreLabel, 18), caverns ? R.Measure(R.LabelFont, cavernLabel, 18) : 0f)) + 80f, Mathf.Max(R.Measure(R.LabelFont, windLine, 17) + 40f, HullRowWidth(map, ppm, draft) + 22f)));
 
             float inset = R.Margin + 14f;
-            var sizes = new[] { new Vector2(cartW, 120f), new Vector2(legendW, 142f), new Vector2(160f, 175f) };
+            var sizes = new[] { new Vector2(cartW, 120f), new Vector2(legendW, caverns ? 172f : 142f), new Vector2(160f, 175f) };
             var used = new List<int>();
             var boxes = new Rect[3];
             for (int k = 0; k < 3; k++)
@@ -552,7 +614,7 @@ namespace SailwindVirtualCrew
             }
 
             DrawCartouche(boxes[0], titleLine, byLine, tideLine, texts);
-            DrawKey(map, boxes[1], ppm, draft, redLabel, ochreLabel, windLine, texts);
+            DrawKey(map, boxes[1], ppm, draft, redLabel, ochreLabel, cavernLabel, windLine, texts);
             DrawRoseAndScale(boxes[2], ppm, texts);
         }
 
@@ -633,7 +695,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The vessel at the chart's scale with its draft, the two hazard swatches, and the wind allowed for.</summary>
-        private static void DrawKey(NavigatorMapSaveData map, Rect box, float ppm, float draft, string redLabel, string ochreLabel, string windLine, List<R.TextDraw> texts)
+        private static void DrawKey(NavigatorMapSaveData map, Rect box, float ppm, float draft, string redLabel, string ochreLabel, string cavernLabel, string windLine, List<R.TextDraw> texts)
         {
             Panel(box);
             float top = box.yMax;
@@ -652,7 +714,12 @@ namespace SailwindVirtualCrew
 
             Swatch(box, top - 58f, PaletteColour(Red), PaletteColour(RedHatch), false, redLabel, texts);
             Swatch(box, top - 88f, PaletteColour(Ochre + 1), PaletteColour(OchreHatch + 1), true, ochreLabel, texts);
-            texts.Add(new R.TextDraw { Text = windLine, Font = R.LabelFont, Size = 17, X = box.x + 18f, Y = top - 124f, Color = R.Graphite, Align = 0f });
+            if (cavernLabel != null)
+            {
+                Color rock = UnderRock(Palette()[DepthChartRules.DeepBand]);
+                Swatch(box, top - 118f, rock, rock, false, cavernLabel, texts);
+            }
+            texts.Add(new R.TextDraw { Text = windLine, Font = R.LabelFont, Size = 17, X = box.x + 18f, Y = top - (cavernLabel == null ? 124f : 154f), Color = R.Graphite, Align = 0f });
         }
 
         /// <summary>

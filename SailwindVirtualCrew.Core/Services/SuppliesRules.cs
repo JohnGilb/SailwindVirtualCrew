@@ -20,6 +20,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Spoiled beyond this, the game calls food rotten.</summary>
         public const float RottenAbove = 0.9f;
 
+        public static bool IsRotten(float spoiled) => spoiled > RottenAbove;
+
         public static float WaterDays(float units) => units * WaterPerUnit / WaterPerDay;
 
         public static float FoodDays(float food) => food / FoodPerDay;
@@ -31,7 +33,7 @@ namespace SailwindVirtualCrew.Core
         /// <param name="cooked">The food's cooking: done at 1, burning from 1.5, charcoal at 1.75.</param>
         public static float EnergyAsEaten(float energy, float rawFraction, float cooked, float spoiled)
         {
-            if (spoiled > RottenAbove)
+            if (IsRotten(spoiled))
                 return 0f;
             return cooked < 1.5f
                 ? Lerp(energy * rawFraction, energy, (cooked - 0.75f) / 0.25f)
