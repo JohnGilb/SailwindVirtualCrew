@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    A sample consumer of the Crew API (CrewApiGuide.md). Never shipped with Virtual Crew: the validation harness builds
+    A sample consumer of the Crew API (PublicDocs/CrewApiGuide.md). Never shipped with Virtual Crew: the validation harness builds
     it and loads it for the scenarios that ask for it (Sample = true).
   -->
 

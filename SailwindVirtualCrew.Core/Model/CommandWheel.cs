@@ -57,6 +57,8 @@ namespace SailwindVirtualCrew.Core
         Moor,
         /// <summary>Moored: the deckhands shorten the lines to bring the hull close alongside the dock.</summary>
         HeaveIn,
+        /// <summary>Push the ship off the dock on that side (<see cref="WheelOption.Starboard"/> picks it).</summary>
+        ShoveOff,
         /// <summary>Drop the anchor (<see cref="WheelOption.Target"/> 1) or raise it (0).</summary>
         Anchor,
         FurlAll,
@@ -138,6 +140,10 @@ namespace SailwindVirtualCrew.Core
         public WheelAnchor Anchor;
         /// <summary>Moored, with no heave already under way: the lines can be hove in.</summary>
         public bool CanHeaveIn;
+        /// <summary>Not moored, with a bollard close beside the hull to port: she can be shoved off from it.</summary>
+        public bool CanShoveOffPort;
+        /// <summary>The same, to starboard.</summary>
+        public bool CanShoveOffStarboard;
         /// <summary>Any sail is set at all (partly or fully).</summary>
         public bool AnySailSet;
         /// <summary>There are sails aboard to set, and every one is furled.</summary>
@@ -202,7 +208,7 @@ namespace SailwindVirtualCrew.Core
         public float Target;
         /// <summary>Dual sheet: the starboard sheet.</summary>
         public float StarboardTarget;
-        /// <summary>Moor: the starboard side.</summary>
+        /// <summary>Moor, Shove Off: the starboard side.</summary>
         public bool Starboard;
         /// <summary>Where it asks to sit on an arranged wheel.</summary>
         public WheelPlace Place;
@@ -316,6 +322,7 @@ namespace SailwindVirtualCrew.Core
         /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
         /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
         /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room;
+        /// Shove Off, with every line off and a bollard close beside her, next to that side's mooring;
         /// Reports, on the right, opening a wheel of the Lookout's (on watch), Pilot's (at the helm), Navigator's and Supercargo's
         /// (awake), or the report itself when there is only one (<see cref="Available"/>);
         /// looking down at the sea, "I'm going for a swim" wherever there is room (it needs no crew role: it tells the
@@ -370,6 +377,10 @@ namespace SailwindVirtualCrew.Core
                     Id = "heave_in", Top = "HEAVE", Sub = "IN", EvenLines = true, Order = "Heave in",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.HeaveIn,
                 });
+            if (state.CanShoveOffPort && !ashore)
+                list.Add(ShoveOff(starboard: false));
+            if (state.CanShoveOffStarboard && !ashore)
+                list.Add(ShoveOff(starboard: true));
             if (state.CanSell && !ashore)
                 list.Add(new WheelOption
                 {
@@ -504,6 +515,16 @@ namespace SailwindVirtualCrew.Core
                 Place = starboard ? WheelPlace.Right : WheelPlace.Left,
             };
         }
+
+        private static WheelOption ShoveOff(bool starboard) => new WheelOption
+        {
+            Id = starboard ? "shove_off_stbd" : "shove_off_port",
+            Top = "SHOVE OFF", Sub = starboard ? "STBD" : "PORT", EvenLines = true,
+            Order = "Shove off " + (starboard ? "starboard" : "port"),
+            Rim = starboard ? WheelRim.Starboard : WheelRim.Port,
+            Requires = WheelRequirement.Deckhand, Action = WheelAction.ShoveOff, Starboard = starboard,
+            Place = starboard ? WheelPlace.Right : WheelPlace.Left,
+        };
 
         // ------------------------------------------------------------------ arranging
 

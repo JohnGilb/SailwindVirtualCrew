@@ -77,6 +77,7 @@ TLDR:
 - Can be commanded to bail out water or swab the decks (clean the ship).
 - Can raise and lower anchors.
 - Can throw mooring lines.
+- Can shove the ship off a dock: with the lines cast off and a bollard close alongside, "Shove Off Port" or "Shove Off Starboard" on the shortcut wheel pushes her away from that side, so she has room to set sail.
 - You can issue commands like "lower all sails" or "trim the jibs".
   - "Favorite Actions" window lets you assign hotkeys for combinations of sail groups & commands so you can shortcut your favorites (e.g. squares->deploy, jibs-> port 1/2, etc).
 - Can save you if you fall overboard.
@@ -285,7 +286,7 @@ Press `B` to bring up the windows, and press `Tab` to free the mouse so you can 
 
 ## For Mod Authors
 
-Other mods can give the crew work, roles, things to look out for, and a say in the ship's stores and trade. See the [Crew API guide](CrewApiGuide.md).
+Other mods can give the crew work, roles, things to look out for, and a say in the ship's stores and trade. See the [Crew API guide](PublicDocs/CrewApiGuide.md).
 
 ## Credits
 

@@ -249,6 +249,7 @@
     <Compile Include="Mooring\MooringLineTender.cs" />
     <Compile Include="Mooring\MooringLocator.cs" />
     <Compile Include="Mooring\MooringRopeThrowAnimator.cs" />
+    <Compile Include="Mooring\ShoveOff.cs" />
     <Compile Include="Mooring\ManOverboardRescue.cs" />
     <Compile Include="Requests\BailTask.cs" />
     <Compile Include="Requests\CarriedCargo.cs" />

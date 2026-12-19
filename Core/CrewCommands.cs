@@ -247,6 +247,22 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// Shove the unmoored vessel off the dock on that side: a two-second push to the other side, to give her room to
+        /// set sail.
+        /// </summary>
+        internal static bool ShoveOff(CommandSource source, MooringSide side)
+        {
+            using (var cmd = Begin(source, "mooring.shove_off", side.ToString()))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (!mgr.Crew.Any(mgr.IsDeckhandCapable)) return cmd.Reject("no deckhand aboard");
+                if (!SailwindVirtualCrew.ShoveOff.TryStart(side, out string why)) return cmd.Reject(why);
+                return true;
+            }
+        }
+
+        /// <summary>
         /// A deckhand swims the anchor out to a spot on the water, and the crew haul the ship to it (docs/Kedging.md). When
         /// the anchor can't go there, the deckhand says why.
         /// </summary>

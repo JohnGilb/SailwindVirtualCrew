@@ -136,6 +136,24 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ShoveOffSitsOnItsOwnSideByTheMooring()
+        {
+            var port = OpenWheel(new OpenViewState { PortMooring = WheelMooring.Moor, CanShoveOffPort = true, AllSailsFurled = true });
+            Assert.That(port, Is.EquivalentTo(new[] { "heading", "moor_port", "shove_off_port", "deploy_all" }));
+            var both = OpenOptions(new OpenViewState { CanShoveOffPort = true, CanShoveOffStarboard = true, AnySailSet = true });
+            Assert.That(both.ConvertAll(o => o.Id), Is.EqualTo(new[] { "heading", "shove_off_stbd", "furl_all", "shove_off_port" }));
+            Assert.That(both[1].Starboard, Is.True);
+            Assert.That(both[3].Starboard, Is.False);
+        }
+
+        [Test]
+        public void ShoveOffNeedsADeckhandAboard()
+        {
+            Assert.That(OpenWheel(new OpenViewState { CanShoveOffPort = true }, deckhand: false), Has.No.Member("shove_off_port"));
+            Assert.That(OpenWheel(new OpenViewState { CanShoveOffPort = true, ShoreLeave = WheelShoreLeave.Recall }), Has.No.Member("shove_off_port"));
+        }
+
+        [Test]
         public void TheAnchorShowsOnlyWhenNoLineCanBeWorked()
         {
             var withLines = OpenWheel(new OpenViewState { PortMooring = WheelMooring.Moor, Anchor = WheelAnchor.Drop });

@@ -1,6 +1,6 @@
 # Crew API sample: the Signaller
 
-A small mod that uses most of Virtual Crew's [Crew API](../../CrewApiGuide.md). It is built and loaded only by
+A small mod that uses most of Virtual Crew's [Crew API](../../PublicDocs/CrewApiGuide.md). It is built and loaded only by
 the validation harness, and never ships with Virtual Crew.
 
 | Piece | Where |

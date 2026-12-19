@@ -1,12 +1,15 @@
 # Crew API: a guide for mod authors
 
+> **Preview.** No release includes this API yet (0.3.3 doesn't have it), and it may still change before one does. Tell us
+> what doesn't fit your mod: now is the easiest time to change it.
+
 Virtual Crew lets other mods give the crew work, places to work, things to look out for, and a say in the ship's
 stores and trade. This guide shows how. Your mod keeps working for players who don't have Virtual Crew.
 
 - The whole API is the `SailwindVirtualCrew.Api` namespace, plus the few types it uses from `SailwindVirtualCrew.Core`
   (`CrewTask`, `ICrewMember`, `RoleDefinition`, `CommandSource` and the task status and result types).
   Other public types are ours and may change in any release.
-- A complete small mod that uses most of it is in [Samples/CrewApiSample](Samples/CrewApiSample/README.md). Copy from it.
+- A complete small mod that uses most of it is in [Samples/CrewApiSample](https://github.com/JohnGilb/SailwindVirtualCrew/tree/main/Samples/CrewApiSample). Copy from it.
 - The XML comments on each member have the details. This guide has the order to do things in, and the traps.
 
 **Contents**
@@ -229,7 +232,7 @@ VirtualCrewApi.Roles.Register(new RoleDefinition
 ## 6. Lines for the crew
 
 Put `.txt` files in a `VirtualCrewLines` folder beside your DLL. The format is described at the top of our
-`Lines/barks.txt`. No code is needed for:
+[Lines/barks.txt](https://github.com/JohnGilb/SailwindVirtualCrew/blob/main/Lines/barks.txt). No code is needed for:
 
 | Section | Said when |
 |---|---|
