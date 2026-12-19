@@ -184,10 +184,10 @@ namespace SailwindVirtualCrew
                 if (units < 1)
                     return "oblivion";
             }
-            // The fullest first, so as few bottles as will do.
+            // The emptiest first, so open bottles are finished off rather than all drained evenly.
             var draws = new List<KeyValuePair<ShipItemBottle, int>>();
             int left = units;
-            foreach (var b in GalleyInventory.Bottles(l => l == liquid).OrderByDescending(b => b.health))
+            foreach (var b in GalleyInventory.Bottles(l => l == liquid).OrderBy(b => b.health))
             {
                 int take = Mathf.Min(left, Mathf.FloorToInt(b.health));
                 if (take < 1)
@@ -531,10 +531,11 @@ namespace SailwindVirtualCrew
         private static bool HoldsOther(ShipItemKettle kettle, int liquid) =>
             (int)kettle.currentTeaType != liquid && kettle.currentTeaAmount > 0f;
 
+        // The emptiest sources first, so they are finished off one by one; of equals, the nearest.
         internal static void Allocate<T>(List<T> sources, int units, Vector3 near, System.Func<T, int> available, List<KeyValuePair<T, int>> into)
             where T : ShipItem
         {
-            foreach (var source in sources.OrderBy(s => (s.transform.position - near).sqrMagnitude))
+            foreach (var source in sources.OrderBy(available).ThenBy(s => (s.transform.position - near).sqrMagnitude))
             {
                 if (units <= 0)
                     break;

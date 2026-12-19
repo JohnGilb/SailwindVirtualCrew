@@ -196,7 +196,7 @@ namespace SailwindVirtualCrew
                 ? GetVesselCooldownKey(vessel, hit.collider, island)
                 : GetCooldownKey(island, hit.collider);
             result.VesselName = vessel ? vessel.name : null;
-            result.IslandName = GetIslandName(island, hit.collider);
+            result.IslandName = GetIslandName(island);
 
             bool scattered = !vessel && ScatteredLand.Is(island);
             // From the island itself: the game shifts the whole world about.
@@ -431,14 +431,10 @@ namespace SailwindVirtualCrew
             return Mathf.Max(0f, WarningCooldownSeconds - (now - lastWarningTime));
         }
 
-        private static string GetIslandName(IslandHorizon island, Collider collider)
-        {
-            if (island == null)
-                return collider != null ? collider.name : "Unknown";
-
-            // Null for land the Captain can't name yet: the warning then says "the coast".
-            return IslandNaming.NameOf(island);
-        }
+        // Null for land the Captain hasn't been to, ports included (NameOf names those always), and for ground that
+        // belongs to no island: the warning then says "the coast".
+        private static string GetIslandName(IslandHorizon island) =>
+            LookoutIslandKnowledge.HasPlayerVisitedIsland(island) ? IslandNaming.NameOf(island) : null;
 
         private static void UpdateDebugVisuals()
         {

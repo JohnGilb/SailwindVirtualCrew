@@ -98,12 +98,12 @@ namespace SailwindVirtualCrew
             _nextCheck = -1f;
         }
 
-        // The fullest bottles first, so as few as will do (as Galley.StartDrink draws).
+        // The emptiest bottles first, to finish them off (as Galley.StartDrink draws).
         private static List<KeyValuePair<ShipItemBottle, int>> Draw(IEnumerable<ShipItemBottle> bottles, int units)
         {
             var drawn = new List<KeyValuePair<ShipItemBottle, int>>();
             int left = units;
-            foreach (var bottle in bottles.OrderByDescending(b => b.health))
+            foreach (var bottle in bottles.OrderBy(b => b.health))
             {
                 int take = Mathf.Min(left, Mathf.FloorToInt(bottle.health));
                 if (take < 1)
