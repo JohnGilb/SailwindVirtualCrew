@@ -170,6 +170,8 @@ namespace SailwindVirtualCrew
                     LookoutReports.Hurry();
                 else if (PilotReports.IsTalkingTo(c))
                     PilotReports.Hurry();
+                else if (SupercargoReports.IsTalkingTo(c))
+                    SupercargoReports.Hurry();
                 else
                     id = _focus.Hail(c.Id, PlayClock.Now);
                 CrewDebugLog.Debug(Phase, "hailed " + c.Name);
@@ -183,6 +185,8 @@ namespace SailwindVirtualCrew
             LookoutReports.Tick(c);
             // And the pilot at the helm: heading and point of sail, the wind, then the destination.
             PilotReports.Tick(c);
+            // And the supercargo: the trade cargo in all, then each kind.
+            SupercargoReports.Tick(c);
             // The gaze lasted while they were mid-line: they answer once they're done, if still looked at.
             if (id != null && c != null && !ChatterSystem.CanTalk(c))
                 _deferredLook = c.Id;
@@ -200,7 +204,7 @@ namespace SailwindVirtualCrew
                     LookoutReports.Begin(c);
                 else if (PilotReports.Reports(c))
                     PilotReports.Begin(c);
-                else
+                else if (!SupercargoReports.TryBegin(c))
                     SayStatus(c);
             }
         }
@@ -438,6 +442,7 @@ namespace SailwindVirtualCrew
             NavigatorReports.Reset();
             LookoutReports.Reset();
             PilotReports.Reset();
+            SupercargoReports.Reset();
             _deferredLook = null;
             _conversation = null;
             _random = null;

@@ -737,6 +737,14 @@ namespace SailwindVirtualCrew.UI
                             NavigatorReports.GiveFullReport(navigator);
                     }
                     return true;
+                case WheelAction.SupercargoReport:
+                    using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
+                    {
+                        var supercargo = SupercargoReports.OnHand;
+                        if (supercargo != null)
+                            SupercargoReports.GiveFullReport(supercargo);
+                    }
+                    return true;
                 default:
                     return false;
             }
@@ -801,6 +809,7 @@ namespace SailwindVirtualCrew.UI
             state.PilotOnDuty = mgr.Pilot != null && Autopilot.Instance != null;
             var navigator = mgr.Navigator;
             state.NavigatorAwake = navigator != null && !(navigator.CurrentTask is SleepTask);
+            state.SupercargoAwake = SupercargoReports.OnHand != null;
             state.LookingAtSea = IsLookingAtSea();
             ReadKedge(state);
             // The camera's facing is a true world direction; the helm measures from the world boat's model forward,

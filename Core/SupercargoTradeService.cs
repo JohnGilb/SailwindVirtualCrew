@@ -483,6 +483,34 @@ namespace SailwindVirtualCrew
         internal static List<ShipItem> TradeGoodsForSale() =>
             FindCurrentVesselCargo().Where(i => IsCargoValidForSale(i) && !IsMarkedKeep(i)).ToList();
 
+        /// <summary>
+        /// The trade cargo aboard, for the supercargo's report: whole goods a port would buy, kept ones too. Not
+        /// mission cargo, opened crates and barrels, or anything nailed down.
+        /// </summary>
+        internal static Core.CargoTally TallyTradeCargo()
+        {
+            var records = VirtualCrewManager.Instance?.Payroll.Records;
+            var pieces = new List<Core.CargoPiece>();
+            foreach (var item in FindCurrentVesselCargo().Where(IsCargoValidForSale))
+            {
+                var saveable = item.GetComponent<SaveablePrefab>();
+                if (PrefabsDirectory.ItemToGoodIndex(saveable.prefabIndex) <= 0)
+                    continue;
+                var piece = new Core.CargoPiece
+                {
+                    Name = Core.BarkKeys.SpokenName(item.name) ?? "cargo",
+                    Pounds = item.GetComponent<Good>().GetCargoWeight(),
+                };
+                if (records != null && records.TryGetValue(saveable.instanceId, out var record) && !record.Sold)
+                {
+                    piece.Price = record.PurchasePrice;
+                    piece.Currency = record.PurchaseCurrency;
+                }
+                pieces.Add(piece);
+            }
+            return new Core.CargoTally(pieces);
+        }
+
         private static IEnumerable<ShipItem> FindCurrentVesselCargo()
         {
             return GameObject.FindObjectsOfType<ShipItem>().Where(IsEligibleCargo);

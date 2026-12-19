@@ -246,7 +246,7 @@ namespace SailwindVirtualCrew
             }
         }
 
-        /// <summary>A "Heel &gt; 20°/40°" standing order fired: it has the sails for a while.</summary>
+        /// <summary>A "Heel &gt; 20°/30°/40°" standing order fired: it has the sails for a while.</summary>
         internal void OnHeelStandingOrder()
         {
             if (!mgr.Settings.FirstOfficer.MaxHeelEnabled) return;

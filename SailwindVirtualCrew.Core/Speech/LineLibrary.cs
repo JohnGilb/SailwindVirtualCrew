@@ -141,6 +141,8 @@ namespace SailwindVirtualCrew.Core
             "aft_first",
             // Their Buying by the Plan policy (supercargo.policy.buy.set): yes when they buy without asking.
             "unasked",
+            // Their report of the trade cargo aboard (look.supercargo.cargo): how much of it has a price on record: all, some or none.
+            "priced",
             // A port's citizens on the player (Lines/citizens.txt; docs/Citizens.md): their ship (here at the port; damage
             // and water in the hull, percent; small, medium or large), purse, standing in the region, and state.
             "ship_here", "ship_damage", "ship_water", "ship_size", "purse", "reputation", "drunk", "weary", "crew_size",
@@ -159,6 +161,8 @@ namespace SailwindVirtualCrew.Core
             "fixage",
             // The lookout's full report (Lines/chat.txt): its lines, one landmass each.
             "report", "bearings",
+            // The supercargo's report: what was paid for the trade cargo ("340 lions and 20 crowns"), and its weight ("1,200").
+            "spent", "pounds",
             // The lookout's ships: "brig", "a brig", "two dhows and a cog", where she seems to be heading, and whose colors she flies ("Aestrin").
             "ship", "a_ship", "ships", "course", "colors",
             // Mods' sightings (docs/CrewApi.md, Lookout: sighting sources): what is seen ("a sail", "a pirate brig"), and

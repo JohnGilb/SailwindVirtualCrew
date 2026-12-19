@@ -294,6 +294,7 @@
     <Compile Include="Speech\CrewLookTargeting.cs" />
     <Compile Include="Speech\NavigatorReports.cs" />
     <Compile Include="Speech\PilotReports.cs" />
+    <Compile Include="Speech\SupercargoReports.cs" />
     <Compile Include="Speech\YelledReport.cs" />
     <Compile Include="Speech\HelmDrowsiness.cs" />
     <Compile Include="Speech\LookoutReports.cs" />

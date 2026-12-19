@@ -19,6 +19,23 @@ namespace SailwindVirtualCrew.Tests
             _book = new StandingOrderBook(() => _orders);
         }
 
+        [Test]
+        public void WakeCaptainIsKeptWithoutOrdersAndOnlyForHeel()
+        {
+            _book.SetWakesCaptain(StandingOrderWindState.HeelAbove30, true);
+            Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove30), Is.True);
+            Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove20), Is.False);
+            _book.Save(StandingOrderWindState.HeelAbove30, "main", Halyard(0f));
+            _book.Clear(StandingOrderWindState.HeelAbove30, "main");
+            Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove30), Is.True, "clearing the sails leaves it");
+            _book.SetWakesCaptain(StandingOrderWindState.HeelAbove30, false);
+            Assert.That(_orders, Is.Empty, "nothing left to save");
+
+            _book.SetWakesCaptain(StandingOrderWindState.WaterAbove30, true);
+            _book.SetWakesCaptain(StandingOrderWindState.PortBeam, true);
+            Assert.That(_orders, Is.Empty);
+        }
+
         private static StandingOrderTargets Halyard(float h) => new StandingOrderTargets { HasHalyard = true, Halyard = h };
 
         [Test]
@@ -199,7 +216,35 @@ namespace SailwindVirtualCrew.Tests
         {
             var fired = Enumerable.Range(0, 3).SelectMany(_ => _d.Tick(0f, null, 45f, null)).ToList();
             Assert.That(fired, Is.EqualTo(new[] { StandingOrderWindState.HeelAbove40 }), "heel 20 counts as fired with it");
+            // The last reading, the one that fired, names what it stood in for.
+            Assert.That(_d.Superseded, Is.EqualTo(new[] { StandingOrderWindState.HeelAbove30, StandingOrderWindState.HeelAbove20 }));
             Assert.That(Enumerable.Range(0, 5).SelectMany(_ => _d.Tick(0f, null, 25f, null)), Is.Empty);
+        }
+
+        private List<StandingOrderWindState> Heel(float degrees, int readings = 3) =>
+            Enumerable.Range(0, readings).SelectMany(_ => _d.Tick(0f, null, degrees, null)).ToList();
+
+        [Test]
+        public void HeelTriggersFireInTurnAsSheHeelsFurther()
+        {
+            Assert.That(Heel(25f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove20 }));
+            Assert.That(_d.Superseded, Is.Empty);
+            Assert.That(Heel(35f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove30 }));
+            Assert.That(_d.Superseded, Is.Empty, "heel 20 had fired already");
+            Assert.That(Heel(45f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove40 }));
+            Assert.That(Heel(33f), Is.Empty, "heel 40 re-arms, the others stay fired");
+            Assert.That(Heel(45f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove40 }));
+            Heel(24f);
+            Assert.That(Heel(35f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove30 }), "heel 30 re-armed below 25");
+        }
+
+        [Test]
+        public void HeelThirtyStandsInForTwenty()
+        {
+            Assert.That(Heel(35f), Is.EqualTo(new[] { StandingOrderWindState.HeelAbove30 }));
+            Assert.That(_d.Superseded, Is.EqualTo(new[] { StandingOrderWindState.HeelAbove20 }));
+            Assert.That(Heel(35f, 1), Is.Empty);
+            Assert.That(_d.Superseded, Is.Empty, "only on the reading that fired");
         }
 
         [Test]

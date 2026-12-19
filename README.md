@@ -160,6 +160,7 @@ Tools:
   - You can configure front-to-back or back-to-front loading.
   - Cargo open to the sky (a top deck) is laid down in layers, lowest first, so the deck stays flat and walkable; under a deck, the hold is packed tight from the starting end.
   - "Layer cargo in closed holds" (Supercargo window, off by default) layers holds too, as long as you could still crouch over the cargo (about 1.35 m of headroom left), then packs the rest tight.
+- Keeps count of your trade cargo: keep looking at them, or use Reports on the shortcut wheel, to hear how many of each good are aboard, what you paid and what they weigh. Mission cargo, opened goods and anything nailed down are left out.
 - Can suggest trades: look at them and press J, or use "Trading Opportunities" in the Supercargo window.
   - They copy a port's prices, and its news of other ports, while you are moored and they are awake.
   - Tell them where to sell, where to buy, how much weight you can take and how much of the free cargo area they may use; they propose what to buy and where to sell it, within the coin you carry. With Scrambled Seas, island groups stand in for regions.
@@ -192,7 +193,8 @@ Tools:
 - Can be configured to periodically call for the sails to be trimmed.
 - Can set "Standing Orders" for each main point of sail
   - A reefed sail is left alone unless its standing order also sets the sail. When a sail starts to deploy, it is given the orders for the current heading.
-  - Special triggers fire once when the boat heels past 20° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
+  - Special triggers fire once when the boat heels past 20°, 30° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
+  - "Wake Captain" has a checkbox for each heel trigger: past that heel, the ship's bell rings and wakes you if you're asleep. It needs a First Officer on duty with "Enforce Standing Orders" on, and is saved per vessel.
 - With a First Officer, Pilot, and Navigator aboard, the First Officer can "Set Destination" to one of the Navigator's plotted islands. The Pilot steers for it, re-checking every 5 seconds, and bears away to a close-hauled course when the island lies dead upwind.
 - With a First Officer, Pilot, and a Lookout on watch, "Set Destination" also offers "Let's aim for what the lookout is tracking", with no Navigator or chart needed. The target stays the same whatever the Lookout sees next, and the First Officer calls out (waking you if you're asleep) within 300 m of its shore.
 - Their Charisma acts as a buff (or detriment) to the statistics of other crew members.

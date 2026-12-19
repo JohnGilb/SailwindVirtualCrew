@@ -180,6 +180,16 @@ namespace SailwindVirtualCrew.Tests
                 Has.No.Member("reports").And.No.Member("pilot_report"), "not while the crew are ashore");
         }
 
+        [Test]
+        public void ASupercargoAwakeHasAReport()
+        {
+            Assert.That(OpenWheel(new OpenViewState { SupercargoAwake = true }, pilot: false, deckhand: false), Is.EqualTo(new[] { "supercargo_report" }));
+            Assert.That(OpenWheel(new OpenViewState { SupercargoAwake = true, ShoreLeave = WheelShoreLeave.Recall }),
+                Has.No.Member("supercargo_report"), "not while the crew are ashore");
+            var all = OpenOptions(new OpenViewState { LookoutOnWatch = true, PilotOnDuty = true, NavigatorAwake = true, SupercargoAwake = true });
+            Assert.That(Ids(all.Single(o => o.Id == "reports").Children), Is.EqualTo(AllReports.Concat(new[] { "supercargo_report" })));
+        }
+
         private static readonly string[] AllReports = { "lookout_report", "pilot_report", "navigator_report" };
 
         // At sea: heading, reports, furl, anchor, a quarter each.

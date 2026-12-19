@@ -162,6 +162,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((int)StandingOrderWindState.WaterAbove30, Is.EqualTo(11));
             Assert.That((int)StandingOrderWindState.PortPreTack, Is.EqualTo(12));
             Assert.That((int)StandingOrderWindState.StbdPostTack, Is.EqualTo(15));
+            Assert.That((int)StandingOrderWindState.HeelAbove30, Is.EqualTo(16));
         }
 
         [Test]

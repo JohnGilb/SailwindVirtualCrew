@@ -104,6 +104,22 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
+        /// <summary>Whether a heel trigger also rings the bell and wakes the Captain.</summary>
+        public bool WakesCaptain(StandingOrderWindState state) =>
+            StandingOrderStates.IsHeelTrigger(state) && (Condition(state, create: false)?.wakeCaptain ?? false);
+
+        public void SetWakesCaptain(StandingOrderWindState state, bool on)
+        {
+            if (!StandingOrderStates.IsHeelTrigger(state))
+                return;
+            var condition = Condition(state, create: on);
+            if (condition == null)
+                return;
+            condition.wakeCaptain = on;
+            if (!on)
+                Prune(condition);
+        }
+
         /// <summary>A sail leaves the vessel's groups: every order for it goes.</summary>
         public void ClearSail(string sailId)
         {
@@ -212,7 +228,8 @@ namespace SailwindVirtualCrew.Core
         private void Prune(StandingOrderConditionSaveData condition)
         {
             if (condition != null && (condition.sails == null || condition.sails.Count == 0)
-                && (condition.operations == null || condition.operations.Count == 0))
+                && (condition.operations == null || condition.operations.Count == 0)
+                && !condition.wakeCaptain)
                 _orders()?.Remove(condition);
         }
     }

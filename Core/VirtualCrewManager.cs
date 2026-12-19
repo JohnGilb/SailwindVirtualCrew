@@ -4869,7 +4869,9 @@ namespace SailwindVirtualCrew
             float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
             // Changing tack the wind's orders wait; with sail struck to dock they would set it again.
             bool struck = DockingOrder.Current?.SailsStruck ?? false, holdWind = Tack.Active || struck;
-            foreach (var state in _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind, ModTriggers))
+            var issued = _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind, ModTriggers);
+            WakeCaptainFor(issued.Concat(_standingOrderDirector.Superseded));
+            foreach (var state in issued)
             {
                 IssueStandingOrdersForWindState(state);
                 if (StandingOrderStates.IsSpecialTrigger(state))
@@ -4890,6 +4892,22 @@ namespace SailwindVirtualCrew
                 if (!holdWind)
                     IssueStandingOrdersForDeployedSail(
                         allSails.First(s => ReferenceEquals(s.getRealSail(), deployed.Key)), deployed.Value);
+            }
+        }
+
+        // Wake Captain (Standing Orders window): a heel trigger rings the bell for a Captain who is asleep. A gust that goes
+        // straight past a trigger to a steeper one has passed both, so the gentler one's setting counts too.
+        private void WakeCaptainFor(IEnumerable<StandingOrderWindState> fired)
+        {
+            if (!GameState.sleeping)
+                return;
+            foreach (var state in fired)
+            {
+                if (!StandingOrders.WakesCaptain(state))
+                    continue;
+                CrewDebugLog.Info("StandingOrders", WindAngleUtils.GetStateLabel(state) + ": waking the Captain.");
+                CrewNavigationCoordinator.Instance.RingWakeCaptainBell(WindAngleUtils.GetStateLabel(state));
+                return;
             }
         }
 
@@ -4987,7 +5005,7 @@ namespace SailwindVirtualCrew
 
             // A heel standing order that orders sail work has the sails for a while; one with nothing saved leaves the
             // heel limit free to act.
-            if (orderCount > 0 && (state == StandingOrderWindState.HeelAbove20 || state == StandingOrderWindState.HeelAbove40))
+            if (orderCount > 0 && StandingOrderStates.IsHeelTrigger(state))
                 HeelTrim.OnHeelStandingOrder();
 
             if (orderCount == 0)

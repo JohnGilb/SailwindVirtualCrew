@@ -119,6 +119,7 @@ namespace SailwindVirtualCrew.Tests
         [TestCase(StandingOrderWindState.StbdRun, "Starboard Run")]
         [TestCase(StandingOrderWindState.StbdClose, "Starboard Close")]
         [TestCase(StandingOrderWindState.HeelAbove20, "heel over 20 degrees")]
+        [TestCase(StandingOrderWindState.HeelAbove30, "heel over 30 degrees")]
         [TestCase(StandingOrderWindState.WaterAbove30, "water over 30 percent")]
         public void AStandingOrderIsNamedAsASailorSaysIt(StandingOrderWindState state, string spoken) =>
             Assert.That(StandingOrderStates.SpokenLabel(state), Is.EqualTo(spoken));
@@ -179,6 +180,7 @@ namespace SailwindVirtualCrew.Tests
                 "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
                 "lookout.policy.ask", "lookout.policy.cancel", "lookout.policy.bell.ask", "lookout.policy.bell.set",
+                "look.supercargo.cargo", "look.supercargo.none", "look.supercargo.report",
                 "look.lookout.ships", "look.lookout.ship.underway", "look.lookout.ship.more", "look.lookout.ship.still",
                 "bark.lookout.shoal", "bark.lookout.collision", "bark.lookout.vessel", "bark.lookout.vessel_collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",

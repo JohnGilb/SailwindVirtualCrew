@@ -267,6 +267,13 @@ namespace SailwindVirtualCrew
             PlayerWaitingState.Interrupt("lookout ship bell");
         }
 
+        /// <summary>The bell for a sleeping Captain (the heel standing orders' Wake Captain); no lookout needed.</summary>
+        internal void RingWakeCaptainBell(string reason)
+        {
+            PlayLookoutBell();
+            PlayerWaitingState.Interrupt(reason);
+        }
+
         // Land and a ship sighted together are one ringing.
         private void PlayLookoutBell()
         {

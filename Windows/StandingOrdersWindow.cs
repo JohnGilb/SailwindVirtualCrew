@@ -71,8 +71,17 @@ namespace SailwindVirtualCrew
             body.Label("Special Triggers");
             var special = body.Row();
             StateButton(special, "Heel > 20°", StandingOrderWindState.HeelAbove20, "Heel 20", "H20");
+            StateButton(special, "Heel > 30°", StandingOrderWindState.HeelAbove30, "Heel 30", "H30");
             StateButton(special, "Heel > 40°", StandingOrderWindState.HeelAbove40, "Heel 40", "H40");
             StateButton(special, "Water > 30%", StandingOrderWindState.WaterAbove30, "Water 30", "W30");
+
+            // Each heel trigger can also ring the bell for a sleeping Captain, whatever orders it has.
+            _wakeToggles.Clear();
+            body.Label("Wake Captain");
+            var wake = body.Row();
+            WakeToggle(wake, "Heel > 20°", StandingOrderWindState.HeelAbove20);
+            WakeToggle(wake, "Heel > 30°", StandingOrderWindState.HeelAbove30);
+            WakeToggle(wake, "Heel > 40°", StandingOrderWindState.HeelAbove40);
 
             // Other mods' triggers (docs/CrewApi.md, First officer: triggers): a row of buttons per mod.
             var triggers = manager.ModTriggers;
@@ -158,6 +167,13 @@ namespace SailwindVirtualCrew
         private readonly List<KeyValuePair<string, KitButton>> _operationButtons = new List<KeyValuePair<string, KitButton>>();
         private KitLabel _alsoStart;
 
+        private readonly List<KeyValuePair<StandingOrderWindState, KitToggle>> _wakeToggles =
+            new List<KeyValuePair<StandingOrderWindState, KitToggle>>();
+
+        private void WakeToggle(KitPanel row, string label, StandingOrderWindState state) =>
+            _wakeToggles.Add(new KeyValuePair<StandingOrderWindState, KitToggle>(state,
+                row.Toggle(label, false, on => Manager.StandingOrders.SetWakesCaptain(state, on))));
+
         private void StateButton(KitPanel row, string label, StandingOrderWindState state, params string[] shortCaptions)
         {
             var button = row.Button(label, () => _selectedState = state).Short(shortCaptions);
@@ -179,6 +195,9 @@ namespace SailwindVirtualCrew
 
             for (int i = 0; i < _stateButtons.Count; i++)
                 _stateButtons[i].Value.Selected = _stateButtons[i].Key == _selectedState;
+
+            for (int i = 0; i < _wakeToggles.Count; i++)
+                _wakeToggles[i].Value.Value = manager.StandingOrders.WakesCaptain(_wakeToggles[i].Key);
 
             for (int i = 0; i < _groupButtons.Count; i++)
             {

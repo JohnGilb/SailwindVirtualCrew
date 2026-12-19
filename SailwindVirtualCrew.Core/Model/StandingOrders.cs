@@ -29,7 +29,9 @@ namespace SailwindVirtualCrew
         PortPreTack,
         PortPostTack,
         StbdPreTack,
-        StbdPostTack
+        StbdPostTack,
+        // A special trigger, like HeelAbove20 and HeelAbove40.
+        HeelAbove30
     }
 
     [Serializable]
@@ -59,6 +61,8 @@ namespace SailwindVirtualCrew
         [OptionalField] public string trigger;
         /// <summary>Operations the trigger also starts ("dw.clear_for_action"), or null.</summary>
         [OptionalField] public List<string> operations;
+        /// <summary>The trigger also rings the bell and wakes the Captain, when asleep (heel triggers only).</summary>
+        [OptionalField] public bool wakeCaptain;
         public List<StandingOrderSailSaveData> sails = new List<StandingOrderSailSaveData>();
     }
 
@@ -238,10 +242,17 @@ namespace SailwindVirtualCrew
             || state == StandingOrderWindState.StbdPreTack
             || state == StandingOrderWindState.StbdPostTack;
 
+        /// <summary>The heel triggers, gentlest first.</summary>
+        public static readonly StandingOrderWindState[] HeelStates =
+        {
+            StandingOrderWindState.HeelAbove20, StandingOrderWindState.HeelAbove30, StandingOrderWindState.HeelAbove40,
+        };
+
+        public static bool IsHeelTrigger(StandingOrderWindState state) => Array.IndexOf(HeelStates, state) >= 0;
+
         /// <summary>Heel, water and mods' triggers: orders that fire once on a condition, not the wind's.</summary>
         public static bool IsSpecialTrigger(StandingOrderWindState state) =>
-            state == StandingOrderWindState.HeelAbove20
-            || state == StandingOrderWindState.HeelAbove40
+            IsHeelTrigger(state)
             || state == StandingOrderWindState.WaterAbove30
             || SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state);
 
@@ -286,6 +297,7 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.StbdBroad: return "Stbd Broad";
                 case StandingOrderWindState.StbdRun: return "Stbd Run";
                 case StandingOrderWindState.HeelAbove20: return "Heel > 20°";
+                case StandingOrderWindState.HeelAbove30: return "Heel > 30°";
                 case StandingOrderWindState.HeelAbove40: return "Heel > 40°";
                 case StandingOrderWindState.WaterAbove30: return "Water > 30%";
                 case StandingOrderWindState.PortPreTack: return "Port Pre-Tack";
@@ -312,6 +324,7 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.StbdBroad: return "Starboard Broad";
                 case StandingOrderWindState.StbdRun: return "Starboard Run";
                 case StandingOrderWindState.HeelAbove20: return "heel over 20 degrees";
+                case StandingOrderWindState.HeelAbove30: return "heel over 30 degrees";
                 case StandingOrderWindState.HeelAbove40: return "heel over 40 degrees";
                 case StandingOrderWindState.WaterAbove30: return "water over 30 percent";
                 default:

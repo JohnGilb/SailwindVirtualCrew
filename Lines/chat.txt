@@ -328,6 +328,32 @@ And {count} more under way.
 @cooldown 0s
 Lying still: {ships}, to the {bearings}.
 
+## ---------------------------------------------------------------- the supercargo's report
+# Looking at a supercargo with trade cargo aboard: after 2 seconds (or a right-click) all of it together; still looked
+# at, each kind, one to a line. From the command wheel, both at once. Mission cargo, opened goods and anything nailed
+# down are left out.
+#   {count}   pieces of cargo    {pounds} what they weigh ("1,200")    {spent} what was paid ("340 lions and 20 crowns")
+#   priced    all, some or none: how much of it has a price on record
+[look.supercargo.cargo]
+@cooldown 0s
+(priced=all, count=1) One piece of trade cargo aboard, Captain. Cost us {spent}, and weighs {pounds} pounds.
+(priced=all, count>1) {count} pieces of trade cargo aboard, Captain. Cost us {spent}, and weighs {pounds} pounds.
+(priced=all, count>1) We're carrying {count} pieces to trade: {spent} spent, {pounds} pounds in all.
+(priced=some) {count} pieces of trade cargo aboard, {pounds} pounds. {spent} spent that I've a record of; the rest isn't in my book.
+(priced=none, count=1) One piece of trade cargo aboard, {pounds} pounds. I've no record of what it cost.
+(priced=none, count>1) {count} pieces of trade cargo aboard, {pounds} pounds. I've no record of what they cost.
+
+[look.supercargo.none]
+# Only when asked from the command wheel.
+@cooldown 0s
+No trade cargo aboard, Captain.
+Nothing in the hold to sell, Captain.
+
+[look.supercargo.report]
+# {report}: "12 dates: 340 lions, 1,200 pounds", one line for each kind.
+@cooldown 0s
+{report}
+
 ## ---------------------------------------------------------------- the pilot's report
 # Looking at the pilot at the helm: after 2 seconds (or a right-click) the heading and point of sail; still looked at,
 # the wind; still looked at, once they've held one course for a game hour, the helm balance; still looked at, while

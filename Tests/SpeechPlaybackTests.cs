@@ -133,6 +133,7 @@ namespace SailwindVirtualCrew.Tests
                         .Set("distance", "84").Set("speed", "about 3½ knots").Set("northing", "north").Set("fixage", "yesterday")
                         .Set("report", "Gold Rock City: north-northeast.\nAl'Nilem: west-northwest.")
                         .Set("bearings", "west, southwest and north")
+                        .Set("spent", "340 lions and 20 crowns").Set("pounds", "1,200")
                         .Set("ship", "brig").Set("a_ship", "a brig").Set("ships", "two dhows and a cog").Set("course", "southeast").Set("colors", "Aestrin")
                         .Set("thing", "a pirate brig").Set("kind_name", "Pirates")
                         .Set("operation", "Clear for action").Set("stage", "running out the guns")

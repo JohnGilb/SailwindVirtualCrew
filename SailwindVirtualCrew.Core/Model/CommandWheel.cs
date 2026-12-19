@@ -72,6 +72,8 @@ namespace SailwindVirtualCrew.Core
         PilotReport,
         /// <summary>The navigator gives their full report (fix, log speed, course made good, and the destination).</summary>
         NavigatorReport,
+        /// <summary>The supercargo gives their full report (the trade cargo aboard, what was paid for it and its weight).</summary>
+        SupercargoReport,
         /// <summary>The Captain tells the crew they're going for a swim: no man-overboard rescue for a while.</summary>
         GoForSwim,
         /// <summary>The whole crew go ashore on leave (docs/ShoreLeave.md).</summary>
@@ -155,6 +157,8 @@ namespace SailwindVirtualCrew.Core
         public bool PilotOnDuty;
         /// <summary>A navigator is aboard and awake, to give a report.</summary>
         public bool NavigatorAwake;
+        /// <summary>A supercargo is aboard and awake, to give a report.</summary>
+        public bool SupercargoAwake;
         /// <summary>The player is looking down at open water (nothing solid between them and the waves).</summary>
         public bool LookingAtSea;
         /// <summary>
@@ -312,8 +316,8 @@ namespace SailwindVirtualCrew.Core
         /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
         /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
         /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room;
-        /// Reports, on the right, opening a wheel of the Lookout's (on watch), Pilot's (at the helm) and Navigator's (awake),
-        /// or the report itself when there is only one (<see cref="Available"/>);
+        /// Reports, on the right, opening a wheel of the Lookout's (on watch), Pilot's (at the helm), Navigator's and Supercargo's
+        /// (awake), or the report itself when there is only one (<see cref="Available"/>);
         /// looking down at the sea, "I'm going for a swim" wherever there is room (it needs no crew role: it tells the
         /// crew not to fish the Captain out); Shore Leave, when the crew can go ashore, wherever there is room, or All
         /// Hands Return on top while they are ashore (then only mooring, the anchor and the swim are offered besides);
@@ -402,6 +406,12 @@ namespace SailwindVirtualCrew.Core
                 {
                     Id = "navigator_report", Top = "NAVIGATOR", Sub = "REPORT", EvenLines = true, Order = "Navigator report",
                     Action = WheelAction.NavigatorReport,
+                });
+            if (state.SupercargoAwake && !ashore)
+                reports.Add(new WheelOption
+                {
+                    Id = "supercargo_report", Top = "SUPERCARGO", Sub = "REPORT", EvenLines = true, Order = "Supercargo report",
+                    Action = WheelAction.SupercargoReport,
                 });
             if (reports.Count > 0)
                 list.Add(new WheelOption

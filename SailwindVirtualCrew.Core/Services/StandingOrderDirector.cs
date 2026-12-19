@@ -7,9 +7,9 @@ namespace SailwindVirtualCrew.Core
     /// <summary>
     /// When the first officer issues standing orders (architecture step 6), from one reading a second:
     /// <list type="bullet">
-    /// <item>Special triggers (heel above 40 and 20 degrees, water above 30%) fire once their reading has stayed
-    /// above the threshold for three readings, and re-arm only once it drops a margin below. When heel 40 fires,
-    /// heel 20 counts as fired too, so its gentler orders don't follow and fight it.</item>
+    /// <item>Special triggers (heel above 40, 30 and 20 degrees, water above 30%) fire once their reading has stayed
+    /// above the threshold for three readings, and re-arm only once it drops a margin below. When a heel trigger
+    /// fires, the gentler ones count as fired too, so their orders don't follow and fight it.</item>
     /// <item>Wind-state orders are issued when the apparent wind settles into a new state; going back to the state
     /// before waits an hour of game time, so a wind wavering on a boundary doesn't flip the sails back and forth.</item>
     /// </list>
@@ -35,6 +35,14 @@ namespace SailwindVirtualCrew.Core
         private Dictionary<object, bool> _reefed = new Dictionary<object, bool>();
         private readonly HashSet<object> _deployedOffIssued = new HashSet<object>();
 
+        private readonly List<StandingOrderWindState> _superseded = new List<StandingOrderWindState>();
+
+        /// <summary>
+        /// Gentler heel triggers the last <see cref="Tick"/> counted as fired because a steeper one fired first. Their orders
+        /// are not issued, but their heel has been passed.
+        /// </summary>
+        public IReadOnlyList<StandingOrderWindState> Superseded => _superseded;
+
         /// <summary>Diagnostic lines (wind changes, triggers, delays).</summary>
         public event Action<string> Log;
 
@@ -47,6 +55,7 @@ namespace SailwindVirtualCrew.Core
             _returnStartedHours = -1f;
             _sustain.Clear();
             _fired.Clear();
+            _superseded.Clear();
             _reefed.Clear();
             _deployedOffIssued.Clear();
         }
@@ -96,14 +105,17 @@ namespace SailwindVirtualCrew.Core
                                                  bool holdWind = false, StandingOrderTriggers mods = null)
         {
             var issue = new List<StandingOrderWindState>();
+            _superseded.Clear();
 
             if (heelDegrees.HasValue)
             {
                 if (TickTrigger(StandingOrderWindState.HeelAbove40, heelDegrees.Value, 40f, HeelRearmMarginDegrees, issue))
                 {
-                    _fired.Add(StandingOrderWindState.HeelAbove20);
-                    _sustain[StandingOrderWindState.HeelAbove20] = 0;
+                    Supersede(StandingOrderWindState.HeelAbove30);
+                    Supersede(StandingOrderWindState.HeelAbove20);
                 }
+                if (TickTrigger(StandingOrderWindState.HeelAbove30, heelDegrees.Value, 30f, HeelRearmMarginDegrees, issue))
+                    Supersede(StandingOrderWindState.HeelAbove20);
                 TickTrigger(StandingOrderWindState.HeelAbove20, heelDegrees.Value, 20f, HeelRearmMarginDegrees, issue);
             }
             if (waterPercent.HasValue)
@@ -231,6 +243,13 @@ namespace SailwindVirtualCrew.Core
                 _fired.Add(other);
                 _sustain[other] = 0;
             }
+        }
+
+        private void Supersede(StandingOrderWindState gentler)
+        {
+            if (_fired.Add(gentler))
+                _superseded.Add(gentler);
+            _sustain[gentler] = 0;
         }
 
         private bool TickTrigger(StandingOrderWindState trigger, float value, float threshold, float rearmMargin,
