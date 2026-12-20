@@ -147,6 +147,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void PutToSeaIsOfferedWhenMooredAndCanBeBelayed()
+        {
+            var moored = new OpenViewState { PortMooring = WheelMooring.Unmoor, CanHeaveIn = true, CanPutToSea = true };
+            Assert.That(OpenWheel(moored), Has.Member("put_to_sea"));
+            Assert.That(OpenWheel(moored, deckhand: false), Has.No.Member("put_to_sea"));
+            moored.ShoreLeave = WheelShoreLeave.Recall;
+            Assert.That(OpenWheel(moored), Has.No.Member("put_to_sea"), "the crew are ashore");
+            var under = OpenWheel(new OpenViewState { CanPutToSea = true, PuttingToSea = true });
+            Assert.That(under, Has.Member("belay_put_to_sea"));
+            Assert.That(under, Has.No.Member("put_to_sea"));
+        }
+
+        [Test]
         public void ShoveOffNeedsADeckhandAboard()
         {
             Assert.That(OpenWheel(new OpenViewState { CanShoveOffPort = true }, deckhand: false), Has.No.Member("shove_off_port"));

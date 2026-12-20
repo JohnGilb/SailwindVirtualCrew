@@ -88,6 +88,15 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>How much water any ship needs to float, as loaded now; null when it can't be told.</summary>
+        internal static float? Draught(Transform boat)
+        {
+            if (!VesselFlotation.TrySolve(boat, out var flotation))
+                return null;
+            float depth = GroundingDepth(boat, flotation, out _);
+            return float.IsNaN(depth) || depth <= 0f ? (float?)null : depth;
+        }
+
         /// <summary>
         /// How deep the boat's solid hull lies at rest: the deepest of her rigidbody's colliders that meet the seabed. NaN
         /// when she has none.

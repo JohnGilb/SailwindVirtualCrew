@@ -36,11 +36,29 @@ namespace SailwindVirtualCrew
                 Trace($"Vessel detected: {worldBoat.name} (Key: {vesselKey})");
                 VirtualCrewManager.Instance.BeginVesselMapScan(vesselKey);
 
+                var rig = Read(context.TopBoat, worldBoat);
+                if (rig == null)
+                    return null;
+                VirtualCrewManager.Instance.TakeRig(rig);
+
+                CrewNavigationCoordinator.Instance.RebuildWorkstations();
+                CrewNavigationCoordinator.Instance.RefreshActorsForCurrentVessel();
+                VirtualCrewManager.Instance.FinishVesselMapScan();
+            return vesselKey;
+        }
+
+        /// <summary>
+        /// Any ship's sails and winches, read without touching the manager: the flagship's scan and a remote vessel's
+        /// captain both work from this. Null when the boat has no BoatRefs.
+        /// </summary>
+        internal static ShipRig Read(Transform topBoat, Transform worldBoat)
+        {
+                var rig = new ShipRig();
                 // Find the true boat root (the parent with BoatRefs) to find all sibling hardware
-                BoatRefs rootRefs = context.TopBoat.GetComponent<BoatRefs>() ?? worldBoat.GetComponentInParent<BoatRefs>();
+                BoatRefs rootRefs = topBoat.GetComponent<BoatRefs>() ?? worldBoat.GetComponentInParent<BoatRefs>();
                 if (rootRefs == null)
                 {
-                    CrewDebugLog.Error("VesselScan", "Could not find BoatRefs for current boat.");
+                    CrewDebugLog.Error("VesselScan", "Could not find BoatRefs for " + topBoat.name + ".");
                     return null;
                 }
                 Transform boatRoot = rootRefs.transform;
@@ -63,7 +81,7 @@ namespace SailwindVirtualCrew
 
                     if (winch.rope is RopeControllerAnchor)
                     {
-                        VirtualCrewManager.Instance.AnchorWinches.Add(winch);
+                        rig.AnchorWinches.Add(winch);
                         anchorWinchesFound++;
                         continue;
                     }
@@ -195,7 +213,7 @@ namespace SailwindVirtualCrew
                                 Trace("This is a primary square sail");
 
                                 DualSheetSail dual = new DualSheetSail(sail, halyardCandidate, portSheetCandidate, starboardSheetCandidate, DualSheetSail.DualSheetSailSubtype.Square, mast.name);
-                                VirtualCrewManager.Instance.addSquareSail(dual);
+                                rig.Sails.Add(dual);
                                 Trace("Successfully added Square sail to map");
                                 Trace("---");
                             }
@@ -204,14 +222,14 @@ namespace SailwindVirtualCrew
                             Trace("Classified as: JIB/GENOA (Dual-Sheeted)");
 
                             DualSheetSail dual = new DualSheetSail(sail, halyardCandidate, portSheetCandidate, starboardSheetCandidate, DualSheetSail.DualSheetSailSubtype.Jib, mast.name);
-                            VirtualCrewManager.Instance.addDualSheetSail(dual);
+                            rig.Sails.Add(dual);
                             Trace("Successfully added Dual-Sheet sail to map");
                         }                            
                         else if (sheetCandidate != null)
                         {
                             Trace("Classified as: SIMPLE (Lateen/Gaff/Junk)");
                             SimpleSail simple = new SimpleSail(sail, halyardCandidate, sheetCandidate, mast.name);
-                            VirtualCrewManager.Instance.addSail(simple);
+                            rig.Sails.Add(simple);
                             Trace("Successfully added Simple sail to map");
                             Trace("---");
                         }
@@ -262,17 +280,13 @@ namespace SailwindVirtualCrew
                         }
 
                         DualSheetSail dual = new DualSheetSail(deferredSquareSail, halyardWinch, portSheetWinch, starbSheetWinch, DualSheetSail.DualSheetSailSubtype.Square, mast.name);
-                        VirtualCrewManager.Instance.addSquareSail(dual);
+                        rig.Sails.Add(dual);
                         Trace("Successfully added deferred Square sail to map:" + deferredSquareSail.name);
                     }
 
                     Trace("-------------------------------------------");
                 }
-
-                CrewNavigationCoordinator.Instance.RebuildWorkstations();
-                CrewNavigationCoordinator.Instance.RefreshActorsForCurrentVessel();
-                VirtualCrewManager.Instance.FinishVesselMapScan();
-            return vesselKey;
+            return rig;
         }
 
         private static Sail FindPrimarySquare(Sail topsail)

@@ -69,6 +69,14 @@ namespace SailwindVirtualCrew.Core.Docking
             public float Run;
         }
 
+        /// <summary>The same ship with this share of her rudder's power.</summary>
+        public ShipModel WithRudder(float share)
+        {
+            var other = (ShipModel)MemberwiseClone();
+            other.RudderPower *= share;
+            return other;
+        }
+
         private float DragAhead(float speed) => BodyDrag + (HullDrag > 0 ? HullDrag * (2f + speed * speed) : FixedDrag);
 
         /// <summary>Accelerations ahead and to starboard and of her turning, in this true wind.</summary>

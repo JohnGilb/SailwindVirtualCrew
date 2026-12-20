@@ -44,6 +44,7 @@ namespace SailwindVirtualCrew
         // Services that used to live inside windows (architecture step 2). They run with or without windows.
         internal Autopilot Autopilot { get; } = new Autopilot();
         internal DockingOrder Docking { get; } = new DockingOrder();
+        internal PutToSeaOrder PutToSea { get; } = new PutToSeaOrder();
         internal SailWatch SailWatch { get; } = new SailWatch();
         internal NavigatorTools NavigatorTools { get; } = new NavigatorTools();
         internal LookoutReport LookoutReport { get; } = new LookoutReport();
@@ -82,6 +83,7 @@ namespace SailwindVirtualCrew
             Object.DontDestroyOnLoad(Host);
 
             Host.AddComponent<CrewSoundPlayer>();
+            Host.AddComponent<FlotillaPhysics>();
             // Asking a navigator for a chart (and the look hints for it) works with or without windows.
             Host.AddComponent<NavigatorMapDialog>();
             Host.AddComponent<FirstOfficerDestinationDialog>();
@@ -95,6 +97,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<PilotPoliciesDialog>();
             Host.AddComponent<LookoutPoliciesDialog>();
             Host.AddComponent<NavigatorPoliciesDialog>();
+            Host.AddComponent<HiringDialog>();
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
             Host.AddComponent<ScrollCaseNameDialog>();
@@ -121,7 +124,9 @@ namespace SailwindVirtualCrew
             Add("Autopilot.Tick", Autopilot.Tick);
             // After the autopilot: the pilot's and the Captain's hands on the helm are known for this frame.
             Add("DockingOrder.Tick", Docking.Tick);
+            Add("PutToSeaOrder.Tick", PutToSea.Tick);
             Add("SailWatch.Tick", SailWatch.Tick);
+            Add("Flotilla.Tick", FlotillaService.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
             Add("LookoutReport.Tick", LookoutReport.Tick);
             Add("LookoutShips.Tick", LookoutShips.Tick);
@@ -243,6 +248,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<SkullingWindow>();
             Host.AddComponent<CrewRosterWindow>();
             Host.AddComponent<ShipManagementWindow>();
+            Host.AddComponent<FlotillaWindow>();
             Host.AddComponent<CrewAppearanceWindow>();
             Host.AddComponent<LookoutWindow>();
             Host.AddComponent<WorkstationCustomizerWindow>();
@@ -443,6 +449,7 @@ namespace SailwindVirtualCrew
             Step(report, "stop diagnostic session", DiagnosticRecorder.Shutdown);
             Step(report, "stop lateen trim planning (restores nothing: sandboxes end within a frame)", LateenTrimPlanner.Clear);
             Step(report, "stop profiling session", PerformanceInstrumentation.StopSession);
+            Step(report, "leave the wheels and winches of the Captain's other ships", () => { FlotillaService.Reset(); RemoteWinches.Clear(); });
             Step(report, "send dockhands home", () => Dockhands.DismissAll("the mod is stopping"));
             Step(report, "release crew movement (proxy boat, NavMesh)", () => CrewNavigationCoordinator.Instance.Shutdown());
             Step(report, "remove crew waiting at the port trader", PortRecruits.Shutdown);

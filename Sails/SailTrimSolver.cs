@@ -95,20 +95,21 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The trim a crewman makes: each sheet moves at most <paramref name="maxMove"/>.</summary>
-        public static TrimPlan PlanSimple(SimpleSail sail, float maxMove = MaxSheetMove) =>
-            sail == null ? Invalid("no sail") : Plan(sail.getRealSail(), new[] { sail.getSheetWinch() }, maxMove);
+        public static TrimPlan PlanSimple(SimpleSail sail, float maxMove = MaxSheetMove, float? hoist = null) =>
+            sail == null ? Invalid("no sail") : Plan(sail.getRealSail(), new[] { sail.getSheetWinch() }, maxMove, hoist);
 
-        public static TrimPlan PlanDual(DualSheetSail sail, float maxMove = MaxSheetMove) =>
-            sail == null ? Invalid("no sail") : Plan(sail.getRealSail(), new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, maxMove);
+        public static TrimPlan PlanDual(DualSheetSail sail, float maxMove = MaxSheetMove, float? hoist = null) =>
+            sail == null ? Invalid("no sail") : Plan(sail.getRealSail(), new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, maxMove, hoist);
 
         /// <summary>
         /// Where the sheets ideally are, with no limit on the move: the nearest lengths that are as good as the best.
         /// The first officer compares this with the sheets to decide whether a sail needs trimming.
         /// </summary>
-        public static TrimPlan PlanIdeal(ICommonSailActions sail)
+        /// <param name="hoist">Scored as if hoisted this far (1: full), to judge a furled or reefed sail; null: as it is.</param>
+        public static TrimPlan PlanIdeal(ICommonSailActions sail, float? hoist = null)
         {
-            if (sail is SimpleSail simple) return PlanSimple(simple, 1f);
-            if (sail is DualSheetSail dual) return PlanDual(dual, 1f);
+            if (sail is SimpleSail simple) return PlanSimple(simple, 1f, hoist);
+            if (sail is DualSheetSail dual) return PlanDual(dual, 1f, hoist);
             return Invalid("unsupported sail");
         }
 
@@ -116,7 +117,7 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ solve
 
-        private static TrimPlan Plan(Sail sail, GPButtonRopeWinch[] winches, float maxMove)
+        private static TrimPlan Plan(Sail sail, GPButtonRopeWinch[] winches, float maxMove, float? hoist)
         {
             if (sail == null || sail.shipRigidbody == null)
                 return Invalid("no sail");
@@ -124,7 +125,7 @@ namespace SailwindVirtualCrew
                 if (w == null || w.rope == null)
                     return Invalid("missing sheet");
 
-            var model = SailModel.Build(sail, winches, out string why);
+            var model = SailModel.Build(sail, winches, out string why, hoist);
             if (model == null)
                 return Invalid(why);
 

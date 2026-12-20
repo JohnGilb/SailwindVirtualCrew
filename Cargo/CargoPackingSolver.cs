@@ -2036,6 +2036,27 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        /// <summary>
+        /// Where cargo stands aboard now: its bounds in the boat's own frame, and the length of its shortest side. False when
+        /// it has no body on the boat.
+        /// </summary>
+        internal static bool TryGetStowedBounds(ShipItem item, Transform boatWalkCol, out Bounds bounds, out float shortestSide)
+        {
+            bounds = default(Bounds);
+            shortestSide = 0f;
+            var body = item ? item.GetItemRigidbody() : null;
+            if (!body || !boatWalkCol || !body.transform.IsChildOf(boatWalkCol) || !TryGetBodyBox(body, out Vector3 center, out Vector3 size))
+                return false;
+            shortestSide = Mathf.Min(size.x, size.y, size.z);
+            bounds = new Bounds(boatWalkCol.InverseTransformPoint(body.transform.TransformPoint(center)), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = center + new Vector3((i & 1) == 0 ? -size.x : size.x, (i & 2) == 0 ? -size.y : size.y, (i & 4) == 0 ? -size.z : size.z) * 0.5f;
+                bounds.Encapsulate(boatWalkCol.InverseTransformPoint(body.transform.TransformPoint(corner)));
+            }
+            return true;
+        }
+
         // Records a (turned) box of cargo in every column whose centre lies inside its footprint (scaled by
         // footprintScale about its centre). Returns the box and the columns it could mark.
         private static CargoBox MarkCargoBox(Vector3 center, Quaternion rotation, Vector3 boxSize, float footprintScale = 1f)

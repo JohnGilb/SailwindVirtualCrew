@@ -240,21 +240,28 @@ namespace SailwindVirtualCrew
         /// words (recruit.refused); joining, the new hire's welcome (react.crew_hired). The banner only when there's no
         /// speech to show it.
         /// </summary>
-        internal static bool TryHire(Crewman crewman)
+        internal static bool TryHire(Crewman crewman) => HireFor(crewman, null);
+
+        /// <summary>The same, to work on one of the Captain's ships (docs/Flotilla.md); null: with the Captain.</summary>
+        internal static bool HireFor(Crewman crewman, string vesselKey)
         {
             var mgr = VirtualCrewManager.Instance;
             if (crewman == null || mgr == null)
                 return false;
-            if (!mgr.CanHireRecruitInPerson(crewman, _portName, out string reason))
+            if (!mgr.CanHireRecruitInPerson(crewman, _portName, out string reason, vesselKey))
             {
                 if (!SayRefusal(crewman, reason))
                     Notify(reason);
-                CrewCommands.HireRecruit(CommandSource.Player("in person"), crewman, _portName); // records the refusal
+                CrewCommands.HireRecruit(CommandSource.Player("in person"), crewman, _portName, vesselKey); // records the refusal
                 return false;
             }
-            if (!CrewCommands.HireRecruit(CommandSource.Player("in person"), crewman, _portName))
+            if (!CrewCommands.HireRecruit(CommandSource.Player("in person"), crewman, _portName, vesselKey))
                 return false;
-            CrewAnnounce.UnlessSpoken("react.crew_hired", crewman.Name + " joins the crew.", 4f);
+            // Hired for another ship they are off to join her, with nobody of the flagship's to thank the Captain.
+            if (mgr.Roster.IsAboard(crewman))
+                CrewAnnounce.UnlessSpoken("react.crew_hired", crewman.Name + " joins the crew.", 4f);
+            else
+                Notify(crewman.Name + " joins the crew of " + mgr.Vessels.DisplayName(vesselKey ?? mgr.CurrentVesselKey) + ".");
             _nextCheck = 0f;
             return true;
         }
@@ -633,7 +640,9 @@ namespace SailwindVirtualCrew
             {
                 if (r.Pointer && r.Pointer.IsLookedAt())
                 {
-                    TryHire(r.Crew);
+                    // Another ship of the Captain's in reach: the recruit asks which they'd work on.
+                    if (!HiringDialog.Ask(r.Crew))
+                        TryHire(r.Crew);
                     return;
                 }
             }

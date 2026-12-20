@@ -1,0 +1,639 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.Core;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// Runs one of the Captain's other ships under an order (docs/Flotilla.md): steers her, sets her sails, and gives her the
+    /// quiet help (1 knot and 5° a second, never past 30° of heel, no water taken on). She sails as any ship does, so only
+    /// while the game keeps her live: within about a kilometre and with the Captain awake. Frozen, she waits as she is.
+    /// </summary>
+    internal sealed class RemoteCaptain
+    {
+        /// <summary>A change of tack that takes longer than this no longer keeps the sails from being planned.</summary>
+        private const float TackSeconds = 60f;
+        private const float PostTackWithin = 15f;
+        private const float TurningWithin = 8f;
+        /// <summary>With no sail drawing close-hauled, she bears away this much with each plan.</summary>
+        private const float BearAwayStep = 5f;
+        private const float WidestLimit = 100f;
+        /// <summary>Making for a place that moves, she doesn't change tack for less than this (degrees), nor again within this (seconds).</summary>
+        private const float TackFor = 11.25f, TackCommitSeconds = 60f;
+        /// <summary>She looks this many seconds ahead for land, within these distances (metres), and as wide as this past her own sides.</summary>
+        private const float LookSeconds = 90f, LeastLook = 200f, MostLook = 500f, LaneWidth = 25f, LookStep = 15f;
+        /// <summary>With no clear way and less water ahead than this many metres and seconds, she stops, and looks again after so long.</summary>
+        private const float StopMetres = 60f, StopSeconds = 40f, LookAgainSeconds = 10f;
+        /// <summary>A way round is kept this long. One this far off the order, for this long, is no way to carry it out.</summary>
+        private const float KeepWaySeconds = 10f, LostCause = 90f, LostCauseSeconds = 120f;
+        private const float DraughtSeconds = 300f, UnknownDraught = 3f, UnknownHalfBeam = 4f;
+        /// <summary>Nearer than <see cref="SeaRules.ActUnder"/> to another hull she is eased away from it, at this speed (m/s).</summary>
+        private const float EaseAway = 0.4f;
+        private const float ShipsWithin = 800f;
+        private const float AnchorAweigh = 0.03f;
+        private const float SpeedSmoothing = 3f;
+        /// <summary>The game stills her for an instant when it moves its origin: no reason to let everything go.</summary>
+        private const float FrozenAfter = 1f;
+        /// <summary>No ship lying to drifts this far (metres): places are measured from somewhere else now.</summary>
+        private const float StationLost = 200f;
+
+        private readonly BoatDamage _damage;
+        private readonly BoatMooringRopes _ropes;
+        private readonly ShipRig _rig;
+        private readonly RemoteHelm _helm;
+        private readonly RemoteCourse _course = new RemoteCourse();
+
+        private readonly AssistDrive _ahead = new AssistDrive(0.15f, 0.3f, 0.5f, floor: true);
+        private readonly AssistDrive _turn = new AssistDrive(1f, 1.5f, 15f);
+        private readonly AssistDrive _east = new AssistDrive(0.02f, 0.3f, 0.3f), _north = new AssistDrive(0.02f, 0.3f, 0.3f);
+        private readonly AssistDrive _clear = new AssistDrive(0.02f, 0.1f, 0.15f, floor: true);
+        private readonly FollowRules _follow = new FollowRules();
+        private readonly List<SeaShip> _others = new List<SeaShip>();
+        private readonly Dictionary<float, float> _solid = new Dictionary<float, float>();
+
+        private FlotillaOrderSaveData _under;
+        private Vector3 _drift;
+        private float _speed, _water, _lastLive, _nextSecond, _changingSince = -1f, _bearAway;
+        private bool _wasTacking, _postTack, _crowded, _live;
+        private int _plansSeen;
+        // Where she lies to, as FlotillaSea gives places.
+        private Vector2? _station;
+        // Not sailing for the moment, whatever her order: by the flagship, or with nowhere to go.
+        private bool _lying, _stuck;
+        private float _stuckUntil;
+        private string _avoiding;
+        private int _avoidSide, _tackSide;
+        private float _avoidHeading, _avoidUntil, _offSince = -1f, _tackUntil;
+        private float _draught, _draughtAt = float.NegativeInfinity, _lastSpeed, _acceleration;
+        private Vector3 _away, _awayFrom;
+        private GPButtonRopeWinch _weighing;
+
+        internal RemoteCaptain(string key, Transform top, ShipRig rig)
+        {
+            Key = key;
+            Top = top;
+            Body = top.GetComponent<Rigidbody>();
+            _damage = top.GetComponent<BoatDamage>();
+            _ropes = top.GetComponent<BoatMooringRopes>();
+            _rig = rig;
+            _helm = new RemoteHelm(top, Body);
+            Sails = new RemoteSails(rig, ShipReader.Keeper(Body), () => VirtualCrewManager.Instance.Vessels.GetOrCreate(key));
+            _water = _damage ? _damage.waterLevel : 0f;
+        }
+
+        internal string Key { get; }
+        internal Transform Top { get; }
+        internal Rigidbody Body { get; }
+        internal RemoteSails Sails { get; }
+
+        internal FlotillaOrderSaveData Order => VirtualCrewManager.Instance.Vessels.GetOrCreate(Key).flotillaOrder;
+        /// <summary>The game is sailing her; otherwise she is frozen where she is.</summary>
+        internal bool Live => _live;
+        internal float Heading => _helm.Heading;
+        /// <summary>Through the water, along her bow (m/s), smoothed.</summary>
+        internal float Speed => _speed;
+        internal float SteeringFor => _course.Steer;
+        internal bool CloseHauled => _course.CloseHauled;
+        internal FollowState Following => _follow.State;
+        /// <summary>How far along the flagship's track she is; null when she isn't on it.</summary>
+        internal float? Along => _follow.Along;
+        /// <summary>Metres to her station.</summary>
+        internal float Behind => _follow.Behind;
+        internal float SpeedWanted => _follow.Speed;
+        internal bool Lying => _lying;
+        internal float Draught => _draught;
+        /// <summary>What she is keeping clear of; null: nothing.</summary>
+        internal string Avoiding => _avoiding;
+        /// <summary>Signed heel, degrees: positive with her starboard side up.</summary>
+        internal float Heel => HeelOf(Top);
+        /// <summary>What the help gives her now: ahead (m/s²) and turning (degrees a second, squared). For the harness.</summary>
+        internal float PushAhead => _ahead.Push;
+        internal float PushTurn => _turn.Push;
+        internal bool Anchored => _ropes && _ropes.anchor && _ropes.anchor.IsSet();
+
+        internal static float HeelOf(Transform ship) => Mathf.Asin(Mathf.Clamp(ship.right.y, -1f, 1f)) * Mathf.Rad2Deg;
+
+        /// <summary>What she is doing, for the Captain.</summary>
+        internal string Doing
+        {
+            get
+            {
+                if (_damage && _damage.sunk) return "sunk";
+                if (!_live) return GameState.sleeping ? "waiting for you to wake" : "too far away to sail; she waits where she is";
+                if (_under == null) return "";
+                if (_weighing) return "weighing anchor";
+                if (!Sailing)
+                    return Anchored ? "at anchor" : _stuck ? "lying to, with no clear water ahead"
+                        : Sails.SailsSet > 0 ? "taking in sail" : _lying ? "lying to near you" : "lying to";
+                if (_avoiding != null)
+                    return _avoiding;
+                if (_under.kind == FlotillaOrderKind.Follow && !_course.Tacking && !_course.Wearing && Sails.SailsSet > 0)
+                    return _follow.State == FollowState.Sheer ? "getting out of your way"
+                        : _follow.State == FollowState.Ahead ? "dropping back to her station"
+                        : _follow.State == FollowState.Stopped ? "coming up to lie near you"
+                        : _follow.Behind > 30f ? "catching up" : "keeping station";
+                string course = Mathf.RoundToInt(_course.Steer).ToString("000") + "°";
+                return _course.Tacking ? "tacking to " + course : _course.Wearing ? "wearing round"
+                    : Sails.SailsSet == 0 ? "setting sail, on " + course
+                    : _course.CloseHauled ? "close-hauled on " + course + ", as near as she can sail" : "steering " + course;
+            }
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        internal void Tick(bool mayPlan)
+        {
+            // Nothing comes aboard: the level may fall, never rise.
+            if (_damage && !GameState.currentlyLoading)
+                _water = _damage.waterLevel = Mathf.Min(_water, _damage.waterLevel);
+
+            bool live = IsLive();
+            if (live)
+                _lastLive = Time.time;
+            else if (_live && !GameState.sleeping && Time.time - _lastLive < FrozenAfter)
+                return;
+            if (live != _live)
+            {
+                _live = live;
+                Forget();
+                if (!live)
+                    LetGo();
+                Sails.PlanNow();
+            }
+            if (!_live)
+                return;
+
+            if (!ReferenceEquals(_under, Order))
+                TakeOrder();
+            _helm.ReadHeading();
+            if (Time.time >= _nextSecond)
+            {
+                _nextSecond = Time.time + 1f;
+                Second();
+            }
+            if (Sailing && !_weighing)
+                _helm.Steer(_course.Steer, _speed);
+            Crew(out int hands, out float power);
+            Sails.Frame(hands, power, mayPlan);
+        }
+
+        // Under way, or trying to be.
+        private bool Sailing => FlotillaOrderRules.UnderWay(_under.kind) && !_lying;
+
+        private bool IsLive() =>
+            Body && !Body.isKinematic && !(_damage && _damage.sunk) && GameState.playing && !GameState.currentlyLoading
+            && !GameState.justStarted && !GameState.recovering && !GameState.sleeping && Top.gameObject.activeInHierarchy;
+
+        private void TakeOrder()
+        {
+            _under = Order;
+            _course.Reset();
+            _bearAway = 0f;
+            _changingSince = -1f;
+            _wasTacking = _postTack = false;
+            _station = null;
+            _lying = _stuck = false;
+            _stuckUntil = _avoidUntil = _tackUntil = 0f;
+            _avoiding = null;
+            _avoidSide = _tackSide = 0;
+            _offSince = -1f;
+            _follow.Reset();
+            StopWeighing();
+            if (!Sailing)
+                _helm.Release();
+            Sails.SetStruck(!Sailing);
+            Sails.Keep(null, _speed, 0f, 0f);
+            Sails.PlanNow();
+            _nextSecond = 0f;
+        }
+
+        private void Second()
+        {
+            _acceleration += (_speed - _lastSpeed - _acceleration) * 0.2f;
+            _lastSpeed = _speed;
+            LookRound(out var me);
+            if (FlotillaOrderRules.UnderWay(_under.kind) && !Weigh())
+                SetCourse(me);
+            else
+                _changingSince = -1f;
+            // Her order may have ended there.
+            if (!ReferenceEquals(_under, Order))
+                return;
+
+            Vector3 felt = Wind.currentWind - Body.velocity;
+            felt.y = 0f;
+            float awa = Vector3.SignedAngle(-Top.forward, felt, Vector3.up);
+            bool changing = _changingSince >= 0f && Time.time - _changingSince < TackSeconds;
+            var tack = !changing || !_course.Tacking && !_postTack ? StandingOrderWindState.None
+                : _postTack ? (awa > 0f ? StandingOrderWindState.StbdPostTack : StandingOrderWindState.PortPostTack)
+                : awa > 0f ? StandingOrderWindState.StbdPreTack : StandingOrderWindState.PortPreTack;
+            if (!_weighing)
+                Sails.Second(awa, Heel, Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) > TurningWithin, changing, tack);
+        }
+
+        // The ships about her, and the nearest of them.
+        private void LookRound(out SeaShip me)
+        {
+            var self = FlotillaSea.Find(Top);
+            me = self?.Ship ?? default(SeaShip);
+            me.VelocityX = _drift.x;
+            me.VelocityZ = _drift.z;
+            me.Heading = Heading;
+            _others.Clear();
+            _crowded = false;
+            _away = Vector3.zero;
+            if (self == null)
+                return;
+            float nearest = SeaRules.ActUnder;
+            foreach (var c in FlotillaSea.Ships)
+            {
+                if (c == null || c == self)
+                    continue;
+                var other = c.Ship;
+                float between = SeaRules.Between(me, other);
+                if (between > ShipsWithin)
+                    continue;
+                var captain = FlotillaService.CaptainOf(c.Key);
+                other.GivesWay = captain != null && captain._live && captain._under != null && captain.Sailing && FlotillaService.GivesWay(captain, this);
+                _others.Add(other);
+                if (between >= SeaRules.ActUnder)
+                    continue;
+                _crowded |= Mathf.Abs(RemoteCourse.Delta(Heading, SeaRules.Bearing(other.X - me.X, other.Z - me.Z))) < 60f;
+                if (between >= nearest)
+                    continue;
+                nearest = between;
+                _away = new Vector3(me.X - other.X, 0f, me.Z - other.Z).normalized;
+                _awayFrom = new Vector3(other.VelocityX, 0f, other.VelocityZ);
+            }
+        }
+
+        // The heading to steer, by way of her order, the wind, the ships about and the water ahead; and how fast.
+        private void SetCourse(SeaShip me)
+        {
+            Vector3 wind = Wind.currentWind;
+            float from = RemoteCourse.Compass(Mathf.Atan2(-wind.x, -wind.z) * Mathf.Rad2Deg);
+            if (Sails.PlansMade != _plansSeen)
+            {
+                _plansSeen = Sails.PlansMade;
+                if (Sails.Draws == false && _course.CloseHauled)
+                    _bearAway += BearAwayStep;
+            }
+            float apparent = VirtualCrewManager.Instance.Settings.FirstOfficer.DestinationWindDegrees + _bearAway;
+            float limit = Mathf.Min(WidestLimit, DestinationSteering.TrueWindLimit(apparent, Mathf.Max(0f, _speed), wind.magnitude));
+            bool wear = VirtualCrewManager.Instance.FirstOfficerDestinationWear;
+            float look = Mathf.Clamp(LookSeconds * Mathf.Max(2f, _speed), LeastLook, MostLook);
+            bool land = SeaBed.LandNear(Top.position, look + 100f);
+            float need = land ? WaterNeeded(wind.magnitude) : 0f;
+
+            float goal = _under.heading;
+            float? speed = null;
+            int side = 0;
+            if (_under.kind == FlotillaOrderKind.Follow)
+            {
+                var flagship = FlotillaSea.Flagship;
+                if (flagship == null || FlotillaSea.Find(Top) == null || FlotillaSea.Track.Count == 0)
+                {
+                    Lie(null);
+                    return;
+                }
+                Func<float, float, bool> open = null, straight = null;
+                if (land)
+                {
+                    open = (x, z) => Deep(x, z, need);
+                    straight = (x, z) => Straight(me, x, z, need);
+                }
+                _follow.Update(me, flagship.Ship, FlotillaSea.FlagshipSpeed, FlotillaSea.Track, _under.place,
+                    FollowRules.Spacing(FlotillaSea.FlagshipSpeed, FlotillaService.LongestInLine), FlotillaSea.FlagshipHeldFast, from, 1f, open, straight);
+                goal = _follow.Steer;
+                speed = float.IsInfinity(_follow.Speed) ? (float?)null : _follow.Speed;
+                if (_follow.State == FollowState.Stopped && _follow.Speed < (_lying ? 1f : 0.6f))
+                {
+                    _stuck = false;
+                    Lie(new Vector2(_follow.StationX, _follow.StationZ));
+                    return;
+                }
+                // On the flagship's own track only the next stretch matters: it bends with the land.
+                if (_follow.State == FollowState.Track)
+                    look = Mathf.Min(look, Mathf.Max(120f, StopSeconds * _speed));
+                // That heading already takes her out of the flagship's way.
+                if (_follow.State == FollowState.Sheer)
+                    _others.RemoveAll(o => o.X == flagship.Ship.X && o.Z == flagship.Ship.Z);
+                side = TackSide(goal, from, limit, wear);
+            }
+            if (_stuck && Time.time < _stuckUntil)
+                return;
+
+            _course.Update(goal, Heading, from, limit, wear, side);
+            float wanted = _course.Steer, steer = KeepClear(me, wanted, from, limit, look, land, need, out bool stuck);
+            if (stuck)
+            {
+                if (!_stuck)
+                    FlotillaService.Report(Key, "no clear water ahead, lying to");
+                _stuck = true;
+                _stuckUntil = Time.time + LookAgainSeconds;
+                Lie(null);
+                return;
+            }
+            _stuck = false;
+            if (steer != wanted)
+                _course.Update(steer, Heading, from, limit - 0.1f, wear, RemoteCourse.Delta(steer, from) >= 0f ? 1 : -1);
+            if (_under.kind == FlotillaOrderKind.HoldHeading && Mathf.Abs(RemoteCourse.Delta(wanted, steer)) > LostCause)
+            {
+                if (_offSince < 0f)
+                    _offSince = Time.time;
+                if (Time.time - _offSince > LostCauseSeconds)
+                {
+                    FlotillaService.GiveUp(Key, "she can't hold that heading for what lies in the way");
+                    return;
+                }
+            }
+            else
+                _offSince = -1f;
+
+            if (_lying)
+            {
+                _lying = false;
+                _station = null;
+                Sails.SetStruck(false);
+            }
+            Sails.Keep(speed, _speed, _acceleration, _ahead.Push);
+            FollowTack(RemoteCourse.Delta(Heading, from));
+        }
+
+        // Sails in, and kept at a place: the one given, or where she loses her way.
+        private void Lie(Vector2? at)
+        {
+            if (!_lying)
+            {
+                _lying = true;
+                _station = null;
+                _helm.Release();
+                Sails.SetStruck(true);
+                _changingSince = -1f;
+                _avoiding = null;
+            }
+            if (at.HasValue)
+                _station = at;
+        }
+
+        // Her station moves about: she keeps the tack she is on unless it is well worth changing.
+        private int TackSide(float goal, float windFrom, float limit, bool wear)
+        {
+            DestinationSteering.Decide(RemoteCourse.Delta(goal, windFrom), RemoteCourse.Delta(Heading, windFrom), limit, TackFor, wear,
+                RemoteCourse.AheadBand, out int side, Time.time < _tackUntil ? _tackSide : 0);
+            if (side != _tackSide)
+            {
+                if (_tackSide != 0)
+                    _tackUntil = Time.time + TackCommitSeconds;
+                _tackSide = side;
+            }
+            return side;
+        }
+
+        // ------------------------------------------------------------------ ships and shoals
+
+        private float HalfBeam => FlotillaSea.Find(Top)?.HalfBeam ?? UnknownHalfBeam;
+
+        private float WaterNeeded(float wind)
+        {
+            if (Time.time - _draughtAt > DraughtSeconds)
+            {
+                _draughtAt = Time.time;
+                _draught = VesselHullOutline.Draught(Top) ?? UnknownDraught;
+                CrewDebugLog.Debug("Flotilla", Key + " draws " + _draught.ToString("F1") + " m.");
+            }
+            return SeaRules.WaterNeeded(_draught, wind);
+        }
+
+        private static bool Deep(float x, float z, float need)
+        {
+            Vector3 at = FlotillaSea.World(x, z);
+            return SeaBed.Depth(at.x, at.z) >= need;
+        }
+
+        private bool Straight(SeaShip me, float x, float z, float need)
+        {
+            float far = Mathf.Min(MostLook, SeaRules.Far(x - me.X, z - me.Z));
+            return ClearRun(SeaRules.Bearing(x - me.X, z - me.Z), far, need) >= far;
+        }
+
+        // How far she can go that way before the water is too shallow. Where it is already, the sooner she is out the better.
+        private float ClearRun(float heading, float look, float need)
+        {
+            Vector3 at = Top.position;
+            float sin = Mathf.Sin(heading * Mathf.Deg2Rad), cos = Mathf.Cos(heading * Mathf.Deg2Rad), wide = LaneWidth + HalfBeam;
+            bool shoal = SeaBed.Depth(at.x, at.z) < need;
+            for (float d = LookStep; d <= look; d += LookStep)
+            {
+                float x = at.x + sin * d, z = at.z + cos * d, off = Mathf.Min(wide, 5f + d * 0.5f);
+                bool deep = SeaBed.Depth(x, z) >= need && SeaBed.Depth(x + cos * off, z - sin * off) >= need && SeaBed.Depth(x - cos * off, z + sin * off) >= need;
+                if (shoal && deep)
+                    return look - d;
+                if (!shoal && !deep)
+                    return d - LookStep;
+            }
+            return shoal ? 0f : look;
+        }
+
+        private float KeepClear(SeaShip me, float wanted, float from, float limit, float look, bool land, float need, out bool stuck)
+        {
+            stuck = false;
+            _solid.Clear();
+            Func<float, float> run = null;
+            if (land)
+                run = h => Mathf.Min(_solid.TryGetValue(h, out float solid) ? solid : look, ClearRun(h, look, need));
+            float Solid(float h) => _solid[h] = SeaBed.Solid(Top.position, h, HalfBeam + 5f, look);
+
+            // The way round chosen a moment ago, as long as it is still a good one.
+            if (_avoiding != null && Time.time < _avoidUntil)
+            {
+                if (land)
+                    Solid(_avoidHeading);
+                if (Mathf.Abs(RemoteCourse.Delta(_avoidHeading, from)) >= limit - 1f && SeaRules.Fault(me, _avoidHeading, _others, run, look) <= 0f)
+                    return _avoidHeading;
+            }
+            float steer = wanted;
+            bool clear = true;
+            int last = _avoidSide;
+            // Docks are only looked for on the heading chosen; one that meets any is left out of the next choice.
+            for (int tries = 0; tries < 7; tries++)
+            {
+                _avoidSide = last;
+                steer = SeaRules.Choose(me, wanted, _others, from, limit, run, look, ref _avoidSide, out clear);
+                if (!land || _solid.ContainsKey(steer) || Solid(steer) >= look)
+                    break;
+            }
+            if (land && !clear)
+                stuck = SeaBed.Depth(Top.position.x, Top.position.z) >= need && run(steer) < StopMetres + StopSeconds * Mathf.Max(0f, _speed);
+            if (steer == wanted)
+                _avoiding = null;
+            else
+            {
+                _avoiding = SeaRules.Fault(me, wanted, _others, null, 0f) > 0f ? "giving way to another ship" : "standing clear of shoal water";
+                _avoidHeading = steer;
+                _avoidUntil = Time.time + KeepWaySeconds;
+            }
+            return steer;
+        }
+
+        // Through the wind: before it, just after it, and when she is settled on the new tack.
+        private void FollowTack(float offWind)
+        {
+            if (_course.Tacking)
+                _postTack = false;
+            else if (_wasTacking)
+                _postTack = true;
+            _wasTacking = _course.Tacking;
+            if (_postTack && Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) < PostTackWithin)
+                _postTack = false;
+            if (!_course.Tacking && !_course.Wearing && !_postTack)
+                _changingSince = -1f;
+            else if (_changingSince < 0f)
+                _changingSince = Time.time;
+        }
+
+        private static float LocalHour => Sun.sun ? Mathf.Repeat(Sun.sun.localTime, 24f) : 12f;
+
+        // A winch to a hand, and half of them asleep at night.
+        private void Crew(out int hands, out float power)
+        {
+            var deckhands = FlotillaShips.PostedTo(Key).Where(c => c.Role == ShipRole.Deckhand).ToList();
+            hands = Mathf.Max(1, CrewRoster.ActiveShift(LocalHour) == CrewShift.Night ? deckhands.Count / 2 : deckhands.Count);
+            power = 5f * (deckhands.Count > 0 ? (float)deckhands.Average(c => c.Strength) : 1f);
+        }
+
+        // ------------------------------------------------------------------ the anchor
+
+        // True while the anchor is still coming up.
+        private bool Weigh()
+        {
+            var rope = _ropes ? _ropes.GetAnchorController() : null;
+            if (!rope || rope.currentLength <= AnchorAweigh)
+            {
+                StopWeighing();
+                return false;
+            }
+            if (!_weighing)
+            {
+                _weighing = _rig.AnchorWinches.FirstOrDefault(w => w && w.rope == rope);
+                if (!_weighing)
+                    return false;
+                Crew(out _, out float power);
+                RemoteWinches.Work(new WinchTarget(_weighing, 0f) { MaxPower = power });
+            }
+            return true;
+        }
+
+        private void StopWeighing()
+        {
+            if (_weighing)
+                RemoteWinches.Release(_weighing);
+            _weighing = null;
+        }
+
+        // ------------------------------------------------------------------ the quiet help
+
+        internal void FixedTick()
+        {
+            if (!_live || _under == null || !IsLive())
+                return;
+            float dt = Time.fixedDeltaTime, smooth = 1f - Mathf.Exp(-dt / SpeedSmoothing);
+            Vector3 bow = Top.forward;
+            bow.y = 0f;
+            bow.Normalize();
+            _drift = Vector3.Lerp(_drift, new Vector3(Body.velocity.x, 0f, Body.velocity.z), smooth);
+            _speed = Vector3.Dot(_drift, bow);
+
+            if (Sailing && !_weighing && !Anchored)
+            {
+                if (_away != Vector3.zero)
+                    Body.AddForce(_away * _clear.Step(EaseAway, Vector3.Dot(_drift - _awayFrom, _away), dt), ForceMode.Acceleration);
+                else
+                    _clear.Reset();
+                Body.AddForce(bow * _ahead.Step(_crowded ? 0f : AssistRules.Speed, _speed, dt), ForceMode.Acceleration);
+                float help = AssistRules.TurnHelp(_speed);
+                if (help > 0f)
+                {
+                    float want = AssistRules.TurnWanted(RemoteCourse.Delta(Top.eulerAngles.y, _course.Steer));
+                    float push = _turn.Step(want, Body.angularVelocity.y * Mathf.Rad2Deg, dt);
+                    Body.AddTorque(Vector3.up * push * help * Mathf.Deg2Rad, ForceMode.Acceleration);
+                }
+                else
+                    _turn.Reset();
+            }
+            else if (!Sailing && !Anchored && !Moored(_ropes))
+                KeepStation(dt);
+
+            HoldHeel(Top, Body, 1f);
+        }
+
+        // Lying to: once she has lost her way she keeps her place.
+        private void KeepStation(float dt)
+        {
+            if (FlotillaSea.Shifting || !FlotillaSea.Known)
+                return;
+            Vector2 here = FlotillaSea.Place(Top.position);
+            if (!_station.HasValue)
+            {
+                if (_drift.magnitude > AssistRules.Speed)
+                    return;
+                _station = here;
+            }
+            var off = new Vector3(_station.Value.x - here.x, 0f, _station.Value.y - here.y);
+            if (off.magnitude > StationLost)
+            {
+                _station = null;
+                return;
+            }
+            Vector3 want = off.normalized * AssistRules.SpeedToward(off.magnitude);
+            Body.AddForce(new Vector3(_east.Step(want.x, _drift.x, dt), 0f, _north.Step(want.z, _drift.z, dt)), ForceMode.Acceleration);
+        }
+
+        /// <summary>Resists her heel as it nears the limit; <paramref name="share"/> fades it out once the Captain is aboard.</summary>
+        internal static void HoldHeel(Transform ship, Rigidbody body, float share)
+        {
+            float heel = HeelOf(ship), roll = Vector3.Dot(body.angularVelocity, ship.forward) * Mathf.Rad2Deg;
+            float push = AssistRules.Righting(heel, roll);
+            if (push == 0f)
+                return;
+            body.AddTorque(ship.forward * push * share * Mathf.Deg2Rad, ForceMode.Acceleration);
+            float allowed = AssistRules.RollAllowed(heel, roll);
+            if (share >= 1f && allowed != roll)
+                body.angularVelocity += ship.forward * (allowed - roll) * Mathf.Deg2Rad;
+        }
+
+        /// <summary>A line of hers is fast to something ashore.</summary>
+        internal static bool Moored(BoatMooringRopes ropes) => ropes && ropes.ropes != null && ropes.ropes.Any(r => r && r.IsMoored());
+
+        // ------------------------------------------------------------------ letting go
+
+        private void Forget()
+        {
+            _ahead.Reset();
+            _turn.Reset();
+            _east.Reset();
+            _north.Reset();
+            _clear.Reset();
+            _acceleration = 0f;
+            _drift = Body ? new Vector3(Body.velocity.x, 0f, Body.velocity.z) : Vector3.zero;
+            _speed = Body ? Vector3.Dot(_drift, Top.forward) : 0f;
+            _lastSpeed = _speed;
+        }
+
+        private void LetGo()
+        {
+            _helm.Release();
+            Sails.CallOff();
+            StopWeighing();
+        }
+
+        /// <summary>She is nobody's to run any more: wheel, rudder and winches are the game's again.</summary>
+        internal void Release()
+        {
+            _live = false;
+            LetGo();
+        }
+    }
+}

@@ -173,7 +173,7 @@ namespace SailwindVirtualCrew
         {
             if (!ap.autopilotEngaged || Time.time < _nextLook) return;
             _nextLook = Time.time + LookEvery;
-            if (!DockingSurvey.CloseEnough(_key) || TiedUp()) return;
+            if (!DockingSurvey.CloseEnough(_key) || TiedUp() || (PutToSeaOrder.Current?.Active ?? false)) return;
             _plan = DockingSurvey.Begin(_key, Goal, out string why);
             if (_plan != null)
             {
@@ -184,7 +184,7 @@ namespace SailwindVirtualCrew
             if (++_looks >= MostLooks) Fail("can't look the island over: " + why, DockingTrouble.Unknown);
         }
 
-        private static bool TiedUp()
+        internal static bool TiedUp()
         {
             var top = CrewBoatContextResolver.GetActiveTopBoat();
             var lines = top ? top.GetComponent<BoatMooringRopes>() : null;
@@ -450,7 +450,7 @@ namespace SailwindVirtualCrew
 
         private static CommandSource Source => CommandSource.Crew("First Officer");
 
-        private static void StrikeSail()
+        internal static void StrikeSail()
         {
             var manager = VirtualCrewManager.Instance;
             // Whatever is left of a tack must not set sail again.
@@ -539,6 +539,7 @@ namespace SailwindVirtualCrew
                 notice += " The ship may touch bottom in " + within + ", as the tide falls.";
             }
             Call(key, context, notice, ShipRole.ChiefOfficer, ShipRole.Pilot);
+            VirtualCrewManager.Instance.StandDownStandingOrdersAtBerth();
             End("docked");
         }
 
@@ -556,7 +557,7 @@ namespace SailwindVirtualCrew
         /// <see cref="Call"/> for what the Captain must be up for: they are woken, or their wait ended, first. While their eyes
         /// are still closing they can't be woken yet, so the call is held until they are.
         /// </summary>
-        private static void WakeAndCall(string why, string key, LineContext ctx, string notice, params ShipRole[] roles)
+        internal static void WakeAndCall(string why, string key, LineContext ctx, string notice, params ShipRole[] roles)
         {
             PlayerWaitingState.Interrupt(why);
             if (GameState.sleeping && CrewSpeech.Enabled) CrewReactions.QueueAlarm(() => Call(key, ctx, notice, roles), 60f);
@@ -564,7 +565,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Yelled, so it is heard and shown wherever the Captain is; with nobody to say it, or the Captain busy, a notice.</summary>
-        private static void Call(string key, LineContext ctx, string notice, params ShipRole[] roles)
+        internal static void Call(string key, LineContext ctx, string notice, params ShipRole[] roles)
         {
             var crew = VirtualCrewManager.Instance.Crew;
             foreach (var role in roles)

@@ -176,6 +176,7 @@ namespace SailwindVirtualCrew
         {
             SailGroups = new List<SailGroup>();
             Roster = new CrewRoster(rng);
+            Roster.SetPostings(c => Vessels?.PostedVessel(c.Id), () => CurrentVesselKey);
             StandingOrders = new StandingOrderBook(() => GetCurrentVesselData()?.standingOrders);
             PortPools = new Core.PortCrewPools(() => GameState.day, GenerateRandomCrewman, IsLegendaryCrewOnShip);
             Reset();
@@ -437,6 +438,21 @@ namespace SailwindVirtualCrew
             allSails = new List<ICommonSailActions>();
             AnchorWinches = new List<GPButtonRopeWinch>();
             RebuildAllSailsGroup();
+        }
+
+        /// <summary>The sails and winches just read off the active vessel, between BeginVesselMapScan and FinishVesselMapScan.</summary>
+        internal void TakeRig(ShipRig rig)
+        {
+            AnchorWinches.AddRange(rig.AnchorWinches);
+            foreach (var sail in rig.Sails)
+            {
+                if (sail is SimpleSail simple)
+                    addSail(simple);
+                else if (sail is DualSheetSail square && square.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
+                    addSquareSail(square);
+                else if (sail is DualSheetSail dual)
+                    addDualSheetSail(dual);
+            }
         }
 
         public void FinishVesselMapScan()
@@ -1846,7 +1862,8 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        public bool CanHireCrew(Crewman c, out string reason)
+        /// <param name="vesselKey">The ship they are to work on (docs/Flotilla.md, Hiring); null: with the Captain.</param>
+        public bool CanHireCrew(Crewman c, out string reason, string vesselKey = null)
         {
             reason = null;
             if (!ValidateCurrentPortDudeForHiring(out reason))
@@ -1858,16 +1875,60 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (!Roster.CanJoin(c.Role, out reason))
-                return false;
+            return CanWorkOn(c, vesselKey, out reason);
+        }
 
+        // Room on the ship for their role, and the ship near enough for them to join her.
+        private bool CanWorkOn(Crewman c, string vesselKey, out string reason)
+        {
+            if (!Roster.CanJoin(c.Role, vesselKey, out reason))
+                return false;
+            if (vesselKey != null && !FlotillaShips.InReach(vesselKey))
+                reason = Vessels.DisplayName(vesselKey) + " is too far away.";
+            return reason == null;
+        }
+
+        /// <summary>
+        /// Posts a crewman to one of the Captain's ships, or back with the Captain (null). Both the ship they leave and the
+        /// one they join have to be in reach.
+        /// </summary>
+        public bool PostCrew(Crewman c, string vesselKey, out string reason)
+        {
+            reason = null;
+            if (c == null || !Roster.All.Contains(c))
+                reason = "Not in the crew.";
+            if (reason != null)
+                return false;
+            string from = Vessels.PostedVessel(c.Id);
+            if (from == vesselKey)
+                return true;
+            // One who is with the flagship already takes no new place there.
+            bool staysWithFlagship = Roster.IsWithFlagship(c) && (vesselKey == null || vesselKey == CurrentVesselKey);
+            if (!staysWithFlagship && !CanWorkOn(c, vesselKey, out reason))
+                return false;
+            // A ship that is no longer the Captain's holds nobody back.
+            if (from != null && FlotillaShips.Find(from) && !FlotillaShips.InReach(from))
+            {
+                reason = Vessels.DisplayName(from) + " is too far away.";
+                return false;
+            }
+            bool wasAboard = Roster.IsAboard(c);
+            Vessels.PostCrew(c.Id, vesselKey);
+            CrewDebugLog.Debug("ShipManagement", c.Name + (vesselKey == null ? " is with the Captain" : " is posted to " + Vessels.DisplayName(vesselKey)));
+            ApplyCrewActivation("posted to another vessel");
+            if (!wasAboard && Roster.IsAboard(c))
+            {
+                EnsureRestSpotAboard(c);
+                CrewNavigationCoordinator.Instance?.OnRestLocationChanged(c);
+            }
             return true;
         }
 
-        public void HireCrew(Crewman c)
+        public void HireCrew(Crewman c, string vesselKey = null)
         {
-            if (!CanHireCrew(c, out _)) return;
+            if (!CanHireCrew(c, out _, vesselKey)) return;
             AvailableAtPort.Remove(c);
+            Vessels.PostCrew(c.Id, vesselKey);
             Roster.Add(c);
             BringAboard(c);
             CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
@@ -1906,7 +1967,7 @@ namespace SailwindVirtualCrew
         /// In-world hiring: a crewman waiting by the trader of <paramref name="portName"/> can be hired in person
         /// when they are still waiting there and the roster has room for their role.
         /// </summary>
-        public bool CanHireRecruitInPerson(Crewman c, string portName, out string reason)
+        public bool CanHireRecruitInPerson(Crewman c, string portName, out string reason, string vesselKey = null)
         {
             reason = null;
             if (c == null)
@@ -1921,14 +1982,15 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            return Roster.CanJoin(c.Role, out reason);
+            return CanWorkOn(c, vesselKey, out reason);
         }
 
-        public void HireRecruitInPerson(Crewman c, string portName)
+        public void HireRecruitInPerson(Crewman c, string portName, string vesselKey = null)
         {
-            if (!CanHireRecruitInPerson(c, portName, out _)) return;
+            if (!CanHireRecruitInPerson(c, portName, out _, vesselKey)) return;
             // When this is the current port, AvailableAtPort is this same list.
             PortCrewPools[portName].Remove(c);
+            Vessels.PostCrew(c.Id, vesselKey);
             Roster.Add(c);
             BringAboard(c);
             CrewRuntime.Publish(new Core.CrewHired { CrewId = c.Id, Name = c.Name, Role = c.RoleId });
@@ -2127,15 +2189,38 @@ namespace SailwindVirtualCrew
 
         public void SetFirstOfficerStandingOrdersEnabled(bool enabled)
         {
-            Settings.FirstOfficer.StandingOrdersEnabled = enabled;
+            Settings.FirstOfficer.SetStandingOrders(enabled);
             if (!enabled)
                 ResetStandingOrdersRuntimeState();
         }
 
-        public void RestoreFirstOfficerSettings(int settingsVersion, bool autoTrimEnabled,
-                                                bool standingOrdersEnabled, int destinationWindPoints, bool destinationWear)
+        /// <summary>The crew have docked her: no standing orders until she casts off (<see cref="TickStandingOrdersStoodDown"/>).</summary>
+        internal void StandDownStandingOrdersAtBerth()
         {
-            Settings.FirstOfficer.Restore(settingsVersion, autoTrimEnabled, standingOrdersEnabled);
+            if (!Settings.FirstOfficer.StandDownStandingOrders())
+                return;
+            ResetStandingOrdersRuntimeState();
+            CrewDebugLog.Info("StandingOrders", "Docked: standing orders are off until she casts off.");
+        }
+
+        private void TickStandingOrdersStoodDown()
+        {
+            if (!Settings.FirstOfficer.StandingOrdersStoodDown || GameState.currentlyLoading || GameState.justStarted)
+                return;
+            var top = CrewBoatContextResolver.GetActiveTopBoat();
+            var lines = top ? top.GetComponent<BoatMooringRopes>() : null;
+            if (!lines || lines.ropes == null)
+                return;
+            // Only her lines count, not her anchor. Called once a second.
+            if (Settings.FirstOfficer.TickStoodDown(lines.ropes.Any(r => r && r.IsMoored()), 1f))
+                CrewDebugLog.Info("StandingOrders", "Cast off: standing orders are on again.");
+        }
+
+        public void RestoreFirstOfficerSettings(int settingsVersion, bool autoTrimEnabled,
+                                                bool standingOrdersEnabled, bool standingOrdersStoodDown,
+                                                int destinationWindPoints, bool destinationWear)
+        {
+            Settings.FirstOfficer.Restore(settingsVersion, autoTrimEnabled, standingOrdersEnabled, standingOrdersStoodDown);
             _heelWatch.Close();
             if (Settings.FirstOfficer.AutoTrimEnabled)
                 BeginAutoTrim();
@@ -4682,7 +4767,7 @@ namespace SailwindVirtualCrew
             RotateWatchCrew();
             TickHeelWatch();
 
-            bool autoTrimAllowed = (FirstOfficerAutoTrimEnabled || (DockingOrder.Current?.WantsTrim ?? false)) && !IsFirstOfficerAutoTrimSuppressed();
+            bool autoTrimAllowed = (FirstOfficerAutoTrimEnabled || (DockingOrder.Current?.WantsTrim ?? false) || (PutToSeaOrder.Current?.WantsTrim ?? false)) && !IsFirstOfficerAutoTrimSuppressed();
             // Changing tack, a trim that falls due waits as it does for any sail work.
             bool sailsQuiet = AreSailsQuiet() && !Tack.Active;
             foreach (var order in _firstOfficerSchedule.Advance(currentLocalTime, currentGameHours, autoTrimAllowed, sailsQuiet))
@@ -4714,7 +4799,7 @@ namespace SailwindVirtualCrew
                             break;
                         }
                         using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Trim all sails"))
-                            QueueAutoTrimAllSails(firstOfficer);
+                            QueueAutoTrimAllSails(firstOfficer, out _);
                         break;
                 }
             }
@@ -4879,6 +4964,7 @@ namespace SailwindVirtualCrew
 
         private void TickFirstOfficerStandingOrders(float currentGameHours)
         {
+            TickStandingOrdersStoodDown();
             if (!FirstOfficerStandingOrdersEnabled)
             {
                 ResetStandingOrdersRuntimeState();
@@ -4889,8 +4975,10 @@ namespace SailwindVirtualCrew
             float? heel = WindAngleUtils.TryGetHeelAngle(out float heelAngle) ? heelAngle : (float?)null;
             var damage = GetCurrentBoatDamage();
             float? water = damage != null ? damage.waterLevel * 100f : (float?)null;
-            // Changing tack the wind's orders wait; with sail struck to dock they would set it again.
-            bool struck = DockingOrder.Current?.SailsStruck ?? false, holdWind = Tack.Active || struck;
+            // Changing tack the wind's orders wait, and until she has got under way when putting to sea; with sail struck to dock
+            // they would set it again.
+            bool struck = DockingOrder.Current?.SailsStruck ?? false;
+            bool holdWind = Tack.Active || struck || (PutToSeaOrder.Current?.GettingUnderWay ?? false);
             var issued = _standingOrderDirector.Tick(currentGameHours, wind, heel, water, holdWind, ModTriggers);
             WakeCaptainFor(issued.Concat(_standingOrderDirector.Superseded));
             foreach (var state in issued)
@@ -5262,6 +5350,18 @@ namespace SailwindVirtualCrew
 
         private float _lastSailWorkSeenAt = float.NegativeInfinity;
 
+        /// <summary>Somebody is at work on a sail, or about to be.</summary>
+        internal bool SailWorkUnderWay => Tasks != null && Tasks.Tasks.Any(IsSailWork);
+
+        /// <summary>The First Officer has every set sail trimmed now, whatever the auto-trim's hours: she is leaving the quay.</summary>
+        /// <param name="thinking">Some lateen still has to be thought over: ask again in a moment.</param>
+        /// <returns>Anything was ordered.</returns>
+        internal bool TrimAllSailsNow(out bool thinking)
+        {
+            using (DiagnosticRecorder.BeginOrder(OrderSource.AutoTrim, "First Officer", "Trim all sails"))
+                return QueueAutoTrimAllSails(Crew.FirstOrDefault(c => c.Role == ShipRole.ChiefOfficer), out thinking);
+        }
+
         private bool AreSailsQuiet()
         {
             if (Tasks != null && Tasks.Tasks.Any(IsSailWork))
@@ -5279,11 +5379,12 @@ namespace SailwindVirtualCrew
         /// The first officer looks the set sails over and orders a trim on each one whose sheets are far enough from
         /// their ideal lengths for them to notice (FirstOfficerSchedule.TrimNoticeThreshold, from their Wisdom).
         /// </summary>
-        private void QueueAutoTrimAllSails(Crewman officer)
+        private bool QueueAutoTrimAllSails(Crewman officer, out bool thinking)
         {
             int wisdom = officer != null ? officer.Wisdom : 1;
             float threshold = FirstOfficerSchedule.TrimNoticeThreshold(wisdom);
             int ordered = 0;
+            thinking = false;
             foreach (var sail in allSails)
             {
                 var realSail = sail.getRealSail();
@@ -5292,6 +5393,7 @@ namespace SailwindVirtualCrew
 
                 if (BreathingLateens.Handles(sail))
                 {
+                    thinking |= LateenTrimPlanner.LatestIdeal((SimpleSail)sail) == null;
                     if (QueueLateenAutoTrim((SimpleSail)sail, wisdom, threshold))
                         ordered++;
                     continue;
@@ -5324,6 +5426,7 @@ namespace SailwindVirtualCrew
             }
             if (ordered > 0)
                 RoleWatch.OnAutoTrim();
+            return ordered > 0;
         }
 
         // A Breathing Lateens lateen: judged on the planner's latest ideal plan (planned in the background while

@@ -571,8 +571,16 @@ Buying by the plan, Captain. On your word, or on my own?
 (changed=yes, unasked=yes) I'll buy as soon as we're moored, then, and have it loaded.
 (changed=yes, unasked=yes) Leave it to me, Captain.
 
+## ---------------------------------------------------------------- supercargo: the cargo
+# Looking at a supercargo and pressing the cargo key (J). Plan or sell is in the window.
+[supercargo.cargo.ask]
+@cooldown 0s
+Captain? About the cargo?
+I've the manifest here, Captain.
+(cha<=2) The cargo. What of it?
+
 ## ---------------------------------------------------------------- supercargo: trading opportunities
-# Looking at a supercargo and pressing the trade key (J) (docs/TradingOpportunities.md). The questions and the plan are in
+# "Plan", once they are asked about the cargo (docs/TradingOpportunities.md). The questions and the plan are in
 # the window. No line here may hang on int: how good their plans are is for the Captain to find out.
 [supercargo.trade.ask]
 @cooldown 0s
@@ -1131,6 +1139,112 @@ We should be at {destination} by now, Captain, but I can't see it! We need you t
 Captain has the helm!
 She's yours, Captain!
 
+## ---------------------------------------------------------------- putting to sea
+# The order to take her out of harbour: sail set at the quay, lines off, shoved off, and out to open water. Everything is yelled.
+#   {destination}  where she is bound (fo.depart.done.bound)
+[fo.depart.begin]
+# They have found a way out, and start setting sail while she is still tied up.
+@cooldown 0s
+All hands, make sail! Stand by to cast off!
+I see our way out, Captain! Hands to the halyards!
+Make ready for sea! I've marked our way out!
+
+[fo.depart.done]
+# Out in open water, with no destination set.
+@cooldown 0s
+We're clear of the harbour, Captain! What course?
+Open water, Captain! She's yours to point where you will!
+
+[fo.depart.done.bound]
+# The same, and the pilot turns for the destination.
+@cooldown 0s
+We're clear, Captain! Coming round for {destination}!
+Open water ahead! Next stop, {destination}!
+
+[fo.depart.fail]
+# No way out, nothing in particular to blame. (The ones down to .lines: she stays tied up.)
+@cooldown 0s
+I can't see a way out of here, Captain! We're staying put!
+We can't take her out, Captain! Keep those lines fast!
+
+[fo.depart.fail.head_to_wind]
+# She points into the wind, and can't be swung out of it.
+@cooldown 0s
+The wind's dead on the bow, Captain! We'd go nowhere but backwards!
+We're pointing right into the wind, Captain! I can't get her head round!
+
+[fo.depart.fail.shallow]
+# Too little water under her where she lies.
+@cooldown 0s
+There's not enough water under her, Captain! We'll have to wait for the tide!
+She's all but on the bottom, Captain! We can't move her on this tide!
+
+[fo.depart.fail.hemmed_in]
+# No room to get under way.
+@cooldown 0s
+We're hemmed in, Captain! There's no room to get her moving!
+I'd put her into something before she'd answer the helm, Captain!
+
+[fo.depart.fail.little_wind]
+# She could leave in a stronger wind.
+@cooldown 0s
+There's not enough wind to take her out, Captain!
+We need more of a breeze before I cast off, Captain!
+
+[fo.depart.fail.policies]
+# There is a way, but not under the Captain's wind and tacking policies.
+@cooldown 0s
+Not under your sailing orders, Captain! Let us point closer, or tack, and I could get her out!
+I could take her out closer to the wind, Captain, but that's not what you ordered!
+
+[fo.depart.fail.no_way]
+# She could get moving, but not out to sea in this wind.
+@cooldown 0s
+I can get her off the dock, Captain, but not out to sea with this wind!
+The wind's wrong for the way out, Captain! We'll have to wait for a shift!
+
+[fo.depart.fail.no_sail]
+# The sails couldn't be set.
+@cooldown 0s
+We can't get sail on her, Captain! I'm not casting off like this!
+The sails won't go up, Captain! We're staying tied up!
+
+[fo.depart.fail.lines]
+# A mooring line wasn't cast off.
+@cooldown 0s
+We can't get the lines off, Captain!
+She's still made fast, Captain! I'm taking the sail off her!
+
+[fo.depart.fail.no_pilot]
+# Nobody at the helm on the way out. (From here on she is off the dock.)
+@cooldown 0s
+There's nobody at the helm, Captain! Take the wheel!
+We've no pilot, Captain! The helm needs you!
+
+[fo.depart.fail.aground]
+# Fast on the bottom, or against something.
+@cooldown 0s
+We're aground, Captain!
+She's hit bottom, Captain! Sails coming in!
+
+[fo.depart.fail.stopped]
+# She won't gather way.
+@cooldown 0s
+She won't gather way, Captain! She needs you!
+We've lost our way, Captain! Take the helm!
+
+[fo.depart.fail.astray]
+# Not to be kept on the way out.
+@cooldown 0s
+I can't hold her on the way out, Captain! Take the helm!
+We're being set down on the shore, Captain! She needs you!
+
+[fo.depart.captain]
+# The Captain took the wheel on the way out.
+@cooldown 0s
+Captain has the helm!
+She's yours, Captain! Mind the shore!
+
 ## ---------------------------------------------------------------- policies
 # Looking at the First Officer and pressing the policies key (L): they ask which policy, then put its question.
 # Destination Navigation: how close to the wind the pilot steers when the destination lies upwind.
@@ -1529,6 +1643,13 @@ Can't point any higher. Bearing off.
 Wearing ship! Bearing away to come round.
 Stand by to wear! Running off before the wind.
 Wear ship! Mind the boom as she comes across.
+
+[bark.helm.land]
+# Steering for a destination, the pilot turns to keep clear of charted land in the way. {heading}, {destination}.
+Land in our way, by the chart. Coming to {heading} to clear it.
+Can't sail through an island, Captain. {heading}, till we're past it.
+Giving that shore a wide berth. {heading}.
+(cha<=2) Land ahead on the chart. Going round.
 
 [bark.helm.headed]
 # Holding the Captain's heading under the Pilot's Wind Response policy, the wind has come round toward the bow: the

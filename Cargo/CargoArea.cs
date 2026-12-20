@@ -424,6 +424,26 @@ namespace SailwindVirtualCrew
             return level >= 0 && level < levelFloors.Count ? levelFloors[level] : 0f;
         }
 
+        /// <summary>
+        /// The level cargo stands on: that of the painted space it is in or, outside the painted area, the highest level
+        /// whose floor isn't above its underside.
+        /// </summary>
+        internal int LevelOfCargo(Vector3 center, float underside)
+        {
+            int ix = ToIndex(center.x), iz = ToIndex(center.z);
+            if (TryGetColumn(ix, iz, out var column))
+                foreach (var run in column)
+                    if (run.FloorY <= center.y && run.CeilingY > center.y)
+                        return GetLevel(ix, iz, run.FloorY);
+
+            if (levelsVersion != Version)
+                ComputeLevels();
+            for (int level = levelFloors.Count - 1; level > 0; level--)
+                if (levelFloors[level] <= underside + MaxFloorStep)
+                    return level;
+            return 0;
+        }
+
         private void ComputeLevels()
         {
             levelByRun.Clear();

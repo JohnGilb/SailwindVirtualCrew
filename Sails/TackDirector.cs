@@ -116,8 +116,8 @@ namespace SailwindVirtualCrew
                 Abandon("standing orders are off, or there is no First Officer");
             else if (!(Autopilot.Instance?.autopilotEngaged ?? false))
                 Withdraw("the pilot let go of the helm");
-            else if (PreparingAhead && DockingOrder.Current?.Now != DockingOrder.Stage.Sailing)
-                Withdraw("no longer sailing in to dock");
+            else if (PreparingAhead && DockingOrder.Current?.Now != DockingOrder.Stage.Sailing && PutToSeaOrder.Current?.Now != PutToSeaOrder.Stage.Sailing)
+                Withdraw("no longer sailing a planned route");
             else
                 Step(Wind());
         }

@@ -23,29 +23,62 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ roster
 
-        internal static bool HireCrew(CommandSource source, Crewman crewman)
+        private static string ForShip(string vesselKey) =>
+            vesselKey == null ? "" : " for " + VirtualCrewManager.Instance.Vessels.DisplayName(vesselKey);
+
+        /// <param name="vesselKey">The ship they will work on (docs/Flotilla.md); null: with the Captain.</param>
+        internal static bool HireCrew(CommandSource source, Crewman crewman, string vesselKey = null)
         {
-            using (var cmd = Begin(source, "crew.hire", crewman?.Name))
+            using (var cmd = Begin(source, "crew.hire", crewman?.Name + ForShip(vesselKey)))
             {
                 var mgr = VirtualCrewManager.Instance;
                 if (crewman == null) return cmd.Reject("no crewman selected");
-                if (!mgr.CanHireCrew(crewman, out string reason)) return cmd.Reject(reason);
-                mgr.HireCrew(crewman);
+                if (!mgr.CanHireCrew(crewman, out string reason, vesselKey)) return cmd.Reject(reason);
+                mgr.HireCrew(crewman, vesselKey);
                 return true;
             }
         }
 
         /// <summary>Hire a crewman waiting by a port's trader, in person (in-world hiring).</summary>
-        internal static bool HireRecruit(CommandSource source, Crewman crewman, string port)
+        internal static bool HireRecruit(CommandSource source, Crewman crewman, string port, string vesselKey = null)
         {
-            using (var cmd = Begin(source, "crew.hire", crewman?.Name + " at " + port))
+            using (var cmd = Begin(source, "crew.hire", crewman?.Name + " at " + port + ForShip(vesselKey)))
             {
                 var mgr = VirtualCrewManager.Instance;
                 if (crewman == null) return cmd.Reject("no crewman selected");
-                if (!mgr.CanHireRecruitInPerson(crewman, port, out string reason)) return cmd.Reject(reason);
-                mgr.HireRecruitInPerson(crewman, port);
+                if (!mgr.CanHireRecruitInPerson(crewman, port, out string reason, vesselKey)) return cmd.Reject(reason);
+                mgr.HireRecruitInPerson(crewman, port, vesselKey);
                 return true;
             }
+        }
+
+        /// <summary>Posts a crewman to one of the Captain's ships, or back with the Captain (null).</summary>
+        internal static bool PostCrew(CommandSource source, Crewman crewman, string vesselKey, out string reason)
+        {
+            using (var cmd = Begin(source, "crew.post", crewman?.Name + (vesselKey == null ? " with the Captain" : ForShip(vesselKey))))
+            {
+                string from = crewman == null ? null : VirtualCrewManager.Instance.Vessels.PostedVessel(crewman.Id);
+                if (from != null && from != vesselKey && FlotillaService.Needs(crewman, from))
+                {
+                    reason = VirtualCrewManager.Instance.Vessels.DisplayName(from) + " is under way and can't spare them. Stop her first.";
+                    return cmd.Reject(reason);
+                }
+                return VirtualCrewManager.Instance.PostCrew(crewman, vesselKey, out reason) || cmd.Reject(reason);
+            }
+        }
+
+        // ------------------------------------------------------------------ flotilla
+
+        /// <summary>Tells one of the Captain's other ships what to do (docs/Flotilla.md).</summary>
+        /// <param name="heading">The compass heading, for Hold heading.</param>
+        /// <param name="days">How long she is to do it, 1-90 days; Follow has no limit.</param>
+        internal static bool FlotillaOrder(CommandSource source, string vesselKey, FlotillaOrderKind kind, float heading, int days, out string reason)
+        {
+            double now = CrewReactions.GameHoursNow;
+            var order = kind == FlotillaOrderKind.HoldHeading ? FlotillaOrderRules.HoldHeading(heading, days, now)
+                : kind == FlotillaOrderKind.Follow ? FlotillaOrderRules.Follow(FlotillaService.NextPlace(vesselKey)) : FlotillaOrderRules.Stop(days, now);
+            using (var cmd = Begin(source, "flotilla.order", FlotillaService.Describe(order) + ForShip(vesselKey)))
+                return FlotillaService.Give(vesselKey, order, out reason) || cmd.Reject(reason);
         }
 
         internal static bool FireCrew(CommandSource source, Crewman crewman)
@@ -262,6 +295,29 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>Make sail, cast off, shove off and take her out to open water (docs/Departure.md).</summary>
+        internal static bool PutToSea(CommandSource source)
+        {
+            using (var cmd = Begin(source, "ship.put_to_sea"))
+            {
+                var order = PutToSeaOrder.Current;
+                if (order == null) return cmd.Reject("no crew");
+                return order.TryGive(out string why) || cmd.Reject(why);
+            }
+        }
+
+        /// <summary>Withdraws <see cref="PutToSea"/>: still tied up, she stays so; off the quay, the pilot holds her heading.</summary>
+        internal static bool BelayPutToSea(CommandSource source)
+        {
+            using (var cmd = Begin(source, "ship.belay_put_to_sea"))
+            {
+                var order = PutToSeaOrder.Current;
+                if (order == null || !order.Active) return cmd.Reject("the crew aren't putting to sea");
+                order.Cancel("the Captain belayed it");
+                return true;
+            }
+        }
+
         /// <summary>
         /// A deckhand swims the anchor out to a spot on the water, and the crew haul the ship to it (docs/Kedging.md). When
         /// the anchor can't go there, the deckhand says why.
@@ -304,6 +360,7 @@ namespace SailwindVirtualCrew
                     return submitted;
                 }
 
+                PutToSeaOrder.Current?.Cancel("all stop", strike: false);
                 if (Ap != null && Ap.autopilotEngaged)
                     Ap.Disengage();
                 KedgeOperation.Current?.DropEverything("all stop");

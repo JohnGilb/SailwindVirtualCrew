@@ -306,4 +306,61 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             settings.TradeAutomatic = false;
         }
     }
+
+    [Scenario("supercargo.sell_share", "goldrock_dhow_moored", Tags = "cargo,supercargo,trade", Dirties = true)]
+    public sealed class SupercargoSellShareScenario : Scenario
+    {
+        public override string Description => "The Cargo conversation: Plan alone with nothing to sell, Sell once there is a crate the port buys, then what and how much; half of it is marked for sale, tops of stacks first.";
+        public override float TimeoutSec => 180f;
+
+        private static string Dialog(string method, params object[] args) => (string)TaskKit.Internal("SupercargoTradeDialog", method, args);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            yield return TaskKit.ReadyRole(s, ShipRole.Supercargo, 1);
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 1);
+            var supercargo = mgr.Crew.First(c => c.Role == ShipRole.Supercargo && mgr.IsCrewAssignable(c));
+
+            s.Step("nothing to sell");
+            foreach (var item in (List<ShipItem>)TaskKit.Internal("SupercargoTradeService", "SellableHere"))
+                TaskKit.Internal("SupercargoTradeService", "TryToggleKeep", item);
+            s.Equal("asking", Dialog("AskAboutCargo", supercargo), "they answer");
+            s.Check(Dialog("State").StartsWith("Cargo") && Dialog("State").EndsWith("[Plan]"), "only a plan: " + Dialog("State"));
+            TaskKit.Internal("SupercargoTradeDialog", "HarnessAnswer", 0);
+            s.Check(Dialog("State").StartsWith("SellGroup") || Dialog("State").StartsWith("Order"), "Plan leads to the trades: " + Dialog("State"));
+            H.Call(H.Get("SailwindVirtualCrew.SupercargoTradeDialog._instance"), "Cancel");
+
+            s.Step("crates aboard");
+            int prefab = TaskKit.FindTradeCratePrefab();
+            var crates = new List<ShipItem>();
+            for (int i = 0; i < 4; i++)
+            {
+                yield return SuppliesKit.Spawn(s, prefab);
+                SuppliesKit.Spawned.GetComponent<Good>().RegisterAsMissionless();
+                crates.Add(SuppliesKit.Spawned);
+            }
+            yield return s.Seconds(2f);
+            foreach (var crate in crates)
+                s.Note("crate height", GameState.currentBoat.InverseTransformPoint(crate.transform.position).ToString("0.00"));
+
+            s.Step("sell half");
+            s.Equal("asking", Dialog("AskAboutCargo", supercargo), "they answer");
+            s.Check(Dialog("State").EndsWith("[Plan / Sell]"), "plan or sell: " + Dialog("State"));
+            yield return s.Seconds(1f);
+            yield return s.Screenshot("cargo_menu", new { ui = true });
+            string state = Dialog("HarnessAnswer", 1);
+            s.Check(state.StartsWith("SellWhat") && state.Contains("We have 4 ") && state.Contains("All Types / "), "what to sell: " + state);
+            yield return s.Seconds(0.5f);
+            yield return s.Screenshot("sell_what", new { ui = true });
+            state = Dialog("HarnessAnswer", 1);
+            s.Check(state.StartsWith("SellHowMuch") && state.Contains("50%  (2)"), "how much: " + state);
+            yield return s.Seconds(0.5f);
+            yield return s.Screenshot("sell_how_much", new { ui = true });
+            s.Equal("closed", Dialog("HarnessAnswer", 1), "half of it");
+            var marked = mgr.HaulSellTasks.Select(t => t.Item).ToList();
+            s.Equal(2, marked.Count, "crates marked for sale");
+            s.Check(marked.All(crates.Contains), "of those put aboard");
+        }
+    }
 }

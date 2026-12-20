@@ -376,6 +376,36 @@ namespace SailwindVirtualCrew.Core
             return next.Feasible && next.Forward > present.Forward * (1 + ReplaceFraction) + Eps;
         }
 
+        /// <summary>
+        /// Takes sail off a plan, a step at a time, until it drives about <paramref name="drive"/>: each time the step that
+        /// upsets the helm's balance least. Below the sails' allowed hoists if need be.
+        /// </summary>
+        /// <param name="keepOne">The last step of the last sail stays up, to have way on.</param>
+        public static SailPlan Ease(SailPlanProblem p, SailPlan plan, double drive, bool keepOne)
+        {
+            while (plan.Forward > drive)
+            {
+                SailPlan best = null;
+                double least = double.MaxValue;
+                int up = 0;
+                foreach (int s in plan.Steps) up += s;
+                for (int i = 0; i < plan.Steps.Length; i++)
+                {
+                    if (plan.Steps[i] == 0 || keepOne && up == 1) continue;
+                    int step = Works(p.Sails[i], plan.Steps[i] - 1, plan.Options[i]) ? plan.Steps[i] - 1 : 0;
+                    if (keepOne && up - plan.Steps[i] + step == 0) continue;
+                    var next = With(p, plan, i, step, plan.Options[i]);
+                    if (next.Forward >= plan.Forward) return next.Forward > 0 ? Ease(p, next, drive, keepOne) : plan;
+                    double shift = next.Forward > 0 ? Math.Abs(next.Yaw / next.Forward - plan.Yaw / plan.Forward) : 0;
+                    double cost = shift + 4 * Math.Max(0, drive - next.Forward) / Math.Max(drive, plan.Forward * 0.1);
+                    if (cost < least) { least = cost; best = next; }
+                }
+                if (best == null || drive - best.Forward > plan.Forward - drive) break;
+                plan = best;
+            }
+            return plan;
+        }
+
         private static int BestForwardOption(SailPlanSail s)
         {
             if (s.OptionFixed) return s.CurrentOption;

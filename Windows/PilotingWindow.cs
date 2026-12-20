@@ -261,7 +261,7 @@ namespace SailwindVirtualCrew
 
             _mode.Set(a.holdDestination ? "Destination" : a.holdWindAngle ? "Wind Angle" : "Heading");
             _target.Set(!a.hasPlayerSelection ? "-"
-                : a.holdDestination ? a.destinationName + (a.destinationSighted ? " (sighted)" : "") + (a.destinationBeating ? " (beating)" : "")
+                : a.holdDestination ? a.destinationName + (a.destinationSighted ? " (sighted)" : "") + (a.destinationAvoiding != null ? " (keeping clear of " + a.destinationAvoiding + ")" : a.destinationBeating ? " (beating)" : "")
                 : Autopilot.FormatTarget(a.playerSelectedHeading, a.playerSelectedWindAngle, a.holdWindAngle)
                     + (a.windResponseActive ? " (off the wind)" : ""));
             _windResponse.Value = manager.PilotWindResponsePoints;

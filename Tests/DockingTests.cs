@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew.Tests
         private static HarbourInput _drawnFor;
         private static DockingHarbour _drawn;
 
-        private static IslandSurvey Island(float seabed = -10f)
+        internal static IslandSurvey Island(float seabed = -10f)
         {
             // Land south of z = -5, sea north of it, 600 m each way; a quay 120 m long and 12 m deep with its face on z = 0.
             int n = 241;

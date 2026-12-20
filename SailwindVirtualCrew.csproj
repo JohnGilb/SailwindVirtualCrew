@@ -134,6 +134,7 @@
     <Compile Include="AccessoryCrewLogic\Lookout\LookoutVisibility.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotController.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\Autopilot.cs" />
+    <Compile Include="AccessoryCrewLogic\Piloting\ChartedWaters.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotDrowsiness.cs" />
     <Compile Include="AccessoryCrewLogic\Navigation\NavigatorTools.cs" />
     <Compile Include="Cargo\AutoResupply.cs" />
@@ -151,6 +152,7 @@
     <Compile Include="Cargo\CargoLoadService.cs" />
     <Compile Include="Cargo\CargoSpotSearch.cs" />
     <Compile Include="Cargo\CargoStowLayers.cs" />
+    <Compile Include="Cargo\CargoUnstowing.cs" />
     <Compile Include="Cargo\IslandScavengeService.cs" />
     <Compile Include="Cargo\CargoPackingSolver.cs" />
     <Compile Include="Cargo\FrozenCargo.cs" />
@@ -175,6 +177,18 @@
     <Compile Include="Core\ModSaveIO.cs" />
     <Compile Include="Core\CrewCarryOver.cs" />
     <Compile Include="Sails\VesselScanner.cs" />
+    <Compile Include="Sails\ShipRig.cs" />
+    <Compile Include="Flotilla\FlotillaSea.cs" />
+    <Compile Include="Flotilla\FlotillaService.cs" />
+    <Compile Include="Flotilla\FlotillaShips.cs" />
+    <Compile Include="Flotilla\RemoteCaptain.cs" />
+    <Compile Include="Flotilla\RemoteHelm.cs" />
+    <Compile Include="Flotilla\RemoteSailJobs.cs" />
+    <Compile Include="Flotilla\RemoteSails.cs" />
+    <Compile Include="Flotilla\RemoteWinches.cs" />
+    <Compile Include="Flotilla\RudderSprings.cs" />
+    <Compile Include="Flotilla\SeaBed.cs" />
+    <Compile Include="UI\HiringDialog.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
     <Compile Include="Core\ModIntegrations.cs" />
     <Compile Include="Core\ShipRole.cs" />
@@ -340,6 +354,7 @@
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
     <Compile Include="Windows\DiagnosticsWindow.cs" />
     <Compile Include="Windows\ReportIssueWindow.cs" />
+    <Compile Include="Windows\FlotillaWindow.cs" />
     <Compile Include="Windows\ShipManagementWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
     <Compile Include="Windows\CrewAppearanceWindow.cs" />
@@ -349,12 +364,14 @@
     <Compile Include="Requests\NavigateTask.cs" />
     <Compile Include="Requests\NavigatorMapTask.cs" />
     <Compile Include="Requests\CopyBoardTask.cs" />
+    <Compile Include="Docking\DepartureSurvey.cs" />
     <Compile Include="Docking\DockingChart.cs" />
     <Compile Include="Docking\DockingOrder.cs" />
     <Compile Include="UI\Kit\KitDockingChart.cs" />
     <Compile Include="Windows\DockingChartWindow.cs" />
     <Compile Include="Docking\DockingSurvey.cs" />
     <Compile Include="Docking\NeighbouringGround.cs" />
+    <Compile Include="Docking\PutToSeaOrder.cs" />
     <Compile Include="Docking\SailWatch.cs" />
     <Compile Include="Docking\ShipReader.cs" />
     <Compile Include="NavigatorMaps\Coastlines.cs" />

@@ -29,6 +29,7 @@ namespace SailwindVirtualCrew
             { "settings", new[]
                 {
                     "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
+                    "firstOfficerStandingOrdersStoodDown",
                     "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour", "stewardThrowOutRotten",
@@ -143,6 +144,7 @@ namespace SailwindVirtualCrew
                 firstOfficerSettingsVersion = 1,
                 firstOfficerAutoTrimEnabled = mgr.FirstOfficerAutoTrimEnabled,
                 firstOfficerStandingOrdersEnabled = mgr.FirstOfficerStandingOrdersEnabled,
+                firstOfficerStandingOrdersStoodDown = mgr.Settings.FirstOfficer.StandingOrdersStoodDown,
                 firstOfficerDestinationWindPoints = mgr.FirstOfficerDestinationWindPoints,
                 firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
                 firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
@@ -242,6 +244,7 @@ namespace SailwindVirtualCrew
                 data.firstOfficerSettingsVersion,
                 data.firstOfficerAutoTrimEnabled,
                 data.firstOfficerStandingOrdersEnabled,
+                data.firstOfficerStandingOrdersStoodDown,
                 data.firstOfficerDestinationWindPoints,
                 data.firstOfficerDestinationWear);
             VirtualCrewManager.Instance.RestoreFirstOfficerMaxHeel(data.firstOfficerMaxHeelDegrees);

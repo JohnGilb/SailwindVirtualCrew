@@ -9,7 +9,7 @@ namespace SailwindVirtualCrew.Tests
     public class ShipFiguresTests
     {
         // The large dhow's numbers as read in the game, with sails that push about as hers did.
-        private static ShipModel LargeDhow()
+        internal static ShipModel LargeDhow()
         {
             var m = new ShipModel
             {

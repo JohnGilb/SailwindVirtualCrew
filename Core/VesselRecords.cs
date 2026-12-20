@@ -333,18 +333,65 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ who serves aboard (Ship Management)
 
-        /// <summary>Whether the crewman serves on the vessel when it is active. Everyone does unless left off.</summary>
+        /// <summary>The one vessel the crewman is posted to (docs/Flotilla.md); null: with the Captain.</summary>
+        public string PostedVessel(string crewId)
+        {
+            if (string.IsNullOrEmpty(crewId))
+                return null;
+            foreach (var pair in All)
+                if (pair.Value?.postedCrewIds != null && pair.Value.postedCrewIds.Contains(crewId))
+                    return pair.Key;
+            return null;
+        }
+
+        /// <summary>Posts a crewman to a vessel, off any other (null: back with the Captain). Returns whether anything changed.</summary>
+        public bool PostCrew(string crewId, string vesselKey)
+        {
+            if (string.IsNullOrEmpty(vesselKey))
+                vesselKey = null;
+            if (string.IsNullOrEmpty(crewId) || PostedVessel(crewId) == vesselKey)
+                return false;
+            foreach (var d in All.Values)
+                Unpost(d, id => id == crewId);
+            if (vesselKey != null)
+            {
+                var d = GetOrCreate(vesselKey);
+                (d.postedCrewIds ?? (d.postedCrewIds = new List<string>())).Add(crewId);
+            }
+            return true;
+        }
+
+        private static void Unpost(VesselSaveData d, System.Predicate<string> which)
+        {
+            if (d?.postedCrewIds == null)
+                return;
+            d.postedCrewIds.RemoveAll(which);
+            if (d.postedCrewIds.Count == 0)
+                d.postedCrewIds = null;
+        }
+
+        /// <summary>
+        /// Whether the crewman serves on the vessel when it is active. One posted to a vessel serves there and nowhere
+        /// else; everyone else does unless left off.
+        /// </summary>
         public bool IsCrewActive(string vesselKey, string crewId)
         {
             if (string.IsNullOrEmpty(vesselKey) || string.IsNullOrEmpty(crewId))
                 return true;
+            string posted = PostedVessel(crewId);
+            if (posted != null)
+                return posted == vesselKey;
             return !(All.TryGetValue(vesselKey, out var d) && d?.inactiveCrewIds != null && d.inactiveCrewIds.Contains(crewId));
         }
 
-        /// <summary>Puts a crewman on, or leaves them off, the vessel. Returns whether anything changed.</summary>
+        /// <summary>
+        /// Puts a crewman on, or leaves them off, the vessel. Returns whether anything changed: never for one posted to a
+        /// vessel, whose posting decides.
+        /// </summary>
         public bool SetCrewActive(string vesselKey, string crewId, bool active)
         {
-            if (string.IsNullOrEmpty(vesselKey) || string.IsNullOrEmpty(crewId) || IsCrewActive(vesselKey, crewId) == active)
+            if (string.IsNullOrEmpty(vesselKey) || string.IsNullOrEmpty(crewId) || PostedVessel(crewId) != null
+                || IsCrewActive(vesselKey, crewId) == active)
                 return false;
             var d = GetOrCreate(vesselKey);
             if (active)
@@ -358,11 +405,12 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        /// <summary>A crewman left the roster: no vessel keeps a note of them being left off.</summary>
+        /// <summary>A crewman left the roster: no vessel keeps a note of them being left off or posted.</summary>
         public void ForgetCrew(string crewId)
         {
             if (string.IsNullOrEmpty(crewId))
                 return;
+            PostCrew(crewId, null);
             foreach (var d in All.Values)
                 if (d?.inactiveCrewIds != null && d.inactiveCrewIds.Remove(crewId) && d.inactiveCrewIds.Count == 0)
                     d.inactiveCrewIds = null;
@@ -373,6 +421,7 @@ namespace SailwindVirtualCrew
         {
             foreach (var d in All.Values)
             {
+                Unpost(d, id => !rosterIds.Contains(id));
                 if (d?.inactiveCrewIds == null)
                     continue;
                 d.inactiveCrewIds.RemoveAll(id => !rosterIds.Contains(id));

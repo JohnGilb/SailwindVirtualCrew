@@ -29,7 +29,54 @@ namespace SailwindVirtualCrew.Core
         public const int CurrentVersion = 1;
 
         public bool AutoTrimEnabled { get; set; } = true;
-        public bool StandingOrdersEnabled { get; set; }
+        public bool StandingOrdersEnabled { get; private set; }
+
+        /// <summary>
+        /// Standing orders were on when the crew docked her, and are off until she casts off: otherwise the next wind
+        /// shift would set sail at the quay.
+        /// </summary>
+        public bool StandingOrdersStoodDown { get; private set; }
+
+        /// <summary>Seconds with no line fast before she counts as cast off.</summary>
+        public const float CastOffSeconds = 3f;
+        /// <summary>The same after a load, until a line has been seen fast: the game makes them fast again some time after.</summary>
+        public const float CastOffAfterLoadSeconds = 90f;
+        private float _adrift;
+        private bool _seenFast;
+
+        /// <summary>The Captain's own choice: it stands, whatever the First Officer meant to put back.</summary>
+        public void SetStandingOrders(bool enabled)
+        {
+            StandingOrdersEnabled = enabled;
+            StandingOrdersStoodDown = false;
+        }
+
+        /// <summary>She is docked. False when there was nothing to turn off.</summary>
+        public bool StandDownStandingOrders()
+        {
+            if (!StandingOrdersEnabled) return false;
+            StandingOrdersEnabled = false;
+            StandingOrdersStoodDown = true;
+            _adrift = 0f;
+            _seenFast = true;
+            return true;
+        }
+
+        /// <summary>Watches her lines while stood down. True when she has cast off and standing orders are on again.</summary>
+        public bool TickStoodDown(bool lineFast, float seconds)
+        {
+            if (!StandingOrdersStoodDown) return false;
+            if (lineFast)
+            {
+                _seenFast = true;
+                _adrift = 0f;
+                return false;
+            }
+            _adrift += seconds;
+            if (_adrift < (_seenFast ? CastOffSeconds : CastOffAfterLoadSeconds)) return false;
+            SetStandingOrders(true);
+            return true;
+        }
 
         // ---- policies (the First Officer's Policies conversation)
 
@@ -52,10 +99,13 @@ namespace SailwindVirtualCrew.Core
                 : points > MaxDestinationWindPoints ? MaxDestinationWindPoints : points;
 
         /// <summary>Version 0 saves predate both settings: auto-trim on, standing orders off.</summary>
-        public void Restore(int version, bool autoTrimEnabled, bool standingOrdersEnabled)
+        public void Restore(int version, bool autoTrimEnabled, bool standingOrdersEnabled, bool standingOrdersStoodDown = false)
         {
             AutoTrimEnabled = version <= 0 || autoTrimEnabled;
             StandingOrdersEnabled = version > 0 && standingOrdersEnabled;
+            StandingOrdersStoodDown = version > 0 && standingOrdersStoodDown && !standingOrdersEnabled;
+            _adrift = 0f;
+            _seenFast = false;
         }
 
         /// <summary>

@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             "CrewWindow", "SailGroupsWindow", "WorkRequestsWindow", "NavigatorWindow", "NavigatorMapWindow",
             "QuartermasterWindow", "SupercargoWindow", "StewardWindow", "FirstOfficerWindow", "StandingOrdersWindow",
             "PilotingWindow", "SkullingWindow", "CrewRosterWindow", "LookoutWindow", "FavoriteActionsWindow",
-            "NavigatorShipLogWindow",
+            "NavigatorShipLogWindow", "FlotillaWindow",
         };
 
         public override IEnumerator Run(ScenarioContext s)

@@ -77,6 +77,54 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void StandingOrdersStandDownAtTheBerthUntilSheCastsOff()
+        {
+            var f = new FirstOfficerSettings();
+            Assert.That(f.StandDownStandingOrders(), Is.False, "they were off already");
+            Assert.That(f.TickStoodDown(false, 1000f) || f.StandingOrdersEnabled, Is.False, "so they stay off");
+
+            f.SetStandingOrders(true);
+            Assert.That(f.StandDownStandingOrders(), Is.True);
+            Assert.That((f.StandingOrdersEnabled, f.StandingOrdersStoodDown), Is.EqualTo((false, true)));
+            Assert.That(f.TickStoodDown(true, 1000f), Is.False, "moored");
+            Assert.That(f.TickStoodDown(false, 2f), Is.False, "a line being shifted");
+            Assert.That(f.TickStoodDown(true, 1f), Is.False);
+            Assert.That(f.TickStoodDown(false, 2f), Is.False, "counted afresh");
+            Assert.That(f.TickStoodDown(false, 1f), Is.True);
+            Assert.That((f.StandingOrdersEnabled, f.StandingOrdersStoodDown), Is.EqualTo((true, false)));
+        }
+
+        [Test]
+        public void TheCaptainsChoiceOfStandingOrdersAtTheBerthStands()
+        {
+            var f = new FirstOfficerSettings();
+            foreach (bool choice in new[] { true, false })
+            {
+                f.SetStandingOrders(true);
+                f.StandDownStandingOrders();
+                f.SetStandingOrders(choice);
+                Assert.That(f.TickStoodDown(false, 1000f), Is.False);
+                Assert.That(f.StandingOrdersEnabled, Is.EqualTo(choice));
+            }
+        }
+
+        [Test]
+        public void StoodDownStandingOrdersSurviveALoadAtTheBerth()
+        {
+            var f = new FirstOfficerSettings();
+            f.Restore(1, true, false, true);
+            Assert.That(f.StandingOrdersStoodDown, Is.True);
+            Assert.That(f.TickStoodDown(false, 30f), Is.False, "the game hasn't made the lines fast yet");
+            Assert.That(f.TickStoodDown(true, 1f), Is.False);
+            Assert.That(f.TickStoodDown(false, 3f), Is.True, "cast off");
+
+            f.Restore(1, true, false, true);
+            Assert.That(f.TickStoodDown(false, 90f), Is.True, "no line was ever fast");
+            f.Restore(1, true, false);
+            Assert.That(f.StandingOrdersStoodDown, Is.False, "older saves");
+        }
+
+        [Test]
         public void DestinationWindPolicyIsInPointsAndClamps()
         {
             var f = new FirstOfficerSettings();

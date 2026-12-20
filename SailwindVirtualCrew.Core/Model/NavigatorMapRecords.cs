@@ -215,7 +215,7 @@ namespace SailwindVirtualCrew
         public int index;
         /// <summary>The island's real position when baked, to 50 m ("x,z"): a moved island is baked again.</summary>
         public string positionKey;
-        public float[] anchorOffset; // anchor minus island centre, metres (x, z): diagnostic only
+        public float[] anchorOffset; // anchor minus island centre, metres (x, z)
         public List<float[]> polygons = new List<float[]>(); // x0, y0, x1, y1, ... degrees from the anchor
         public int groundRule; // the ground rule it was baked under (0: before the rule existed)
     }

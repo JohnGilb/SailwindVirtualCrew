@@ -129,6 +129,7 @@ namespace SailwindVirtualCrew.Core
         public double To;
         public string Reason;       // "wind" (beating: the island is upwind), "tack" (changing tack, bow through the wind),
                                     // "wear" (changing tack the long way: running off first), "course" (a new fix or sighting),
+                                    // "land" (keeping clear of charted land on the way),
                                     // "headed" (Wind Response: bearing off a heading the wind has come round onto),
                                     // "freed" (Wind Response: back on the ordered heading)
         public override string ToString() => "autopilot reroute" + (Destination != null ? " to " + Destination : "") + ": " + From.ToString("0") + " -> " + To.ToString("0") + " (" + Reason + ")";
@@ -158,7 +159,7 @@ namespace SailwindVirtualCrew.Core
 
     public sealed class AutopilotOrderChanged : ICrewEvent
     {
-        public string Mode;         // "none", "heading", "wind", "destination"
+        public string Mode;         // "none", "heading", "wind", "destination", "departure" (the crew are taking her out of harbour)
         public double Value;        // compass heading, or apparent wind angle off the bow (negative: port), in degrees
         public string Destination;  // destination name in "destination" mode
         public bool Engaged;
@@ -166,6 +167,7 @@ namespace SailwindVirtualCrew.Core
         public string Cause;        // why it let go, when not engaged: "player_wheel" (the Captain took the wheel), "shipyard" (the boat went into a shipyard), else null
         public override string ToString() =>
             Mode == "destination" ? "autopilot -> " + Destination + (Engaged ? " (engaged)" : "")
+            : Mode == "departure" ? "autopilot: leaving harbour" + (Engaged ? " (engaged)" : "")
             : Mode == "none" ? "autopilot: no order" + (Engaged ? " (engaged)" : "")
             : "autopilot " + Mode + " " + Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + (Engaged ? " (engaged)" : "");
     }

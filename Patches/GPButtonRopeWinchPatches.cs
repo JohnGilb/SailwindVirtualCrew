@@ -42,7 +42,8 @@ namespace SailwindVirtualCrew.Patches
                 // GetPower() is called every step so the P controller output updates
                 // continuously rather than being held fixed between ticks. One step a frame
                 // at normal speed; several while time is sped up (WinchSteps).
-                if (manager.crewWinchInstructions.TryGetValue(__instance, out WinchTarget target))
+                // The flagship's crew first, then those of the Captain's other ships.
+                if (manager.crewWinchInstructions.TryGetValue(__instance, out WinchTarget target) || RemoteWinches.TryGet(__instance, out target))
                 {
                     int steps = WinchSteps.For(Time.deltaTime, __instance.rotationSpeed);
                     for (int i = 0; i < steps; i++)

@@ -32,6 +32,9 @@ namespace SailwindVirtualCrew
             _next = Time.time + Every;
             var context = CrewBoatContextResolver.Resolve();
             if (context == null || !context.Rigidbody) return;
+            // Nobody tends the sails of a ship made fast, and until she has way on they are still coming round.
+            var leaving = PutToSeaOrder.Current;
+            if (DockingOrder.TiedUp() || leaving != null && leaving.GettingUnderWay) return;
             Look(context);
         }
 

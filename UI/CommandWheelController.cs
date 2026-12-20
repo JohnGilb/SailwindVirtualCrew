@@ -669,6 +669,13 @@ namespace SailwindVirtualCrew.UI
                     // A command of its own (mooring.shove_off).
                     CrewCommands.ShoveOff(source, option.Starboard ? MooringSide.Starboard : MooringSide.Port);
                     return true;
+                case WheelAction.PutToSea:
+                    // Commands of their own (ship.put_to_sea / ship.belay_put_to_sea).
+                    CrewCommands.PutToSea(source);
+                    return true;
+                case WheelAction.BelayPutToSea:
+                    CrewCommands.BelayPutToSea(source);
+                    return true;
                 case WheelAction.KedgeHere:
                     // Commands of their own (kedge.start / kedge.stop).
                     CrewCommands.Kedge(source, KedgeOperation.FromShifting(_kedgeSpot));
@@ -792,7 +799,10 @@ namespace SailwindVirtualCrew.UI
             state.PortMooring = MooringState(mgr, MooringSide.Port, portTied, portFree);
             state.StarboardMooring = MooringState(mgr, MooringSide.Starboard, starboardTied, starboardFree);
             state.CanHeaveIn = portTied + starboardTied > 0 && HeaveInOperation.Current == null;
-            ShoveOff.Offered(out state.CanShoveOffPort, out state.CanShoveOffStarboard);
+            state.PuttingToSea = PutToSeaOrder.Current != null && PutToSeaOrder.Current.Active;
+            if (!state.PuttingToSea)
+                ShoveOff.Offered(out state.CanShoveOffPort, out state.CanShoveOffStarboard);
+            state.CanPutToSea = !state.PuttingToSea && PutToSeaOrder.Offered(out _) && DockingSurvey.IslandHere(out _) != null;
 
             var anchors = mgr.AnchorWinches?.Where(w => w != null && w.rope != null).ToList();
             if (anchors != null && anchors.Count > 0)

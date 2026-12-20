@@ -153,21 +153,46 @@ namespace SailwindVirtualCrew.Core
 
         // ------------------------------------------------------------------ first officers
 
-        // Over the whole roster: the two-officer limit is a hiring rule, and the watches an officer keeps are not
-        // wiped when they are left off a vessel (crew off the active vessel are frozen as they were).
-        public bool HasFirstOfficer => All.Any(c => c.Role == ShipRole.ChiefOfficer);
-        public int FirstOfficerCount => All.Count(c => c.Role == ShipRole.ChiefOfficer);
+        private Func<Crewman, string> _postedTo;
+        private Func<string> _flagship;
 
-        /// <summary>Whether this crewman may join the roster as far as its numbers go (no more than two first officers).</summary>
-        public bool CanJoin(ShipRole role, out string reason)
+        /// <summary>
+        /// Crew can be posted to one of the Captain's ships (docs/Flotilla.md). <paramref name="postedTo"/> gives a
+        /// crewman's ship (null: with the Captain, serving on whichever is active), <paramref name="flagship"/> the active one.
+        /// </summary>
+        public void SetPostings(Func<Crewman, string> postedTo, Func<string> flagship)
+        {
+            _postedTo = postedTo;
+            _flagship = flagship;
+        }
+
+        /// <summary>With the Captain, or posted to the active vessel: not away on another ship.</summary>
+        public bool IsWithFlagship(Crewman crewman)
+        {
+            string ship = crewman == null ? null : _postedTo?.Invoke(crewman);
+            return ship == null || ship == _flagship?.Invoke();
+        }
+
+        // Over everyone with the flagship, aboard or not: the watches an officer keeps are not wiped when they are left
+        // off a vessel (crew off the active vessel are frozen as they were). One posted to another ship keeps her watches.
+        public bool HasFirstOfficer => FirstOfficerCount > 0;
+        public int FirstOfficerCount => All.Count(c => c.Role == ShipRole.ChiefOfficer && IsWithFlagship(c));
+
+        /// <summary>Whether this crewman may join the flagship as far as her numbers go (no more than two first officers).</summary>
+        public bool CanJoin(ShipRole role, out string reason) => CanJoin(role, null, out reason);
+
+        /// <summary>The same for any of the Captain's ships (null: the flagship).</summary>
+        public bool CanJoin(ShipRole role, string ship, out string reason)
         {
             reason = null;
-            if (role == ShipRole.ChiefOfficer && FirstOfficerCount >= MaxFirstOfficers)
-            {
-                reason = "No more than two First Officers may be aboard.";
-                return false;
-            }
-            return true;
+            if (role != ShipRole.ChiefOfficer)
+                return true;
+            bool flagship = ship == null || ship == _flagship?.Invoke();
+            int officers = flagship ? FirstOfficerCount
+                : All.Count(c => c.Role == ShipRole.ChiefOfficer && _postedTo?.Invoke(c) == ship);
+            if (officers >= MaxFirstOfficers)
+                reason = flagship ? "No more than two First Officers may be aboard." : "No more than two First Officers may serve on one ship.";
+            return reason == null;
         }
 
         /// <summary>Available first officers lend (or cost) the rest of the crew their charisma above 3; the weakest one counts.</summary>
@@ -194,10 +219,10 @@ namespace SailwindVirtualCrew.Core
             return true;
         }
 
-        /// <summary>Without a first officer (on any vessel) nobody keeps a watch.</summary>
+        /// <summary>Without a first officer nobody with the flagship keeps a watch. Crew posted to other ships keep theirs.</summary>
         public void ResetShiftsToAdHoc()
         {
-            foreach (var crewman in All)
+            foreach (var crewman in All.Where(IsWithFlagship))
             {
                 crewman.SetShift(CrewShift.AdHoc);
                 crewman.SetShiftSleepPending(false);

@@ -39,6 +39,7 @@ namespace SailwindVirtualCrew
             new LauncherEntry("SkullingWindow", "Skulling", "SK"),
             new LauncherEntry("CrewRosterWindow", "Crew Roster", "CR"),
             new LauncherEntry("ShipManagementWindow", "Ship Management", "SM"),
+            new LauncherEntry("FlotillaWindow", "Flotilla", "FL"),
             new LauncherEntry("LookoutWindow", "Lookout", "LO"),
             new LauncherEntry("FavoriteActionsWindow", "Favorites", "FA"),
             new LauncherEntry("DiagnosticsWindow", "Diagnostics", "DG"),

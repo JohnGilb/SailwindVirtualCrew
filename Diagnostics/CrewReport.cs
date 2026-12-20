@@ -165,6 +165,9 @@ namespace SailwindVirtualCrew
                     string docking = DockingOrder.Report();
                     if (docking != null)
                         contents.Texts.Add(Pair("docking.txt", docking));
+                    string departures = PutToSeaOrder.Report();
+                    if (departures != null)
+                        contents.Texts.Add(Pair("departure.txt", departures));
                     if (core != null)
                         contents.Texts.Add(Pair("trace.jsonl", TraceJson.Lines(core.Trace.Since(0))));
 

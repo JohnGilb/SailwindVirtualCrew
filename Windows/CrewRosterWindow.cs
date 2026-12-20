@@ -51,7 +51,9 @@ namespace SailwindVirtualCrew
         private readonly List<KeyValuePair<Crewman, KitButton>> _shipRows = new List<KeyValuePair<Crewman, KitButton>>();
         private readonly List<KeyValuePair<Crewman, KitButton>> _availableRows = new List<KeyValuePair<Crewman, KitButton>>();
         private KitLabel _shipStats, _shipScrutiny, _availableStats, _hireReason;
-        private KitButton _editAppearance, _dayShift, _nightShift, _sleep, _pilot, _fire, _remove, _hire;
+        private KitButton _editAppearance, _dayShift, _nightShift, _sleep, _pilot, _fire, _remove, _hire, _hireShip;
+        // The ship a recruit is to work on, when another of the Captain's is in reach (docs/Flotilla.md); null: with the Captain.
+        private string _hireFor;
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
@@ -63,7 +65,7 @@ namespace SailwindVirtualCrew
             _shipRows.Clear();
             _availableRows.Clear();
             _shipStats = _shipScrutiny = _availableStats = _hireReason = null;
-            _editAppearance = _dayShift = _nightShift = _sleep = _pilot = _fire = _remove = _hire = null;
+            _editAppearance = _dayShift = _nightShift = _sleep = _pilot = _fire = _remove = _hire = _hireShip = null;
 
             KitPanel detail = body;
             if (WidthTier > 0 && (selectedShipCrew != null || selectedAvailable != null))
@@ -130,10 +132,11 @@ namespace SailwindVirtualCrew
                     _availableStats = detail.Label(StatLine(hiree));
                     _hire = detail.Button("Hire " + hiree.Name, () =>
                     {
-                        CrewCommands.HireCrew(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), hiree);
+                        CrewCommands.HireCrew(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), hiree, HireFor());
                         selectedAvailable = null;
                         _shape = ComputeShape(Manager);
                     });
+                    _hireShip = detail.Button("", CycleHireShip);
                     _hireReason = detail.Label("");
                 }
             }
@@ -196,8 +199,7 @@ namespace SailwindVirtualCrew
                 bool wasFirstOfficer = crew.Role == ShipRole.ChiefOfficer;
                 m.RemoveFromRoster(crew);
                 if (wasFirstOfficer && !m.HasFirstOfficer)
-                    foreach (var crewman in m.Roster.All)
-                        m.SetCrewShift(crewman, CrewShift.AdHoc);
+                    m.Roster.ResetShiftsToAdHoc();
                 ClearShipSelection();
             });
         }
@@ -347,7 +349,11 @@ namespace SailwindVirtualCrew
             if (selectedAvailable != null && _hire != null)
             {
                 _availableStats.Set(StatLine(selectedAvailable));
-                bool canHire = mgr.CanHireCrew(selectedAvailable, out string hireReason);
+                string ship = HireFor();
+                _hireShip.Visible = ship != null;
+                if (ship != null)
+                    _hireShip.Set("Will work on: " + mgr.Vessels.DisplayName(ship));
+                bool canHire = mgr.CanHireCrew(selectedAvailable, out string hireReason, ship);
                 _hire.Set("Hire " + selectedAvailable.Name);
                 _hire.Interactable = canHire;
                 _hireReason.Visible = !canHire;
@@ -357,6 +363,23 @@ namespace SailwindVirtualCrew
         }
 
         // ------------------------------------------------------------------ sort order
+
+        // The ship chosen, the flagship until then; null when there is no other to choose.
+        private string HireFor()
+        {
+            if (!FlotillaShips.AsksWhere)
+                return _hireFor = null;
+            return _hireFor != null && FlotillaShips.InReach(_hireFor) ? _hireFor : _hireFor = Manager.CurrentVesselKey;
+        }
+
+        private void CycleHireShip()
+        {
+            if (selectedAvailable == null)
+                return;
+            var ships = FlotillaShips.HireChoices(selectedAvailable.Role).Where(s => s.Refusal == null).Select(s => s.Key).ToList();
+            if (ships.Count > 0)
+                _hireFor = ships[(ships.IndexOf(HireFor()) + 1) % ships.Count];
+        }
 
         private static CrewRosterSortOrder SortOrder
         {

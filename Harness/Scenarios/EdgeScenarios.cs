@@ -712,7 +712,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         /// A standing point on a boat's deck: cast down onto its walk col (which shares the real boat's local layout,
         /// see Commands.TeleportAboard) and map the hit onto the real boat, 1 m up.
         /// </summary>
-        private static bool TryDeckPoint(BoatRefs refs, out Vector3 world)
+        internal static bool TryDeckPoint(BoatRefs refs, out Vector3 world)
         {
             world = Vector3.zero;
             Transform walk = refs.walkCol, model = refs.boatModel;

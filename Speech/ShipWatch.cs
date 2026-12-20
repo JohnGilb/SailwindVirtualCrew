@@ -192,6 +192,9 @@ namespace SailwindVirtualCrew
                 key = "bark.helm.tack";
             else if (e.Reason == "wear")
                 key = "bark.helm.wear";
+            // Charted land in the way.
+            else if (e.Reason == "land")
+                key = "bark.helm.land";
             // Holding a heading under the Pilot's Wind Response policy: the wind headed her, or freed her again.
             else if (e.Reason == "headed")
                 key = "bark.helm.headed";

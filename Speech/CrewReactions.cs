@@ -155,6 +155,9 @@ namespace SailwindVirtualCrew
             // Walking aboard from the trader, they thank the Captain there themselves, before setting off (BoardTask).
             if (hire?.CurrentTask is BoardTask)
                 return;
+            // Hired for another of the Captain's ships: not here to say so.
+            if (hire == null)
+                return;
             Fire("react.crew_hired", new LineContext().Set("target", e.Name), opener: hire, cooldownSeconds: 10);
         }
 

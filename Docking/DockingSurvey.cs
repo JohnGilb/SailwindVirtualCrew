@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew
     /// one the crew won't dock there, but they go by what they see. Reading is for the main thread; the planning itself runs on
     /// a worker.
     /// </summary>
-    internal static class DockingSurvey
+    internal static partial class DockingSurvey
     {
         private const string Phase = "Docking";
         /// <summary>Water to spare for the waves at the docks, for a ship too deep to get in with the usual.</summary>
@@ -303,16 +303,22 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The ship's position (x east, z north as y) is relative to the island, like everything in the harbour.</summary>
-        internal static bool TryRead(string islandKey, IslandSurvey survey, out HarbourInput input, out DockingShip ship, out Vector2 position, out string why)
+        internal static bool TryRead(string islandKey, IslandSurvey survey, out HarbourInput input, out DockingShip ship, out Vector2 position, out string why) =>
+            TryRead(islandKey, survey, null, out input, out ship, out _, out position, out why);
+
+        /// <summary>The same with the sails she is about to set (<see cref="ShipReader.Read"/>), and her model, null when she can't be worked out.</summary>
+        private static bool TryRead(string islandKey, IslandSurvey survey, ICollection<Sail> planned, out HarbourInput input, out DockingShip ship, out ShipModel model,
+            out Vector2 position, out string why)
         {
             input = null;
             ship = null;
+            model = null;
             position = default(Vector2);
             var island = FindIsland(islandKey);
             if (!island) return Refuse(out why, "the island isn't there");
             var context = CrewBoatContextResolver.Resolve();
             if (context == null || !context.TopBoat) return Refuse(out why, "no vessel");
-            ship = ReadShip(context);
+            ship = ReadShip(context, planned, out model);
             if (ship == null) return Refuse(out why, "her hull can't be measured");
 
             var origin = island.transform.position;
@@ -388,8 +394,9 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>This ship's hull and draft. How she sails is still taken from the large dhow.</summary>
-        private static DockingShip ReadShip(CrewBoatContext context)
+        private static DockingShip ReadShip(CrewBoatContext context, ICollection<Sail> planned, out ShipModel model)
         {
+            model = null;
             if (!VesselHullOutline.TryCapture(out var hull) || hull.hullOutline == null || hull.hullOutline.Length < 6)
                 return null;
             // The outline is measured from the boat model; she is steered by the top boat's position.
@@ -403,28 +410,29 @@ namespace SailwindVirtualCrew
                 stern = Mathf.Max(stern, -hull.hullOutline[i + 1] - ahead);
             }
             var ship = new DockingShip { HalfBeam = beam, Bow = bow, Stern = stern, Draft = hull.draft };
-            Work(context, ship);
+            model = Work(context, ship, planned);
             return ship;
         }
 
         /// <summary>How she sails, worked out from the vessel herself and what was seen of her under way. Failing that, as the large dhow.</summary>
-        private static void Work(CrewBoatContext context, DockingShip ship)
+        private static ShipModel Work(CrewBoatContext context, DockingShip ship, ICollection<Sail> planned)
         {
             string why;
             try
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                var model = ShipReader.Read(context, out why);
+                var model = ShipReader.Read(context, out why, planned);
                 if (model != null)
                 {
                     SailWatch.Current?.Correct(context.Rigidbody, model);
                     ShipFigures.Work(model, SteadyWind, ship);
                     CrewDebugLog.Info(Phase, "Her figures (" + clock.ElapsedMilliseconds + " ms): " + ship + "; sails against the formula: " + (SailWatch.Current?.Describe() ?? "not watched"));
-                    return;
+                    return model;
                 }
             }
             catch (Exception e) { why = e.ToString(); }
             CrewDebugLog.Warn(Phase, "Her figures can't be worked out, so the large dhow's stand in: " + why);
+            return null;
         }
 
         /// <summary>A yard further than this from its keeper is another's.</summary>
@@ -486,7 +494,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Another vessel's place and size, from her biggest solid collider: the hull.</summary>
-        private static MooredVessel ReadVessel(Transform t, Vector3 origin)
+        internal static MooredVessel ReadVessel(Transform t, Vector3 origin)
         {
             var vessel = new MooredVessel { HalfLength = UnknownHalfLength, HalfWidth = UnknownHalfWidth, Heading = t.eulerAngles.y };
             var middle = t.position;

@@ -1,0 +1,88 @@
+using System;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>
+    /// A push that eases in until a speed or turn is reached, and out again (docs/Flotilla.md, The quiet help). Speeds and
+    /// pushes share a unit (m/s and m/s², or degrees).
+    /// </summary>
+    public sealed class AssistDrive
+    {
+        private readonly float _gain, _hold, _max;
+        private readonly bool _floor;
+        private float _built;
+
+        /// <param name="gain">How fast the push builds for each unit short.</param>
+        /// <param name="hold">The push at once for each unit short.</param>
+        /// <param name="floor">It only ever pushes ahead: nothing is added to, or taken from, one already doing better.</param>
+        public AssistDrive(float gain, float hold, float max, bool floor = false)
+        {
+            _gain = gain;
+            _hold = hold;
+            _max = max;
+            _floor = floor;
+        }
+
+        public float Push { get; private set; }
+
+        public float Step(float want, float have, float dt)
+        {
+            float low = _floor ? 0f : -_max, error = want - have;
+            _built = Clamp(_built + error * _gain * dt, low);
+            return Push = Clamp(_built + error * _hold, low);
+        }
+
+        public void Reset() => _built = Push = 0f;
+
+        private float Clamp(float v, float low) => v < low ? low : v > _max ? _max : v;
+    }
+
+    /// <summary>
+    /// How much a remote vessel is helped: 1 knot and 5° a second with no sail, and never past 30° of heel. All of it as
+    /// accelerations, so nothing jumps.
+    /// </summary>
+    public static class AssistRules
+    {
+        /// <summary>1 knot, in m/s.</summary>
+        public const float Speed = 0.514f;
+        /// <summary>Degrees a second.</summary>
+        public const float TurnRate = 5f;
+        /// <summary>The turn is helped in full below the first speed (m/s), and not at all above the second: a ship sailing well turns by her rudder.</summary>
+        public const float FullTurnHelpSpeed = 1.5f, NoTurnHelpSpeed = 2f;
+
+        /// <summary>Past the first the heel is resisted, more the further she goes; past the second she rolls no further out.</summary>
+        public const float HeelResistedFrom = 25f, HeelStopsAt = 28f;
+
+        // Degrees a second, squared, for each degree past HeelResistedFrom, and for each degree a second of outward roll.
+        private const float HeelStiffness = 30f, HeelDamping = 6f;
+
+        /// <summary>How much of the turning help she gets at this speed, 0-1.</summary>
+        public static float TurnHelp(float speed)
+        {
+            float s = (NoTurnHelpSpeed - Math.Abs(speed)) / (NoTurnHelpSpeed - FullTurnHelpSpeed);
+            return s < 0f ? 0f : s > 1f ? 1f : s;
+        }
+
+        /// <summary>The turn wanted for a heading this far off (degrees, positive to starboard), easing off as she comes to it.</summary>
+        public static float TurnWanted(float headingError) => Limit(headingError * 0.25f, TurnRate);
+
+        /// <summary>The speed toward a place this far off (metres): 1 knot at most, easing off on the way in.</summary>
+        public static float SpeedToward(float metres) => Limit(metres * 0.05f, Speed);
+
+        /// <summary>Roll acceleration (degrees a second, squared) against <paramref name="heel"/>: 0 until she heels far.</summary>
+        public static float Righting(float heel, float rollRate)
+        {
+            float over = Math.Abs(heel) - HeelResistedFrom;
+            if (over <= 0f)
+                return 0f;
+            int side = Math.Sign(heel);
+            return -side * (over * HeelStiffness + Math.Max(0f, rollRate * side) * HeelDamping);
+        }
+
+        /// <summary>The roll rate she may have at this heel: past the limit, none outward.</summary>
+        public static float RollAllowed(float heel, float rollRate) =>
+            Math.Abs(heel) >= HeelStopsAt && rollRate * Math.Sign(heel) > 0f ? 0f : rollRate;
+
+        private static float Limit(float v, float most) => Math.Max(-most, Math.Min(most, v));
+    }
+}

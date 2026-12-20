@@ -82,6 +82,20 @@ namespace SailwindVirtualCrew
             return shape;
         }
 
+        /// <summary>
+        /// Where the island's coastline is drawn from, in the world: its anchor when the shape was baked, else
+        /// <paramref name="centre"/>.
+        /// </summary>
+        internal static Vector3 AnchorOf(IslandHorizon island, Vector3 centre)
+        {
+            if (!island || !Has(island.islandIndex))
+                return centre;
+            var offset = _records[island.islandIndex].anchorOffset;
+            return offset != null && offset.Length == 2
+                ? island.transform.position + new Vector3(offset[0], 0f, offset[1])
+                : centre;
+        }
+
         /// <summary>Bake this island's coastline once it is loaded (no-op when known).</summary>
         internal static void RequestBake(IslandHorizon island)
         {

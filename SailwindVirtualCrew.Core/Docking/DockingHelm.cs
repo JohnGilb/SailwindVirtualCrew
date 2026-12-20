@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace SailwindVirtualCrew.Core.Docking
 {
@@ -43,6 +44,8 @@ namespace SailwindVirtualCrew.Core.Docking
         private readonly float _ax, _az, _ah, _fx, _fz, _arriveSpeed;
         private readonly DockingShip _ship;
         private readonly DockingHarbour _harbour;
+        /// <summary>Bound out to sea, not in to a berth: no sail to strike, no lines to order.</summary>
+        private readonly bool _outward;
         private DockingWind _wind;
 
         private float _tackHeading = float.NaN, _stuck, _at, _best, _bestAt, _lost, _aground, _lastTime;
@@ -86,19 +89,46 @@ namespace SailwindVirtualCrew.Core.Docking
         public List<string> Log { get; } = new List<string>();
 
         public DockingHelm(DockingRoute route, float arriveSpeed = 1f)
+            : this(route.Points.ToArray(), route.Ship, route.Harbour, route.Wind, route.Berth.ArriveX, route.Berth.ArriveZ, route.Berth.ArriveHeading)
         {
-            _p = route.Points.ToArray();
-            _ship = route.Ship;
-            _harbour = route.Harbour;
-            _wind = route.Wind;
             _arriveSpeed = arriveSpeed;
+        }
+
+        /// <summary>For the way out of harbour, from where she has steerage way: the same rules along the route, with no berth at its end.</summary>
+        internal DockingHelm(DepartureRoute route)
+            : this(Sailed(route), route.Ship, route.Harbour, route.Wind, route.Points[route.Points.Count - 1].X,
+                route.Points[route.Points.Count - 1].Z, route.Points[route.Points.Count - 1].Heading)
+        {
+            _outward = true;
+        }
+
+        // The route from where the opening leaves her; there are always two points to it.
+        private static RoutePoint[] Sailed(DepartureRoute route)
+        {
+            var points = route.Points.Skip(Math.Max(0, route.OpeningPoints - 1)).ToList();
+            if (points.Count == 1)
+            {
+                var p = points[0];
+                p.X += Sin(p.Heading) * 20f;
+                p.Z += Cos(p.Heading) * 20f;
+                points.Add(p);
+            }
+            return points.ToArray();
+        }
+
+        private DockingHelm(RoutePoint[] points, DockingShip ship, DockingHarbour harbour, DockingWind wind, float endX, float endZ, float endHeading)
+        {
+            _p = points;
+            _ship = ship;
+            _harbour = harbour;
+            _wind = wind;
             _along = new float[_p.Length];
             for (int i = 1; i < _p.Length; i++)
                 _along[i] = _along[i - 1] + Length(_p[i].X - _p[i - 1].X, _p[i].Z - _p[i - 1].Z);
             Total = Remaining = _along[_p.Length - 1];
-            _ax = route.Berth.ArriveX;
-            _az = route.Berth.ArriveZ;
-            _ah = route.Berth.ArriveHeading;
+            _ax = endX;
+            _az = endZ;
+            _ah = endHeading;
             _fx = Sin(_ah);
             _fz = Cos(_ah);
             _path = new float[(int)(Total / 2) + 2];
@@ -144,7 +174,7 @@ namespace SailwindVirtualCrew.Core.Docking
             return false;
         }
 
-        private bool MayStray => _harbour != null && !Struck && !Tacking && OffRoute >= Astray && Remaining >= DangerAhead;
+        private bool MayStray => _harbour != null && !Struck && !Tacking && OffRoute >= Astray && (_outward || Remaining >= DangerAhead);
 
         /// <summary>The wind as it is now. The route stays; only the prediction and the closest course follow it.</summary>
         public void SetWind(DockingWind wind) => _wind = wind;
@@ -255,18 +285,18 @@ namespace SailwindVirtualCrew.Core.Docking
             LookForTack(at, yaw, speed);
 
             // Strike sail where the way she carries brings her in at the wanted speed.
-            if (!Struck && !Tacking && Remaining < StrikeWithin && (Carry(at, speed, yaw) >= _arriveSpeed || MustCoast(at, speed)))
+            if (!_outward && !Struck && !Tacking && Remaining < StrikeWithin && (Carry(at, speed, yaw) >= _arriveSpeed || MustCoast(at, speed)))
             {
                 Struck = StrikeNow = true;
                 StruckAt = Remaining;
                 Log.Add("struck sail " + F(Remaining, "0") + " m out at " + F(speed, "0.00") + " m/s");
             }
-            if (!Ordered && Along > -LinesAhead && Remaining < 30) LinesNow = true;
+            if (!_outward && !Ordered && Along > -LinesAhead && Remaining < 30) LinesNow = true;
 
             // Give up as soon as it is plain she won't make it.
             _stuck = speed < 0.15f && !Ordered ? _stuck + dt : 0;
             // Standing nearly still with no water under her, she won't get off by herself.
-            _aground = speed < 0.4f && !Ordered && _harbour != null && Remaining > 60 && _harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) < 1.5f
+            _aground = speed < 0.4f && !Ordered && _harbour != null && (_outward || Remaining > 60) && _harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) < 1.5f
                 ? _aground + dt : 0;
             Following = _joined || Math.Abs(Delta(yaw, _p[nearest].Heading)) < JoinedHeading;
             _lost = _joined && !Ordered && off > MostOffRoute ? _lost + dt : 0;
@@ -275,7 +305,7 @@ namespace SailwindVirtualCrew.Core.Docking
                 _best = at;
                 _bestAt = time;
             }
-            if (Along > 45 && Remaining < 30) Fail(DockingFailure.Overshot);
+            if (!_outward && Along > 45 && Remaining < 30) Fail(DockingFailure.Overshot);
             else if (_aground > 8) Fail(DockingFailure.Aground);
             else if (_stuck > 25) Fail(DockingFailure.StoppedShort);
             else if (!_joined && time > 240) Fail(DockingFailure.NeverReachedRoute);
@@ -345,7 +375,8 @@ namespace SailwindVirtualCrew.Core.Docking
             PointAt(aim, out float tx, out float tz);
             Order = capped && aim - at < 20f ? legHeading : Bearing(tx - x, tz - z);
 
-            if (!Struck && Remaining > 60) KeepOffTheWind(yaw, speed);
+            if (!Struck && (_outward || Remaining > 60)) KeepOffTheWind(yaw, speed);
+            if (_outward) return;
             if (Remaining < 10 || Along > -10 && Remaining < 40) Order = _ah;
         }
 

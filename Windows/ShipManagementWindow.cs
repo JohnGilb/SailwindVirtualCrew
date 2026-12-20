@@ -13,6 +13,7 @@ namespace SailwindVirtualCrew
     /// is the active one. Everyone serves everywhere until left off. Crew left off the active vessel vanish at once
     /// (dropping what they were doing) and are frozen as they were; put back on, they appear at their rest spot. Pay
     /// does not change: the whole roster is paid wherever they serve.
+    /// One posted to a ship (docs/Flotilla.md) serves on her and no other, whatever the ticks; "with you" is everyone else.
     /// </summary>
     public sealed class ShipManagementWindow : KitWindow
     {
@@ -21,6 +22,9 @@ namespace SailwindVirtualCrew
 
         private const float NameWidth = 250f;
         private const float RowButtonWidth = 26f;
+        private const float PostWidth = 120f;
+        // Everything left of the ships' columns.
+        private const float LeftWidth = NameWidth + 2f * (RowButtonWidth + 4f) + PostWidth + 4f;
         private const float ColumnWidth = 124f;
         private const float SmallestWidth = 380f;
         private const float RowHeight = 24f;
@@ -30,7 +34,7 @@ namespace SailwindVirtualCrew
             get
             {
                 int columns = Mathf.Max(1, _vessels.Count);
-                float width = Mathf.Max(SmallestWidth, NameWidth + 2f * (RowButtonWidth + 4f) + columns * (ColumnWidth + 4f) + 24f);
+                float width = Mathf.Max(SmallestWidth, LeftWidth + columns * (ColumnWidth + 4f) + 24f);
                 return new Rect(300, 60, width, 460);
             }
         }
@@ -38,8 +42,8 @@ namespace SailwindVirtualCrew
         // The matrix's columns are fixed, so a wider window would only add empty space: the width follows the ships.
         protected override KitResize Resizable => KitResize.Vertical;
 
-        // Ship names (two lines: name, then how many are aboard) and the column's All / None buttons.
-        protected override float PinnedHeight => 70f;
+        // Ship names (two lines: name, then how many are aboard), the column's All / None buttons and its Fill button.
+        protected override float PinnedHeight => 102f;
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
@@ -49,6 +53,7 @@ namespace SailwindVirtualCrew
 
         private readonly List<KitLabel> _vesselHeaders = new List<KitLabel>();
         private readonly List<KitLabel> _rowNames = new List<KitLabel>();
+        private readonly List<KitButton> _posts = new List<KitButton>();
         private readonly List<KitToggle[]> _cells = new List<KitToggle[]>();
         private KitLabel _gaps;
 
@@ -85,7 +90,7 @@ namespace SailwindVirtualCrew
             _vesselHeaders.Clear();
             var names = FixedRow(pinned);
             names.Label("Crew  (+ / − : every ship)", KitTextStyle.Body, TextAnchor.MiddleLeft)
-                .Size(height: 40f, width: NameWidth + 2f * (RowButtonWidth + 4f));
+                .Size(height: 40f, width: LeftWidth);
             foreach (var key in _vessels)
             {
                 var header = names.Label("", KitTextStyle.Body, TextAnchor.MiddleCenter);
@@ -96,7 +101,7 @@ namespace SailwindVirtualCrew
 
             var bulk = FixedRow(pinned);
             bulk.Label("Whole ship:", KitTextStyle.Plain, TextAnchor.MiddleRight)
-                .Size(height: 22f, width: NameWidth + 2f * (RowButtonWidth + 4f));
+                .Size(height: 22f, width: LeftWidth);
             foreach (var key in _vessels)
             {
                 var vesselKey = key;
@@ -105,11 +110,21 @@ namespace SailwindVirtualCrew
                 cell.Button("All", () => SetVessel(vesselKey, true), (ColumnWidth - 2f) / 2f);
                 cell.Button("None", () => SetVessel(vesselKey, false), (ColumnWidth - 2f) / 2f);
             }
+
+            var fill = FixedRow(pinned);
+            fill.Label("Post the crew she needs, from those with you:", KitTextStyle.Plain, TextAnchor.MiddleRight)
+                .Size(height: 22f, width: LeftWidth);
+            foreach (var key in _vessels)
+            {
+                var vesselKey = key;
+                fill.Button("Fill", () => Fill(vesselKey), ColumnWidth);
+            }
         }
 
         protected override void Build(KitPanel body)
         {
             _rowNames.Clear();
+            _posts.Clear();
             _cells.Clear();
             _gaps = null;
 
@@ -134,6 +149,7 @@ namespace SailwindVirtualCrew
                 _rowNames.Add(name);
                 row.Button("+", () => SetCrewman(c, true), RowButtonWidth);
                 row.Button("−", () => SetCrewman(c, false), RowButtonWidth);
+                _posts.Add(row.Button("", () => CyclePost(c), PostWidth));
 
                 var cells = new KitToggle[_vessels.Count];
                 for (int i = 0; i < _vessels.Count; i++)
@@ -149,7 +165,7 @@ namespace SailwindVirtualCrew
             body.Space(6);
             _gaps = body.Label("", KitTextStyle.Small, TextAnchor.UpperLeft);
             body.Label("Ticked crew serve aboard while that ship is the one you are on. Everyone on the roster is "
-                       + "paid, whichever ship they serve on.", KitTextStyle.Small, TextAnchor.UpperLeft);
+                       + "paid, whichever ship they serve on. One posted to a ship serves on her alone.", KitTextStyle.Small, TextAnchor.UpperLeft);
         }
 
         protected override void Refresh()
@@ -170,6 +186,9 @@ namespace SailwindVirtualCrew
             {
                 var c = _crew[r];
                 _rowNames[r].Set(c.Name + "  (" + c.RoleInfo.DisplayName + ")");
+                string posted = mgr.Vessels.PostedVessel(c.Id);
+                _posts[r].Set(posted == null ? "with you" : mgr.Vessels.DisplayName(posted));
+                _posts[r].Selected = posted != null;
                 var cells = _cells[r];
                 for (int i = 0; i < cells.Length; i++)
                     cells[i].Value = mgr.IsCrewActiveOnVessel(c, _vessels[i]);
@@ -198,8 +217,50 @@ namespace SailwindVirtualCrew
                     .ToList();
                 if (missing.Count > 0)
                     lines.Add(name + ": no " + string.Join(", ", missing.ToArray()) + " aboard.");
+                if (_crew.Any(c => mgr.Vessels.PostedVessel(c.Id) == key))
+                {
+                    string needs = FlotillaShips.Needs(key);
+                    lines.Add(name + (needs == null ? ": crewed to sail on her own." : ": needs " + needs + " to sail on her own."));
+                }
             }
             return lines.Count == 0 ? "Every role on the roster is covered on every ship." : string.Join("\n", lines.ToArray());
+        }
+
+        private static readonly Core.CommandSource Source = Core.CommandSource.Player("Ship Management");
+
+        private static bool TryPost(Crewman c, string key, out string reason) => CrewCommands.PostCrew(Source, c, key, out reason);
+
+        // The next ship that can take them, round to "with you".
+        private void CyclePost(Crewman c)
+        {
+            var stops = new List<string>(_vessels) { null };
+            int at = stops.IndexOf(Manager.Vessels.PostedVessel(c.Id));
+            string reason = null;
+            for (int i = 1; i < stops.Count; i++)
+            {
+                string key = stops[((at < 0 ? stops.Count - 1 : at) + i) % stops.Count];
+                if (TryPost(c, key, out string why))
+                {
+                    reason = null;
+                    break;
+                }
+                reason = reason ?? why;
+            }
+            if (reason != null)
+                NotificationUi.instance?.ShowNotification(reason);
+            AfterInput();
+        }
+
+        private void Fill(string key)
+        {
+            var spare = _crew.Where(c => Manager.Vessels.PostedVessel(c.Id) == null);
+            string reason = null;
+            foreach (var c in Core.FlotillaCrewRules.Fill(FlotillaShips.SizeOf(key), FlotillaShips.PostedTo(key), spare))
+                if (!TryPost(c, key, out string why))
+                    reason = reason ?? why;
+            if (reason != null)
+                NotificationUi.instance?.ShowNotification(reason);
+            AfterInput();
         }
 
         private void SetVessel(string key, bool active)

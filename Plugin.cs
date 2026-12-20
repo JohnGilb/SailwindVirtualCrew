@@ -360,7 +360,7 @@ namespace SailwindVirtualCrew
             QuartermasterSupplyKey = Config.Bind("CrewHotkeys", "QuartermasterResupply", new KeyboardShortcut(KeyCode.J),
                 "Looking at a quartermaster, with the ship moored or anchored near a trader: ask what a resupply would cost.");
             SupercargoTradeKey = Config.Bind("CrewHotkeys", "SupercargoTrade", new KeyboardShortcut(KeyCode.J),
-                "Looking at a supercargo: ask about trading opportunities (what to buy, and where to sell it).");
+                "Looking at a supercargo: talk over the cargo. Plan what to buy and where to sell it or, held at a port that buys what is aboard, sell some of it.");
             IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
                 "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
                 + "from there), and strike out sights you don't trust. Needs no charting kit.");

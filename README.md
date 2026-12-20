@@ -78,6 +78,9 @@ TLDR:
 - Can raise and lower anchors.
 - Can throw mooring lines.
 - Can shove the ship off a dock: with the lines cast off and a bollard close alongside, "Shove Off Port" or "Shove Off Starboard" on the shortcut wheel pushes her away from that side, so she has room to set sail.
+- Can take the ship out of harbour: moored at an island you have a sounding of, "Put to Sea" on the shortcut wheel has the crew set sail, cast off, shove her off (swinging her bow out if that helps) and sail her out to open water. Then the pilot makes for your destination, or holds the heading until you give a course.
+  - You need a First Officer, a Pilot and a Deckhand aboard. If there is no way out in this wind, they say why and stay tied up.
+  - Take the wheel at any time to have her back, or choose "Belay Departure" on the shortcut wheel.
 - You can issue commands like "lower all sails" or "trim the jibs".
   - "Favorite Actions" window lets you assign hotkeys for combinations of sail groups & commands so you can shortcut your favorites (e.g. squares->deploy, jibs-> port 1/2, etc).
 - Can save you if you fall overboard.
@@ -162,11 +165,14 @@ Tools:
   - Cargo open to the sky (a top deck) is laid down in layers, lowest first, so the deck stays flat and walkable; under a deck, the hold is packed tight from the starting end.
   - "Layer cargo in closed holds" (Supercargo window, off by default) layers holds too, as long as you could still crouch over the cargo (about 1.35 m of headroom left), then packs the rest tight.
 - Keeps count of your trade cargo: keep looking at them, or use Reports on the shortcut wheel, to hear how many of each good are aboard, what you paid and what they weigh. Mission cargo, opened goods and anything nailed down are left out.
-- Can suggest trades: look at them and press J, or use "Trading Opportunities" in the Supercargo window.
+- Can sell part of the cargo: while moored or anchored at a port, look at them, press J and choose "Sell", then one type of cargo or all of them, and 25%, 50%, 75% or all of it.
+  - A share of all types is that share of each type. Cargo marked "Keep" is left out.
+  - What is easiest to get out goes first: the top deck, then the tops of the stacks, then from the end of the ship that was loaded last (the stern, unless you changed the loading direction).
+- Can suggest trades: look at them, press J and choose "Plan", or use "Trading Opportunities" in the Supercargo window.
   - They copy a port's prices, and its news of other ports, while you are moored and they are awake.
   - Tell them where to sell, where to buy, how much weight you can take and how much of the free cargo area they may use; they propose what to buy and where to sell it, within the coin you carry. With Scrambled Seas, island groups stand in for regions.
   - "Note that down" keeps the plan in the Supercargo window, with what is still to buy; goods come off the list as they are bought.
-  - Moored where the plan has goods to buy, they can buy them and have them loaded: press J on them, or use "Buy by the Plan" in their window. They skip crates that have become too dear, that you can't pay for, or that won't fit. With Economy Overhaul, the goods are set out on the dock in its tidy blocks.
+  - Moored where the plan has goods to buy, they can buy them and have them loaded: press J on them and choose "Plan", or use "Buy by the Plan" in their window. They skip crates that have become too dear, that you can't pay for, or that won't fit. With Economy Overhaul, the goods are set out on the dock in its tidy blocks.
   - Their "Buying by the Plan" policy (press L, off by default) has them do it without asking, shortly after you moor.
 - With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
@@ -197,7 +203,8 @@ Tools:
   - A reefed sail is left alone unless its standing order also sets the sail. When a sail starts to deploy, it is given the orders for the current heading.
   - Special triggers fire once when the boat heels past 20°, 30° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
   - "Wake Captain" has a checkbox for each heel trigger: past that heel, the ship's bell rings and wakes you if you're asleep. It needs a First Officer on duty with "Enforce Standing Orders" on, and is saved per vessel.
-- With a First Officer, Pilot, and Navigator aboard, the First Officer can "Set Destination" to one of the Navigator's plotted islands. The Pilot steers for it, re-checking every 5 seconds, and bears away to a close-hauled course when the island lies dead upwind.
+  - When the crew finish docking the ship, the First Officer turns "Enforce Standing Orders" off so no sail is set at the quay, and turns it back on once every mooring line is cast off. If you change it yourself meanwhile, your choice stands.
+- With a First Officer, Pilot, and Navigator aboard, the First Officer can "Set Destination" to one of the Navigator's plotted islands. The Pilot steers for it, re-checking every 5 seconds, and bears away to a close-hauled course when the island lies dead upwind. The Pilot also keeps clear of land already on the Navigator's chart, going round any island in the way. That is only as good as the chart and the Navigator's position, and uncharted land isn't avoided.
 - With a First Officer, Pilot, and a Lookout on watch, "Set Destination" also offers "Let's aim for what the lookout is tracking", with no Navigator or chart needed. The target stays the same whatever the Lookout sees next, and the First Officer calls out (waking you if you're asleep) within 300 m of its shore.
 - Their Charisma acts as a buff (or detriment) to the statistics of other crew members.
 - Their Wisdom lets them analyze the crew and reduce their bluster, although this process require them to share a shift with that crew for quite some time. More discerning First Officers can detect more bluster.

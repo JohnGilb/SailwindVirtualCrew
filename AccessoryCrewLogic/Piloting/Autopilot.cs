@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -31,6 +32,7 @@ namespace SailwindVirtualCrew
                 destinationAwaitingPilot = holdDestination && destinationAwaitingPilot,
                 destinationIsMark = holdDestination && destinationIsMark,
                 docking = holdDestination ? DockingOrder.Current?.Saved : null,
+                leaving = PutToSeaOrder.Current?.Saved,
                 pilotCrewId = VirtualCrewManager.Instance.ActivePilotTask?.AssignedCrewman?.Id,
                 windResponseArmed = windResponseArmed,
                 manoeuvre = (int)_manoeuvre,
@@ -47,6 +49,7 @@ namespace SailwindVirtualCrew
             Tacking?.Abandon("a game was loaded");
             _heldHelm = null;
             DockingOrder.Current?.Restore(data?.destinationKey, data?.destinationName, data != null && data.holdDestination ? data.docking : null);
+            PutToSeaOrder.Current?.Restore(data?.leaving);
             if (data == null || !data.hasPlayerSelection)
             {
                 ResetPilotingOrder();
@@ -64,6 +67,8 @@ namespace SailwindVirtualCrew
             holdDestination = data.holdDestination;
             destinationKey = data.destinationKey;
             _markOffset = null;
+            destinationAvoiding = null;
+            _avoidSide = 0;
             destinationName = data.destinationName;
             destinationLatitude = data.destinationLatitude;
             destinationLongitude = data.destinationLongitude;
@@ -162,6 +167,13 @@ namespace SailwindVirtualCrew
         // Which of the Navigator's positions the course was last worked from, to log the change.
         private bool _steeringByReckoning;
         internal const float WearEvalIntervalSeconds = 1f;
+        // The charted land she is keeping clear of on the way, or null; and the side of the destination she turned to for it
+        // (1 right, -1 left), which she keeps to while it stands in the way and for a while after (game seconds): beating
+        // round it, one tack may look clear for a moment.
+        internal string destinationAvoiding;
+        private int _avoidSide;
+        private float _avoidSideUntil;
+        private const float AvoidSideSeconds = 300f;
         // Once the pilot orders a tack or wear, they see it through for this long (game seconds): no turning back
         // half-way because the island's bearing wavered, and no changing back once across.
         internal const float TackCommitSeconds = 60f;
@@ -289,7 +301,7 @@ namespace SailwindVirtualCrew
         private string _publishedDestination;
         private bool _publishedEngaged;
 
-        internal string OrderMode => holdDestination ? "destination" : holdWindAngle ? "wind" : hasPlayerSelection ? "heading" : "none";
+        internal string OrderMode => holdDestination ? "destination" : SteeredOut ? "departure" : holdWindAngle ? "wind" : hasPlayerSelection ? "heading" : "none";
 
         /// <summary>Publishes AutopilotOrderChanged when the order or engagement differs from the last one published,
         /// whoever changed it (a command, the pilot leaving, the player grabbing the wheel).</summary>
@@ -389,7 +401,7 @@ namespace SailwindVirtualCrew
             if (holdDestination && Time.time >= nextDestinationEvalTime)
                 UpdateDestinationTarget(updateOnly: true);
 
-            if (!holdDestination && !holdWindAngle && hasPlayerSelection && Time.time >= nextWindResponseEvalTime)
+            if (!holdDestination && !holdWindAngle && hasPlayerSelection && !SteeredOut && Time.time >= nextWindResponseEvalTime)
                 AimHeadingOrder(updateOnly: true);
 
             if (!controller.TargetHeading.HasValue)
@@ -628,8 +640,9 @@ namespace SailwindVirtualCrew
             {
                 RestoreRudderSpring();
                 stiffenedHinge = hinge;
-                originalSpring = hinge.spring.spring;
-                originalDamper = hinge.spring.damper;
+                Vector2 own = RudderSprings.Of(hinge);
+                originalSpring = own.x;
+                originalDamper = own.y;
             }
             JointSpring spring = hinge.spring;
             if (spring.spring == StiffRudderSpring && spring.damper == StiffRudderDamper) return;
@@ -711,7 +724,9 @@ namespace SailwindVirtualCrew
         internal void RetargetPilotOrderForNewPilot()
         {
             pilotHeadingError = ComputePilotError();
-            if (holdDestination)
+            if (SteeredOut)
+                AimDocking(updateOnly: false);
+            else if (holdDestination)
                 UpdateDestinationTarget(updateOnly: false);
             else if (holdWindAngle)
                 UpdateWindAngleTarget(updateOnly: false);
@@ -1031,6 +1046,8 @@ namespace SailwindVirtualCrew
             destinationLongitude = longitude;
             destinationIsMark    = isMark;
             _markOffset          = null;
+            destinationAvoiding  = null;
+            _avoidSide           = 0;
             holdDestination      = true;
             _dockingHeading      = null;
             NoteHelmOrder();
@@ -1054,6 +1071,8 @@ namespace SailwindVirtualCrew
             destinationAwaitingPilot = false;
             destinationBeating = false;
             destinationWearing = false;
+            destinationAvoiding = null;
+            _avoidSide = 0;
             _tackCommitUntil = float.NegativeInfinity;
             destinationSighted = false;
         }
@@ -1070,6 +1089,7 @@ namespace SailwindVirtualCrew
         {
             if (!holdDestination) return;
             bool first = !_dockingHeading.HasValue;
+            _leaving = false;
             _dockingHeading = hullHeading;
             // Going in to a berth the route says where she turns: the helm doesn't wait for the sails (DockingOrder has
             // them got ready ahead).
@@ -1077,10 +1097,53 @@ namespace SailwindVirtualCrew
             UpdateDestinationTarget(updateOnly: !first);
         }
 
+        // The docking rules' heading comes from the order to put to sea, which needs no destination.
+        private bool _leaving;
+
+        /// <summary>The crew are steering her out of harbour (<see cref="SteerOut"/>). Any other order to the pilot ends it.</summary>
+        internal bool SteeredOut => _leaving && _dockingHeading.HasValue;
+
+        /// <summary>
+        /// Leaving harbour: steer this compass heading, as <see cref="SteerDocking"/>, with or without a destination. One that is
+        /// set stands, and is made for once <see cref="EndSteerOut"/> is called.
+        /// </summary>
+        internal void SteerOut(float hullHeading)
+        {
+            bool first = !SteeredOut;
+            if (first)
+            {
+                SyncActivePilotTask();
+                holdWindAngle = false;
+                hasPlayerSelection = true;
+                NewHeadingOrder();
+                if (HoldingForTack) Tacking.Withdraw("putting to sea");
+            }
+            _leaving = true;
+            _dockingHeading = hullHeading;
+            AimDocking(updateOnly: !first);
+        }
+
+        /// <summary>She is out, or the crew have given it up: on to the destination if there is one, else she holds her heading.</summary>
+        internal void EndSteerOut()
+        {
+            if (!SteeredOut) return;
+            _leaving = false;
+            _dockingHeading = null;
+            if (holdDestination)
+            {
+                pilotHeadingError = ComputePilotError();
+                UpdateDestinationTarget(updateOnly: false);
+            }
+            else
+                OrderHeading(playerSelectedHeading, HeadingManoeuvre.None);
+            PublishOrderIfChanged();
+        }
+
         private void AimDocking(bool updateOnly)
         {
             pilotHeadingError = 0f;
             destinationBeating = destinationWearing = false;
+            destinationAvoiding = null;
             nextDestinationEvalTime = Time.time + DestinationEvalIntervalSeconds;
             if (!TryHullForwardToHelmHeading(Quaternion.Euler(0f, _dockingHeading.Value, 0f) * Vector3.forward, out float heading)) return;
             playerSelectedHeading = heading;
@@ -1126,6 +1189,8 @@ namespace SailwindVirtualCrew
                 if (!destinationSighted)
                     CrewDebugLog.Debug("Piloting", "Lookout has destination '" + destinationName + "' in sight.");
                 destinationSighted = true;
+                // The same spot as the chart's, off the port, which on a big island can be 2 km from its middle.
+                islandWorld = Coastlines.AnchorOf(IslandNaming.FindByKey(destinationKey), islandWorld);
                 toDestination = (islandWorld - worldBoat.position) / 9000f;
                 toDestination.y = 0f;
             }
@@ -1160,12 +1225,28 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            // Charted land in the way, the destination's own included when the way in is from another side.
+            bool ashore = false;
+            var lands = near ? null : LandsOnTheWay(worldBoat, toDestination, out ashore);
+            if (ashore)
+            {
+                Arrive("off its shore");
+                return;
+            }
+
             Vector3 desiredForward = toDestination.normalized;
             destinationBeating = false;
             destinationWearing = false;
             bool changingTack = false;
             bool steerByWind = false;
-            if (TryDecideWindCourse(desiredForward, DestinationMinWindAngleDegrees, out WindCourse wind))
+            bool byWind = TryDecideWindCourse(desiredForward, DestinationMinWindAngleDegrees, out WindCourse wind);
+            bool avoiding = TryAvoidLand(lands, toDestination, byWind, wind, out Vector3 clearForward);
+            if (avoiding)
+            {
+                desiredForward = clearForward;
+                byWind = TryDecideWindCourse(desiredForward, DestinationMinWindAngleDegrees, out wind);
+            }
+            if (byWind)
             {
                 CommitTack(wind, "for '" + destinationName + "'");
                 desiredForward = wind.Forward;
@@ -1186,14 +1267,106 @@ namespace SailwindVirtualCrew
                     Destination = destinationName,
                     From = System.Math.Round(PilotController.Normalize(playerSelectedHeading + 90f), 1),
                     To = System.Math.Round(PilotController.Normalize(heading + 90f), 1),
-                    Reason = destinationWearing ? "wear" : changingTack ? "tack" : destinationBeating ? "wind" : "course",
+                    Reason = destinationWearing ? "wear" : changingTack ? "tack" : avoiding ? "land" : destinationBeating ? "wind" : "course",
                 });
             playerSelectedHeading = heading;
+            // Along a shore the pilot steers by the land, not the compass: their error, always to the same side, would
+            // carry her in.
+            steerByWind |= avoiding;
             // Close-hauled, the pilot steers by the wind (the luff of the sails), not the compass: their
             // heading error would otherwise put the bow inside the no-go zone.
             float helmHeading = PilotController.Normalize(playerSelectedHeading + (steerByWind ? 0f : pilotHeadingError));
             SteerTo(helmHeading, updateOnly);
         }
+
+        /// <summary>
+        /// The charted land she could foul on the way. <paramref name="arrived"/>: the destination itself lies inside its own
+        /// shores (the middle of a big island) and she is off them, as near as she can get.
+        /// </summary>
+        private List<ChartedLand> LandsOnTheWay(Transform worldBoat, Vector3 toDestination, out bool arrived)
+        {
+            arrived = false;
+            if (worldBoat == null)
+                return null;
+            Vector2? ship = null;
+            // With the destination in sight, the chart is read from it: better than any fix.
+            if (destinationSighted)
+                ship = new Vector2(destinationLongitude - toDestination.x, destinationLatitude - toDestination.z);
+            else if (VirtualCrewManager.Instance.TryGetNavigatorPosition(out float latitude, out float longitude))
+                ship = new Vector2(longitude, latitude);
+
+            Vector3 goal = toDestination * 9000f;
+            var lands = ChartedWaters.Around(worldBoat.position, ship, destinationKey, destinationIsMark, goal, out ChartedLand own);
+            if (own == null)
+                return lands;
+            own.ApproachBerth = LandAvoidance.ApproachBerth(own, goal.x, goal.z, DestinationArrivalDegrees * 9000f);
+            if (own.ApproachBerth > 0)
+                return lands;
+            // No way in to it from any side: make for it until its shore is close.
+            lands.Remove(own);
+            bool docking = DockingOrder.Current != null && DockingOrder.Current.TakesOver(destinationKey);
+            arrived = !docking && LandAvoidance.DistanceFromShip(own) <= LookoutMark.ArrivalMetres;
+            return lands;
+        }
+
+        /// <summary>
+        /// Projects the course the wind allows her for the destination; when it fouls charted land, gives the one nearest the
+        /// destination's bearing that passes clear and that she can sail.
+        /// </summary>
+        private bool TryAvoidLand(List<ChartedLand> lands, Vector3 toDestination, bool byWind, WindCourse wind, out Vector3 forward)
+        {
+            forward = toDestination.normalized;
+            string was = destinationAvoiding;
+            destinationAvoiding = null;
+            if (Time.time >= _avoidSideUntil)
+                _avoidSide = 0;
+            if (lands == null || lands.Count == 0)
+                return false;
+
+            float goalBearing = BearingOf(toDestination);
+            float planned = goalBearing;
+            float range = Mathf.Min(ChartedWaters.LookAhead, (toDestination.magnitude - DestinationArrivalDegrees) * 9000f);
+            var weather = new AvoidanceWind();
+            if (byWind && TryGetTrueWind(out Vector3 trueWind, out _) && GetSailInfoBoatTransform() is Transform hull)
+            {
+                weather.Known = true;
+                weather.From = BearingOf(-trueWind);
+                weather.ShipHeading = BearingOf(hull.forward);
+                weather.Limit = wind.TrueLimit;
+                weather.Hysteresis = TackHysteresisDegrees;
+                // The sails are being got ready for a tack, or she is going round.
+                weather.OnlySide = (Tacking?.Active ?? false) ? Tacking.NewSide : 0;
+                if (wind.Course == DestinationCourse.Beat)
+                {
+                    planned = BearingOf(wind.Forward);
+                    range = Mathf.Min(range, ChartedWaters.BeatLookAhead);
+                }
+            }
+
+            if (!LandAvoidance.TryAvoid(lands, goalBearing, planned, range, weather, _avoidSide, out double bearing, out ChartedLand land))
+            {
+                if (was != null)
+                    CrewDebugLog.Debug("Piloting", "Clear of " + was + "; making for '" + destinationName + "' again.");
+                return false;
+            }
+
+            destinationAvoiding = land.Name;
+            _avoidSideUntil = Time.time + AvoidSideSeconds;
+            float offset = Mathf.DeltaAngle(goalBearing, (float)bearing);
+            if (Mathf.Abs(offset) >= 1f)
+                _avoidSide = offset > 0f ? 1 : -1;
+            // A tack being seen through gives way to land in front of her.
+            if (weather.Known && Mathf.DeltaAngle((float)bearing, (float)weather.From) * _tackCommitSide < 0f)
+                _tackCommitUntil = float.NegativeInfinity;
+            if (was != destinationAvoiding)
+                CrewDebugLog.Debug("Piloting", "Charted land on the way to '" + destinationName + "': keeping clear of " + land.Name
+                    + " (" + LandAvoidance.DistanceFromShip(land).ToString("0") + " m off), bearing " + planned.ToString("0")
+                    + " -> " + bearing.ToString("0") + ".");
+            forward = Quaternion.Euler(0f, (float)bearing, 0f) * Vector3.forward;
+            return true;
+        }
+
+        private static float BearingOf(Vector3 direction) => Mathf.Repeat(Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg, 360f);
 
         /// <summary>Arrived: hold the last course and leave the approach to the player.</summary>
         private void Arrive(string how)
@@ -1505,7 +1678,7 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal void OnWindResponsePolicyChanged()
         {
-            if (holdDestination || holdWindAngle || !hasPlayerSelection)
+            if (holdDestination || holdWindAngle || !hasPlayerSelection || SteeredOut)
                 return;
             if (VirtualCrewManager.Instance.ActivePilotTask != null)
                 AimHeadingOrder(updateOnly: true);

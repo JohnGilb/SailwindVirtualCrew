@@ -59,6 +59,9 @@ namespace SailwindVirtualCrew.Core
         HeaveIn,
         /// <summary>Push the ship off the dock on that side (<see cref="WheelOption.Starboard"/> picks it).</summary>
         ShoveOff,
+        /// <summary>Moored: make sail, cast off, shove off and take her out to open water (docs/Departure.md).</summary>
+        PutToSea,
+        BelayPutToSea,
         /// <summary>Drop the anchor (<see cref="WheelOption.Target"/> 1) or raise it (0).</summary>
         Anchor,
         FurlAll,
@@ -144,6 +147,10 @@ namespace SailwindVirtualCrew.Core
         public bool CanShoveOffPort;
         /// <summary>The same, to starboard.</summary>
         public bool CanShoveOffStarboard;
+        /// <summary>Made fast where the Captain has a sounding, with the crew to take her out to sea.</summary>
+        public bool CanPutToSea;
+        /// <summary>The crew are putting to sea.</summary>
+        public bool PuttingToSea;
         /// <summary>Any sail is set at all (partly or fully).</summary>
         public bool AnySailSet;
         /// <summary>There are sails aboard to set, and every one is furled.</summary>
@@ -322,6 +329,7 @@ namespace SailwindVirtualCrew.Core
         /// moored with a supercargo, Sell Cargo (when there is cargo to sell) and Load Cargo (when there is cargo on
         /// the dock) side by side wherever there is room; Scavenge Island, held fast with a quartermaster awake and
         /// looking at a Terra Incognita island with food on it, wherever there is room; Heave In, when moored, wherever there is room;
+        /// Put to Sea, when moored in sounded waters, wherever there is room, and Belay Departure while the crew are at it;
         /// Shove Off, with every line off and a bollard close beside her, next to that side's mooring;
         /// Reports, on the right, opening a wheel of the Lookout's (on watch), Pilot's (at the helm), Navigator's and Supercargo's
         /// (awake), or the report itself when there is only one (<see cref="Available"/>);
@@ -376,6 +384,18 @@ namespace SailwindVirtualCrew.Core
                 {
                     Id = "heave_in", Top = "HEAVE", Sub = "IN", EvenLines = true, Order = "Heave in",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.HeaveIn,
+                });
+            if (state.PuttingToSea)
+                list.Add(new WheelOption
+                {
+                    Id = "belay_put_to_sea", Top = "BELAY", Sub = "DEPARTURE", EvenLines = true, Order = "Belay departure",
+                    Action = WheelAction.BelayPutToSea,
+                });
+            else if (state.CanPutToSea && !ashore)
+                list.Add(new WheelOption
+                {
+                    Id = "put_to_sea", Top = "PUT", Sub = "TO SEA", EvenLines = true, Order = "Put to sea",
+                    Requires = WheelRequirement.Deckhand, Action = WheelAction.PutToSea,
                 });
             if (state.CanShoveOffPort && !ashore)
                 list.Add(ShoveOff(starboard: false));

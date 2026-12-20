@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using SailwindVirtualCrew.Core;
 using SailwindVirtualCrew.Core.Docking;
 using UnityEngine;
 
@@ -21,8 +22,20 @@ namespace SailwindVirtualCrew
 
         private static float Hull(Component probes, string field) => (float)AccessTools.Field(Probes, field).GetValue(probes);
 
-        /// <summary>Null when she has no hull in the water or no rudder: <paramref name="why"/> says which.</summary>
-        internal static ShipModel Read(CrewBoatContext context, out string why)
+        /// <summary>What the water takes from a ship at each speed; null when she has no hull in it.</summary>
+        internal static SpeedKeeper Keeper(Rigidbody body)
+        {
+            var probes = body && Probes != null ? body.GetComponent(Probes) : null;
+            if (!probes) return null;
+            bool hull = body.GetComponent<HullDrag>();
+            return new SpeedKeeper(body.drag, hull ? Hull(probes, "_dragInWaterForward") : 0f, hull ? 0f : Hull(probes, "addedHullDrag"));
+        }
+
+        /// <summary>
+        /// Null when she has no hull in the water or no rudder: <paramref name="why"/> says which. <paramref name="planned"/>: the
+        /// sails she is about to set, counted as fully hoisted though they are furled now.
+        /// </summary>
+        internal static ShipModel Read(CrewBoatContext context, out string why, ICollection<Sail> planned = null)
         {
             why = null;
             var body = context.Rigidbody;
@@ -59,7 +72,8 @@ namespace SailwindVirtualCrew
             foreach (var sail in body.GetComponentsInChildren<Sail>())
             {
                 if (sail.shipRigidbody != body || !sail.windcenter || sail.GetRealSailPower() <= 0f) continue;
-                if (sail.currentUnroll >= Set) m.Sails.Add(FullSail(sail, ship, centre), sail.currentUnroll);
+                float hoist = planned != null && planned.Contains(sail) ? 1f : sail.currentUnroll;
+                if (hoist >= Set) m.Sails.Add(FullSail(sail, ship, centre), hoist);
                 Add(sail, ship, centre, bare, false, m.Furled);
             }
             return m;

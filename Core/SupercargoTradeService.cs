@@ -116,11 +116,45 @@ namespace SailwindVirtualCrew
         internal static int OrderSellAllUnmarked()
         {
             int queued = MarkAllUnkeptCargoForSale();
+            TellOrdered(queued);
+            return queued;
+        }
+
+        /// <summary>The cargo aboard that could be marked for sale here now: not KEEP, not marked already, not held back by a mod.</summary>
+        internal static List<ShipItem> SellableHere()
+        {
+            if (!TryGetSellMarket(out _, out var market))
+                return new List<ShipItem>();
+
+            return FindCurrentVesselCargo().Where(item => !IsMarkedKeep(item) && !IsMarkedForHaulSell(item)
+                && TryGetSellContext(item, out _, out int good)
+                && (!Api.CrewTrade.HasRules || Api.CrewTrade.MaySell(new Api.CargoSale(item, market, good, GameState.currentCurrency, null), out _))).ToList();
+        }
+
+        /// <summary>The kind a piece of cargo counts as, in words.</summary>
+        internal static string KindOf(ShipItem item) => Core.BarkKeys.SpokenName(item.name) ?? "cargo";
+
+        /// <summary>
+        /// The Captain's order to sell a share of one kind of cargo (<paramref name="kind"/> null: of each kind). Marks the
+        /// pieces that are easiest to get out (<see cref="Core.CargoSelling"/>). Returns how many.
+        /// </summary>
+        internal static int OrderSellShare(string kind, int percent)
+        {
+            var cargo = SellableHere();
+            if (kind != null)
+                cargo = cargo.Where(i => string.Equals(KindOf(i), kind, System.StringComparison.OrdinalIgnoreCase)).ToList();
+            var places = CargoUnstowing.Places(cargo);
+            int queued = Core.CargoSelling.Pick(cargo, KindOf, i => places[i], percent).Count(TryQueueSellAtPort);
+            TellOrdered(queued);
+            return queued;
+        }
+
+        private static void TellOrdered(int queued)
+        {
             if (queued > 0)
                 CrewAnnounce.UnlessSpoken("bark.cargo.sell_order", "Queued " + queued + " cargo for port sale");
             else
                 CargoLoadService.Announce("bark.cargo.nothing_to_sell", null, "No unmarked cargo available to sell");
-            return queued;
         }
 
         internal static int MarkAllUnkeptCargoForSale()

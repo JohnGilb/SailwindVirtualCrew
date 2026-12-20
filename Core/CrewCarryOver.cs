@@ -105,6 +105,8 @@ namespace SailwindVirtualCrew
             data.panicRemainingSeconds = 0f;
             data.shoreLeave = null;
             data.tendedMooringLines = null;
+            data.firstOfficerStandingOrdersEnabled |= data.firstOfficerStandingOrdersStoodDown; // the old berth's
+            data.firstOfficerStandingOrdersStoodDown = false;
             data.lookoutCertainties = null;
             data.lookoutIgnoredUntil = null;
             data.navigatorToolScan = null; // the navigator looks again
@@ -206,11 +208,13 @@ namespace SailwindVirtualCrew
             ship.chipLogKnots = 0f;
             ship.chipLogHours = 0;
             ship.heelReefedSails = null;
+            ship.flotillaOrder = null;
             ship.keptCargoInstanceIds = (ship.keptCargoInstanceIds ?? new List<int>()).Where(items.Contains).ToList();
             if (!request.crew)
             {
                 ship.crewRestLocations = new Dictionary<string, CrewRestLocationSaveData>();
                 ship.inactiveCrewIds = null;
+                ship.postedCrewIds = null;
             }
         }
 

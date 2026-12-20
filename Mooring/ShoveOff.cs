@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Linq;
 using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Docking;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -26,8 +27,26 @@ namespace SailwindVirtualCrew
             starboard = IsBeside(scan, MooringSide.Starboard);
         }
 
+        /// <summary>The side she lies made fast with, if a bollard is close enough there to shove her off from.</summary>
+        internal static MooringSide? QuaySide()
+        {
+            if (!MooringLocator.TryScan(out var scan)) return null;
+            return new[] { MooringSide.Port, MooringSide.Starboard }.Where(side => IsBeside(scan, side))
+                .OrderByDescending(side => scan.Ropes.Count(r => r.IsMoored && r.Side == side)).Select(side => (MooringSide?)side).FirstOrDefault();
+        }
+
         /// <summary>Starts the push away from whatever lies on <paramref name="side"/>; false, and why, when it can't be done.</summary>
         internal static bool TryStart(MooringSide side, out string why)
+        {
+            why = PutToSeaOrder.Current != null && PutToSeaOrder.Current.Active ? "the crew are putting to sea" : Blocked();
+            return why == null && TryStart(side, null, out why);
+        }
+
+        /// <summary>
+        /// The crew's own shove on the way out to sea (docs/Departure.md): further off, and her bow swung out when
+        /// <paramref name="leaving"/> says so.
+        /// </summary>
+        internal static bool TryStart(MooringSide side, DepartureRoute leaving, out string why)
         {
             why = Blocked();
             if (why != null)
@@ -47,7 +66,7 @@ namespace SailwindVirtualCrew
             }
 
             _pushed = scan.Context.Rigidbody;
-            Plugin.Instance.StartCoroutine(Push(scan, side));
+            Plugin.Instance.StartCoroutine(leaving == null ? Push(scan, side) : Swing(scan, side, leaving));
             return true;
         }
 
@@ -82,14 +101,18 @@ namespace SailwindVirtualCrew
             return scan.Docks.Any(d => ShoveOffRules.IsBeside(map.AxisValue(d.LocalPosition) * sign, Along(d.LocalPosition), outboard, min, max));
         }
 
+        // From this side toward the other, square to the keel as she lies now and level, so she isn't driven down or over.
+        private static Vector3 Away(MooringScan scan, MooringSide side)
+        {
+            bool positive = (side == MooringSide.Port) == scan.SideMap.PortPositive;
+            Vector3 beam = scan.SideMap.Axis == MooringBeamAxis.LocalX ? Vector3.right : Vector3.forward;
+            return HeaveInSurvey.Flat(scan.Context.WorldBoat.TransformDirection(positive ? -beam : beam));
+        }
+
         private static IEnumerator Push(MooringScan scan, MooringSide side)
         {
             var body = _pushed;
-            var hull = scan.Context.WorldBoat;
-            // From this side toward the other, square to the keel as she lies now and level, so she isn't driven down or over.
-            bool positive = (side == MooringSide.Port) == scan.SideMap.PortPositive;
-            Vector3 beam = scan.SideMap.Axis == MooringBeamAxis.LocalX ? Vector3.right : Vector3.forward;
-            Vector3 away = HeaveInSurvey.Flat(hull.TransformDirection(positive ? -beam : beam));
+            Vector3 away = Away(scan, side);
 
             var step = new WaitForFixedUpdate();
             float elapsed = 0f;
@@ -106,6 +129,43 @@ namespace SailwindVirtualCrew
                     body.AddForce(away * a, ForceMode.Acceleration);
                 }
                 CrewDebugLog.Debug("ShoveOff", "Shoved off from " + side + ": " + Vector3.Dot(body.velocity, away).ToString("0.00") + " m/s away");
+            }
+            finally
+            {
+                _pushed = null;
+            }
+        }
+
+        private static IEnumerator Swing(MooringScan scan, MooringSide side, DepartureRoute leaving)
+        {
+            var body = _pushed;
+            var top = scan.Context.TopBoat;
+            Vector3 away = Away(scan, side);
+            var to = leaving.Start;
+            float yaw = top.eulerAngles.y, end = leaving.Ship.Stern, halfBeam = leaving.Ship.HalfBeam;
+
+            var step = new WaitForFixedUpdate();
+            float elapsed = 0f, gained = 0f, swung = 0f;
+            try
+            {
+                while (!DepartureShove.Over(elapsed, gained, to.Off, swung, to.Swing))
+                {
+                    yield return step;
+                    if (!body || !top || body.isKinematic || scan.Ropes.Any(r => r.Rope && r.Rope.IsMoored()))
+                        yield break;
+                    float dt = Time.fixedDeltaTime;
+                    elapsed += dt;
+                    // Her own speed is added up, not her place: the world's origin may shift meanwhile.
+                    float speed = Vector3.Dot(body.GetPointVelocity(top.position), away);
+                    gained += speed * dt;
+                    swung = Mathf.DeltaAngle(yaw, top.eulerAngles.y);
+                    if (gained < to.Off)
+                        body.AddForce(away * ShoveOffRules.Acceleration(elapsed, speed, dt), ForceMode.Acceleration);
+                    float turn = DepartureShove.Turn(DepartureShove.MaySwing(to.Swing, gained, end, halfBeam), swung, body.angularVelocity.y * Mathf.Rad2Deg, dt);
+                    body.AddTorque(Vector3.up * (turn * Mathf.Deg2Rad), ForceMode.Acceleration);
+                }
+                CrewDebugLog.Info("ShoveOff", "Shoved off from " + side + " to put to sea: " + gained.ToString("0.0") + " of " + to.Off.ToString("0.0") + " m, swung "
+                    + swung.ToString("0") + " of " + to.Swing.ToString("0") + " degrees in " + elapsed.ToString("0.0") + " s");
             }
             finally
             {

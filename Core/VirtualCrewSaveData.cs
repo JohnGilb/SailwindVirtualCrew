@@ -148,6 +148,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool destinationIsMark;
         // Dock at the destination before handing command back: "Trader" or "Shipyard" (DockingGoal); null if not.
         public string docking;
+        // Taking her out of harbour when saved: the key of the island she was leaving; null if not (docs/Departure.md).
+        [System.Runtime.Serialization.OptionalField] public string leaving;
         // Crewman.Id of the pilot on the helm when saved; null if none (or a save from before this field).
         public string pilotCrewId;
         // Wind Response: the heading order has stood clear of the policy's limit, so the pilot keeps her off the wind
@@ -180,6 +182,10 @@ namespace SailwindVirtualCrew
         // Ship Management: crew (by id) left off this vessel while it is the active one. Everyone else serves on it,
         // so a new hire or a vessel never seen before has the whole crew. Null or empty: everyone aboard.
         [System.Runtime.Serialization.OptionalField] public List<string> inactiveCrewIds;
+        // Crew (by id) posted to this vessel and serving on no other (docs/Flotilla.md). Null or empty: none.
+        [System.Runtime.Serialization.OptionalField] public List<string> postedCrewIds;
+        // What she was told to do on her own (docs/Flotilla.md, Orders). Null: no orders.
+        [System.Runtime.Serialization.OptionalField] public Core.FlotillaOrderSaveData flotillaOrder;
         // The vessel's model name ("dhow"), shown when it has no friendly name. Kept so a record keyed by the
         // vessel's save index still reads well.
         [System.Runtime.Serialization.OptionalField] public string modelName;
@@ -204,6 +210,8 @@ namespace SailwindVirtualCrew
         public int firstOfficerSettingsVersion;
         public bool firstOfficerAutoTrimEnabled = true;
         public bool firstOfficerStandingOrdersEnabled;
+        // Standing orders were on when the crew docked her, and go on again when she casts off; false in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool firstOfficerStandingOrdersStoodDown;
         // Destination Navigation policy: closest approach to the wind, in compass points (1-8); 0 in older saves.
         [System.Runtime.Serialization.OptionalField] public int firstOfficerDestinationWindPoints;
         // Changing Tack policy: true to wear instead of tack; false (tack) in older saves.

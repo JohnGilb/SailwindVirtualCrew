@@ -14,7 +14,7 @@ namespace SailwindVirtualCrew
         private readonly List<KitLabel> _officers = new List<KitLabel>();
         private KitToggle _autoTrim, _standingOrders, _wear;
         private KitSlider _windPoints, _maxHeel;
-        private KitLabel _heelStatus, _heelThoughts, _autoTrimLeft;
+        private KitLabel _heelStatus, _heelThoughts, _autoTrimLeft, _standingOrdersStoodDown;
         private KitButton _standingOrdersButton, _destinationButton;
         private KitLabel _destination;
         // Operations (docs/CrewApi.md, First officer: operations): those running, with Stop; those mods offer, with Start.
@@ -44,6 +44,7 @@ namespace SailwindVirtualCrew
             _autoTrim = body.Toggle("Enable auto-trim", false, v => Manager.SetFirstOfficerAutoTrimEnabled(v));
             _autoTrimLeft = body.Label("");
             _standingOrders = body.Toggle("Enforce Standing Orders", false, v => Manager.SetFirstOfficerStandingOrdersEnabled(v));
+            _standingOrdersStoodDown = body.Label("Off while docked; on again when you cast off.");
 
             // Destination Navigation policy (also set in person: the Policies conversation).
             _windPoints = body.Slider("Closest to the wind", FirstOfficerSettings.MinDestinationWindPoints,
@@ -155,6 +156,7 @@ namespace SailwindVirtualCrew
             _standingOrders.Interactable = any;
             _autoTrim.Value = any && manager.FirstOfficerAutoTrimEnabled;
             _standingOrders.Value = any && manager.FirstOfficerStandingOrdersEnabled;
+            _standingOrdersStoodDown.Visible = any && manager.Settings.FirstOfficer.StandingOrdersStoodDown;
             _windPoints.Interactable = any;
             _windPoints.Value = manager.FirstOfficerDestinationWindPoints;
             _wear.Interactable = any;

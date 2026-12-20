@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+
+namespace SailwindVirtualCrew.Core
+{
+    /// <summary>The water the flagship has sailed, oldest first.</summary>
+    public sealed class FollowTrack
+    {
+        /// <summary>Metres between two points of it, and the length kept.</summary>
+        public const float Step = 5f, Keep = 1500f;
+
+        private struct Point { public float X, Z, Sailed; }
+
+        private readonly List<Point> _points = new List<Point>();
+
+        public int Count => _points.Count;
+        public float Sailed => _points.Count == 0 ? 0f : _points[_points.Count - 1].Sailed;
+        public void Clear() => _points.Clear();
+
+        public void Add(float x, float z)
+        {
+            float sailed = 0f;
+            if (_points.Count > 0)
+            {
+                var last = _points[_points.Count - 1];
+                float d = SeaRules.Far(x - last.X, z - last.Z);
+                if (d < Step)
+                    return;
+                sailed = last.Sailed + d;
+            }
+            _points.Add(new Point { X = x, Z = z, Sailed = sailed });
+            while (sailed - _points[0].Sailed > Keep)
+                _points.RemoveAt(0);
+        }
+
+        /// <summary>The place on the track nearest to her, between two lengths of it (metres sailed), and how far off it she is.</summary>
+        public float Nearest(float x, float z, float from, float to, out float off)
+        {
+            off = float.MaxValue;
+            float at = Sailed;
+            foreach (var p in _points)
+            {
+                if (p.Sailed < from || p.Sailed > to)
+                    continue;
+                float d = SeaRules.Far(p.X - x, p.Z - z);
+                if (d >= off)
+                    continue;
+                off = d;
+                at = p.Sailed;
+            }
+            return at;
+        }
+
+        /// <summary>The place so far along; past the end, straight on along <paramref name="course"/>; before the start, the start.</summary>
+        public void At(float sailed, float course, out float x, out float z)
+        {
+            int i = _points.Count - 1;
+            float past = sailed - _points[i].Sailed;
+            while (i > 0 && _points[i].Sailed > sailed)
+                i--;
+            x = _points[i].X;
+            z = _points[i].Z;
+            if (past <= 0f)
+                return;
+            x += past * SeaRules.Sin(course);
+            z += past * SeaRules.Cos(course);
+        }
+
+        /// <summary>Which way the flagship went there; <paramref name="unknown"/> when the track is too short to tell.</summary>
+        public float CourseAt(float sailed, float unknown)
+        {
+            At(Math.Min(sailed, Sailed) - 3 * Step, 0f, out float ax, out float az);
+            At(Math.Min(sailed, Sailed), 0f, out float bx, out float bz);
+            return SeaRules.Far(bx - ax, bz - az) < 1f ? unknown : SeaRules.Bearing(bx - ax, bz - az);
+        }
+    }
+
+    public enum FollowState
+    {
+        /// <summary>Away from the flagship's track: making for the station.</summary>
+        Join,
+        /// <summary>On the track, at the speed that keeps the station.</summary>
+        Track,
+        /// <summary>Behind, where a straight line to the station is much shorter than the track.</summary>
+        Cut,
+        /// <summary>Forward of her station: she goes the flagship's way, slower, and never turns back for it.</summary>
+        Ahead,
+        /// <summary>The flagship is coming back at her: out of the way, to the side it isn't turning to.</summary>
+        Sheer,
+        /// <summary>The flagship lies still: abeam of her, across the wind.</summary>
+        Stopped,
+    }
+
+    /// <summary>Keeping station astern of the flagship, on her track (docs/Flotilla.md, Follow me). Once a second.</summary>
+    public sealed class FollowRules
+    {
+        public const float LeastSpacing = 100f, LengthsApart = 4f, SecondsApart = 30f;
+        /// <summary>A gap too long or short is closed over this long, by this much speed at most: she is slow to answer.</summary>
+        public const float CatchUpSeconds = 80f, MostCorrection = 1.5f;
+        public const float OnTrack = 50f, OffTrack = 250f;
+        /// <summary>Two speeds, so she doesn't waver between lying to and following.</summary>
+        public const float StoppedSpeed = 0.5f, UnderWaySpeed = 0.8f, StoppedSeconds = 15f, UnderWaySeconds = 5f;
+        public const float StopOff = 100f;
+        private const float TurnBack = 110f, SheerAngle = 50f, SheerSpeed = 2.5f;
+
+        private float _at = -1f, _still, _moving, _sheerCourse;
+        private bool _joined, _stopped;
+        private int _side, _sheer;
+
+        public FollowState State { get; private set; }
+        /// <summary>The compass heading wanted, whatever the wind.</summary>
+        public float Steer { get; private set; }
+        /// <summary>m/s; infinite: all the sail she can carry.</summary>
+        public float Speed { get; private set; }
+        /// <summary>Where she is to lie (Stopped), else her station.</summary>
+        public float StationX { get; private set; }
+        public float StationZ { get; private set; }
+        /// <summary>How far along the flagship's track she is, metres sailed; null when she isn't on it.</summary>
+        public float? Along => _joined && _at >= 0f ? _at : (float?)null;
+        /// <summary>Metres from her to her station, as she would go there.</summary>
+        public float Behind { get; private set; }
+
+        public void Reset()
+        {
+            _at = -1f;
+            _still = _moving = 0f;
+            _joined = _stopped = false;
+            _side = _sheer = 0;
+        }
+
+        /// <summary>Metres between two ships of the line, from middle to middle.</summary>
+        public static float Spacing(float flagshipSpeed, float longestLength) =>
+            Math.Max(LeastSpacing, Math.Max(LengthsApart * longestLength, SecondsApart * flagshipSpeed));
+
+        /// <param name="flagshipSpeed">Smoothed.</param>
+        /// <param name="track">With at least one point in it.</param>
+        /// <param name="place">1 for the first ship in the line.</param>
+        /// <param name="spacing">See <see cref="Spacing"/>, with the line's longest ship.</param>
+        /// <param name="heldFast">The flagship is moored or anchored.</param>
+        /// <param name="windFrom">Where the true wind comes from.</param>
+        /// <param name="open">Whether the water at a place is deep enough for her; null: all of it.</param>
+        /// <param name="straight">Whether she can go straight to a place; null: always.</param>
+        public void Update(SeaShip me, SeaShip flagship, float flagshipSpeed, FollowTrack track, int place, float spacing,
+            bool heldFast, float windFrom, float dt, Func<float, float, bool> open = null, Func<float, float, bool> straight = null)
+        {
+            _still = flagshipSpeed < StoppedSpeed ? _still + dt : 0f;
+            _moving = flagshipSpeed > UnderWaySpeed ? _moving + dt : 0f;
+            if (heldFast || _still >= StoppedSeconds)
+                _stopped = true;
+            else if (_moving >= UnderWaySeconds)
+                _stopped = false;
+            if (_stopped)
+            {
+                LieTo(me, flagship, place, windFrom, open);
+                return;
+            }
+            _side = 0;
+
+            float behind = place * spacing, station = track.Sailed - behind;
+            bool known = _joined && _at >= 0f;
+            float at = track.Nearest(me.X, me.Z, known ? _at - 20f : 0f, known ? _at + 40f : float.MaxValue, out float off);
+            float gap = track.Sailed - at;
+            _joined = off < (_joined ? OffTrack : OnTrack) && gap > 0.3f * behind;
+            _at = at;
+            track.At(station, flagship.Heading, out float sx, out float sz);
+            StationX = sx;
+            StationZ = sz;
+            float direct = SeaRules.Far(sx - me.X, sz - me.Z);
+
+            if (_joined && Sheer(me, flagship, track, at, spacing, flagshipSpeed))
+                return;
+            if (_joined)
+            {
+                State = FollowState.Track;
+                Behind = gap - behind;
+                track.At(at + Math.Max(40f, 10f * me.Speed), flagship.Heading, out float ax, out float az);
+                Steer = SeaRules.Bearing(ax - me.X, az - me.Z);
+                Speed = gap > 2f * behind ? float.PositiveInfinity : Wanted(flagshipSpeed, Behind);
+                if (Behind > 20f && direct < 0.9f * Behind && (straight == null || straight(sx, sz)))
+                {
+                    State = FollowState.Cut;
+                    Behind = direct;
+                    Steer = SeaRules.Bearing(sx - me.X, sz - me.Z);
+                    Speed = direct > behind ? float.PositiveInfinity : Wanted(flagshipSpeed, direct);
+                }
+                return;
+            }
+
+            _sheer = 0;
+            Behind = direct;
+            float dx = sx - me.X, dz = sz - me.Z, course = flagship.Heading;
+            if (dx * SeaRules.Sin(course) + dz * SeaRules.Cos(course) < 0f && direct < 300f)
+            {
+                State = FollowState.Ahead;
+                Steer = course;
+                Speed = Math.Max(0f, flagshipSpeed - 1f);
+                return;
+            }
+            State = FollowState.Join;
+            float lead = flagshipSpeed * Math.Min(60f, direct / Math.Max(1f, me.Speed));
+            Steer = SeaRules.Bearing(dx + lead * SeaRules.Sin(course), dz + lead * SeaRules.Cos(course));
+            Speed = direct > 150f ? float.PositiveInfinity : Wanted(flagshipSpeed, direct);
+        }
+
+        private static float Wanted(float flagship, float behind) =>
+            Math.Max(0f, flagship + Math.Max(-MostCorrection, Math.Min(MostCorrection, behind / CatchUpSeconds)));
+
+        // The flagship is coming back at her: out to the side away from the turn, and keep her way on.
+        private bool Sheer(SeaShip me, SeaShip flagship, FollowTrack track, float at, float spacing, float flagshipSpeed)
+        {
+            float course = _sheer != 0 ? _sheerCourse : track.CourseAt(at + 2 * FollowTrack.Step, flagship.Heading);
+            float turned = RemoteCourse.Delta(course, flagship.Heading);
+            float dx = me.X - flagship.X, dz = me.Z - flagship.Z;
+            bool coming = Math.Abs(turned) > TurnBack && SeaRules.Far(dx, dz) < 2f * spacing
+                && Math.Abs(RemoteCourse.Delta(flagship.Heading, SeaRules.Bearing(dx, dz))) < 120f;
+            if (!coming)
+            {
+                _sheer = 0;
+                return false;
+            }
+            if (_sheer == 0)
+            {
+                _sheer = turned > 0f ? -1 : 1;
+                _sheerCourse = course;
+            }
+            State = FollowState.Sheer;
+            Steer = RemoteCourse.Compass(_sheerCourse + _sheer * SheerAngle);
+            Speed = Math.Max(SheerSpeed, flagshipSpeed);
+            return true;
+        }
+
+        private void LieTo(SeaShip me, SeaShip flagship, int place, float windFrom, Func<float, float, bool> open)
+        {
+            State = FollowState.Stopped;
+            float x = SeaRules.Sin(windFrom + 90f), z = SeaRules.Cos(windFrom + 90f);
+            float across = (me.X - flagship.X) * x + (me.Z - flagship.Z) * z;
+            if (_side == 0 || across * _side < -30f)
+                _side = across >= 0f ? 1 : -1;
+            float off = StopOff * place + me.HalfLength + flagship.HalfLength;
+            StationX = flagship.X + _side * off * x;
+            StationZ = flagship.Z + _side * off * z;
+            if (open != null && !open(StationX, StationZ))
+            {
+                float ox = flagship.X - _side * off * x, oz = flagship.Z - _side * off * z;
+                bool other = open(ox, oz);
+                // Neither side will do: where she is.
+                StationX = other ? ox : me.X;
+                StationZ = other ? oz : me.Z;
+            }
+            float dx = StationX - me.X, dz = StationZ - me.Z;
+            Behind = SeaRules.Far(dx, dz);
+            Steer = Behind < 1f ? me.Heading : SeaRules.Bearing(dx, dz);
+            Speed = Math.Max(0f, Math.Min(4f, (Behind - 60f) / 60f));
+        }
+    }
+}

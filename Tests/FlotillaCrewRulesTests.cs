@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using SailwindVirtualCrew.Core;
+
+namespace SailwindVirtualCrew.Tests
+{
+    /// <summary>What crew a ship needs to sail on her own, and crew posted to one ship (docs/Flotilla.md, Crew).</summary>
+    [TestFixture]
+    public class FlotillaCrewRulesTests
+    {
+        private static List<ShipRole> Crew(int pilots, int navigators, int officers, int lookouts, int quartermasters, int deckhands) =>
+            Enumerable.Repeat(ShipRole.Pilot, pilots).Concat(Enumerable.Repeat(ShipRole.Navigator, navigators))
+                .Concat(Enumerable.Repeat(ShipRole.ChiefOfficer, officers)).Concat(Enumerable.Repeat(ShipRole.Lookout, lookouts))
+                .Concat(Enumerable.Repeat(ShipRole.Quartermaster, quartermasters)).Concat(Enumerable.Repeat(ShipRole.Deckhand, deckhands)).ToList();
+
+        [TestCase("BOAT dhow small (10)", ShipSize.Small)]
+        [TestCase("BOAT medi small (40)", ShipSize.Small)]
+        [TestCase("BOAT junk small singleroof(90)", ShipSize.Small)]
+        [TestCase("BOAT dhow medium (20)", ShipSize.Medium)]
+        [TestCase("BOAT medi medium (50)", ShipSize.Medium)]
+        [TestCase("BOAT junk medium (80)", ShipSize.Medium)]
+        [TestCase("BOAT dhow large (30)", ShipSize.Large)]
+        [TestCase("BOAT junk large (70)", ShipSize.Large)]
+        [TestCase("Shroud Large", ShipSize.Large)]
+        [TestCase("BOAT schooner medium (300)", ShipSize.Medium)]
+        public void ShipsAreSizedByName(string name, ShipSize size) => Assert.That(FlotillaCrewRules.SizeOf(name), Is.EqualTo(size));
+
+        [Test]
+        public void AnUnknownHullIsSizedByMass()
+        {
+            Assert.That(FlotillaCrewRules.SizeOf("BOAT pelican (301)", 1500f), Is.EqualTo(ShipSize.Small));
+            Assert.That(FlotillaCrewRules.SizeOf("BOAT pelican (301)", 5300f), Is.EqualTo(ShipSize.Medium));
+            Assert.That(FlotillaCrewRules.SizeOf("BOAT pelican (301)", 15000f), Is.EqualTo(ShipSize.Large));
+            Assert.That(FlotillaCrewRules.SizeOf(null), Is.EqualTo(ShipSize.Small));
+        }
+
+        [TestCase(ShipSize.Small, 3, 5)]
+        [TestCase(ShipSize.Medium, 8, 12)]
+        [TestCase(ShipSize.Large, 16, 16)]
+        public void TheNumbersAreTheCaptains(ShipSize size, int day, int night)
+        {
+            Assert.That(FlotillaCrewRules.Needs(size).Sum(n => n.Value), Is.EqualTo(day));
+            Assert.That(FlotillaCrewRules.Needs(size, night: true).Sum(n => n.Value), Is.EqualTo(night));
+        }
+
+        [Test]
+        public void ASmallShipAnswersByDayAndWithTwoWatchesAtNight()
+        {
+            var lean = Crew(1, 1, 0, 0, 0, 1);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Small, lean, 6f, "Margot", out _), Is.True);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Small, lean, 17.9f, "Margot", out _), Is.True);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Small, lean, 18f, "Margot", out string why), Is.False);
+            Assert.That(why, Is.EqualTo("Nobody is on watch aboard Margot until six."));
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Small, Crew(2, 1, 0, 0, 0, 2), 2f, "Margot", out _), Is.True);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Small, Crew(2, 1, 0, 0, 0, 1), 2f, "Margot", out _), Is.False, "one deckhand keeps one watch");
+        }
+
+        [Test]
+        public void MediumAndLargeShipsAtNight()
+        {
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Medium, Crew(1, 1, 1, 1, 1, 3), 12f, "Brig", out _), Is.True);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Medium, Crew(1, 1, 1, 1, 1, 6), 0f, "Brig", out _), Is.False, "one pilot");
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Medium, Crew(2, 1, 1, 1, 1, 6), 0f, "Brig", out _), Is.True);
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Large, Crew(2, 1, 2, 2, 1, 8), 0f, "Jong", out _), Is.True);
+        }
+
+        [Test]
+        public void ShortHandedSheSaysWhoIsMissing()
+        {
+            Assert.That(FlotillaCrewRules.Answers(ShipSize.Medium, Crew(1, 1, 0, 1, 1, 1), 12f, "Brig", out string why), Is.False);
+            Assert.That(why, Is.EqualTo("Brig needs a First Officer and two deckhands."));
+        }
+
+        [Test]
+        public void FillTakesOnlyWhatIsNeeded()
+        {
+            var rng = new Random(1);
+            var spare = new[] { ShipRole.Deckhand, ShipRole.Deckhand, ShipRole.Pilot, ShipRole.Chef, ShipRole.Navigator }
+                .Select((r, i) => new Crewman("S" + i, r, rng)).ToList();
+            var picked = FlotillaCrewRules.Fill(ShipSize.Small, new[] { spare[2] }, spare.Where(c => c != spare[2]));
+            Assert.That(picked, Is.EquivalentTo(new[] { spare[0], spare[4] }));
+        }
+
+        [Test]
+        public void OfficersAreCountedByShip()
+        {
+            var postings = new Dictionary<Crewman, string>();
+            string flagship = "a";
+            var roster = new CrewRoster(new Random(5));
+            roster.SetPostings(c => postings.TryGetValue(c, out string ship) ? ship : null, () => flagship);
+            Crewman Officer(string ship)
+            {
+                var c = new Crewman("FO", ShipRole.ChiefOfficer, new Random(2));
+                if (ship != null) postings[c] = ship;
+                roster.Add(c);
+                return c;
+            }
+
+            Officer("b");
+            Assert.That(roster.HasFirstOfficer, Is.False, "an officer away on another ship keeps no watches here");
+            Officer("b");
+            Assert.That(roster.CanJoin(ShipRole.ChiefOfficer, "b", out _), Is.False);
+            Assert.That(roster.CanJoin(ShipRole.Deckhand, "b", out _), Is.True);
+            Assert.That(roster.CanJoin(ShipRole.ChiefOfficer, out _), Is.True);
+            Officer(null);
+            Officer("a");
+            Assert.That(roster.CanJoin(ShipRole.ChiefOfficer, "a", out _), Is.False, "posted here and with the Captain both count");
+            Assert.That(roster.FirstOfficerCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void LosingTheOfficerLeavesOtherShipsWatchesAlone()
+        {
+            var roster = new CrewRoster(new Random(5));
+            var away = new Crewman("Away", ShipRole.Deckhand, new Random(1));
+            var here = new Crewman("Here", ShipRole.Deckhand, new Random(1));
+            roster.SetPostings(c => c == away ? "b" : null, () => "a");
+            roster.Add(away);
+            roster.Add(here);
+            away.SetShift(CrewShift.Night);
+            here.SetShift(CrewShift.Night);
+            roster.ResetShiftsToAdHoc();
+            Assert.That(away.Shift, Is.EqualTo(CrewShift.Night));
+            Assert.That(here.Shift, Is.EqualTo(CrewShift.AdHoc));
+        }
+
+        [Test]
+        public void APostedCrewmanServesOnOneShipOnly()
+        {
+            var v = new VesselRecords();
+            v.SetCrewActive("a", "x", false);
+            Assert.That(v.PostCrew("x", "a"), Is.True);
+            Assert.That(v.IsCrewActive("a", "x"), Is.True, "posted there, whatever was ticked before");
+            Assert.That(v.IsCrewActive("b", "x"), Is.False);
+            Assert.That(v.SetCrewActive("b", "x", true), Is.False, "the posting decides");
+            v.PostCrew("x", "b");
+            Assert.That(v.All["a"].postedCrewIds, Is.Null, "off the first ship");
+            Assert.That(v.PostedVessel("x"), Is.EqualTo("b"));
+            v.PostCrew("x", null);
+            Assert.That(v.IsCrewActive("b", "x"), Is.True);
+            Assert.That(v.IsCrewActive("a", "x"), Is.False, "back with the Captain, the old ticks stand");
+
+            v.PostCrew("x", "b");
+            v.PruneInactiveCrew(new[] { "y" });
+            Assert.That(v.PostedVessel("x"), Is.Null, "no longer on the roster");
+        }
+    }
+}
