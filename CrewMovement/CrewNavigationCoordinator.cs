@@ -1105,7 +1105,7 @@ namespace SailwindVirtualCrew
         {
             return crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor) && actor.IsValid
                 ? actor.Body
-                : null;
+                : RemoteCrew.BodyOf(crewman);
         }
 
         /// <summary>
@@ -1122,13 +1122,17 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        /// <summary>Where the crewman's body aboard stands, if they have one.</summary>
+        /// <summary>They have a body of their own aboard the ship the Captain is with, not one that is only shown aboard another.</summary>
+        internal bool HasBodyAboard(Crewman crewman) =>
+            crewman != null && _actorsByCrew.TryGetValue(crewman, out var actor) && actor.IsValid;
+
+        /// <summary>Where the crewman's body stands, if they have one: aboard, or on another of the Captain's ships.</summary>
         internal bool TryGetCrewWorldPose(Crewman crewman, out Vector3 worldPosition, out Quaternion worldRotation)
         {
             worldPosition = Vector3.zero;
             worldRotation = Quaternion.identity;
             if (crewman == null || !_actorsByCrew.TryGetValue(crewman, out var actor) || !actor.IsValid)
-                return false;
+                return RemoteCrew.TryGetPose(crewman, out worldPosition, out worldRotation);
 
             // Where the body is drawn, not where its navigation agent is: a task posing the body itself (walking
             // aboard from the trader, hauling cargo ashore) leaves the agent waiting elsewhere on deck, and speech

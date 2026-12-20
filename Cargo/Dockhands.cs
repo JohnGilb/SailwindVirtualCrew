@@ -104,7 +104,7 @@ namespace SailwindVirtualCrew
                 if (!TryGetPrice(item, charisma, out int price, out int currency))
                     continue;
                 // A sale pays for its own carrying; a load has to be paid for from the purse.
-                if (job is HaulLoadTask && _money.Balance(currency) - Owed(currency) < price)
+                if (job is HaulLoadTask && !CanPay(price, currency))
                 {
                     SayCannotPay();
                     continue;
@@ -230,11 +230,20 @@ namespace SailwindVirtualCrew
             if (hand == null || hand.Paid || hand.Job == null)
                 return;
             hand.Paid = true;
-            int amount = Mathf.Min(hand.Price, _money.Balance(hand.Currency));
+            Pay(hand.Price, hand.Currency);
+        }
+
+        /// <summary>The purse has this much over what those at work are still to have for their loads.</summary>
+        internal static bool CanPay(int price, int currency) => _money.Balance(currency) - Owed(currency) >= price;
+
+        /// <summary>Pays for one item carried, or as much of it as there is.</summary>
+        internal static void Pay(int price, int currency)
+        {
+            int amount = Mathf.Min(price, _money.Balance(currency));
             if (amount <= 0)
                 return;
-            _money.Take(hand.Currency, amount);
-            _money.Record(-amount, hand.Currency);
+            _money.Take(currency, amount);
+            _money.Record(-amount, currency);
             if (UISoundPlayer.instance)
                 UISoundPlayer.instance.PlayGoldSound();
         }

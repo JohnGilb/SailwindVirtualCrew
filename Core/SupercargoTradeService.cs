@@ -28,7 +28,15 @@ namespace SailwindVirtualCrew
         internal static bool IsMarkedKeep(ShipItem item)
         {
             var manager = VirtualCrewManager.Instance;
-            return manager != null && manager.IsCargoMarkedKeep(item);
+            if (manager == null)
+                return false;
+            // Another of the Captain's ships: her own list of what is kept.
+            var other = CrewBoatContextResolver.Scope;
+            if (other == null)
+                return manager.IsCargoMarkedKeep(item);
+            var saveable = item ? item.GetComponent<SaveablePrefab>() : null;
+            return saveable && manager.Vessels.All.TryGetValue(VesselIdentity.KeyFor(other.TopBoat), out var record)
+                && record?.keptCargoInstanceIds != null && record.keptCargoInstanceIds.Contains(saveable.instanceId);
         }
 
         internal static bool TryToggleSellAtPort(ShipItem item)
@@ -140,13 +148,23 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal static int OrderSellShare(string kind, int percent)
         {
+            var chosen = ChooseShare(kind, percent);
+            var other = CrewBoatContextResolver.Scope;
+            if (other != null)
+                return RemoteCargo.Sell(VesselIdentity.KeyFor(other.TopBoat), chosen, out _);
+            int queued = chosen.Count(TryQueueSellAtPort);
+            TellOrdered(queued);
+            return queued;
+        }
+
+        /// <summary>The pieces a share of one kind (null: of each) comes to, in the order they are best taken out.</summary>
+        internal static List<ShipItem> ChooseShare(string kind, int percent)
+        {
             var cargo = SellableHere();
             if (kind != null)
                 cargo = cargo.Where(i => string.Equals(KindOf(i), kind, System.StringComparison.OrdinalIgnoreCase)).ToList();
             var places = CargoUnstowing.Places(cargo);
-            int queued = Core.CargoSelling.Pick(cargo, KindOf, i => places[i], percent).Count(TryQueueSellAtPort);
-            TellOrdered(queued);
-            return queued;
+            return Core.CargoSelling.Pick(cargo, KindOf, i => places[i], percent).ToList();
         }
 
         private static void TellOrdered(int queued)
@@ -350,6 +368,9 @@ namespace SailwindVirtualCrew
         private static List<Api.CargoSaleRule> _told;
         private static int _received;
 
+        /// <summary>What the last piece sold brought in.</summary>
+        internal static int LastReceived => _received;
+
         private static void SettleSale(bool sold, int received)
         {
             var told = _told;
@@ -499,7 +520,7 @@ namespace SailwindVirtualCrew
             if (!CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo))
                 return false;
 
-            if (!manager.Crew.Any(c => c.Role == ShipRole.Deckhand))
+            if (!CrewRoleAvailability.Has(ShipRole.Deckhand))
                 return false;
 
             if (!ShoreRoute.IsBoatHeld())
@@ -641,7 +662,7 @@ namespace SailwindVirtualCrew
             if (!ShoreRoute.IsBoatHeld() || !TryFindNearestPortDude(out var portDude))
                 return null;
 
-            if (!manager.Crew.Any(c => c.Role == ShipRole.Deckhand))
+            if (!CrewRoleAvailability.Has(ShipRole.Deckhand))
                 return "Can't sell: needs a Deckhand to carry cargo";
 
             var market = portDude.GetPort()?.GetComponent<IslandMarket>();

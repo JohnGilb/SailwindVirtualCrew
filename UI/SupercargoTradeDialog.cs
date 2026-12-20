@@ -17,6 +17,9 @@ namespace SailwindVirtualCrew
     /// to it. They ask where to sell, where to buy, how much weight and how much of the free hold,
     /// and propose what to buy where. How good the proposal is depends on them, and nothing here says so. Moored where the
     /// noted plan has goods to buy, they first offer to buy and load those (<see cref="TradeErrand"/>).
+    ///
+    /// A Supercargo aboard another of the Captain's ships (docs/Flotilla.md, Her cargo) talks about her cargo, can also be told
+    /// to load what is on the dock, and doesn't buy.
     /// </summary>
     internal sealed class SupercargoTradeDialog : MonoBehaviour, IConversationView
     {
@@ -26,7 +29,7 @@ namespace SailwindVirtualCrew
         internal static readonly int[] Shares = { 25, 50, 75, 100 };
         private const string Note = "Note that down.", Next = "Where else might we sell?", Limits = "Let me change the limits.", Dismiss = "Very well.";
         private const string BuyIt = "Buy it.", Other = "Let's look at other trades.", NotNow = "Not now.";
-        private const string Plan = "Plan", Sell = "Sell", AllTypes = "All Types";
+        private const string Plan = "Plan", Sell = "Sell", Load = "Load what's on the dock", AllTypes = "All Types";
 
         private static SupercargoTradeDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._supercargo != null;
@@ -46,6 +49,8 @@ namespace SailwindVirtualCrew
         // What could be sold here when they were asked, by kind; the kind chosen, null for all of them.
         private List<KeyValuePair<string, int>> _sellable = new List<KeyValuePair<string, int>>();
         private string _kind;
+        // Another ship's Supercargo, with cargo on the dock by her. (The flagship's is loaded from the window or the wheel.)
+        private bool _loadable;
         private int _choice;
         private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(TradeDesk.Phase);
         private ConversationWindow _window;
@@ -64,6 +69,10 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
+        // The ship they speak for: every answer is worked out for her.
+        private CrewBoatContextResolver.Working ForTheirShip(Crewman supercargo = null) =>
+            CrewBoatContextResolver.For(RemoteCrew.BoatOf(supercargo ?? _supercargo));
+
         private static KeyboardShortcut Key => Plugin.SupercargoTradeKey != null ? Plugin.SupercargoTradeKey.Value : new KeyboardShortcut(KeyCode.J);
         private static SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
 
@@ -76,7 +85,7 @@ namespace SailwindVirtualCrew
                 TickLook();
                 return;
             }
-            if (ConversationRules.MustEnd || !VirtualCrewManager.Instance.Crew.Contains(_supercargo))
+            if (ConversationRules.MustEnd || !RemoteCrew.IsAbout(_supercargo))
             {
                 Close();
                 return;
@@ -92,7 +101,10 @@ namespace SailwindVirtualCrew
                     Propose();
                 return;
             }
-            _choice = ConversationRules.Moved(_choice, Options.Count);
+            int options;
+            using (ForTheirShip())
+                options = Options.Count;
+            _choice = ConversationRules.Moved(_choice, options);
             if (ConversationRules.Answering())
                 Answer(_choice);
             else if (ConversationRules.GoingBack())
@@ -131,18 +143,22 @@ namespace SailwindVirtualCrew
         {
             if (supercargo == null || _supercargo != null || !ConversationRules.CanBegin)
                 return "busy";
-            _fromCargo = cargo;
-            if (!cargo)
-                return BeginPlan(supercargo) ? "asking" : "no news";
-            _supercargo = supercargo;
-            _controls.Take();
-            Say(supercargo, "supercargo.cargo.ask");
-            AskCargo();
-            return "asking";
+            using (ForTheirShip(supercargo))
+            {
+                _fromCargo = cargo;
+                if (!cargo)
+                    return BeginPlan(supercargo) ? "asking" : "no news";
+                _supercargo = supercargo;
+                _controls.Take();
+                Say(supercargo, "supercargo.cargo.ask");
+                AskCargo();
+                return "asking";
+            }
         }
 
         private void AskCargo()
         {
+            _loadable = RemoteCrew.BoatOf(_supercargo) != null && CargoLoadService.FindLoadableDockCargo().Count > 0;
             _sellable = CargoSelling.Kinds(SupercargoTradeService.SellableHere().Select(SupercargoTradeService.KindOf));
             Go(Stage.Cargo);
         }
@@ -236,7 +252,11 @@ namespace SailwindVirtualCrew
             {
                 switch (_stage)
                 {
-                    case Stage.Cargo: return _sellable.Count > 0 ? new List<string> { Plan, Sell } : new List<string> { Plan };
+                    case Stage.Cargo:
+                        var orders = new List<string> { Plan };
+                        if (_sellable.Count > 0) orders.Add(Sell);
+                        if (_loadable) orders.Add(Load);
+                        return orders;
                     case Stage.SellWhat: return new[] { AllTypes }.Concat(_sellable.Select(k => Capital(k.Key))).ToList();
                     case Stage.SellHowMuch: return CargoSelling.Shares.Select(s => (s == 100 ? "All of it" : s + "%") + "  (" + ToSell(s) + ")").ToList();
                     case Stage.Order: return new List<string> { BuyIt, Other, NotNow };
@@ -266,6 +286,12 @@ namespace SailwindVirtualCrew
 
         private void Answer(int choice)
         {
+            using (ForTheirShip())
+                AnswerForThem(choice);
+        }
+
+        private void AnswerForThem(int choice)
+        {
             var options = Options;
             if (choice < 0 || choice >= options.Count)
                 return;
@@ -273,6 +299,13 @@ namespace SailwindVirtualCrew
             {
                 case Stage.Cargo:
                     if (options[choice] == Sell) Go(Stage.SellWhat);
+                    else if (options[choice] == Load)
+                    {
+                        string ship = VesselIdentity.KeyFor(CrewBoatContextResolver.Scope?.TopBoat);
+                        Close();
+                        if (ship != null && !CrewCommands.FlotillaLoad(CommandSource.Player(TradeDesk.Phase), ship, out string why))
+                            CrewAnnounce.Banner(why);
+                    }
                     else BeginPlan(_supercargo);
                     return;
                 case Stage.SellWhat:
@@ -400,6 +433,12 @@ namespace SailwindVirtualCrew
 
         private void Back()
         {
+            using (ForTheirShip())
+                BackForThem();
+        }
+
+        private void BackForThem()
+        {
             switch (_stage)
             {
                 case Stage.Cargo: Cancel(); return;
@@ -438,8 +477,15 @@ namespace SailwindVirtualCrew
             _buttons = null;
             if (_supercargo == null)
                 return;
-            window.Question(body, Question);
-            _buttons = window.Options(body, Options, i =>
+            string question;
+            List<string> options;
+            using (ForTheirShip())
+            {
+                question = Question;
+                options = Options;
+            }
+            window.Question(body, question);
+            _buttons = window.Options(body, options, i =>
             {
                 _choice = i;
                 Answer(i);

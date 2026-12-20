@@ -42,6 +42,8 @@ namespace SailwindVirtualCrew
         internal sealed class Reservation
         {
             public ShipItem Item;
+            // The ship it is for when that isn't the one the Captain is with.
+            public CrewBoatContext Ship;
             public Transform WalkCol;
             // The item's origin and rotation in walk-collider (boat-local) space.
             public Vector3 Position;
@@ -60,6 +62,7 @@ namespace SailwindVirtualCrew
         private sealed class Job
         {
             public CargoPackingSolver.SolveJob Solve;
+            public CrewBoatContext Ship;
             public bool Reserve;
             public bool Urgent;
             public bool Cancelled;
@@ -86,8 +89,10 @@ namespace SailwindVirtualCrew
         /// made (when <paramref name="reserve"/>) or null if there's no room. Replaces any plan already queued for the item,
         /// and releases its reservation, so it is planned afresh. An <paramref name="urgent"/> plan (a deckhand is standing
         /// there holding the item) goes to the front of the queue, next after the solve already running.
+        /// <paramref name="ship"/>: another of the Captain's ships it is to go aboard; null: the active one.
         /// </summary>
-        internal static void Request(ShipItem item, bool reserve, Action<CargoPackingSolver.SolveJob, Reservation> onDone, bool urgent = false)
+        internal static void Request(ShipItem item, bool reserve, Action<CargoPackingSolver.SolveJob, Reservation> onDone, bool urgent = false,
+            CrewBoatContext ship = null)
         {
             if (!item)
                 return;
@@ -96,6 +101,7 @@ namespace SailwindVirtualCrew
             var job = new Job
             {
                 Solve = new CargoPackingSolver.SolveJob { Item = item },
+                Ship = ship,
                 Reserve = reserve,
                 Urgent = urgent,
                 OnDone = onDone
@@ -171,9 +177,11 @@ namespace SailwindVirtualCrew
             if (reservation == null || !reservation.Item)
                 return false;
 
-            bool valid = reservation.Slot != null
-                ? PalletSlots.Confirm(reservation, out detail)
-                : CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
+            bool valid;
+            using (CrewBoatContextResolver.For(reservation.Ship))
+                valid = reservation.Slot != null
+                    ? PalletSlots.Confirm(reservation, out detail)
+                    : CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
             if (!valid)
             {
                 CrewDebugLog.Debug(Phase, "Reserved spot for '" + reservation.Item.name + "' no longer works: " + detail);
@@ -257,6 +265,16 @@ namespace SailwindVirtualCrew
 
                 current = Pending.First.Value;
                 Pending.RemoveFirst();
+            }
+
+            using (CrewBoatContextResolver.For(current.Ship))
+                RunCurrent();
+        }
+
+        private static void RunCurrent()
+        {
+            if (current.Routine == null)
+            {
                 // Not for a preview: what it shows is set down by hand, without the slot.
                 if (current.Reserve && PalletSlots.TryFind(current.Solve.Item, out var placement, out var slot))
                 {
@@ -351,6 +369,7 @@ namespace SailwindVirtualCrew
             var reservation = new Reservation
             {
                 Item = item,
+                Ship = CrewBoatContextResolver.Scope,
                 WalkCol = context != null ? context.WalkCol : null,
                 Position = placement.Position,
                 Rotation = placement.Rotation,

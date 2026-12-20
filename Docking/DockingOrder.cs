@@ -570,11 +570,15 @@ namespace SailwindVirtualCrew
         /// <see cref="Call"/> for what the Captain must be up for: they are woken, or their wait ended, first. While their eyes
         /// are still closing they can't be woken yet, so the call is held until they are.
         /// </summary>
-        internal static void WakeAndCall(string why, string key, LineContext ctx, string notice, params ShipRole[] roles)
+        internal static void WakeAndCall(string why, string key, LineContext ctx, string notice, params ShipRole[] roles) =>
+            WakeAnd(why, () => Call(key, ctx, notice, roles));
+
+        /// <summary><see cref="WakeAndCall"/> for what is more than one line.</summary>
+        internal static void WakeAnd(string why, Action call)
         {
             PlayerWaitingState.Interrupt(why);
-            if (GameState.sleeping && CrewSpeech.Enabled) CrewReactions.QueueAlarm(() => Call(key, ctx, notice, roles), 60f);
-            else Call(key, ctx, notice, roles);
+            if (GameState.sleeping && CrewSpeech.Enabled) CrewReactions.QueueAlarm(call, 60f);
+            else call();
         }
 
         /// <summary>Yelled, so it is heard and shown wherever the Captain is; with nobody to say it, or the Captain busy, a notice.</summary>

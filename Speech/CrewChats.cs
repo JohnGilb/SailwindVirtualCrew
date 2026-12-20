@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -235,7 +236,8 @@ namespace SailwindVirtualCrew
         private static Crewman _lookedAt;
 
         /// <summary>
-        /// The crewman under the player's gaze: the nearest one whose body the view ray passes through, in sight.
+        /// The crewman under the player's gaze: the nearest one whose body the view ray passes through, in sight. A Supercargo
+        /// aboard another of the Captain's ships too; their ship is <see cref="RemoteCrew.BoatOf"/>.
         /// Worked out once a frame: the chatter, the command wheel and every closed conversation ask each frame.
         /// </summary>
         internal static Crewman LookedAt(VirtualCrewManager mgr)
@@ -266,7 +268,7 @@ namespace SailwindVirtualCrew
             };
             Crewman best = null;
             float bestAlong = LookRange;
-            foreach (var c in mgr.Crew)
+            foreach (var c in mgr.Crew.Concat(RemoteCrew.Answering()))
             {
                 // Nowhere near the view ray: no need to look at their bones.
                 if (nav.TryGetCrewWorldPose(c, out var at, out _))

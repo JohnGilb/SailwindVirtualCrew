@@ -153,6 +153,45 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void DeckhandsShareTheCargo()
+        {
+            Assert.That(RemoteCargoRules.SecondsPerPiece(1), Is.EqualTo(12f));
+            Assert.That(RemoteCargoRules.SecondsPerPiece(3), Is.EqualTo(4f));
+            Assert.That(RemoteCargoRules.SecondsPerPiece(0), Is.EqualTo(12f));
+            Assert.That(RemoteCargoRules.SecondsPerPiece(40), Is.EqualTo(RemoteCargoRules.LeastSeconds));
+        }
+
+        [TestCase(2, 20, 6)] // As many as a port has to spare.
+        [TestCase(2, 5, 3)]
+        [TestCase(3, 3, 0)] // Her own can take what is left.
+        [TestCase(3, 1, 0)]
+        [TestCase(1, 0, 0)]
+        public void DockhandsTakeWhatHerDeckhandsCant(int deckhands, int left, int hired) =>
+            Assert.That(RemoteCargoRules.Dockhands(deckhands, left), Is.EqualTo(hired));
+
+        [Test]
+        public void DockhandsArePaidForTheirPartOnly()
+        {
+            Assert.That(RemoteCargoRules.DockhandShare(2, 6), Is.EqualTo(0.75f));
+            Assert.That(RemoteCargoRules.DockhandShare(3, 0), Is.EqualTo(0f));
+            Assert.That(RemoteCargoRules.SecondsPerPiece(2 + 6), Is.EqualTo(1.5f));
+            Assert.That(RemoteCargoRules.Progress(true, 3, 8, 4), Is.EqualTo("loading cargo, 3 of 8 aboard, with 4 dockhands"));
+            Assert.That(RemoteCargoRules.Progress(false, 3, 8, 1), Is.EqualTo("selling cargo, 3 of 8 sold, with a dockhand"));
+        }
+
+        [Test]
+        public void TheCaptainIsToldHowTheCargoStands()
+        {
+            Assert.That(RemoteCargoRules.Progress(true, 0, 0), Is.EqualTo("looking over the dock"));
+            Assert.That(RemoteCargoRules.Progress(true, 3, 8), Is.EqualTo("loading cargo, 3 of 8 aboard"));
+            Assert.That(RemoteCargoRules.Progress(false, 3, 8), Is.EqualTo("selling cargo, 3 of 8 sold"));
+            Assert.That(RemoteCargoRules.SoldReport(0, 4, 0, "lions"), Is.EqualTo("sold nothing"));
+            Assert.That(RemoteCargoRules.SoldReport(1, 1, 90, "lions"), Is.EqualTo("sold 1 piece for 90 lions"));
+            Assert.That(RemoteCargoRules.SoldReport(8, 8, 1234, "lions"), Is.EqualTo("sold 8 pieces for 1,234 lions"));
+            Assert.That(RemoteCargoRules.SoldReport(5, 8, 700, "lions"), Is.EqualTo("sold 5 of 8 pieces for 700 lions"));
+        }
+
+        [Test]
         public void APostedCrewmanServesOnOneShipOnly()
         {
             var v = new VesselRecords();

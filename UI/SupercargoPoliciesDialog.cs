@@ -65,7 +65,7 @@ namespace SailwindVirtualCrew
                 TickLook();
                 return;
             }
-            if (ConversationRules.MustEnd || !VirtualCrewManager.Instance.Crew.Contains(_supercargo))
+            if (ConversationRules.MustEnd || !RemoteCrew.IsAbout(_supercargo))
             {
                 Close();
                 return;

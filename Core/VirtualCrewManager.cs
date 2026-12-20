@@ -1950,7 +1950,7 @@ namespace SailwindVirtualCrew
             // and walk from where they stood aboard to a spot by the trader (PortRecruits).
             Vector3 firedPosition = Vector3.zero;
             Quaternion firedRotation = Quaternion.identity;
-            bool hadPose = CrewNavigationCoordinator.Instance != null
+            bool hadPose = Crew.Contains(c) && CrewNavigationCoordinator.Instance != null
                 && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(c, out firedPosition, out firedRotation);
             RemoveFromRoster(c);
             string firedAt = CurrentPort != null ? CurrentPort.GetPortName() : PortRecruits.NearbyPortName();

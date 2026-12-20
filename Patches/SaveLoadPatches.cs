@@ -50,6 +50,7 @@ namespace SailwindVirtualCrew
             CargoLoadService.ClearBatch();
             VirtualCrewManager.Instance.CrateOwners.Restore(null);
             FrozenCargo.Clear();
+            RemoteCargo.Clear();
             NavigatorMapService.Instance?.Clear();
             IslandLandings.Reset();
             // A save without mod data starts with no landings and no named islands, not the previous game's.

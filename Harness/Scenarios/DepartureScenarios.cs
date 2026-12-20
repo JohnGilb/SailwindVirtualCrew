@@ -216,6 +216,60 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    /// <summary>Set Destination at the dock: they put to sea first, and the exchange over the course waits until she is out.</summary>
+    [Scenario("departure.set_destination", "goldrock_dhow_moored", Tags = "departure,pilot,mooring,dialog", Dirties = true)]
+    public sealed class DepartureSetDestinationScenario : DepartureScenarioBase
+    {
+        private const string Dialog = "FirstOfficerDestinationDialog";
+        public override string Description => "Set Destination while made fast (what the lookout is tracking): the First Officer says they put to sea first, she goes out, and only then the First Officer, the lookout and the pilot have their exchange; the pilot makes for the destination.";
+        protected override float WindOff => 135f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Ready(s);
+            var mgr = s.Mgr;
+            s.Step("the lookout tracks other land");
+            Crewman lookout = null;
+            yield return s.ReadyCrew(ShipRole.Lookout, c => lookout = c);
+            if (mgr.ActiveLookoutTask != null) mgr.StopLookout();
+            yield return null;
+            mgr.StartLookout(lookout);
+            var near = IslandDistanceTracker.instance.islands.Where(i => i).OrderBy(i => Vector3.Distance(i.GetPosition(), Body.position)).ToList();
+            var bound = near.First(i => Vector3.Distance(i.GetPosition(), Body.position) > 3000f);
+            foreach (var i in near.Where(i => i != bound && Vector3.Distance(i.GetPosition(), Body.position) < 6000f)) mgr.IgnoreLookoutIsland(i, 5f);
+            mgr.SetLookoutCertainty(bound, 2f);
+            string key = (string)TaskKit.Internal("LookoutVisibility", "GetIslandKey", bound);
+            s.Note("bound", key);
+
+            s.Step("Set Destination");
+            long mark = s.TraceMark();
+            TaskKit.Internal(Dialog, "HarnessAsk");
+            s.Require(((string)TaskKit.Internal(Dialog, "State")).Contains("what the lookout is tracking ("), "the option is offered");
+            var dialog = UnityEngine.Object.FindObjectOfType(typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew." + Dialog));
+            TaskKit.Internal(Dialog, "HarnessAnswer", ((IList)Services.Read(dialog, "_regions")).Count);
+            s.Check(Stage() != "None", "they are putting to sea");
+            s.Check((string)H.Get("SailwindVirtualCrew.Autopilot.Instance.destinationKey") == key, "with the destination set");
+            yield return s.WaitUntil(() => Said(s, mark).Contains("fo.dest.depart"), 10f, "the First Officer says they go out first");
+            yield return s.WaitUntil(() => Stage() == "None", 900f, "the departure ends");
+            string report = (string)H.CallStatic(Order, "Report");
+            s.Note("report", report);
+            s.Require(report != null && report.Contains("out in open water"), "she gets out to open water");
+            s.Check(!Said(s, mark).Any(r => r == "fo.dest.mark.ack" || r == "fo.dest.mark.sighting"), "the exchange waited");
+
+            s.Step("the exchange");
+            yield return s.WaitUntil(() => Said(s, mark).Contains("fo.dest.mark.ack"), 40f, "the pilot acknowledges");
+            var said = Said(s, mark);
+            s.Note("said", said);
+            s.Check(said.Contains("fo.dest.mark.order"), "after the First Officer's order");
+            s.Check(!said.Any(r => r.StartsWith("fo.depart.done")), "in place of the usual call");
+            s.Check((bool)H.Get("SailwindVirtualCrew.Autopilot.Instance.autopilotEngaged") && (bool)H.Get("SailwindVirtualCrew.Autopilot.Instance.HasDestination"), "the pilot makes for it");
+        }
+
+        private static List<string> Said(ScenarioContext s, long mark) =>
+            s.TraceSince(mark).Where(r => Equals(r["type"], "CrewSpoke"))
+                .Select(r => r.TryGetValue("data", out var d) && d is Dictionary<string, object> data && data.TryGetValue("Reason", out var why) ? why as string ?? "" : "").ToList();
+    }
+
     [Scenario("departure.put_to_sea_junk", "goldrock_junk_moored", Tags = "departure,pilot,mooring", Dirties = true)]
     public sealed class DepartureJunkScenario : DepartureScenarioBase { protected override float WindOff => 135f; }
 }

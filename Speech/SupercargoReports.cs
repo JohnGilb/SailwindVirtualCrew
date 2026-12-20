@@ -30,7 +30,8 @@ namespace SailwindVirtualCrew
         internal static Crewman OnHand => VirtualCrewManager.Instance?.Crew.FirstOrDefault(CanReport);
 
         private static bool CanReport(Crewman c) =>
-            c != null && c.Role == ShipRole.Supercargo && !c.IsExhausted && !(c.CurrentTask?.IsRest ?? false) && !ShoreLeave.Active;
+            c != null && c.Role == ShipRole.Supercargo && !c.IsExhausted && !(c.CurrentTask?.IsRest ?? false)
+            && (!ShoreLeave.Active || RemoteCrew.BoatOf(c) != null);
 
         /// <summary>
         /// The look focus fired on <paramref name="c"/>: the totals, if they are a supercargo with trade cargo to tell of.
@@ -41,7 +42,9 @@ namespace SailwindVirtualCrew
             Reset();
             if (!CanReport(c))
                 return false;
-            var tally = SupercargoTradeService.TallyTradeCargo();
+            CargoTally tally;
+            using (CrewBoatContextResolver.For(RemoteCrew.BoatOf(c)))
+                tally = SupercargoTradeService.TallyTradeCargo();
             if (tally.Count == 0)
                 return false;
             _crewId = c.Id;

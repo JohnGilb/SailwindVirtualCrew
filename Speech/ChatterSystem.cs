@@ -585,7 +585,7 @@ namespace SailwindVirtualCrew
             foreach (var kv in _speakers)
             {
                 var s = kv.Value;
-                if (!mgr.Crew.Contains(s.Crew))
+                if (!RemoteCrew.IsAbout(s.Crew))
                 {
                     _gone.Add(kv.Key);
                     continue;

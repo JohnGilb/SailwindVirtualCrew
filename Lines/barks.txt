@@ -917,6 +917,16 @@ We don't know where we are well enough to lay a course, Captain. We need a fix f
 (navigator_answers=no) {pilot}, we're bound for {destination}. {navigator}'s chart puts it {direction}, {distance} miles.
 (navigator_answers=no) {pilot}, set a course for {destination}. Let {navigator} sleep; I'll work the chart.
 
+[fo.dest.depart]
+# Made fast (tied=yes), or on the way out of harbour already (tied=no): they go out to open water first, and the exchange
+# from fo.dest.order on is had there. {destination}.
+@cooldown 0s
+(tied=yes) {destination}, aye! We'll cast off and get her out to open sea first, then make for {destination}!
+(tied=yes) Aye, Captain! We'll cast off, get to open sea, and then head for {destination}!
+(tied=yes, cha<=2) We cast off first. Open sea, then {destination}.
+(tied=no) Aye, Captain! Once we're out on open sea, we'll head for {destination}!
+(tied=no) Open sea first, Captain, then {destination}!
+
 [fo.dest.heading]
 @cooldown 0s
 {destination} bears {direction}, {distance} miles from our last reckoning.

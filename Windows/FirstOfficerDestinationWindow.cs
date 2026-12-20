@@ -156,6 +156,15 @@ namespace SailwindVirtualCrew
             var mark = LookoutMark.Current();
             if (mark == null)
                 return;
+            // Made fast, they put to sea first.
+            if (FirstOfficerDestinationDialog.PutToSeaFirst(mark, () => SendToMark(mark)))
+                SetVisible(false);
+            else
+                SendToMark(mark);
+        }
+
+        private void SendToMark(LookoutMark mark)
+        {
             var source = SailwindVirtualCrew.Core.CommandSource.Player("Set Destination");
             if (Manager.ActivePilotTask == null)
                 CrewCommands.PostPilot(source, Manager.FreshestCrewman(ShipRole.Pilot));
@@ -179,6 +188,15 @@ namespace SailwindVirtualCrew
             if (pilotingWindow == null)
                 return;
 
+            // Made fast, they put to sea first.
+            if (FirstOfficerDestinationDialog.PutToSeaFirst(island, dock, () => SendNow(manager, island, dock)))
+                SetVisible(false);
+            else
+                SendNow(manager, island, dock);
+        }
+
+        private void SendNow(VirtualCrewManager manager, Core.ChartIsland island, DockingGoal? dock)
+        {
             // Put the freshest pilot on the helm if nobody is steering yet.
             if (manager.ActivePilotTask == null)
                 CrewCommands.PostPilot(SailwindVirtualCrew.Core.CommandSource.Player("Set Destination"), manager.FreshestCrewman(ShipRole.Pilot));

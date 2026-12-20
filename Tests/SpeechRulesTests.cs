@@ -206,6 +206,23 @@ namespace SailwindVirtualCrew.Tests
                 Assert.That(lib.Section(key)?.Lines.Count ?? 0, Is.GreaterThan(0), "[" + key + "] has lines");
         }
 
+        /// <summary>Set Destination at the dock: the First Officer says they put to sea first, tied up or on the way out.</summary>
+        [Test]
+        public void PuttingToSeaFirstAlwaysHasALine()
+        {
+            var lib = new LineLibrary();
+            lib.LoadFolder(System.IO.Path.Combine(RepoRoot(), "Lines"));
+            foreach (string tied in new[] { "yes", "no" })
+                for (int seed = 0; seed < 8; seed++)
+                {
+                    var picker = new LinePicker(lib, new SystemRandom(seed), new ManualClock());
+                    var line = picker.Pick("fo.dest.depart", new LineContext().Set("destination", "Gold Rock City").Set("tied", tied));
+                    Assert.That(line, Is.Not.Null, "tied " + tied);
+                    Assert.That(line.Text, Does.Contain("Gold Rock City").And.Not.Contain("{"));
+                    if (tied == "no") Assert.That(line.Text, Does.Not.Contain("cast off"));
+                }
+        }
+
         /// <summary>
         /// Making for what the lookout is tracking (docs/LookoutDestination.md): someone always has a line, whoever can
         /// answer, whether or not the land has a name, and no line leaves a blank.

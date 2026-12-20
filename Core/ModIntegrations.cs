@@ -509,10 +509,21 @@ namespace SailwindVirtualCrew
         internal static bool HasAwakeCrew(ShipRole role)
         {
             var mgr = VirtualCrewManager.Instance;
-            return mgr != null && mgr.Crew.Any(c =>
+            return mgr != null && (CrewBoatContextResolver.Scope != null ? Has(role) : mgr.Crew.Any(c =>
                 c.Role == role
                 && !c.IsExhausted
-                && !(c.CurrentTask?.IsRest ?? false));
+                && !(c.CurrentTask?.IsRest ?? false)));
+        }
+
+        /// <summary>Anyone with the role on the ship being worked for (<see cref="CrewBoatContextResolver.For"/>).</summary>
+        internal static bool Has(ShipRole role)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null)
+                return false;
+            var other = CrewBoatContextResolver.Scope;
+            var crew = other != null ? FlotillaShips.PostedTo(VesselIdentity.KeyFor(other.TopBoat)) : mgr.Crew;
+            return crew.Any(c => c.Role == role);
         }
     }
 }

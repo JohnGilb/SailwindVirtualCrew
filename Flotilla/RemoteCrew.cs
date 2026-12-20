@@ -85,6 +85,50 @@ namespace SailwindVirtualCrew
             _nextLook = _nextSpawn = 0f;
         }
 
+        // ------------------------------------------------------------------ talking to them
+
+        private static Hand Find(Crewman crewman, out Ship aboard)
+        {
+            aboard = null;
+            if (crewman == null || Ships.Count == 0)
+                return null;
+            foreach (var ship in Ships.Values)
+                foreach (var hand in ship.Hands)
+                    if (hand.Crew == crewman && hand.Agent != null && hand.Agent.VisualRoot)
+                    {
+                        aboard = ship;
+                        return hand;
+                    }
+            return null;
+        }
+
+        internal static ICrewBodyAnimator BodyOf(Crewman crewman) => Find(crewman, out _)?.Agent.Body;
+
+        internal static bool TryGetPose(Crewman crewman, out Vector3 feet, out Quaternion rotation)
+        {
+            var hand = Find(crewman, out _);
+            feet = hand != null ? hand.Agent.VisualRoot.transform.position : Vector3.zero;
+            rotation = hand != null ? hand.Agent.VisualRoot.transform.rotation : Quaternion.identity;
+            return hand != null;
+        }
+
+        /// <summary>The ship they are seen aboard, when she isn't the one the Captain is with; else null.</summary>
+        internal static CrewBoatContext BoatOf(Crewman crewman) =>
+            Find(crewman, out var ship) != null && ship.Key != Manager.CurrentVesselKey ? ship.Boat : null;
+
+        /// <summary>The Captain can talk to them: they serve with the Captain, or are seen aboard another of the Captain's ships.</summary>
+        internal static bool IsAbout(Crewman crewman) => crewman != null && (Manager.Crew.Contains(crewman) || BoatOf(crewman) != null);
+
+        /// <summary>Those of other ships who answer the Captain in person: the Supercargoes.</summary>
+        internal static IEnumerable<Crewman> Answering()
+        {
+            foreach (var ship in Ships.Values)
+                if (ship.Key != Manager.CurrentVesselKey)
+                    foreach (var hand in ship.Hands)
+                        if (hand.Crew.Role == ShipRole.Supercargo && hand.Agent != null && hand.Agent.VisualRoot)
+                            yield return hand.Crew;
+        }
+
         private static void Remove(Ship ship)
         {
             foreach (var hand in ship.Hands)
@@ -134,7 +178,7 @@ namespace SailwindVirtualCrew
                 ship.BoardedAt = Time.time;
             var navigation = CrewNavigationCoordinator.Instance;
             for (int i = ship.Hands.Count - 1; i >= 0; i--)
-                if (ship.Hands[i].Agent == null || navigation != null && navigation.TryGetCrewDrawnFeet(ship.Hands[i].Crew, out _, out _))
+                if (ship.Hands[i].Agent == null || navigation != null && navigation.HasBodyAboard(ship.Hands[i].Crew))
                     Dismiss(ship, i);
             return ship.Hands.Count == 0 || Time.time - ship.BoardedAt > HandOverSeconds;
         }
@@ -319,7 +363,7 @@ namespace SailwindVirtualCrew
                     if (hand.Agent != null && hand.Agent.VisualRoot)
                         continue;
                     // Still drawn aboard the ship the Captain has just left.
-                    if (CrewNavigationCoordinator.Instance != null && CrewNavigationCoordinator.Instance.TryGetCrewDrawnFeet(hand.Crew, out _, out _))
+                    if (CrewNavigationCoordinator.Instance != null && CrewNavigationCoordinator.Instance.HasBodyAboard(hand.Crew))
                         continue;
                     _nextSpawn = Time.unscaledTime + SpawnSeconds;
                     hand.Agent?.Destroy();

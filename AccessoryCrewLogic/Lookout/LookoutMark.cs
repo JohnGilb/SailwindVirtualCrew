@@ -48,14 +48,27 @@ namespace SailwindVirtualCrew
             var island = report.ReportedIsland;
             if (!island)
                 return null;
-            Vector3 to = ScatteredLand.PositionOf(island, boat.position) - boat.position;
-            to.y = 0f;
             return new LookoutMark
             {
                 Key = LookoutVisibility.GetIslandKey(island),
                 Name = mgr.TryGetRememberedLookoutIslandName(island, out string name) ? name : null,
-                Direction = CompassWords.Point16(ShipWatch.Bearing(to)),
+                Direction = DirectionOf(island, boat.position),
             };
+        }
+
+        private static string DirectionOf(IslandHorizon island, Vector3 ship)
+        {
+            Vector3 to = ScatteredLand.PositionOf(island, ship) - ship;
+            to.y = 0f;
+            return CompassWords.Point16(ShipWatch.Bearing(to));
+        }
+
+        /// <summary>The same mark, with its direction from where the ship is now.</summary>
+        internal void SightAgain()
+        {
+            var island = DockingSurvey.FindIsland(Key);
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (island && boat) Direction = DirectionOf(island, boat.position);
         }
 
         /// <summary>

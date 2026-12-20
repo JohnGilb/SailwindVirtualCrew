@@ -80,6 +80,27 @@ namespace SailwindVirtualCrew
                 return FlotillaService.Give(vesselKey, order, out reason) || cmd.Reject(reason);
         }
 
+        /// <summary>One of the Captain's other ships loads the Captain's cargo on the dock by her (docs/Flotilla.md, Her cargo).</summary>
+        internal static bool FlotillaLoad(CommandSource source, string vesselKey, out string reason)
+        {
+            using (var cmd = Begin(source, "flotilla.load", ForShip(vesselKey)))
+                return RemoteCargo.Load(vesselKey, out reason) || cmd.Reject(reason);
+        }
+
+        /// <summary>She sells everything aboard that isn't marked KEEP.</summary>
+        internal static bool FlotillaSell(CommandSource source, string vesselKey, out string reason)
+        {
+            using (var cmd = Begin(source, "flotilla.sell", ForShip(vesselKey)))
+                return RemoteCargo.SellAll(vesselKey, out reason) || cmd.Reject(reason);
+        }
+
+        /// <summary>She stops loading or selling; what is done stays done.</summary>
+        internal static bool FlotillaStopCargo(CommandSource source, string vesselKey, out string reason)
+        {
+            using (var cmd = Begin(source, "flotilla.stop_cargo", ForShip(vesselKey)))
+                return RemoteCargo.Stop(vesselKey, out reason) || cmd.Reject(reason);
+        }
+
         /// <summary>Sends an order on paper to a ship out of sight, from the port the flagship lies at (docs/Flotilla.md, Dispatches).</summary>
         /// <param name="join">To come to that port; the rest of the order doesn't count then.</param>
         internal static bool SendDispatch(CommandSource source, string vesselKey, FlotillaOrderKind kind, bool join, float heading, string place, int days, out string reason)

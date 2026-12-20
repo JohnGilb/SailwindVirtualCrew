@@ -67,6 +67,8 @@ namespace SailwindVirtualCrew
         {
             market = null;
             left = null;
+            if (CrewBoatContextResolver.Scope != null)
+                return "only the ship the Captain is with buys by the plan";
             if (Settings.TradeOrder == null)
                 return "no plan noted";
             if (_errand != null)

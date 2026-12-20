@@ -6,6 +6,32 @@ namespace SailwindVirtualCrew
     {
         private const string Phase = "BoatContext";
 
+        /// <summary>
+        /// Another of the Captain's ships the cargo code is working for just now (<see cref="For"/>); null, as nearly always:
+        /// the active one.
+        /// </summary>
+        internal static CrewBoatContext Scope { get; private set; }
+
+        /// <summary>
+        /// Until disposed, <see cref="Resolve"/> gives <paramref name="boat"/> in place of the active ship (null: the active one
+        /// again), so that stowing and selling work for her as they do for the flagship. Within one call only, never across
+        /// frames. What asks which ship the Captain is on is not affected.
+        /// </summary>
+        internal static Working For(CrewBoatContext boat) => new Working(boat);
+
+        internal struct Working : System.IDisposable
+        {
+            private readonly CrewBoatContext _before;
+
+            internal Working(CrewBoatContext boat)
+            {
+                _before = Scope;
+                Scope = boat;
+            }
+
+            public void Dispose() => Scope = _before;
+        }
+
         internal static CrewBoatContext ResolveAndLog()
         {
             var context = Resolve();
@@ -18,6 +44,9 @@ namespace SailwindVirtualCrew
 
         internal static CrewBoatContext Resolve()
         {
+            if (Scope != null)
+                return Scope.TopBoat && Scope.WorldBoat && Scope.WalkCol ? Scope : null;
+
             if (!TryResolveBoatTransforms(out var topBoat, out var worldBoat, out bool playerEmbarked))
             {
                 //CrewDebugLog.Error(Phase, "No active vessel context; player may not have visited a boat yet.");
@@ -55,22 +84,26 @@ namespace SailwindVirtualCrew
 
         internal static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat)
         {
-            return TryResolveBoatTransforms(out topBoat, out worldBoat, out _);
+            if (Scope == null)
+                return TryResolveBoatTransforms(out topBoat, out worldBoat, out _);
+            topBoat = Scope.TopBoat;
+            worldBoat = Scope.WorldBoat;
+            return topBoat && worldBoat;
         }
 
         internal static Transform GetActiveTopBoat()
         {
-            return TryResolveBoatTransforms(out var topBoat, out _) ? topBoat : null;
+            return TryResolveBoatTransforms(out var topBoat, out _, out _) ? topBoat : null;
         }
 
         internal static Transform GetActiveWorldBoat()
         {
-            return TryResolveBoatTransforms(out _, out var worldBoat) ? worldBoat : null;
+            return TryResolveBoatTransforms(out _, out var worldBoat, out _) ? worldBoat : null;
         }
 
         internal static bool IsActiveTopBoat(Transform topBoat)
         {
-            return topBoat && TryResolveBoatTransforms(out var activeTopBoat, out _) && activeTopBoat == topBoat;
+            return topBoat && TryResolveBoatTransforms(out var activeTopBoat, out _, out _) && activeTopBoat == topBoat;
         }
 
         internal static string GetActiveVesselKey() => VesselIdentity.KeyFor(GetActiveTopBoat());

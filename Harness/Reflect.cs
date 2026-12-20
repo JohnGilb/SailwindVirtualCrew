@@ -371,7 +371,15 @@ namespace SailwindVirtualCrew.Harness
                         call[i] = i < jsonArgs.Count ? ConvertTo(jsonArgs[i], ps[i].ParameterType) : ps[i].DefaultValue;
                 }
                 catch (Exception e) { lastError = e; continue; }
-                try { return m.Invoke(m.IsStatic ? null : target, call); }
+                try
+                {
+                    object result = m.Invoke(m.IsStatic ? null : target, call);
+                    // What came back by ref and out parameters.
+                    for (int i = 0; i < jsonArgs.Count; i++)
+                        if (ps[i].ParameterType.IsByRef)
+                            jsonArgs[i] = call[i];
+                    return result;
+                }
                 catch (TargetInvocationException e) { throw e.InnerException ?? e; }
             }
             throw new ArgumentException("no overload of " + type.Name + "." + methodName + " takes these " + jsonArgs.Count + " argument(s)"

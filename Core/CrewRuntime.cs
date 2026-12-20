@@ -147,6 +147,7 @@ namespace SailwindVirtualCrew
             Add("CargoAreaPainter.Tick", CargoAreaPainter.Tick);
             Add("CargoPackingSolver.Tick", CargoPackingSolver.Tick);
             Add("CargoLoadService.Tick", CargoLoadService.Tick);
+            Add("RemoteCargo.Tick", RemoteCargo.Tick);
             Add("CargoLoadPlanner.Tick", CargoLoadPlanner.Tick);
             Add("ShoreNavMesh.Tick", ShoreNavMesh.Tick);
             // Voice samples load in the background and the lines files are read; recruits (and later crew) speak.
@@ -440,6 +441,7 @@ namespace SailwindVirtualCrew
             Step(report, "settle carried cargo and steward hand-offs", () => VirtualCrewManager.Instance.SettleHaulSellRequestsForSave());
             Step(report, "end galley work (kettle and firewood put back, mug copy removed)", Galley.Shutdown);
             Step(report, "release frozen cargo", FrozenCargo.ReleaseAll);
+            Step(report, "stop loading and selling aboard the Captain's other ships", RemoteCargo.StopAll);
             Step(report, "end player waiting (time scale)", PlayerWaitingState.ForceEnd);
             Step(report, "stow the man-overboard line", () => ManOverboardRescue.Abort("teardown"));
             Step(report, "end kedging (the anchor back at the bow if it was being carried)", () => KedgeOperation.Current?.Abort("teardown"));

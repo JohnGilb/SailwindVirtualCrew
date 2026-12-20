@@ -79,6 +79,7 @@ TLDR:
 - Can throw mooring lines.
 - Can shove the ship off a dock: with the lines cast off and a bollard close alongside, "Shove Off Port" or "Shove Off Starboard" on the shortcut wheel pushes her away from that side, so she has room to set sail.
 - Can take the ship out of harbour: moored at an island you have a sounding of, "Put to Sea" on the shortcut wheel has the crew set sail, cast off, shove her off (swinging her bow out if that helps) and sail her out to open water. Then the pilot makes for your destination, or holds the heading until you give a course.
+  - "Set Destination" while moored does this too: the crew take her out to open water first, then the First Officer gives the pilot the course.
   - You need a First Officer, a Pilot and a Deckhand aboard. If there is no way out in this wind, they say why and stay tied up.
   - Take the wheel at any time to have her back, or choose "Belay Departure" on the shortcut wheel.
 - You can issue commands like "lower all sails" or "trim the jibs".

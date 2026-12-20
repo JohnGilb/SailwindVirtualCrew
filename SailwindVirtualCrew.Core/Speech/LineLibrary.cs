@@ -111,7 +111,7 @@ namespace SailwindVirtualCrew.Core
             "level", "rising", "supply", "sealed", "days_to_go", "fuel_left", "nutrient", "hours_since_fix",
             "shift", "station", "order", "side", "count", "total", "no_room",
             // The pilot's report (Lines/chat.txt) and the First Officer's destination order (Lines/barks.txt).
-            "point", "tack", "wind_band", "navigator_answers", "lookout_answers", "named", "beating", "missing",
+            "point", "tack", "wind_band", "navigator_answers", "lookout_answers", "tied", "named", "beating", "missing",
             // Docking at the destination (fo.dock.*): trader or shipyard.
             "goal",
             // The pilot's helm balance (look.pilot.helm): weather, lee or balanced; slight or strong.

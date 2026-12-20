@@ -64,6 +64,11 @@ namespace SailwindVirtualCrew
         internal DepartureRoute Route => _route;
         /// <summary>What a save keeps, once she is off the quay: the island. The way out is planned anew after loading.</summary>
         internal string Saved => Now == Stage.Resuming || Now >= Stage.ShovingOff ? _key : null;
+        /// <summary>
+        /// What the crew say once she is out, in place of the usual call: the First Officer's order for the destination, put off
+        /// until then. False when it can't be said after all. Dropped with the order, however that ends; a save doesn't keep it.
+        /// </summary>
+        internal Func<bool> OnceOut;
 
         private string _key;
         private MooringSide? _quay;
@@ -181,6 +186,7 @@ namespace SailwindVirtualCrew
             _plan = null;
             _helm = null;
             _route = null;
+            OnceOut = null;
             _tasks.Clear();
         }
 
@@ -674,7 +680,12 @@ namespace SailwindVirtualCrew
             string notice = bound ? "Clear of the harbour. The pilot is steering for " + ap.DestinationName + "."
                 : "Clear of the harbour. The pilot is holding this heading: give them a course, Captain.";
             ap.EndSteerOut();
-            DockingOrder.WakeAndCall("out of harbour", bound ? "fo.depart.done.bound" : "fo.depart.done", context, notice, ShipRole.ChiefOfficer, ShipRole.Pilot);
+            var onceOut = OnceOut;
+            DockingOrder.WakeAnd("out of harbour", () =>
+            {
+                if (onceOut == null || !onceOut())
+                    DockingOrder.Call(bound ? "fo.depart.done.bound" : "fo.depart.done", context, notice, ShipRole.ChiefOfficer, ShipRole.Pilot);
+            });
             End("out in open water");
         }
 

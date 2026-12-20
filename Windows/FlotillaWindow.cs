@@ -16,7 +16,7 @@ namespace SailwindVirtualCrew
         {
             internal string Key;
             internal KitLabel Name, State, Why;
-            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send;
+            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send, Load, Sell;
         }
 
         public override string WindowKey => "FlotillaWindow";
@@ -94,6 +94,9 @@ namespace SailwindVirtualCrew
                 var more = body.Row();
                 row.GoTo = more.Button("Go to...", () => Choose(ship, home: false));
                 row.Return = more.Button("Return home", () => Order(ship, FlotillaOrderKind.ReturnHome));
+                var cargo = body.Row();
+                row.Load = cargo.Button("Load", () => WorkCargo(ship, load: true));
+                row.Sell = cargo.Button("Sell", () => WorkCargo(ship, load: false));
                 row.Home = body.Button("", () => Choose(ship, home: true));
                 row.Send = body.Button("Send dispatch...", () => DispatchDialog.AskFor(ship));
                 row.Why = body.Label("");
@@ -166,6 +169,18 @@ namespace SailwindVirtualCrew
             _nextRefresh = 0f;
         }
 
+        // Her Supercargo's two buttons; the one for what they are doing now stops it.
+        private void WorkCargo(string key, bool load)
+        {
+            var source = CommandSource.Player("Flotilla");
+            string reason;
+            bool done = RemoteCargo.Loading(key) == load ? CrewCommands.FlotillaStopCargo(source, key, out reason)
+                : load ? CrewCommands.FlotillaLoad(source, key, out reason) : CrewCommands.FlotillaSell(source, key, out reason);
+            if (!done)
+                NotificationUi.instance?.ShowNotification(reason);
+            _nextRefresh = 0f;
+        }
+
         protected override void Refresh()
         {
             foreach (var row in _rows)
@@ -187,6 +202,16 @@ namespace SailwindVirtualCrew
                     state = seen;
                 else if (!string.IsNullOrEmpty(doing))
                     state += "\nNow: " + doing;
+                string cargo = RemoteCargo.Doing(row.Key);
+                if (cargo != null)
+                    state += "\nCargo: " + cargo;
+                var working = RemoteCargo.Loading(row.Key);
+                row.Load.Visible = row.Sell.Visible = RemoteCargo.SupercargoOf(row.Key) != null;
+                row.Load.Set(working == true ? "Stop loading" : "Load");
+                row.Sell.Set(working == false ? "Stop selling" : "Sell");
+                bool inSight = FlotillaService.InSight(row.Key);
+                row.Load.Interactable = inSight && working != false;
+                row.Sell.Interactable = inSight && working != true;
                 string sent = DispatchOffice.Line(row.Key);
                 row.State.Set(sent == null ? state : state + "\n" + sent);
                 bool answers = FlotillaService.Answers(row.Key, out string why);
@@ -195,7 +220,7 @@ namespace SailwindVirtualCrew
                 row.Return.Interactable = answers && home != null;
                 row.Home.Set("Home port: " + (IslandNaming.FindByKey(home) is IslandHorizon port ? IslandNaming.DisplayName(port) : "none yet"));
                 row.Home.Interactable = answers;
-                bool away = !FlotillaService.InSight(row.Key);
+                bool away = !inSight;
                 row.Send.Visible = away;
                 row.Send.Interactable = away && DispatchOffice.Here(out _, out _);
                 row.Why.Visible = !answers;

@@ -19,6 +19,10 @@ namespace SailwindVirtualCrew
     /// While the lookout on watch is tracking land, the first question also offers to make for that
     /// (docs/LookoutDestination.md), navigator or not: the lookout then points it out in the navigator's place.
     /// </para>
+    /// <para>
+    /// Made fast, the crew put to sea first (docs/Departure.md): the First Officer says so, and calls the pilot and the
+    /// navigator once she is out. The window's orders go the same way (<see cref="PutToSeaFirst(ChartIsland, DockingGoal?, Action)"/>).
+    /// </para>
     /// </summary>
     internal sealed class FirstOfficerDestinationDialog : MonoBehaviour, IConversationView
     {
@@ -216,7 +220,8 @@ namespace SailwindVirtualCrew
                     var officer = _officer;
                     var mark = _mark;
                     Close();
-                    OrderMark(officer, mark);
+                    if (!PutToSeaFirst(officer, mark, () => OrderMark(officer, mark)))
+                        OrderMark(officer, mark);
                     return;
                 }
                 if (choice < 0 || choice >= _regions.Count) return;
@@ -251,7 +256,8 @@ namespace SailwindVirtualCrew
         {
             var officer = _officer;
             Close();
-            Order(officer, island, dock);
+            if (!PutToSeaFirst(officer, island, dock, () => Order(officer, island, dock)))
+                Order(officer, island, dock);
         }
 
         private void Back()
@@ -276,11 +282,101 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ the order
 
         /// <summary>
+        /// Made fast, or already putting to sea, the First Officer's order for <paramref name="island"/> waits until she is
+        /// out. False when there is no need to go out first, and the order is to be given now.
+        /// <paramref name="otherwise"/> gives it when they can't put to sea after all (the Captain is told why).
+        /// </summary>
+        private bool PutToSeaFirst(Crewman officer, ChartIsland island, DockingGoal? dock, Action otherwise) =>
+            PutToSeaFirst(officer, island.Key, island.DisplayName,
+                () => CrewCommands.SetDestination(CommandSource.Player("First Officer"), island.Key, island.DisplayName, island.Latitude, island.Longitude, dock),
+                fo =>
+                {
+                    var mgr = VirtualCrewManager.Instance;
+                    if (!mgr.TryGetNavigatorPosition(out _, out _) && !mgr.TryGetLookoutSightedIsland(island.Key, out _)) return false;
+                    Order(fo, island, dock, underWay: true);
+                    return true;
+                }, otherwise);
+
+        private bool PutToSeaFirst(Crewman officer, LookoutMark mark, Action otherwise) =>
+            PutToSeaFirst(officer, mark.Key, mark.DestinationName,
+                () => CrewCommands.SetDestinationMark(CommandSource.Player("First Officer"), mark.Key, mark.DestinationName),
+                fo =>
+                {
+                    mark.SightAgain();
+                    OrderMark(fo, mark, underWay: true);
+                    return true;
+                }, otherwise);
+
+        /// <summary>The same for the Set Destination window, whose orders are given without a word when she is at sea.</summary>
+        internal static bool PutToSeaFirst(ChartIsland island, DockingGoal? dock, Action otherwise) =>
+            _instance != null && _instance.PutToSeaFirst(VirtualCrewManager.Instance.FirstOfficer, island, dock, otherwise);
+
+        internal static bool PutToSeaFirst(LookoutMark mark, Action otherwise) =>
+            _instance != null && _instance.PutToSeaFirst(VirtualCrewManager.Instance.FirstOfficer, mark, otherwise);
+
+        private static bool PutToSeaFirst(Crewman officer, string key, string name, Func<bool> give, Func<Crewman, bool> onceOut, Action otherwise)
+        {
+            var order = PutToSeaOrder.Current;
+            if (order == null) return false;
+            // Bound for the island she is tied up at, there is nothing to go out for.
+            if (!order.Active && (!DockingOrder.TiedUp() || DockingSurvey.IslandHere(out _) == key)) return false;
+            // Ashore on leave, all hands return first.
+            ShoreLeave.RecallThen(() =>
+            {
+                if (!GiveAndPutToSea(order, officer, key, name, give, onceOut)) otherwise();
+            }, "Set Destination");
+            return true;
+        }
+
+        private static bool GiveAndPutToSea(PutToSeaOrder order, Crewman officer, string key, string name, Func<bool> give, Func<Crewman, bool> onceOut)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var source = CommandSource.Player("First Officer");
+            if (mgr.ActivePilotTask == null)
+                CrewCommands.PostPilot(source, mgr.FreshestCrewman(ShipRole.Pilot));
+            // The destination first: the way out is planned for the side it lies on, and the pilot makes for it once she is out.
+            Ordered = name;
+            _orderedAt = Time.unscaledTime;
+            if (!give() || !BoundFor(key))
+            {
+                Ordered = null;
+                return false;
+            }
+            if (!order.Active && !CrewCommands.PutToSea(source)) return false;
+            order.OnceOut = () =>
+            {
+                var fo = officer != null && mgr.Crew.Contains(officer) && ChatterSystem.CanTalk(officer) ? officer
+                    : mgr.FirstOfficers.FirstOrDefault(ChatterSystem.CanTalk);
+                return CrewSpeech.Enabled && fo != null && BoundFor(key) && onceOut(fo);
+            };
+
+            bool tied = DockingOrder.TiedUp();
+            var ctx = CrewChats.Situation().Set("destination", name).Set("tied", tied ? "yes" : "no");
+            if (CrewSpeech.Enabled && officer != null && !(officer.CurrentTask?.IsRest ?? false))
+            {
+                var said = new List<string>();
+                Speak(officer, "fo.dest.depart", ctx, 0f, said);
+                CrewDebugLog.Debug(Phase, "order: " + string.Join(" | ", said.ToArray()));
+            }
+            else
+                DockingOrder.Call("fo.dest.depart", ctx, (tied ? "The crew will cast off and make open water, then head for " : "Once in open water, the crew will head for ") + name + ".",
+                    ShipRole.ChiefOfficer, ShipRole.Pilot);
+            return true;
+        }
+
+        private static bool BoundFor(string key)
+        {
+            var ap = Autopilot.Instance;
+            return ap != null && ap.HasDestination && ap.destinationKey == key;
+        }
+
+        /// <summary>
         /// The First Officer orders the course for <paramref name="island"/>: the pilot is posted if nobody steers,
         /// the First Officer calls the pilot and navigator and the navigator gives the heading; only then is the
         /// destination set (so the pilot turns when told) and the pilot acknowledges the heading they take.
+        /// <paramref name="underWay"/>: just out of harbour, with the pilot making for it already.
         /// </summary>
-        private string Order(Crewman officer, ChartIsland island, DockingGoal? dock)
+        private string Order(Crewman officer, ChartIsland island, DockingGoal? dock, bool underWay = false)
         {
             var mgr = VirtualCrewManager.Instance;
             var source = CommandSource.Player("First Officer");
@@ -304,7 +400,7 @@ namespace SailwindVirtualCrew
             float at = Speak(officer, "fo.dest.order", ctx, 0f, said);
             if (navigatorAnswers)
                 at = Speak(navigator, "fo.dest.heading", ctx, at + TurnPause, said);
-            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island.DisplayName, () =>
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, island.DisplayName, underWay ? island.Key : null, () =>
             {
                 Ordered = island.DisplayName;
                 _orderedAt = Time.unscaledTime;
@@ -321,9 +417,9 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// The First Officer orders the course for the land the lookout is tracking: they call the pilot and the lookout,
         /// the lookout points it out, and only then is it the destination and the pilot acknowledges it. The mark is the
-        /// one the Captain chose, whatever the lookout has seen since.
+        /// one the Captain chose, whatever the lookout has seen since. <paramref name="underWay"/> as for <see cref="Order"/>.
         /// </summary>
-        private string OrderMark(Crewman officer, LookoutMark mark)
+        private string OrderMark(Crewman officer, LookoutMark mark, bool underWay = false)
         {
             var mgr = VirtualCrewManager.Instance;
             var source = CommandSource.Player("First Officer");
@@ -347,7 +443,7 @@ namespace SailwindVirtualCrew
             float at = Speak(officer, "fo.dest.mark.order", ctx, 0f, said);
             if (lookoutAnswers)
                 at = Speak(lookout, "fo.dest.mark.sighting", ctx, at + TurnPause, said);
-            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, mark.DestinationName,
+            StartCoroutine(SetCourseAfter(at + TurnPause, officer, pilot, mark.DestinationName, underWay ? mark.Key : null,
                 () => CrewCommands.SetDestinationMark(source, mark.Key, mark.DestinationName), "fo.dest.mark.nopilot", "fo.dest.mark.ack", ctx));
             string text = "order: " + string.Join(" | ", said.ToArray());
             CrewDebugLog.Debug(Phase, text);
@@ -357,20 +453,25 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Once the heading has been given: <paramref name="give"/> sets the destination and the pilot acknowledges it
         /// (<paramref name="ackKey"/>); if it can't be set, the First Officer says why not (<paramref name="failKey"/>).
+        /// With <paramref name="underWayFor"/> the pilot is making for that land already: nothing is set, and nothing more is
+        /// said if the Captain has ordered otherwise meanwhile.
         /// </summary>
-        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, string destination, Func<bool> give,
+        private static System.Collections.IEnumerator SetCourseAfter(float seconds, Crewman officer, Crewman pilot, string destination, string underWayFor, Func<bool> give,
             string failKey, string ackKey, LineContext ctx)
         {
             yield return new WaitForSecondsRealtime(seconds);
             var mgr = VirtualCrewManager.Instance;
             if (mgr == null)
                 yield break;
-            if (!give())
+            if (underWayFor != null && (!BoundFor(underWayFor) || !Autopilot.Instance.autopilotEngaged))
+                yield break;
+            if (underWayFor == null && !give())
             {
                 Say(officer, failKey, CrewChats.Situation());
                 yield break;
             }
-            CrewDebugLog.Debug(Phase, officer.Name + " set destination '" + destination + "'.");
+            if (underWayFor == null)
+                CrewDebugLog.Debug(Phase, officer.Name + " set destination '" + destination + "'.");
 
             // The heading the pilot actually takes: the island's bearing, or the close-hauled course when it's upwind.
             var ap = Autopilot.Instance;

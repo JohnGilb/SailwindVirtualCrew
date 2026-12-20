@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
                 || Vector3.Distance(context.WorldBoat.position, item.transform.position) > MaxLoadDistance)
                 return false;
 
-            if (!manager.Crew.Any(c => c.Role == ShipRole.Deckhand))
+            if (!CrewRoleAvailability.Has(ShipRole.Deckhand))
             {
                 reason = "No deckhands to load cargo.";
                 return false;
@@ -109,9 +109,12 @@ namespace SailwindVirtualCrew
             SupercargoTradeService.RemoveMarker(item, LoadStampName);
         }
 
+        internal static void AttachLoadStamp(ShipItem item) =>
+            SupercargoTradeService.AttachMarker(item, LoadStampName, "LOAD", new Color(0.1f, 0.55f, 0.15f, 1f));
+
         private static void QueueLoad(ShipItem item, System.Action<bool> onFirstPlan, CrateInventory crate = null, bool fromWildShore = false)
         {
-            SupercargoTradeService.AttachMarker(item, LoadStampName, "LOAD", new Color(0.1f, 0.55f, 0.15f, 1f));
+            AttachLoadStamp(item);
             VirtualCrewManager.Instance.AddHaulLoadTask(new HaulLoadTask(item, onFirstPlan, crate, fromWildShore));
         }
 
@@ -125,11 +128,63 @@ namespace SailwindVirtualCrew
             public float Volume;
         }
 
+        /// <summary>Cargo to be put in the order it is stowed in: box-like first, then barrels; biggest first; like with like.</summary>
+        internal sealed class StowingOrder
+        {
+            private readonly List<BatchEntry> _entries = new List<BatchEntry>();
+            private readonly Dictionary<int, BatchEntry> _shapeByPrefab = new Dictionary<int, BatchEntry>();
+            private int _classified;
+
+            internal StowingOrder(IEnumerable<ShipItem> cargo)
+            {
+                foreach (var item in cargo)
+                    _entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
+            }
+
+            internal ShipItem First => _entries.Select(e => e.Item).FirstOrDefault(i => i);
+
+            /// <summary>
+            /// Works out the shapes; true once all are known. A new kind of item costs a measurement, so at most one of those a
+            /// call (a frame); kinds already seen are free.
+            /// </summary>
+            internal bool Measure()
+            {
+                bool measured = false;
+                while (_classified < _entries.Count)
+                {
+                    var entry = _entries[_classified];
+                    if (entry.Prefab >= 0 && _shapeByPrefab.TryGetValue(entry.Prefab, out var known))
+                    {
+                        entry.Round = known.Round;
+                        entry.Volume = known.Volume;
+                    }
+                    else
+                    {
+                        if (measured)
+                            return false;
+                        measured = true;
+                        if (entry.Item && CargoPackingSolver.TryClassifyShape(entry.Item, out bool round, out float volume))
+                        {
+                            entry.Round = round;
+                            entry.Volume = volume;
+                        }
+                        if (entry.Prefab >= 0)
+                            _shapeByPrefab[entry.Prefab] = entry;
+                    }
+
+                    _classified++;
+                }
+                return true;
+            }
+
+            internal List<ShipItem> Sorted() => _entries.Where(e => e.Item)
+                .OrderBy(e => e.Round).ThenByDescending(e => e.Volume).ThenBy(e => e.Prefab).Select(e => e.Item).ToList();
+        }
+
         private sealed class LoadBatch
         {
-            public readonly List<BatchEntry> Entries = new List<BatchEntry>();
-            public readonly Dictionary<int, BatchEntry> ShapeByPrefab = new Dictionary<int, BatchEntry>();
-            public int Classified;
+            public readonly StowingOrder Order;
+            public LoadBatch(IEnumerable<ShipItem> cargo) { Order = new StowingOrder(cargo); }
             public bool Queued;
             public int Total;
             public int Resolved;
@@ -174,7 +229,7 @@ namespace SailwindVirtualCrew
             var manager = VirtualCrewManager.Instance;
             var area = CargoAreaPainter.GetActiveArea();
             return manager != null
-                && manager.Crew.Any(c => c.Role == ShipRole.Deckhand)
+                && CrewRoleAvailability.Has(ShipRole.Deckhand)
                 && CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo)
                 && ShoreRoute.IsBoatHeld()
                 && area != null && area.RunCount > 0;
@@ -208,9 +263,7 @@ namespace SailwindVirtualCrew
             if (items.Count == 0)
                 return 0;
 
-            batch = new LoadBatch();
-            foreach (var item in items)
-                batch.Entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
+            batch = new LoadBatch(items);
             if (!announce)
                 return items.Count;
             Announce("bark.cargo.load_plan", new LineContext().Set("count", items.Count),
@@ -227,9 +280,7 @@ namespace SailwindVirtualCrew
             if (batch != null || food == null || food.Count == 0)
                 return 0;
 
-            batch = new LoadBatch { Scavenge = true, StartedAt = Time.time };
-            foreach (var item in food)
-                batch.Entries.Add(new BatchEntry { Item = item, Prefab = item.GetPrefabIndex() });
+            batch = new LoadBatch(food) { Scavenge = true, StartedAt = Time.time };
             ShoreNavMesh.SetScavengeTargets(food);
             IslandScavengeService.Announce("bark.cargo.scavenge_plan", new LineContext().Set("count", food.Count),
                 "Planning to bring " + food.Count + " item" + (food.Count == 1 ? "" : "s") + " of food aboard...");
@@ -254,9 +305,9 @@ namespace SailwindVirtualCrew
                     return;
 
                 // One look for a way ashore, rather than every load giving up on its own: the quartermaster says why not.
-                var first = batch.Entries.FirstOrDefault(e => e.Item);
+                var first = batch.Order.First;
                 var quartermaster = VirtualCrewManager.Instance?.Crew.FirstOrDefault(c => c.Role == ShipRole.Quartermaster);
-                if (first != null && !ShoreRoute.TryFind(first.Item.transform.position, out _, quartermaster, forLeave: true, quiet: false))
+                if (first && !ShoreRoute.TryFind(first.transform.position, out _, quartermaster, forLeave: true, quiet: false))
                 {
                     CrewDebugLog.Debug("CargoLoad", "Scavenging called off: no way ashore (" + ShoreNavMesh.StatusLabel + ").");
                     batch = null;
@@ -264,41 +315,11 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            // Shapes: a new kind of item costs a measurement, so at most one of those a frame; kinds already seen are free.
-            bool measured = false;
-            while (batch.Classified < batch.Entries.Count)
-            {
-                var entry = batch.Entries[batch.Classified];
-                if (entry.Prefab >= 0 && batch.ShapeByPrefab.TryGetValue(entry.Prefab, out var known))
-                {
-                    entry.Round = known.Round;
-                    entry.Volume = known.Volume;
-                }
-                else
-                {
-                    if (measured)
-                        return;
-                    measured = true;
-                    if (entry.Item && CargoPackingSolver.TryClassifyShape(entry.Item, out bool round, out float volume))
-                    {
-                        entry.Round = round;
-                        entry.Volume = volume;
-                    }
-                    if (entry.Prefab >= 0)
-                        batch.ShapeByPrefab[entry.Prefab] = entry;
-                }
+            if (!batch.Order.Measure())
+                return;
 
-                batch.Classified++;
-            }
-
-            // Box-like first, then barrels; biggest first; like with like.
             var current = batch;
-            var ordered = current.Entries
-                .Where(e => e.Item && CanQueue(current, e.Item))
-                .OrderBy(e => e.Round)
-                .ThenByDescending(e => e.Volume)
-                .ThenBy(e => e.Prefab)
-                .ToList();
+            var ordered = current.Order.Sorted().Where(i => CanQueue(current, i)).ToList();
 
             current.Queued = true;
             current.Total = ordered.Count;
@@ -314,8 +335,8 @@ namespace SailwindVirtualCrew
 
             if (!current.Scavenge)
             {
-                foreach (var entry in ordered)
-                    QueueLoad(entry.Item, fits => OnBatchItemPlanned(current, fits));
+                foreach (var item in ordered)
+                    QueueLoad(item, fits => OnBatchItemPlanned(current, fits));
                 return;
             }
 
@@ -323,25 +344,25 @@ namespace SailwindVirtualCrew
             // painted area to plan them into. Crate loads go first: their spot is known already.
             var area = CargoAreaPainter.GetActiveArea();
             bool hold = area != null && area.RunCount > 0;
-            var toCrates = new List<KeyValuePair<BatchEntry, CrateInventory>>();
-            var toHold = new List<BatchEntry>();
-            foreach (var entry in ordered)
+            var toCrates = new List<KeyValuePair<ShipItem, CrateInventory>>();
+            var toHold = new List<ShipItem>();
+            foreach (var item in ordered)
             {
-                var crate = IslandScavengeService.ClaimCrate(entry.Item);
+                var crate = IslandScavengeService.ClaimCrate(item);
                 if (crate)
-                    toCrates.Add(new KeyValuePair<BatchEntry, CrateInventory>(entry, crate));
+                    toCrates.Add(new KeyValuePair<ShipItem, CrateInventory>(item, crate));
                 else
-                    toHold.Add(entry);
+                    toHold.Add(item);
             }
             CrewDebugLog.Debug("CargoLoad", "Scavenging " + ordered.Count + " items: " + toCrates.Count + " to crates, "
                 + toHold.Count + " to the hold" + (hold ? "" : " (no cargo area painted: they stay ashore)") + ".");
 
             foreach (var pair in toCrates)
-                QueueLoad(pair.Key.Item, fits => OnBatchItemPlanned(current, fits), pair.Value, fromWildShore: true);
-            foreach (var entry in toHold)
+                QueueLoad(pair.Key, fits => OnBatchItemPlanned(current, fits), pair.Value, fromWildShore: true);
+            foreach (var item in toHold)
             {
                 if (hold)
-                    QueueLoad(entry.Item, fits => OnBatchItemPlanned(current, fits), null, fromWildShore: true);
+                    QueueLoad(item, fits => OnBatchItemPlanned(current, fits), null, fromWildShore: true);
                 else
                     OnBatchItemPlanned(current, false);
             }

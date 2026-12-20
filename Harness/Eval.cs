@@ -264,7 +264,18 @@ namespace SailwindVirtualCrew.Harness
         {
             if (target == null) throw new ArgumentNullException(nameof(target));
             var chain = new List<Reflect.Link> { new Reflect.Link { Value = target, DeclaredType = target.GetType() } };
-            return Reflect.Invoke(chain, method, (args ?? new object[0]).ToList());
+            return Invoke(chain, method, args);
+        }
+
+        // Out and ref parameters come back in the caller's array.
+        private static object Invoke(List<Reflect.Link> chain, string method, object[] args)
+        {
+            var list = (args ?? new object[0]).ToList();
+            object result = Reflect.Invoke(chain, method, list);
+            for (int i = 0; i < list.Count; i++)
+                if (!ReferenceEquals(args[i], list[i]))
+                    args[i] = list[i];
+            return result;
         }
 
         /// <summary>Call a static method on any loaded type, including internal ones.</summary>
@@ -272,7 +283,7 @@ namespace SailwindVirtualCrew.Harness
         {
             Type t = Reflect.FindType(typeName) ?? throw new ArgumentException("no type " + typeName);
             var chain = new List<Reflect.Link> { new Reflect.Link { Value = null, DeclaredType = t } };
-            return Reflect.Invoke(chain, method, (args ?? new object[0]).ToList());
+            return Invoke(chain, method, args);
         }
 
         public static Type Type(string name) => Reflect.FindType(name);

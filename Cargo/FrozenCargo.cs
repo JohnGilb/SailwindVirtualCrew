@@ -29,61 +29,104 @@ namespace SailwindVirtualCrew
             public Quaternion LocalRotation;
         }
 
-        private static readonly List<Entry> Frozen = new List<Entry>();
+        /// <summary>What is being stowed aboard one ship.</summary>
+        internal sealed class Batch
+        {
+            private readonly List<Entry> _frozen = new List<Entry>();
 
-        // Stowed since loading began but held by a pallet instead (see PalletSlots): only counted, for the report.
-        private static int snapped;
+            // Stowed since loading began but held by a pallet instead (see PalletSlots): only counted, for the report.
+            private int _snapped;
 
-        internal static int Count => Frozen.Count;
+            internal int Count => _frozen.Count;
+            internal bool IsEmpty => _frozen.Count == 0 && _snapped == 0;
+
+            /// <summary>A stowed item is held by its pallet's slot, and needs no freezing.</summary>
+            internal void NoteSnapped() => _snapped++;
+
+            internal void Add(ShipItem item, CarriedCargo cargo)
+            {
+                if (item && cargo != null && cargo.IsFrozen)
+                    _frozen.Add(new Entry
+                    {
+                        Item = item,
+                        Cargo = cargo,
+                        Parent = item.transform.parent,
+                        LocalPosition = item.transform.localPosition,
+                        LocalRotation = item.transform.localRotation
+                    });
+            }
+
+            /// <summary>Every frame: releases items the player picks up, and keeps the others where they were stowed.</summary>
+            internal void Hold()
+            {
+                for (int i = _frozen.Count - 1; i >= 0; i--)
+                {
+                    var entry = _frozen[i];
+                    if (!entry.Item)
+                    {
+                        _frozen.RemoveAt(i);
+                        continue;
+                    }
+
+                    if (entry.Item.held)
+                    {
+                        entry.Cargo.Unfreeze();
+                        _frozen.RemoveAt(i);
+                        continue;
+                    }
+
+                    var transform = entry.Item.transform;
+                    if (transform.parent == entry.Parent
+                        && (transform.localPosition != entry.LocalPosition || transform.localRotation != entry.LocalRotation))
+                    {
+                        transform.localPosition = entry.LocalPosition;
+                        transform.localRotation = entry.LocalRotation;
+                    }
+                }
+            }
+
+            /// <summary>Hands everything to physics. Returns how many items were stowed, those on pallets too.</summary>
+            internal int Release()
+            {
+                int count = _snapped;
+                foreach (var entry in _frozen)
+                {
+                    if (!entry.Item)
+                        continue;
+                    entry.Cargo.Unfreeze();
+                    count++;
+                }
+                Clear();
+                if (count > 0)
+                    CrewDebugLog.Debug("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics (or pallets).");
+                return count;
+            }
+
+            internal void Clear()
+            {
+                _frozen.Clear();
+                _snapped = 0;
+            }
+        }
+
+        // Aboard the ship the Captain is with.
+        private static readonly Batch Here = new Batch();
+
+        internal static int Count => Here.Count;
 
         /// <summary>A stowed item is held by its pallet's slot, and needs no freezing.</summary>
-        internal static void NoteSnapped() => snapped++;
+        internal static void NoteSnapped() => Here.NoteSnapped();
 
-        internal static void Add(ShipItem item, CarriedCargo cargo)
-        {
-            if (item && cargo != null && cargo.IsFrozen)
-                Frozen.Add(new Entry
-                {
-                    Item = item,
-                    Cargo = cargo,
-                    Parent = item.transform.parent,
-                    LocalPosition = item.transform.localPosition,
-                    LocalRotation = item.transform.localRotation
-                });
-        }
+        internal static void Add(ShipItem item, CarriedCargo cargo) => Here.Add(item, cargo);
 
         /// <summary>Every frame: releases items the player picks up, and everything once loading is done.</summary>
         internal static void Tick()
         {
-            if (Frozen.Count == 0 && snapped == 0)
+            if (Here.IsEmpty)
                 return;
 
-            for (int i = Frozen.Count - 1; i >= 0; i--)
-            {
-                var entry = Frozen[i];
-                if (!entry.Item)
-                {
-                    Frozen.RemoveAt(i);
-                    continue;
-                }
-
-                if (entry.Item.held)
-                {
-                    entry.Cargo.Unfreeze();
-                    Frozen.RemoveAt(i);
-                    continue;
-                }
-
-                var transform = entry.Item.transform;
-                if (transform.parent == entry.Parent
-                    && (transform.localPosition != entry.LocalPosition || transform.localRotation != entry.LocalRotation))
-                {
-                    transform.localPosition = entry.LocalPosition;
-                    transform.localRotation = entry.LocalRotation;
-                }
-            }
-
-            if (Frozen.Count + snapped > 0 && !IsLoadingUnderway())
+            Here.Hold();
+            if (!IsLoadingUnderway())
                 ReleaseAll();
         }
 
@@ -96,29 +139,12 @@ namespace SailwindVirtualCrew
 
         internal static void ReleaseAll()
         {
-            int count = snapped;
-            snapped = 0;
-            foreach (var entry in Frozen)
-            {
-                if (!entry.Item)
-                    continue;
-                entry.Cargo.Unfreeze();
-                count++;
-            }
-
-            Frozen.Clear();
+            int count = Here.Release();
             if (count > 0)
-            {
-                CrewDebugLog.Debug("CargoLoad", "Loading finished: released " + count + " stowed item" + (count == 1 ? "" : "s") + " to physics (or pallets).");
                 CargoLoadService.Announce("bark.cargo.loaded", new LineContext().Set("count", count), "Cargo loading finished");
-            }
         }
 
         /// <summary>Forgets frozen items without touching them (a save was loaded; they're gone or fresh).</summary>
-        internal static void Clear()
-        {
-            Frozen.Clear();
-            snapped = 0;
-        }
+        internal static void Clear() => Here.Clear();
     }
 }
