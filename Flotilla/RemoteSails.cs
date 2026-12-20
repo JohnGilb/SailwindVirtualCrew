@@ -20,6 +20,9 @@ namespace SailwindVirtualCrew
         private const float PlanSeconds = 20f, PlanSecondsOver = 8f, PlanSecondsKeeping = 10f;
         /// <summary>Drive this far off what her speed needs is left be, as a share of it.</summary>
         private const double KeepingBand = 0.25;
+        /// <summary>But not when her speed shows it: this far off (m/s), the same way as the drive, and only this much is let be.</summary>
+        private const float SpeedBand = 0.4f;
+        private const double KeepingBandOff = 0.08;
         private const float TooFast = 1f;
         /// <summary>Over the limit, each further plan that hasn't stood her up allows this share of the last one's heel.</summary>
         private const double Squeeze = 0.75;
@@ -329,8 +332,10 @@ namespace SailwindVirtualCrew
             bool easing = drive.HasValue && plan.Forward > drive.Value;
             if (easing)
                 plan = SailPlanner.Ease(p, plan, drive.Value, keepOne: true);
+            float fast = easing ? _speed - _speedWanted.Value : 0f;
+            bool shows = Math.Abs(fast) > SpeedBand && Math.Sign(fast) == Math.Sign(present.Forward - plan.Forward);
             bool change = _over || present.Forward <= 0
-                || (easing ? Math.Abs(present.Forward - plan.Forward) > KeepingBand * Math.Max(plan.Forward, present.Forward)
+                || (easing ? Math.Abs(present.Forward - plan.Forward) > (shows ? KeepingBandOff : KeepingBand) * Math.Max(plan.Forward, present.Forward)
                     : SailPlanner.ShouldReplace(p, present, plan));
             LastPlan = plan.Describe(p) + string.Format(CultureInfo.InvariantCulture, " (heel {0:F0}, budget {1:F0}, now {2:F0} ahead{3})",
                 _heel, budget ?? -1, present.Forward, change ? "" : "; kept")

@@ -447,7 +447,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Save(s);
             s.Note("stopped", State());
             s.Equal("Stopped", H.Get(_ship.Captain, "Following").ToString(), "she sees it");
-            s.Check((bool)H.Get(_ship.Captain, "Lying") && _ship.Body.velocity.magnitude < 1f, "and lies to");
+            // Raw, the swell counts too.
+            float drift = ((Vector3)H.Get(_ship.Captain, "_drift")).magnitude;
+            s.Check((bool)H.Get(_ship.Captain, "Lying") && drift < 0.8f, "and lies to (drifts " + drift.ToString("F2") + " m/s; raw " + _ship.Body.velocity.ToString("F2") + ")");
             yield return s.Screenshot("stopped", new { target = H.Path(_ship.Top.gameObject), distance = 60, elevation = 25, azimuth = 220 });
 
             s.Step("under way again");
