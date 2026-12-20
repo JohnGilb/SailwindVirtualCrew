@@ -112,7 +112,7 @@ namespace SailwindVirtualCrew.Harness
             { "texture", "{target, material:0, property?, name, maxSize:2048} save a renderer's texture (or a camera's RenderTexture) as PNG" },
             { "placement", "{target, probeDown:5} -> ground under the object (gap, slope) and solid colliders it overlaps" },
             { "scenarios", "{} -> registered scenarios with fixture, tags, fresh, description" },
-            { "buffers", "{which:'log'|'vessel'='log', tail:200, contains, kinds:'s,o,r,a,f,m,mk,hdr' (vessel record kinds)} the Report Issue buffers in memory, newest last, without writing a report -> {total, matched, sizeKB, capacityMB, lines}. The log buffer holds every CrewDebugLog line (Debug included) as 'HH:mm:ss.fff L [Phase] text'; the vessel buffer holds the DiagnosticRecorder records (the header is long: leave 'hdr' out of kinds unless needed)" },
+            { "buffers", "{which:'log'|'vessel'|'flotilla'='log', ship (flotilla: part of her key or name; the first ship without it), tail:200, contains, kinds:'s,o,r,a,f,m,mk,hdr' (vessel record kinds)} the Report Issue buffers in memory, newest last, without writing a report -> {total, matched, sizeKB, capacityMB, lines}. The log buffer holds every CrewDebugLog line (Debug included) as 'HH:mm:ss.fff L [Phase] text'; the vessel buffer holds the DiagnosticRecorder records (the header is long: leave 'hdr' out of kinds unless needed)" },
             { "blueprint", "{dir?} take the active vessel's blueprint (what Report Issue puts in vessel-blueprint.json: walk colliders, NavMesh, station verdicts, object tree with component fields, physics, origin plugins) and write it with its OBJ preview -> {summary, hash, ms, jsonKB, objKB, json, obj}" },
             { "trace", "{since:0, max:500, type?:'CrewFired'} the core's trace: events and commands the mod recorded -> {lastSeq, dropped, records:[{seq,g,t,cmd,kind,type,text,data}]}" },
             { "reload", "{mod:'crew'|'zorkfixes'|'lanterntweaks'|'sailwindperformance'='crew', path?: staged build, settleSec:3, ignore:'windowPositions,windowVisibility'} hot reload: capture state, tear the running generation down, load the build renamed per generation, restore state -> teardown report, leftovers, state diff. mod=zorkfixes or lanterntweaks reloads that peer plugin (no state to carry; staged at .harness/stage/<mod>)" },
@@ -770,7 +770,8 @@ namespace SailwindVirtualCrew.Harness
             Type buffers = ModAssembly.GetType("SailwindVirtualCrew.ReportBuffers");
             var field = buffers?.GetField(which == "vessel" ? "Vessel" : "Log",
                 System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
-            object ring = field?.GetValue(null);
+            object ring = which == "flotilla" ? H.CallStatic("SailwindVirtualCrew.RemoteLog", "Ring", a.Str("ship", "")) : field?.GetValue(null);
+            if (ring == null && which == "flotilla") { r.Error = "no such ship has a record (none has had orders yet?)"; yield break; }
             if (ring == null) { r.Error = "the mod has no ReportBuffers." + (which == "vessel" ? "Vessel" : "Log"); yield break; }
 
             Type ringType = ring.GetType();
@@ -783,7 +784,7 @@ namespace SailwindVirtualCrew.Harness
             if (!string.IsNullOrEmpty(contains))
                 lines = lines.Where(l => l.IndexOf(contains, StringComparison.OrdinalIgnoreCase) >= 0);
             string kinds = a.Str("kinds");
-            if (which == "vessel" && !string.IsNullOrEmpty(kinds))
+            if (which != "log" && !string.IsNullOrEmpty(kinds))
             {
                 var prefixes = kinds.Split(',').Select(k => "{\"k\":\"" + k.Trim() + "\"").ToArray();
                 lines = lines.Where(l => prefixes.Any(p => l.StartsWith(p, StringComparison.Ordinal)));
@@ -793,7 +794,7 @@ namespace SailwindVirtualCrew.Harness
 
             r.Result = new Dictionary<string, object>
             {
-                { "which", which == "vessel" ? "vessel" : "log" },
+                { "which", which },
                 { "total", all.Count },
                 { "matched", matched.Count },
                 { "sizeKB", size / 1024 },

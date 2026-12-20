@@ -15,6 +15,7 @@ namespace SailwindVirtualCrew
     /// <c>VirtualCrewReports/Sessions</c>, named by when the game started:
     ///  - session.json: start, end (or last checkpoint), versions, the vessels sailed;
     ///  - crew-log.txt, vessel.jsonl: the log and vessel record buffers;
+    ///  - flotilla/: the records of the Captain's other ships, and their last passages in and out of port;
     ///  - blueprints/*.json.gz: the vessel blueprints kept this session (<see cref="ReportBuffers.Blueprints"/>);
     ///  - logs/Player.log, logs/LogOutput.log: the game's and BepInEx's logs, which the next launch overwrites.
     /// Written in full when the game quits, and as a checkpoint (on a worker thread) when the game saves, so a session
@@ -68,6 +69,8 @@ namespace SailwindVirtualCrew
             public string SessionJson;
             public List<string> LogLines;
             public List<string> VesselLines;
+            public List<KeyValuePair<string, List<string>>> Flotilla;
+            public string Passages;
             public List<BlueprintRing.Entry> Blueprints;
             public string PlayerLog;
             public string BepInExLog;
@@ -207,6 +210,8 @@ namespace SailwindVirtualCrew
                     SessionJson = sessionJson,
                     LogLines = ReportBuffers.Log.Snapshot(),
                     VesselLines = ReportBuffers.Vessel.Snapshot(),
+                    Flotilla = RemoteLog.Files(),
+                    Passages = RemoteLog.PassagesText(),
                     Blueprints = blueprints,
                     PlayerLog = Application.consoleLogPath,
                     BepInExLog = Path.Combine(BepInEx.Paths.BepInExRootPath, "LogOutput.log"),
@@ -242,6 +247,10 @@ namespace SailwindVirtualCrew
                     CrewReport.AddText(zip, "session.json", contents.SessionJson);
                     CrewReport.AddLines(zip, "crew-log.txt", contents.LogLines, contents.Profile);
                     CrewReport.AddLines(zip, "vessel.jsonl", contents.VesselLines, contents.Profile);
+                    foreach (var ship in contents.Flotilla)
+                        CrewReport.AddLines(zip, ship.Key, ship.Value, contents.Profile);
+                    if (contents.Passages != null)
+                        CrewReport.AddText(zip, "flotilla/passages.txt", CrewReport.Scrub(contents.Passages, contents.Profile));
                     // Already gzipped: stored as they are, so quitting stays quick.
                     foreach (var bp in contents.Blueprints)
                     {

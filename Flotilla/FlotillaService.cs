@@ -30,6 +30,9 @@ namespace SailwindVirtualCrew
 
         internal static RemoteCaptain CaptainOf(string key) => key != null && Captains.TryGetValue(key, out var c) ? c : null;
 
+        /// <summary>Every ship that has a captain now.</summary>
+        internal static IEnumerable<RemoteCaptain> All => Captains.Values;
+
         internal static RemoteCaptain CaptainOf(Transform top)
         {
             if (top)
@@ -285,7 +288,10 @@ namespace SailwindVirtualCrew
             // One ship plans her sails at a time.
             RemoteCaptain planning = Captains.Values.FirstOrDefault(c => c.Sails.Planning);
             foreach (var captain in Captains.Values)
+            {
                 captain.Tick(captain == planning);
+                RemoteLog.Tick(captain);
+            }
         }
 
         internal static void FixedTick()
@@ -445,6 +451,8 @@ namespace SailwindVirtualCrew
             _flagship = _handOver = null;
             _boarded = null;
             _nextLook = _nextPassing = 0f;
+            RemoteCaptain.Charts.Clear();
+            RemoteCrew.Clear();
             FlotillaSea.Reset();
             SeaBed.Reset();
             LandSurvey.Reset();

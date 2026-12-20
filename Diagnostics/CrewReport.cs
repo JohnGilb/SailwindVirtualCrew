@@ -15,6 +15,8 @@ namespace SailwindVirtualCrew
     ///  - summary.txt: versions, other mods, settings that matter, the crew and the task board right now;
     ///  - crew-log.txt: the mod's recent log lines at every level (<see cref="ReportBuffers.Log"/>);
     ///  - vessel.jsonl: the recent vessel record (<see cref="ReportBuffers.Vessel"/>), which the CrewLogReplay viewer reads;
+    ///  - flotilla/*.jsonl: the same for each of the Captain's other ships that had orders, and flotilla/passages.txt: the last
+    ///    times they went alongside or put out (<see cref="RemoteLog"/>);
     ///  - trace.jsonl: every command, event and task transition the core recorded;
     ///  - vessel-blueprint.json and vessel-preview.obj: the active boat as the mod sees it (<see cref="VesselBlueprint"/>);
     ///  - blueprints/: every distinct boat blueprint kept this session (<see cref="ReportBuffers.Blueprints"/>);
@@ -107,6 +109,7 @@ namespace SailwindVirtualCrew
             public readonly List<KeyValuePair<string, string>> Texts = new List<KeyValuePair<string, string>>();
             public List<string> LogLines;
             public List<string> VesselLines;
+            public List<KeyValuePair<string, List<string>>> Flotilla = new List<KeyValuePair<string, List<string>>>();
             public string GameSavePath;
             public List<BlueprintRing.Entry> Blueprints = new List<BlueprintRing.Entry>();
             public string EarlierSession;
@@ -152,6 +155,10 @@ namespace SailwindVirtualCrew
                 {
                     contents.LogLines = ReportBuffers.Log.Snapshot();
                     contents.VesselLines = ReportBuffers.Vessel.Snapshot();
+                    contents.Flotilla = RemoteLog.Files();
+                    string passages = RemoteLog.PassagesText();
+                    if (passages != null)
+                        contents.Texts.Add(Pair("flotilla/passages.txt", passages));
                     var blueprint = VesselBlueprint.Capture();
                     if (blueprint != null)
                         BlueprintWatcher.Keep(blueprint, "report");
@@ -284,6 +291,8 @@ namespace SailwindVirtualCrew
                 if (offShip.Count > 0)
                     sb.AppendLine("off this vessel (" + offShip.Count + "): " + string.Join(", ", offShip.Select(c => c.Name).ToArray()));
                 sb.AppendLine();
+                sb.Append(SafeFlotilla());
+                sb.AppendLine();
                 var tasks = mgr.Tasks?.Tasks;
                 sb.AppendLine("task board (" + (tasks?.Count ?? 0) + "):");
                 if (tasks != null)
@@ -299,6 +308,19 @@ namespace SailwindVirtualCrew
                     sb.AppendLine("  " + f);
             }
             return sb.ToString();
+        }
+
+        // A ship half gone must not cost the rest of the report.
+        private static string SafeFlotilla()
+        {
+            try
+            {
+                return RemoteLog.Summary();
+            }
+            catch (Exception e)
+            {
+                return "flotilla: could not be listed: " + e + Environment.NewLine;
+            }
         }
 
         private static string OnOff(BepInEx.Configuration.ConfigEntry<bool> entry) => entry != null && entry.Value ? "on" : "off";
@@ -318,6 +340,8 @@ namespace SailwindVirtualCrew
                         AddLines(zip, "crew-log.txt", contents.LogLines, contents.Scrub);
                     if (contents.VesselLines != null)
                         AddLines(zip, "vessel.jsonl", contents.VesselLines, contents.Scrub);
+                    foreach (var ship in contents.Flotilla)
+                        AddLines(zip, ship.Key, ship.Value, contents.Scrub);
                     foreach (var bp in contents.Blueprints)
                         if (bp.Gzip != null)
                             AddText(zip, "blueprints/" + bp.FileName, BlueprintRing.Decompress(bp.Gzip));

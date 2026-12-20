@@ -1539,7 +1539,7 @@ namespace SailwindVirtualCrew
                 .FirstOrDefault();
         }
 
-        private static Quaternion GetBowRotation()
+        internal static Quaternion GetBowRotation()
         {
             return Quaternion.LookRotation(Vector3.right, Vector3.up);
         }

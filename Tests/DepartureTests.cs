@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using SailwindVirtualCrew.Core;
 using SailwindVirtualCrew.Core.Docking;
 
 namespace SailwindVirtualCrew.Tests
@@ -126,6 +127,36 @@ namespace SailwindVirtualCrew.Tests
                     Assert.That(least, Is.GreaterThan(0f), "wind " + from);
                     Assert.That(helm.Route.Struck, Is.False, "nobody strikes sail at sea");
                 }
+        }
+
+        [Test]
+        public void AHelpedShipFollowsTheOpeningAsALine()
+        {
+            var harbour = Harbour(-10f, Vessel(38f, 6f, 90f), Vessel(-38f, 6f, 90f));
+            var route = Plan(harbour, Wind(225f), out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            var helm = DockingHelm.Outward(route);
+            float x = route.Points[0].X, z = route.Points[0].Z, yaw = route.Points[0].Heading, least = 99f, speed = 0f;
+            const float dt = 0.1f;
+            bool started = false;
+            for (float t = 0f; t < 1500f && helm.Failure == DockingFailure.None; t += dt)
+            {
+                speed = Math.Min(1.5f, speed + 0.05f * dt);
+                helm.Step(t, x, z, yaw, speed);
+                if (!started)
+                    Assert.That(helm.Remaining, Is.GreaterThan(route.Length * 0.8f), "the opening is still to go");
+                started = true;
+                least = Math.Min(least, harbour.HullClearance(x, z, (float)(yaw * Math.PI / 180)));
+                if (harbour.Clearance(x, z) >= DeparturePlanner.OpenWater && helm.Remaining < 150f) break;
+                yaw += AssistRules.TurnWanted(DockingHelm.Delta(yaw, helm.Order)) * dt;
+                double a = yaw * Math.PI / 180, leg = helm.LegHeading * Math.PI / 180;
+                float aside = AssistRules.SpeedToward(-helm.Side);
+                x += (float)(Math.Sin(a) * speed + Math.Cos(leg) * aside) * dt;
+                z += (float)(Math.Cos(a) * speed - Math.Sin(leg) * aside) * dt;
+            }
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+            Assert.That(harbour.Clearance(x, z), Is.GreaterThanOrEqualTo(DeparturePlanner.OpenWater));
+            Assert.That(least, Is.GreaterThan(0f));
         }
 
         [Test]

@@ -235,7 +235,7 @@ namespace SailwindVirtualCrew.UI
             {
                 DrawRoute(vh, origin, _chart.Route, Planned, 2.5f);
                 var berth = _chart.Route.Berth;
-                DrawHull(vh, origin, new Vector2(berth.LieX, berth.LieZ), berth.LieHeading, Planned, false);
+                if (berth != null) DrawHull(vh, origin, new Vector2(berth.LieX, berth.LieZ), berth.LieHeading, Planned, false);
             }
             var track = _chart.Track;
             for (int i = 1, from = 0; i < track.Count; i++)

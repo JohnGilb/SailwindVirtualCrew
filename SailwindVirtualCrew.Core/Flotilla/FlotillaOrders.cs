@@ -36,6 +36,11 @@ namespace SailwindVirtualCrew.Core
         [OptionalField] public bool arrived, atPort;
         /// <summary>She has been made fast there: under this order she doesn't go alongside again.</summary>
         [OptionalField] public bool docked;
+        /// <summary>
+        /// She came in with the Captain far away, and counts as moored there. Her hull rides at the anchorage until the Captain comes
+        /// near enough for the quays to be there; then she is set down alongside, and is <see cref="docked"/>.
+        /// </summary>
+        [OptionalField] public bool moored;
         /// <summary>What she gave up (Stop, finished), and when: out of sight she only waits so long. 0: not waiting.</summary>
         [OptionalField] public FlotillaOrderKind gaveUp;
         [OptionalField] public double waitsSinceHours;

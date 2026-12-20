@@ -23,7 +23,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public const float OpenWater = 150f;
 
         private const float Rad = (float)(Math.PI / 180), Speed = 0.514f, TurnRate = 5f;
-        private const float SidewaysCost = 3f, AsternCost = 4f, SettleSeconds = 2f;
+        // The help makes 1 knot any way; ahead is only a little better. Dearer, she would turn her bow to the quay to get near it.
+        private const float SidewaysCost = 1.2f, AsternCost = 1.5f, SettleSeconds = 2f;
         private const int Headings = 24;
 
         private struct Node

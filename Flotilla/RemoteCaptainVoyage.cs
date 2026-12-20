@@ -229,16 +229,18 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ the berth
 
-        private void Arrived()
+        // Moored: she counts as made fast there, and is set down alongside when the Captain comes near (SetAlongside).
+        private void Arrived(bool moored = false)
         {
             var order = Order;
             StopDropping();
             bool port = FlotillaPorts.IsPort(order.placeKey);
             order.arrived = true;
-            order.atPort = port && _berth.Anchors || order.placeKey == FlotillaHomes.Of(Key);
+            order.moored = moored;
+            order.atPort = port && (_berth.Anchors || moored) || order.placeKey == FlotillaHomes.Of(Key);
             if (order.atPort)
                 order.endsAtHours = 0;
-            FlotillaService.Tell(Key, (_berth.Anchors ? "she lies at anchor at " : "she lies to off ") + NameOf(order.placeKey));
+            FlotillaService.Tell(Key, (moored ? "she is moored at " : _berth.Anchors ? "she lies at anchor at " : "she lies to off ") + NameOf(order.placeKey));
         }
 
         // Live, every second while she lies near her berth with her sails in.
@@ -298,7 +300,7 @@ namespace SailwindVirtualCrew
                 _anchorNow = true;
             }
             _station = new Vector2((float)_reckoned.X, (float)_reckoned.Z);
-            Arrived();
+            Arrived(moored: FlotillaPorts.HasDocks(_under.placeKey));
         }
 
         // Once her hull is at her berth.
@@ -329,7 +331,7 @@ namespace SailwindVirtualCrew
         private bool ThereAlready()
         {
             var order = Order;
-            if (ReferenceEquals(_under, order) || !FlotillaOrderRules.IsVoyage(order) || !Moored(_ropes)
+            if (ReferenceEquals(_under, order) || !FlotillaOrderRules.IsVoyage(order) || !Moored(_ropes) || !LineRules.Alongside(_ropes.ropes.Where(r => r && r.IsMoored()).Min(r => HeaveInSurvey.Run(r)))
                 || !IslandNaming.TryGetPort(IslandNaming.FindByKey(order.placeKey), out var port)
                 || new Vector2(port.transform.position.x - Top.position.x, port.transform.position.z - Top.position.z).magnitude > FlotillaPorts.DocksWithin)
                 return false;
@@ -361,6 +363,14 @@ namespace SailwindVirtualCrew
         {
             var island = IslandNaming.FindByKey(key);
             return island && IslandNaming.IsPort(island);
+        }
+
+        /// <summary>A port with bollards to lie at.</summary>
+        internal static bool HasDocks(string key)
+        {
+            var island = IslandNaming.FindByKey(key);
+            return island && IslandNaming.TryGetPort(island, out var port)
+                && Docks().Count(d => new Vector2(d.transform.position.x - port.transform.position.x, d.transform.position.z - port.transform.position.z).magnitude < DocksWithin) > 1;
         }
 
         // Switched off or not: a quay is where it is.

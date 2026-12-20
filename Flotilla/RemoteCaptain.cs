@@ -55,6 +55,8 @@ namespace SailwindVirtualCrew
 
         private FlotillaOrderSaveData _under;
         private Vector3 _drift;
+        /// <summary>The same as it is now, for the push among the quays: that averaged over seconds comes too late for it.</summary>
+        private Vector3 _moving;
         private float _speed, _water, _lastLive, _nextSecond, _changingSince = -1f, _bearAway;
         private bool _wasTacking, _postTack, _crowded;
         private int _plansSeen;
@@ -101,7 +103,10 @@ namespace SailwindVirtualCrew
         internal float Heading => Holds ? _reckoned.Heading : _helm.Heading;
         /// <summary>Through the water, along her bow (m/s), smoothed.</summary>
         internal float Speed => _speed;
-        internal float SteeringFor => _course.Steer;
+        internal float SteeringFor => Steers;
+        internal float? AskedSpeed => _asked;
+        /// <summary>On her way alongside, or out.</summary>
+        internal bool InPassage => Docking;
         internal bool CloseHauled => _course.CloseHauled;
         internal FollowState Following => _follow.State;
         /// <summary>How far along the flagship's track she is; null when she isn't on it.</summary>
@@ -118,6 +123,7 @@ namespace SailwindVirtualCrew
         /// <summary>What the help gives her now: ahead (m/s²) and turning (degrees a second, squared). For the harness.</summary>
         internal float PushAhead => _ahead.Push;
         internal float PushTurn => _turn.Push;
+        internal float PushAside => Docking ? UnderSail ? _aside.Push : _harbourEast.Push : _east.Push;
         internal bool Anchored => _ropes && _ropes.anchor && _ropes.anchor.IsSet();
 
         internal static float HeelOf(Transform ship) => Mathf.Asin(Mathf.Clamp(ship.right.y, -1f, 1f)) * Mathf.Rad2Deg;
@@ -129,6 +135,7 @@ namespace SailwindVirtualCrew
             {
                 if (_damage && _damage.sunk) return "sunk";
                 if (_under == null) return "";
+                if (_under.moored) return "moored";
                 if (_mode == RemoteMode.None) return Moored(_ropes) ? "moored" : Anchored ? "at anchor" : "";
                 if (_lost != null) return _lying ? "waiting where she last saw you" : "making for where she last saw you";
                 if (DockDoing != null) return DockDoing;
@@ -161,6 +168,7 @@ namespace SailwindVirtualCrew
             // Nothing comes aboard: the level may fall, never rise.
             if (_damage && !GameState.currentlyLoading)
                 _water = _damage.waterLevel = Mathf.Min(_water, _damage.waterLevel);
+            KeepHull();
 
             if (Time.timeScale == 0f)
                 return;
@@ -169,6 +177,7 @@ namespace SailwindVirtualCrew
             WatchSight();
             if (!ReferenceEquals(_under, Order))
                 TakeOrder();
+            SetAlongside();
             // Far off, its bare rock is only known from there.
             if (FlotillaOrderRules.UnderWay(_under))
                 LandSurvey.Tick();
@@ -188,8 +197,8 @@ namespace SailwindVirtualCrew
                 _nextSecond = Time.time + 1f;
                 Second();
             }
-            if (Sailing && !_weighing)
-                _helm.Steer(_course.Steer, _speed);
+            if (UnderSail || Sailing && !_weighing)
+                _helm.Steer(Steers, _speed);
             Crew(out int hands, out float power);
             Sails.Frame(hands, power, mayPlan);
         }
@@ -202,6 +211,13 @@ namespace SailwindVirtualCrew
 
         private void TakeOrder()
         {
+            // Near a port she may be among the quays, also when a load cut her docking short.
+            if (_dock != DockStage.None || _inHarbour || PortAbout(Top))
+                SpareHull();
+            // Called away among the quays, she finds her way out of them first.
+            if ((Docking || _ashore) && !(FlotillaOrderRules.IsVoyage(Order) && IslandNaming.FindByKey(Order.placeKey) == _dockAt))
+                _inHarbour = true;
+            _dock = DockStage.None;
             _under = Order;
             _course.Reset();
             _bearAway = 0f;
@@ -218,7 +234,8 @@ namespace SailwindVirtualCrew
             ForgetVoyage();
             _leftAnchor = false;
             ForgetDocking();
-            _dockTries = _outTries = 0;
+            _dockTries = _outTries = _sailTries = 0;
+            ForgetBerthing();
             // A fresh order to follow, or none: she isn't looking for the flagship any more.
             if (_mayForget)
             {
@@ -240,9 +257,10 @@ namespace SailwindVirtualCrew
             _acceleration += (_speed - _lastSpeed - _acceleration) * 0.2f;
             _lastSpeed = _speed;
             LookRound(out var me);
+            WatchWind();
             if (!Dock() && FlotillaOrderRules.UnderWay(_under) && !Moored(_ropes) && !LettingGo() && !Weigh())
                 SetCourse(me);
-            else
+            else if (!UnderSail)
                 _changingSince = -1f;
             // Her order may have ended there.
             if (!ReferenceEquals(_under, Order))
@@ -252,14 +270,14 @@ namespace SailwindVirtualCrew
             felt.y = 0f;
             float awa = Vector3.SignedAngle(-Top.forward, felt, Vector3.up);
             bool changing = _changingSince >= 0f && _clock - _changingSince < TackSeconds;
-            var tack = !changing || !_course.Tacking && !_postTack ? StandingOrderWindState.None
+            var tack = !changing || !GoesAbout && !_postTack ? StandingOrderWindState.None
                 : _postTack ? (awa > 0f ? StandingOrderWindState.StbdPostTack : StandingOrderWindState.PortPostTack)
                 : awa > 0f ? StandingOrderWindState.StbdPreTack : StandingOrderWindState.PortPreTack;
-            if (Sailing && !_weighing && !_asked.HasValue && !_course.Tacking && !_course.Wearing && Sails.AtRest && Sails.SailsSet > 0 && _speed > 1f
+            if (Sailing && !UnderSail && !_weighing && !_asked.HasValue && !_course.Tacking && !_course.Wearing && Sails.AtRest && Sails.SailsSet > 0 && _speed > 1f
                 && Mathf.Abs(_acceleration) < 0.03f && Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) < TurningWithin)
                 _speeds.Measure(_speed, RemoteCourse.Delta(Heading, _windFrom), Wind.currentWind.magnitude, 1f);
             if (!_weighing)
-                Sails.Second(awa, Heel, Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) > TurningWithin, changing, tack);
+                Sails.Second(awa, Heel, Mathf.Abs(RemoteCourse.Delta(Heading, Steers)) > TurningWithin, changing, tack);
         }
 
         // The ships about her, and the nearest of them.
@@ -551,14 +569,14 @@ namespace SailwindVirtualCrew
         // Through the wind: before it, just after it, and when she is settled on the new tack.
         private void FollowTack(float offWind)
         {
-            if (_course.Tacking)
+            if (GoesAbout)
                 _postTack = false;
             else if (_wasTacking)
                 _postTack = true;
-            _wasTacking = _course.Tacking;
-            if (_postTack && Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) < PostTackWithin)
+            _wasTacking = GoesAbout;
+            if (_postTack && Mathf.Abs(RemoteCourse.Delta(Heading, Steers)) < PostTackWithin)
                 _postTack = false;
-            if (!_course.Tacking && !_course.Wearing && !_postTack)
+            if (!GoesAbout && !Wears && !_postTack)
                 _changingSince = -1f;
             else if (_changingSince < 0f)
                 _changingSince = _clock;
@@ -617,6 +635,7 @@ namespace SailwindVirtualCrew
             bow.Normalize();
             _drift = Vector3.Lerp(_drift, new Vector3(Body.velocity.x, 0f, Body.velocity.z), smooth);
             _speed = Vector3.Dot(_drift, bow);
+            _moving = Vector3.Lerp(_moving, new Vector3(Body.velocity.x, 0f, Body.velocity.z), 1f - Mathf.Exp(-dt / AssistRules.HarbourSmoothing));
 
             if (Docking)
                 DriveDocking(dt);
@@ -692,6 +711,7 @@ namespace SailwindVirtualCrew
             _clear.Reset();
             _acceleration = 0f;
             _drift = Body ? new Vector3(Body.velocity.x, 0f, Body.velocity.z) : Vector3.zero;
+            _moving = _drift;
             _speed = Body ? Vector3.Dot(_drift, Top.forward) : 0f;
             _lastSpeed = _speed;
         }
@@ -702,6 +722,7 @@ namespace SailwindVirtualCrew
             Sails.CallOff();
             StopWeighing();
             StopDropping();
+            ForgetLines(); // Lines that are ashore stay there: they are the Captain's now.
             ForgetDocking(5f);
             _inHarbour = false;
         }

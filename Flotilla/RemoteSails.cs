@@ -82,6 +82,7 @@ namespace SailwindVirtualCrew
         /// <summary>The last plan, for the harness.</summary>
         internal string LastPlan { get; private set; } = "";
         internal IEnumerable<ICommonSailActions> All => _sails;
+        internal StandingOrderBook Orders => _book;
         /// <summary>The hands have nothing left to do.</summary>
         internal bool AtRest => _jobs.Count == 0 && !_speedWanted.HasValue;
         internal int SailsSet => _sails.Count(IsSet);

@@ -162,6 +162,26 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void NearlyParallelSheGoesInSidewaysNotBowFirst()
+        {
+            // Brigador lay off her berth 30 degrees round, and was turned 45 the other way to go at the quay ahead.
+            var harbour = Harbour();
+            int tried = 0;
+            foreach (var berth in Berths(harbour))
+            {
+                var off = CreepPlanner.Off(berth, 20f);
+                off.Heading = berth.LieHeading + (berth.Starboard ? -30f : 30f);
+                if (harbour.HullClearance(off.X, off.Z, off.Heading * Rad) < CreepPlanner.Margin) continue;
+                var way = new CreepPlanner(harbour).FindIn(off, berth);
+                if (way == null) continue;
+                tried++;
+                Assert.That(way.Max(p => Math.Abs(RemoteCourse.Delta(berth.LieHeading, p.Heading))), Is.LessThan(46f), berth.LieX + ", " + berth.LieZ);
+            }
+            Assert.That(tried, Is.GreaterThan(0));
+            TestContext.WriteLine(tried + " berths");
+        }
+
+        [Test]
         public void TheHelmKeepsHerOnTheWayAcrossADrift()
         {
             var harbour = Harbour();
@@ -182,7 +202,8 @@ namespace SailwindVirtualCrew.Tests
             }
             Assert.That(t, Is.LessThan(1500f), "she gets there");
             Assert.That(worst, Is.GreaterThan(0f));
-            Assert.That(Math.Abs(x - path.Last().X), Is.LessThan(2f));
+            // Across a leg the drift holds her 2 m off (0.1 m/s against 0.05 for each metre), and a corner counts from 0.75 m.
+            Assert.That(Math.Abs(x - path.Last().X), Is.LessThan(2.75f));
         }
     }
 }

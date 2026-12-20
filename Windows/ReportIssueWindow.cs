@@ -116,7 +116,7 @@ namespace SailwindVirtualCrew
                 _message.Set(_lastMessage);
 
             _buffers.Set("Kept this session: log " + ReportBuffers.Log.Size / 1024 + " KB, ship record " + ReportBuffers.Vessel.Size / 1024
-                         + " KB, " + ReportBuffers.Blueprints.Count + " boat layouts (sizes under [Report] in the config).");
+                         + " KB, other ships " + RemoteLog.Size / 1024 + " KB, " + ReportBuffers.Blueprints.Count + " boat layouts (sizes under [Report] in the config).");
         }
 
         /// <summary>Writes a report in the background and tells the player where it went. Also the report hotkey.</summary>

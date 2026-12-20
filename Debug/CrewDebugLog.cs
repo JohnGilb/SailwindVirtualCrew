@@ -150,6 +150,8 @@ namespace SailwindVirtualCrew
         // Player.log and the vessel buffer's records.
         private static void Buffer(string level, string phase, string message)
         {
+            if (phase == "Flotilla")
+                RemoteLog.Logged(message);
             if (ReportBuffers.Log.Capacity <= 0)
                 return;
             ReportBuffers.Log.Add(DateTime.Now.ToString("HH:mm:ss.fff") + " " + level + " [" + phase + "] " + message);

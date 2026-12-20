@@ -185,6 +185,11 @@
     <Compile Include="Flotilla\RemoteCaptainFar.cs" />
     <Compile Include="Flotilla\RemoteCaptainVoyage.cs" />
     <Compile Include="Flotilla\RemoteCaptainDocking.cs" />
+    <Compile Include="Flotilla\RemoteCaptainChart.cs" />
+    <Compile Include="Flotilla\RemoteCaptainLines.cs" />
+    <Compile Include="Flotilla\RemoteCaptainPassage.cs" />
+    <Compile Include="Flotilla\RemoteLog.cs" />
+    <Compile Include="Flotilla\RemoteCrew.cs" />
     <Compile Include="Flotilla\LandSurvey.cs" />
     <Compile Include="Flotilla\FlotillaHomes.cs" />
     <Compile Include="Flotilla\RemoteHelm.cs" />

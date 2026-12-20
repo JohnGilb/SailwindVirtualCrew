@@ -313,5 +313,129 @@ namespace SailwindVirtualCrew.Tests
             elsewhere.arrived = true;
             Assert.That(OutOfSightRules.Next(elsewhere, false, 1, true, 721), Is.EqualTo(NextStep.GoHome));
         }
+
+        [Test]
+        public void MooredOutOfSightIsInTheSave()
+        {
+            var data = new VirtualCrewSaveData();
+            var order = FlotillaOrderRules.GoTo("a", true, 30, 0);
+            order.arrived = order.atPort = order.moored = true;
+            data.vessels["ship"] = new VesselSaveData { flotillaOrder = order };
+            string json = ModSaveIO.ToJson(data);
+            var back = ModSaveIO.FromJson(json).vessels["ship"].flotillaOrder;
+            Assert.That(back.moored && back.atPort && !back.docked, Is.True);
+            Assert.That(ModSaveIO.FromJson(json.Replace("\"moored\"", "\"unknown\"")).vessels["ship"].flotillaOrder.moored, Is.False, "older saves");
+        }
+
+        // ---- sailing in to a berth with help (PassageRules)
+
+        [Test]
+        public void SheIsSlowedInTimeForTheBerth()
+        {
+            // From her best speed in harbour, with the check alone to stop her.
+            foreach (float speed in new[] { 1.5f, 3f, 4f })
+            {
+                float v = speed, left = 120f, t = 0f;
+                for (; left > PassageRules.TakeOverWithin && t < 600f; t += 0.1f)
+                {
+                    v = Math.Max(AssistRules.Speed, v - PassageRules.Brake(left, v) * 0.1f);
+                    left -= v * 0.1f;
+                }
+                Assert.That(v, Is.LessThan(1f), "from " + speed + " m/s");
+                Assert.That(t, Is.LessThan(150f), "and doesn't dawdle, from " + speed + " m/s");
+            }
+            Assert.That(PassageRules.Brake(200f, 6f), Is.Zero, "far out she sails as she can");
+            Assert.That(PassageRules.Brake(30f, 0.4f), Is.Zero, "never pushed astern");
+        }
+
+        [Test]
+        public void SheCarriesLessSailAsSheComesIn()
+        {
+            Assert.That(PassageRules.SpeedWanted(500f), Is.Null);
+            Assert.That(PassageRules.SpeedWanted(280f), Is.GreaterThan(PassageRules.SpeedWanted(150f).Value));
+            Assert.That(PassageRules.SpeedWanted(20f), Is.EqualTo(1.5f));
+        }
+
+        [Test]
+        public void TheHelpTakesOverAtTheBerthOrWhenSheHasNoWayLeft()
+        {
+            Assert.That(PassageRules.TakesOver(11f, false, 2f), Is.True);
+            Assert.That(PassageRules.TakesOver(50f, true, 0.1f), Is.True);
+            Assert.That(PassageRules.TakesOver(50f, true, 0.5f), Is.False, "the help keeps her going at 1 knot");
+            Assert.That(PassageRules.TakesOver(50f, false, 0.1f), Is.False, "her sails are still up");
+            Assert.That(PassageRules.TakesOver(300f, true, 0.1f), Is.False, "too far out");
+        }
+
+        // ---- the help among the quays (AssistRules.InHarbour), and her lines (LineRules)
+
+        // Pushed through water that holds her back by drag, with wind against her: how long until half a metre off.
+        // The push goes by her speed as she has it averaged over a moment, not as it is.
+        private static float PushedIn(float metres, float drag, float wind, out float last, out float fastest, out float steady, float smoothing = AssistRules.HarbourSmoothing)
+        {
+            var push = AssistRules.InHarbour();
+            float left = metres, v = fastest = steady = 0f, seconds = 0f;
+            const float dt = 0.02f;
+            float want = 0f, seen = 0f;
+            for (; seconds < 300f && left > 0.5f; seconds += dt)
+            {
+                want = Math.Min(want + AssistRules.HarbourPace * dt, Math.Min(AssistRules.Speed, left * 0.12f));
+                seen += (v - seen) * (1f - (float)Math.Exp(-dt / smoothing));
+                v += (push.Step(want, seen, dt) - wind - drag * v) * dt;
+                left -= v * dt;
+                fastest = Math.Max(fastest, v);
+                if (left > metres * 0.5f) steady = v;
+            }
+            last = v;
+            return seconds;
+        }
+
+        [Test]
+        public void SheMakesOneKnotSidewaysTooAndNoMore()
+        {
+            // Sideways and ahead, with and against the wind.
+            foreach (float drag in new[] { 3f, 0.01f })
+                foreach (float wind in new[] { -0.6f, 0f, 0.6f })
+                {
+                    PushedIn(40f, drag, wind, out _, out float fastest, out float steady);
+                    Assert.That(steady, Is.EqualTo(AssistRules.Speed).Within(0.03f), "drag " + drag + ", wind " + wind);
+                    Assert.That(fastest, Is.LessThan(0.68f), "as the wind hits her: drag " + drag + ", wind " + wind);
+                }
+        }
+
+        [Test]
+        public void ByHerSpeedSecondsAgoThePushWouldRockHer()
+        {
+            // Brigador, 2026-12-20: to and fro along her keel every 5 s, ever harder, to 3.4 knots.
+            PushedIn(40f, 0.01f, 0f, out _, out float rocked, out _, 3f);
+            Assert.That(rocked, Is.GreaterThan(1.5f));
+            PushedIn(40f, 0.01f, 0f, out _, out float now, out _);
+            Assert.That(now, Is.LessThan(0.68f));
+        }
+
+        [Test]
+        public void TheLastOfItTakesHalfAMinute()
+        {
+            // 8 m sideways took Brigador 94 s, with a push too weak for the water.
+            float seconds = PushedIn(8f, 3f, 0.3f, out float last, out _, out _);
+            TestContext.WriteLine(seconds + " s");
+            Assert.That(seconds, Is.LessThan(45f));
+            Assert.That(last, Is.LessThan(0.2f), "and she comes up to the quay gently");
+        }
+
+        [Test]
+        public void FirstLinesOverAreNotAlongsideYet()
+        {
+            // Brigador, reloaded on her way in, by lines of 18 and 22 m; and lying properly at the same quay.
+            Assert.That(LineRules.Alongside(18.4f), Is.False);
+            Assert.That(LineRules.Alongside(3.7f), Is.True);
+        }
+
+        [Test]
+        public void ALineIsKeptSlackAsFarAsTheGameLetsIt()
+        {
+            Assert.That(LineRules.KeptLength(10f), Is.GreaterThan(11f));
+            Assert.That(LineRules.KeptLength(LineRules.Reach), Is.GreaterThan(LineRules.Reach + 1f), "thrown at its furthest there is room yet");
+            Assert.That(LineRules.KeptLength(40f), Is.LessThan(30f));
+        }
     }
 }

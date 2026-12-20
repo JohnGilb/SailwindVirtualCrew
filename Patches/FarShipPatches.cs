@@ -18,6 +18,21 @@ namespace SailwindVirtualCrew
         }
     }
 
+    /// <summary>A remote ship takes no damage while she docks or departs (docs/Flotilla.md, Docking).</summary>
+    [HarmonyPatch(typeof(BoatDamage), "Impact")]
+    internal static class SpareShipsInHarbour
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(BoatDamage __instance, Collider other, float force)
+        {
+            var captain = FlotillaService.CaptainOf(__instance.transform);
+            if (captain == null || !captain.Spared)
+                return true;
+            captain.Struck(other, force);
+            return false;
+        }
+    }
+
     /// <summary>The game switches a ship off altogether beyond 10 km; not one under orders.</summary>
     [HarmonyPatch(typeof(BoatHorizonPerformanceSwitcher), "SetHidden")]
     internal static class KeepShipsUnderOrders

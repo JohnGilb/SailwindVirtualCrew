@@ -45,6 +45,16 @@ namespace SailwindVirtualCrew.Core
     {
         /// <summary>1 knot, in m/s.</summary>
         public const float Speed = 0.514f;
+        /// <summary>
+        /// The push that moves her among the quays, by which 1 knot is what she makes in any direction. Sideways the water holds a
+        /// hull back by about 3 m/s² for each m/s, so 1 knot takes 1.5, and the wind comes on top.
+        /// </summary>
+        /// <remarks>It has to be given her speed as it is now (<see cref="HarbourSmoothing"/>): by one averaged over seconds it rocks her, ever harder.</remarks>
+        public static AssistDrive InHarbour() => new AssistDrive(2f, 4f, 2.5f);
+        /// <summary>Seconds her speed is averaged over for that push: enough for the jolts, no more.</summary>
+        public const float HarbourSmoothing = 0.2f;
+        /// <summary>How fast the speed it is asked for may change (m/s²), so that she starts without a lurch.</summary>
+        public const float HarbourPace = 0.25f;
         /// <summary>Degrees a second.</summary>
         public const float TurnRate = 5f;
         /// <summary>The turn is helped in full below the first speed (m/s), and not at all above the second: a ship sailing well turns by her rudder.</summary>

@@ -433,7 +433,7 @@ namespace SailwindVirtualCrew
             }
             string crewJson = sb.Append(']').ToString();
 
-            string soJson = DescribeStandingOrders(manager, sails);
+            string soJson = DescribeStandingOrders((state, sail) => manager.TryGetStandingOrderTargets(state, sail, out var t) ? t : null, sails);
             string cfgJson = DiagJson.Object()
                 .Num("snap", Plugin.DiagnosticSnapshotIntervalSeconds.Value, 2)
                 .Int("maxMB", Plugin.DiagnosticMaxFileSizeMb.Value)
@@ -466,7 +466,7 @@ namespace SailwindVirtualCrew
             DiagnosticLog.Write(header);
         }
 
-        private static string DescribeSail(int index, ICommonSailActions sail, Transform boat)
+        internal static string DescribeSail(int index, ICommonSailActions sail, Transform boat)
         {
             Sail real = sail.getRealSail();
             Vector3 local = boat.InverseTransformPoint(real.transform.position);
@@ -502,7 +502,7 @@ namespace SailwindVirtualCrew
             return json.ToString();
         }
 
-        private static string DescribeStandingOrders(VirtualCrewManager manager, List<ICommonSailActions> sails)
+        internal static string DescribeStandingOrders(Func<StandingOrderWindState, ICommonSailActions, StandingOrderTargets> orders, List<ICommonSailActions> sails)
         {
             var sb = new StringBuilder(512).Append('{');
             bool firstState = true;
@@ -514,7 +514,8 @@ namespace SailwindVirtualCrew
                 var entries = new StringBuilder();
                 for (int i = 0; i < sails.Count; i++)
                 {
-                    if (!manager.TryGetStandingOrderTargets(state, sails[i], out StandingOrderTargets t) || t == null || !t.HasAny)
+                    StandingOrderTargets t = orders(state, sails[i]);
+                    if (t == null || !t.HasAny)
                         continue;
                     var json = DiagJson.Object();
                     if (t.HasHalyard) json.Num("h", t.Halyard * 100f, 0);
@@ -604,7 +605,7 @@ namespace SailwindVirtualCrew
             DiagnosticLog.Write(json.ToString());
         }
 
-        private static void AppendSailValues(StringBuilder sb, ICommonSailActions sail)
+        internal static void AppendSailValues(StringBuilder sb, ICommonSailActions sail)
         {
             sb.Append('[');
             DiagJson.AppendNumber(sb, HalyardSetPercent(sail.getHalyardWinch()), 0);
@@ -685,7 +686,7 @@ namespace SailwindVirtualCrew
 
         // ---------- helpers ----------
 
-        private static double GameHours()
+        internal static double GameHours()
         {
             double time = Sun.sun != null ? Sun.sun.globalTime : 0f;
             return GameState.day * 24.0 + time;

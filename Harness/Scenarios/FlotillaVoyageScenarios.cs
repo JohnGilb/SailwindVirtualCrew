@@ -110,11 +110,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Save(s);
             s.Check(Anchor.IsSet(), "at anchor, " + AnchorOff().ToString("F0") + " m from the place chosen");
             s.Check((bool)H.Get(Order, "atPort"), "which is as good as in port");
-            s.Equal("at anchor", Ship.Doing, "what she does");
+            s.Equal("moored", Ship.Doing, "what she does: Gold Rock has quays");
             if (!Anchor.IsSet()) yield break;
             Vector3 World(SeaPoint p) => (Vector3)TaskKit.Internal("FlotillaSea", "World", (float)p.X, (float)p.Z);
 
             // It is the anchoring that is tried here: she isn't to go alongside.
+            H.Set(Order, "moored", false);
             H.Set(Order, "docked", true);
             s.Step("the Captain comes by");
             Vector3 berth = World(Berth.At), out_ = (TaskKit.ActiveTopBoat().position - berth);
@@ -301,20 +302,25 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         protected int Fast => Ropes.ropes.Count(r => r && r.IsMoored());
         protected string Stage => (string)H.Get(Ship.Captain, "DockingStage");
 
+        protected bool OnHerWay => Stage == "Creeping" || Stage == "Sailing";
+
         // From when she lies off the port to when she lies quiet alongside.
         protected IEnumerator In(ScenarioContext s)
         {
             var seen = new List<string>();
             System.Action look = () => { if (!seen.Contains(Ship.Doing)) seen.Add(Ship.Doing); };
             Time.timeScale = 3f;
-            yield return Until(() => { look(); return Stage == "Creeping" || OrderKind != "GoTo"; }, 150f);
-            s.Equal("Creeping", Stage, "she has found a way alongside: " + State());
-            if (Stage != "Creeping") yield break;
+            yield return Until(() => { look(); return OnHerWay || OrderKind != "GoTo"; }, 150f);
+            s.Check(OnHerWay, "she has found a way alongside: " + Stage + ", " + State());
+            if (!OnHerWay) yield break;
+            s.Note("by", Stage);
+            float since = Time.time;
             // The long way in is minutes of the same: she is put down further along it, and has to find her way from there.
             var path = (List<SailwindVirtualCrew.Core.Docking.CreepPoint>)H.Get(H.Get(Ship.Captain, "_dockPlan"), "Path");
             float length = SailwindVirtualCrew.Core.Docking.CreepPlanner.Length(path);
             s.Note("way", length.ToString("F0") + " m by " + path.Count + " corners");
-            if (length > 140f)
+            // Under sail she does all of it.
+            if (length > 140f && Stage == "Creeping")
             {
                 var p = SailwindVirtualCrew.Core.Docking.CreepPlanner.Along(path, 1, path[0].X, path[0].Z, length - 120f);
                 Vector3 to = ((IslandHorizon)H.Get(Ship.Captain, "_dockAt")).transform.position + new Vector3(p.X, 0f, p.Z);
@@ -324,7 +330,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return Until(() => Stage == "Creeping", 30f);
             }
             Touched.Forget();
-            yield return Until(() => { look(); return Stage == "Sliding" || Fast > 0; }, 240f);
+            yield return Until(() => { look(); return Stage == "Sliding" || Fast > 0; }, 400f);
+            s.Note("to the berth", (Time.time - since).ToString("F0") + " s");
             s.Check(Touched.Others.Count == 0, "nothing touched on the way: " + string.Join(", ", Touched.Others.ToArray()));
             yield return Until(() => { look(); return (bool)H.Get(Order, "docked"); }, 120f);
             Time.timeScale = 1f;
@@ -343,7 +350,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("flotilla.docks", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
     internal sealed class FlotillaDocks : DockScenario
     {
-        public override string Description => "Phase 6, short: off Gold Rock, where the flagship lies, a sanbuq is sent in: she creeps alongside a free quay without touching anything and makes fast; ordered away, she casts off, creeps out to open water and sets sail.";
+        public override string Description => "Phase 6, short: off Gold Rock, where the flagship lies, a sanbuq is sent in: she goes alongside a free quay, under sail if she can, without touching anything and makes fast; ordered away, she casts off and gets out to open water.";
         public override float TimeoutSec => 900f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -396,9 +403,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return Until(() => Arrived && Anchor.IsSet(), 300f);
             s.Check(Arrived && Anchor.IsSet(), "at anchor: " + State());
             H.Set(Order, "docked", false);
-            yield return Until(() => Stage == "Creeping", 120f);
+            yield return Until(() => OnHerWay, 120f);
             Time.timeScale = 1f;
-            s.Equal("Creeping", Stage, "she has weighed: " + State());
+            s.Check(OnHerWay, "she has weighed: " + Stage + ", " + State());
             s.Check(!Anchor.IsSet(), "her anchor is up");
 
             s.Step("the Captain leaves");
@@ -410,6 +417,70 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return Until(() => Arrived && Anchor.IsSet() || OrderKind != "GoTo", 120f);
             yield return s.Cmd("time", new { rate = 1f });
             s.Check(Arrived && Anchor.IsSet() && OrderKind == "GoTo", "she lies at anchor again: " + State());
+            Finish(s);
+        }
+    }
+
+    [Scenario("flotilla.moored_far", "at_sea_crewed", Tags = "flotilla,sailing", Dirties = true)]
+    internal sealed class FlotillaMooredFar : DockScenario
+    {
+        public override string Description => "Short: a sanbuq comes in to Gold Rock with the Captain far away and counts as moored; when the Captain comes near she lies at a quay, made fast; and Report Issue has her record.";
+        public override float TimeoutSec => 900f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return MoveFlagship(s, TaskKit.ActiveTopBoat().position + new Vector3(450f, 0f, -450f), 135f);
+            yield return Bring(s, new Vector3(250f, 0f, -250f), 315f);
+            if (!Ship.Order(s, "GoTo", 0f, 30, place: "scene:1")) yield break;
+            yield return Routed(s);
+            Time.timeScale = 3f;
+            yield return Until(() => Mode == "Reckoned" || Arrived, 240f);
+            Time.timeScale = 1f;
+            yield return s.Cmd("time", new { rate = 8f });
+            yield return Until(() => Arrived || OrderKind != "GoTo", 180f);
+            yield return s.Cmd("time", new { rate = 1f });
+            s.Check(Arrived && (bool)H.Get(Order, "moored") && (bool)H.Get(Order, "atPort"), "she counts as moored: " + State());
+            s.Equal("moored", Ship.Doing, "what she does");
+            s.Check(Fast == 0, "by no line yet");
+
+            s.Step("the Captain comes near");
+            Vector3 berth = (Vector3)TaskKit.Internal("FlotillaSea", "World", (float)Berth.At.X, (float)Berth.At.Z), out_ = TaskKit.ActiveTopBoat().position - berth;
+            out_.y = 0f;
+            Vector3 to = berth + out_.normalized * 260f;
+            to.y = TaskKit.ActiveTopBoat().position.y;
+            yield return MoveFlagship(s, to, 135f);
+            yield return Until(() => (bool)H.Get(Order, "docked") || !(bool)H.Get(Order, "moored"), 120f);
+            Save(s);
+            s.Check((bool)H.Get(Order, "docked") && Fast >= 2, "she lies at a quay by " + Fast + " lines: " + State());
+            s.Check(!Anchor.IsSet(), "her anchor is stowed");
+            Vector3 put = Ship.Top.position;
+            yield return Until(() => !Ship.Body.isKinematic, 60f);
+            yield return Until(() => false, 20f);
+            s.Check(Fast >= 2 && Ship.Damage.hullDamage < 0.02f && Ship.Body.velocity.magnitude < 0.5f && Mathf.Abs(Ship.Heel) < 10f, "and stays there quiet, unhurt: " + State());
+            s.Note("moved", (Ship.Top.position - put).ToString("F1"));
+            yield return s.Screenshot("alongside", new { target = H.Path(Ship.Top.gameObject), distance = 45, elevation = 35, azimuth = 220 });
+
+            s.Step("the report");
+            string path = (string)TaskKit.Internal("CrewReport", "Write", "flotilla scenario");
+            s.Require(path != null && System.IO.File.Exists(path), "report written");
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+            {
+                string Read(System.IO.Compression.ZipArchiveEntry e)
+                {
+                    using (var reader = new System.IO.StreamReader(e.Open())) return reader.ReadToEnd();
+                }
+                var hers = zip.Entries.FirstOrDefault(e => e.FullName.StartsWith("flotilla/") && e.FullName.EndsWith(".jsonl"));
+                s.Check(hers != null, "her record is in it");
+                var lines = hers == null ? new string[0] : Read(hers).Split('\n').Where(l => l.Length > 0).ToArray();
+                s.Note("record", lines.Length + " lines");
+                s.Check(lines.Length > 0 && lines[0].StartsWith("{\"k\":\"hdr\""), "it starts with her header");
+                s.Check(lines.Any(l => l.Contains("\"md\":\"Live\"")) && lines.Any(l => l.Contains("\"md\":\"Reckoned\"")), "with snapshots near and far");
+                s.Check(lines.Any(l => l.Contains("set down alongside")), "and what befell her");
+                s.Check(lines.All(l => { try { Core.Json.JsonData.Parse(l); return true; } catch { return false; } }), "every line is JSON");
+                string summary = Read(zip.GetEntry("summary.txt"));
+                s.Check(summary.Contains(Ship.Key) && summary.Contains("order: "), "the summary lists her");
+                s.Note("summary", summary.Substring(Mathf.Max(0, summary.IndexOf("flotilla ("))).Split('\n').Take(8).ToArray());
+            }
             Finish(s);
         }
     }

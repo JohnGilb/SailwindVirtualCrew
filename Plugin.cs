@@ -241,6 +241,7 @@ namespace SailwindVirtualCrew
                 5,
                 new ConfigDescription(
                     "How much of the recent vessel record (ship, sails, wind, orders and crew actions; about 1 MB an hour) to keep in memory for the Report Issue button. "
+                    + "Each of your other ships under orders gets a record of her own, of up to half this size. "
                     + "The oldest records are dropped first. 0 keeps none, and the recorder then runs only while the diagnostic log is on.",
                     new AcceptableValueRange<int>(0, 100)));
             ReportBlueprintBufferMb = Config.Bind(

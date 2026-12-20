@@ -128,6 +128,7 @@ namespace SailwindVirtualCrew
             Add("PutToSeaOrder.Tick", PutToSea.Tick);
             Add("SailWatch.Tick", SailWatch.Tick);
             Add("Flotilla.Tick", FlotillaService.Tick);
+            Add("RemoteCrew.Tick", RemoteCrew.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
             Add("LookoutReport.Tick", LookoutReport.Tick);
             Add("LookoutShips.Tick", LookoutShips.Tick);

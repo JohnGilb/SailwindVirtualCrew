@@ -5,7 +5,7 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// What the developers' docking chart shows of one order to dock: the harbour as planned for, the route and those it
+    /// What the developers' docking chart shows of one order to dock, the Captain's own ship's or another's (<see cref="RemoteCaptain"/>): the harbour as planned for, the route and those it
     /// replaced, and the way she really went. It is kept after the order has ended, until the next one is planned.
     /// Positions are metres from the island, x east and z north (as y).
     /// </summary>
@@ -37,15 +37,15 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>A plan was made, with a route or without.</summary>
-        internal void Planned(DockingPlan plan, string news)
+        internal void Planned(HarbourPicture harbour, DockingRoute route, string news)
         {
             Plans++;
-            if (plan.Harbour != null) Harbour = plan.Harbour;
-            if (plan.Route != null)
+            if (harbour != null) Harbour = harbour;
+            if (route != null)
             {
                 if (Route != null) Earlier.Add(Route);
                 if (Earlier.Count > MostEarlier) Earlier.RemoveAt(0);
-                Route = plan.Route;
+                Route = route;
             }
             News = news;
         }

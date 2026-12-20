@@ -79,6 +79,9 @@ namespace SailwindVirtualCrew.Core.Docking
         public float Remaining { get; private set; }
         public float OffRoute { get; private set; }
         public float MostOff { get; private set; }
+        /// <summary>The same with its side: metres she lies to the right of the route (negative: left), and the way it goes there.</summary>
+        public float Side { get; private set; }
+        public float LegHeading { get; private set; }
         /// <summary>Metres past the arrival spot along the arrival heading (negative: still to go), and to its right.</summary>
         public float Along { get; private set; }
         public float OffLine { get; private set; }
@@ -101,6 +104,15 @@ namespace SailwindVirtualCrew.Core.Docking
         {
             _outward = true;
         }
+
+        /// <summary>
+        /// For a ship that is helped along (docs/Flotilla.md): she steers from the first moment, so the opening is followed as the
+        /// line it makes rather than by the clock.
+        /// </summary>
+        public static DockingHelm Outward(DepartureRoute route) => new DockingHelm(new DepartureRoute
+        {
+            Start = route.Start, Opening = route.Opening, Points = route.Points, Length = route.Length, Wind = route.Wind, Ship = route.Ship, Harbour = route.Harbour,
+        });
 
         // The route from where the opening leaves her; there are always two points to it.
         private static RoutePoint[] Sailed(DepartureRoute route)
@@ -266,6 +278,9 @@ namespace SailwindVirtualCrew.Core.Docking
                 off = d;
                 nearest = u;
                 at = _along[u] + (float)Math.Sqrt(l) * k;
+                if (l < 1e-6f) continue;
+                Side = ((x - _p[u].X) * dz - (z - _p[u].Z) * dx) / (float)Math.Sqrt(l);
+                LegHeading = Bearing(dx, dz);
             }
             Index = nearest;
             _at = at;

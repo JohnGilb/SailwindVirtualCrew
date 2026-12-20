@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
 
@@ -62,7 +63,7 @@ namespace SailwindVirtualCrew
         {
             float height = 100f + 30f; // title bar + activate button
             if (DeveloperMode.IsEnabled)
-                height += 30f * (40 + (ShoreNavMeshProbe.Enabled ? ShoreNavMesh.Report.Count + ShoreNavMeshProbe.PathReport.Count : 0)); // developer actions, cargo painting, shore nav and instrumentation controls
+                height += 30f * (41 + (ShoreNavMeshProbe.Enabled ? ShoreNavMesh.Report.Count + ShoreNavMeshProbe.PathReport.Count : 0)); // developer actions, cargo painting, shore nav and instrumentation controls
             // The IMGUI window could run off the bottom of the screen; this one scrolls instead.
             return Mathf.Min(height, Mathf.Max(130f, Screen.height - 40f));
         }
@@ -90,6 +91,7 @@ namespace SailwindVirtualCrew
                 return;
 
             body.Button("Add Basic Crew", AddBasicCrew);
+            body.Button("Post Minimum Crew to This Ship", PostMinimumCrew);
             body.Button("Add Steward", () =>
                 VirtualCrewManager.Instance.AddToRoster(VirtualCrewManager.Instance.CreateRandomCrewman(ShipRole.Steward)));
             body.Button("Reticulate Splines", () => _legendaryWindow?.ToggleRequested());
@@ -418,6 +420,21 @@ namespace SailwindVirtualCrew
             _lastError.Visible = error;
             if (error)
                 _lastError.Set("Last error: " + PerformanceInstrumentation.LastError);
+        }
+
+        // The ship underfoot, not the one last aboard: ashore it would be a guess.
+        private static void PostMinimumCrew()
+        {
+            var ship = GameState.currentBoat ? GameState.currentBoat.parent : null;
+            string key = ship && VesselIdentity.OwnedVessels().Contains(ship) ? VesselIdentity.KeyFor(ship) : null;
+            if (string.IsNullOrEmpty(key))
+            {
+                NotificationUi.instance?.ShowNotification("Board one of your own ships first.");
+                return;
+            }
+            var mgr = VirtualCrewManager.Instance;
+            int made = mgr.MakeUpMinimumCrew(key, out int leftOff);
+            NotificationUi.instance?.ShowNotification(mgr.Vessels.DisplayName(key) + ": " + made + " crew added, " + leftOff + " of yours left off");
         }
 
         private static void AddBasicCrew()

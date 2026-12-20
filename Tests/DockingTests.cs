@@ -241,6 +241,61 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(refusal, Is.EqualTo(DockingRefusal.NoBerth));
         }
 
+        // ---- a remote ship, helped along (docs/Flotilla.md)
+
+        // She goes ahead and turns as the quiet help has her, and drifts to leeward unless it holds her on the line.
+        private static void Helped(DockingHelm helm, float x, float z, float yaw, float speed, float leeway, bool held, Func<float, float, float, bool> done)
+        {
+            const float dt = 0.1f;
+            for (float t = 0f; t < 1500f && helm.Failure == DockingFailure.None; t += dt)
+            {
+                helm.Step(t, x, z, yaw, speed);
+                if (done(x, z, yaw)) return;
+                yaw += AssistRules.TurnWanted(DockingHelm.Delta(yaw, helm.Order)) * dt;
+                double a = yaw * Math.PI / 180, leg = helm.LegHeading * Math.PI / 180;
+                float aside = held ? AssistRules.SpeedToward(-helm.Side) : 0f;
+                x += (float)(Math.Sin(a) * speed + Math.Cos(leg) * aside) * dt + leeway * dt;
+                z += (float)(Math.Cos(a) * speed - Math.Sin(leg) * aside) * dt;
+            }
+        }
+
+        [Test]
+        public void TheHelmKnowsWhichSideOfTheRouteSheIs()
+        {
+            var route = Plan(Plain, Wind(180), 0f, out _);
+            var helm = new DockingHelm(route);
+            RoutePoint a = route.Points[0], b = route.Points[1];
+            double h = Math.Atan2(b.X - a.X, b.Z - a.Z);
+            foreach (float side in new[] { 6f, -6f })
+            {
+                helm = new DockingHelm(route);
+                helm.Step(0f, a.X + (b.X - a.X) * 0.5f + (float)Math.Cos(h) * side, a.Z + (b.Z - a.Z) * 0.5f - (float)Math.Sin(h) * side, a.Heading, 2f);
+                Assert.That(helm.Side, Is.EqualTo(side).Within(1f));
+                Assert.That(Math.Abs(DockingHelm.Delta(helm.LegHeading, (float)(h * 180 / Math.PI))), Is.LessThan(10f));
+            }
+        }
+
+        [Test]
+        public void AHelpedShipComesInOnHerRouteHoweverTheWindSetsHer()
+        {
+            foreach (float from in new[] { 0f, 90f, 180f, 270f })
+            {
+                var route = Plan(Plain, Wind(from), 0f, out var refusal);
+                Assert.That(route, Is.Not.Null, "wind " + from + ": " + refusal);
+                var helm = new DockingHelm(route);
+                var p = route.Points[0];
+                float least = 99f;
+                Helped(helm, p.X, p.Z, p.Heading, 2f, 0.2f, true, (x, z, yaw) =>
+                {
+                    least = Math.Min(least, _drawn.HullClearance(x, z, (float)(yaw * Math.PI / 180)));
+                    return PassageRules.TakesOver(helm.Remaining, false, 2f);
+                });
+                Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None), "wind " + from);
+                Assert.That(helm.Remaining, Is.LessThan(PassageRules.TakeOverWithin), "wind " + from);
+                Assert.That(least, Is.GreaterThan(0f), "wind " + from);
+            }
+        }
+
         private static DockingTrouble Trouble(HarbourInput h, DockingWind? inWind = null)
         {
             var wind = inWind ?? Wind(0);

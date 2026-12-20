@@ -103,7 +103,7 @@ namespace SailwindVirtualCrew
         {
             Transform t = control.transform;
             Vector3 anchorWorld = GetStationAnchorWorld(control, typeName);
-            Vector3 standWorld = anchorWorld + GetStandDirection(t, typeName) * standDistance;
+            Vector3 standWorld = anchorWorld + GetStandDirection(t, typeName, _context.WorldBoat) * standDistance;
             Vector3 requestedLocal = _context.WorldBoat.InverseTransformPoint(standWorld);
             Vector3 projectedLocal = requestedLocal;
             bool projected = false;
@@ -123,7 +123,7 @@ namespace SailwindVirtualCrew
             var station = new CrewStation
             {
                 Id = typeName + "-" + index.ToString("00"),
-                StableKey = typeName + "|" + GetPath(t, _context.WorldBoat),
+                StableKey = StableKey(typeName, t, _context.WorldBoat),
                 TypeName = typeName,
                 TransformPath = GetPath(t, _context.WorldBoat),
                 RequestedLocalStand = requestedLocal,
@@ -163,7 +163,7 @@ namespace SailwindVirtualCrew
         // Probes upward so a wheel on a raised quarterdeck lands on that deck rather than the main deck below, but
         // the helmsman's feet are never above the wheel's center: anything higher is overhead structure that the
         // bake left a navmesh island on (the dhow large's cabin awning ridge pole sits ~1.6 m above its helm).
-        private const float HelmStandMaxAboveAnchor = 0.25f;
+        internal const float HelmStandMaxAboveAnchor = 0.25f;
 
         private bool TryProjectHelmToHighestDeck(Vector3 requestedLocal, float anchorLocalY, out Vector3 hitWorld)
         {
@@ -207,12 +207,12 @@ namespace SailwindVirtualCrew
         // A steering wheel turns about its local X, so its forward lies in the plane of the rim. The handles of
         // every vanilla wheel sit on the -X side of the pivot, which is where the helmsman stands. Measured from
         // points so a mirrored transform keeps its sign. A tiller (axis near vertical) keeps the old direction.
-        private Vector3 GetStandDirection(Transform t, string typeName)
+        internal static Vector3 GetStandDirection(Transform t, string typeName, Transform worldBoat)
         {
             if (typeName != "helm")
                 return t.forward;
 
-            Vector3 up = _context.WorldBoat.up;
+            Vector3 up = worldBoat.up;
             Vector3 handleSide = t.position - t.TransformPoint(Vector3.right);
             if (handleSide.sqrMagnitude < 1e-8f)
                 return t.forward;
@@ -225,7 +225,7 @@ namespace SailwindVirtualCrew
             return flat.normalized;
         }
 
-        private static Vector3 GetStationAnchorWorld(Component control, string typeName)
+        internal static Vector3 GetStationAnchorWorld(Component control, string typeName)
         {
             if (typeName != "helm")
                 return control.transform.position;
@@ -267,6 +267,9 @@ namespace SailwindVirtualCrew
             else
                 CrewDebugLog.Debug(Phase, message + "; projection failed.");
         }
+
+        /// <summary>The key a station's own place is saved under.</summary>
+        internal static string StableKey(string typeName, Transform control, Transform worldBoat) => typeName + "|" + GetPath(control, worldBoat);
 
         internal static string GetPath(Transform transform, Transform root)
         {

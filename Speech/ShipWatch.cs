@@ -90,7 +90,7 @@ namespace SailwindVirtualCrew
             if (_sale.IsOpen && (!string.Equals(_sale.Current.Port, e.SoldAt, StringComparison.OrdinalIgnoreCase) || _sale.Current.Currency != e.Currency))
                 CloseSale("another port");
             var shares = new List<KeyValuePair<string, int>>();
-            foreach (var c in mgr.Crew)
+            foreach (var c in mgr.ProfitSharers.Where(mgr.Crew.Contains))
                 shares.Add(new KeyValuePair<string, int>(c.Id, c.RoleInfo?.ProfitSharePercent ?? 0));
             if (_sale.Add(e.BoughtAt, e.SoldAt, e.Profit, e.Currency, shares, PlayClock.Now))
                 CrewDebugLog.Debug(Phase, "Sale session at " + e.SoldAt + ": " + _sale.Current.Sales + " sales, profit " + _sale.Current.Profit);

@@ -261,7 +261,7 @@ namespace SailwindVirtualCrew
                 ? $"{bedLabel}  |  Crew: {mgr.Crew.Count} aboard, {offShip} off this ship"
                 : $"{bedLabel}  |  Crew: {mgr.Crew.Count}");
             _salary.Set($"Pay - salary: {mgr.DailySalaryPay} {PlayerGold.GetCurrencyName(mgr.SalaryCurrency)} (Daily)");
-            _shares.Set($"Pay - shares: {mgr.CrewProfitSharePercent}% of ship profits");
+            _shares.Set($"Pay - shares: {mgr.CrewProfitSharePercent}% of profits, to those with you");
 
             // ── On Ship ─────────────────────────────────────────────────────
             var top = mgr.Alerts?.Top;

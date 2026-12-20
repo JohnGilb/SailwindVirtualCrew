@@ -277,7 +277,7 @@ namespace SailwindVirtualCrew
                 var island = DockingSurvey.FindIsland(_key);
                 Chart = new DockingChart(_name, island ? island.transform : null, context != null ? context.TopBoat : null);
             }
-            Chart.Planned(plan, plan.Route == null ? "No way in: " + plan.Refusal + " (" + plan.Note + ")"
+            Chart.Planned(plan.Harbour, plan.Route, plan.Route == null ? "No way in: " + plan.Refusal + " (" + plan.Note + ")"
                 : "Planned " + F(plan.Route.Length, "0") + " m, " + plan.Route.Tacks + " tacks (" + plan.Note + ")");
         }
 

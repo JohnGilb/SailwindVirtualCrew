@@ -10,6 +10,32 @@ namespace SailwindVirtualCrew.Tests
     [TestFixture]
     public class FlotillaCrewRulesTests
     {
+        [Test]
+        public void AtTheirPostsUnderWayAndByTheWatch()
+        {
+            var rng = new Random(1);
+            var day = new Crewman("Day", ShipRole.Pilot, rng);
+            day.SetShift(CrewShift.Day);
+            var night = new Crewman("Night", ShipRole.Pilot, rng);
+            night.SetShift(CrewShift.Night);
+            var crew = new[] { day, night, new Crewman("Hand", ShipRole.Deckhand, rng) };
+            Assert.That(RemoteCrewRules.AtPost(crew, ShipRole.Pilot, true, 12f), Is.SameAs(day));
+            Assert.That(RemoteCrewRules.AtPost(crew, ShipRole.Pilot, true, 0f), Is.SameAs(night));
+            Assert.That(RemoteCrewRules.AtPost(new[] { day }, ShipRole.Pilot, true, 0f), Is.SameAs(day), "the only one steers at night too");
+            Assert.That(RemoteCrewRules.AtPost(crew, ShipRole.Lookout, true, 12f), Is.Null);
+            Assert.That(RemoteCrewRules.AtPost(crew, ShipRole.Pilot, false, 12f), Is.Null, "she is moored");
+        }
+
+        [Test]
+        public void SheIsUnderWayUntilMadeFast()
+        {
+            Assert.That(RemoteCrewRules.UnderWay(true, false, false, false), Is.True);
+            Assert.That(RemoteCrewRules.UnderWay(true, true, true, false), Is.True, "going alongside with her first lines over");
+            Assert.That(RemoteCrewRules.UnderWay(true, false, true, false), Is.False);
+            Assert.That(RemoteCrewRules.UnderWay(true, false, false, true), Is.False);
+            Assert.That(RemoteCrewRules.UnderWay(false, false, false, false), Is.False, "left adrift without orders");
+        }
+
         private static List<ShipRole> Crew(int pilots, int navigators, int officers, int lookouts, int quartermasters, int deckhands) =>
             Enumerable.Repeat(ShipRole.Pilot, pilots).Concat(Enumerable.Repeat(ShipRole.Navigator, navigators))
                 .Concat(Enumerable.Repeat(ShipRole.ChiefOfficer, officers)).Concat(Enumerable.Repeat(ShipRole.Lookout, lookouts))

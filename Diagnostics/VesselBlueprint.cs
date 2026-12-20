@@ -77,17 +77,32 @@ namespace SailwindVirtualCrew
         /// Starts taking the active vessel's blueprint a slice at a time (<see cref="Job.Step"/>, one call per frame),
         /// each slice stopping once it has run <paramref name="sliceMs"/> (0: all in one). Null when there is no vessel.
         /// </summary>
-        internal static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs)
+        internal static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs) => Begin(reason, prepare, withPreview, sliceMs, null);
+
+        /// <summary>The same for one of the Captain's other ships: no crew walk on her, so there is no NavMesh and there are no work spots.</summary>
+        internal static Job BeginFor(Transform topBoat, string reason, double sliceMs)
+        {
+            var context = CrewBoatContextResolver.ResolveFor(topBoat);
+            return context == null ? null : Begin(reason, false, false, sliceMs, context);
+        }
+
+        private static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs, CrewBoatContext other)
         {
             try
             {
-                CrewNavigationCoordinator.Instance.GetBlueprintInputs(prepare, out var context, out var proxy, out var nav, out var stations);
+                var context = other;
+                ProxyBoat proxy = null;
+                ProxyNavMeshNavigationProvider nav = null;
+                IReadOnlyList<CrewStation> stations = null;
+                if (other == null)
+                    CrewNavigationCoordinator.Instance.GetBlueprintInputs(prepare, out context, out proxy, out nav, out stations);
                 if (context == null || !context.TopBoat)
                 {
                     CrewDebugLog.Info("Blueprint", "No active vessel to take a blueprint of.");
                     return null;
                 }
-                return new Job(new Builder(context, proxy, nav, stations, reason, withPreview), sliceMs);
+                string key = other != null ? VesselIdentity.KeyFor(other.TopBoat) : VirtualCrewManager.Instance?.CurrentVesselKey;
+                return new Job(new Builder(context, proxy, nav, stations, reason, withPreview, key), sliceMs);
             }
             catch (Exception e)
             {
@@ -170,12 +185,13 @@ namespace SailwindVirtualCrew
             private int _objVertex = 1;
             private readonly Dictionary<Assembly, int> _assemblies = new Dictionary<Assembly, int>();
 
-            private readonly string _reason;
+            private readonly string _reason, _key;
             private readonly bool _preview;
 
             internal Builder(CrewBoatContext ctx, ProxyBoat proxy, ProxyNavMeshNavigationProvider nav, IReadOnlyList<CrewStation> stations,
-                string reason, bool preview)
+                string reason, bool preview, string key)
             {
+                _key = key;
                 _ctx = ctx;
                 _proxy = proxy;
                 _nav = nav;
@@ -189,8 +205,8 @@ namespace SailwindVirtualCrew
             {
                 var mgr = VirtualCrewManager.Instance;
                 _bp.CapturedLocal = DateTime.Now;
-                _bp.VesselKey = mgr?.CurrentVesselKey;
-                _bp.VesselName = mgr?.Vessels.DisplayName(mgr.CurrentVesselKey) ?? _ctx.TopBoat.name;
+                _bp.VesselKey = _key;
+                _bp.VesselName = mgr?.Vessels.DisplayName(_key) ?? _ctx.TopBoat.name;
                 _obj.Append("# Virtual Crew vessel blueprint preview: walk colliders kept for the NavMesh, and the NavMesh.\n")
                     .Append("# x is mirrored for OBJ's right-handed axes.\n");
 
@@ -235,7 +251,7 @@ namespace SailwindVirtualCrew
                 var top = _ctx.TopBoat;
                 var refs = top.GetComponent<BoatRefs>();
                 return DiagJson.Object()
-                    .Str("key", mgr?.CurrentVesselKey).Str("name", _bp.VesselName)
+                    .Str("key", _key).Str("name", _bp.VesselName)
                     .Str("top", top.name).Str("world", _ctx.WorldBoat ? CrewStationScanner.GetPath(_ctx.WorldBoat, top) : null)
                     .Str("walkCol", _ctx.WalkCol ? _ctx.WalkCol.name : null)
                     .Str("scene", top.gameObject.scene.name).Int("sceneIndex", _ctx.SaveSceneIndex)

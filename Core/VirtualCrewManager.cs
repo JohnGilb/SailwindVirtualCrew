@@ -146,7 +146,12 @@ namespace SailwindVirtualCrew
         public int SalaryCurrency => Payroll.SalaryCurrency;
         // Pay is the whole roster's, whichever vessel each crewman serves on (Ship Management).
         public int DailySalaryPay => Roster.All.Count * CrewPayroll.SalaryPerCrewPerDay(Payroll.SalaryCurrency);
-        public int CrewProfitSharePercent => Roster.All.Sum(c => c.RoleInfo.ProfitSharePercent);
+        /// <summary>
+        /// Who has a share in what the Captain sells: those with the Captain, not those posted to another ship. A stopgap until
+        /// ships trade by themselves.
+        /// </summary>
+        public IEnumerable<Crewman> ProfitSharers => Roster.All.Where(c => Vessels.PostedVessel(c.Id) == null);
+        public int CrewProfitSharePercent => ProfitSharers.Sum(c => c.RoleInfo.ProfitSharePercent);
         /// <summary>When the quartermaster may next refill water at each port (step 6: a core service).</summary>
         public DayCooldowns QuartermasterWaterRefills { get; } = new DayCooldowns(() => GameState.day);
         /// <summary>When each port may next have an automatic resupply, in game minutes.</summary>
@@ -2008,6 +2013,37 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// For testing (Developer Tools): leaves everyone who is with the Captain off the vessel, then makes up the fewest crew
+        /// she needs to sail on her own (<see cref="Core.FlotillaCrewRules.Needs"/>, by day) and posts them to her. Those posted
+        /// to her already count. Returns how many were made up, and how many were left off.
+        /// </summary>
+        internal int MakeUpMinimumCrew(string vesselKey, out int leftOff)
+        {
+            const int Stat = 3;
+            leftOff = 0;
+            foreach (var c in Roster.All.Where(c => Vessels.PostedVessel(c.Id) == null && Vessels.IsCrewActive(vesselKey, c.Id)).ToList())
+            {
+                SetCrewActiveOnVessel(c, vesselKey, false);
+                leftOff++;
+            }
+            int made = 0;
+            foreach (var need in Core.FlotillaCrewRules.Missing(FlotillaShips.SizeOf(vesselKey), FlotillaShips.PostedTo(vesselKey).Select(c => c.Role)))
+                for (int i = 0; i < need.Value; i++)
+                {
+                    // Only the name and the looks are drawn; a name nobody has yet, if there is one.
+                    var drawn = CreateRandomCrewman(need.Key);
+                    for (int tries = 0; tries < 50 && Roster.All.Any(c => c.Name == drawn.Name); tries++)
+                        drawn = CreateRandomCrewman(need.Key);
+                    var crewman = new Crewman(drawn.Name, need.Key, Stat, Stat, Stat, Stat, Stat, Stat, Stat, Stat, Stat, Stat, Stat, Stat,
+                        modelIndex: drawn.ModelIndex);
+                    Vessels.PostCrew(crewman.Id, vesselKey); // first, so that she has them aboard as they join
+                    TakeOn(crewman);
+                    made++;
+                }
+            return made;
+        }
+
+        /// <summary>
         /// Crew another mod put straight into <see cref="Crew"/> (Economy Overhaul's trade office) are hired like any other:
         /// on the roster, so they are paid and saved, with a place to rest.
         /// </summary>
@@ -2604,7 +2640,7 @@ namespace SailwindVirtualCrew
             var saveable = item != null ? item.GetComponent<SaveablePrefab>() : null;
             if (saveable == null)
                 return;
-            int share = Payroll.RecordSale(saveable.instanceId, salePrice, saleCurrency, GameState.day, Roster.All.Select(c => c.RoleInfo.ProfitSharePercent));
+            int share = Payroll.RecordSale(saveable.instanceId, salePrice, saleCurrency, GameState.day, ProfitSharers.Select(c => c.RoleInfo.ProfitSharePercent));
             // A tracked good (bought while the crew was aboard) sold now: the crew's chatter keeps the sale session.
             if (Payroll.Records.TryGetValue(saveable.instanceId, out var record) && record.Sold && record.SaleDay == GameState.day && record.SalePrice == salePrice)
                 CrewRuntime.Publish(new Core.CargoSold
