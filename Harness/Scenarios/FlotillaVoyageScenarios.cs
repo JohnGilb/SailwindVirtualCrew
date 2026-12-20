@@ -384,6 +384,52 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("flotilla.follow_docks", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
+    internal sealed class FlotillaFollowDocks : DockScenario
+    {
+        public override string Description => "Short: off Gold Rock, where the flagship is made fast, a sanbuq is told to follow: she goes alongside another quay without touching anything; the flagship casts off and is moved away, and she casts off too and follows.";
+        public override float TimeoutSec => 900f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Bring(s, new Vector3(250f, 0f, -250f), 315f);
+            Touched = Ship.Top.gameObject.AddComponent<TouchCounter>();
+            var flagship = TaskKit.ActiveTopBoat();
+            s.Require(flagship.GetComponent<BoatMooringRopes>().ropes.Any(r => r && r.IsMoored()), "the flagship is made fast");
+
+            s.Step("in");
+            if (!Ship.Order(s, "Follow", 0f, 30)) yield break;
+            Time.timeScale = 3f;
+            yield return Until(() => (bool)H.Get(Order, "berths"), 20f);
+            s.Check((bool)H.Get(Order, "berths") && (string)H.Get(Order, "placeKey") == "scene:1", "she is to berth where the flagship does: " + H.Get(Order, "placeKey"));
+            yield return Until(() => Arrived || OrderKind != "Follow", 500f);
+            Time.timeScale = 1f;
+            Save(s);
+            s.Check((bool)H.Get(Order, "docked") && Fast >= 2, "she is made fast by " + Fast + " lines: " + State());
+            s.Check(Touched.Others.Count == 0, "nothing touched on the way: " + string.Join(", ", Touched.Others.ToArray()));
+            yield return s.Screenshot("from-above", new { target = H.Path(Ship.Top.gameObject), distance = 90, elevation = 85, azimuth = 0 });
+            if (Fast == 0) yield break;
+
+            s.Step("the flagship shifts her lines");
+            var ropes = flagship.GetComponent<BoatMooringRopes>();
+            ropes.UnmoorAllRopes();
+            yield return s.Seconds(10f);
+            s.Check(Fast >= 2, "she stays for now");
+
+            s.Step("and leaves");
+            Vector3 to = flagship.position + new Vector3(1f, 0f, -1f).normalized * 600f;
+            yield return MoveFlagship(s, to, 135f);
+            Time.timeScale = 3f;
+            yield return Until(() => Fast == 0, 60f);
+            s.Check(Fast == 0 && !(bool)H.Get(Order, "berths"), "her lines are in: " + State());
+            yield return Until(() => Stage == "None" && Ship.Speed > 1.5f || OrderKind != "Follow", 300f);
+            Time.timeScale = 1f;
+            Save(s);
+            s.Check(Stage == "None" && Ship.Speed > 1.5f && OrderKind == "Follow", "she is out and following: " + State());
+            Finish(s);
+        }
+    }
+
     [Scenario("flotilla.dock_broken_off", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
     internal sealed class FlotillaDockBrokenOff : DockScenario
     {

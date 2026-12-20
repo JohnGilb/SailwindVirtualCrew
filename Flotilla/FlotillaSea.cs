@@ -39,6 +39,8 @@ namespace SailwindVirtualCrew
         internal static Contact Flagship { get; private set; }
         internal static float FlagshipSpeed { get; private set; }
         internal static bool FlagshipHeldFast { get; private set; }
+        /// <summary>By a line to something ashore, rather than by her anchor.</summary>
+        internal static bool FlagshipMoored { get; private set; }
         internal static readonly FollowTrack Track = new FollowTrack();
         internal static IEnumerable<Contact> Ships => Contacts.Values;
 
@@ -61,6 +63,7 @@ namespace SailwindVirtualCrew
             _mark = null;
             _ropes = null;
             FlagshipSpeed = 0f;
+            FlagshipMoored = false;
             _lookedAt = 0f;
         }
 
@@ -130,6 +133,7 @@ namespace SailwindVirtualCrew
             FlagshipSpeed += (flagship.Ship.Speed - FlagshipSpeed) * (1f - Mathf.Exp(-passed / FlagshipSmoothing));
             // The game counts a set anchor here too.
             FlagshipHeldFast = _ropes && _ropes.AnyRopeMoored();
+            FlagshipMoored = RemoteCaptain.Moored(_ropes);
             Track.Add(flagship.Ship.X, flagship.Ship.Z);
         }
 

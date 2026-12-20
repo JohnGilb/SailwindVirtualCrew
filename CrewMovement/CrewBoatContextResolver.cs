@@ -84,7 +84,8 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The active vessel: the boat the player is aboard when it is theirs, otherwise the last of theirs they
-        /// were aboard (the game's <c>GameState.lastOwnedBoat</c>). Boarding a boat that is not theirs (one for sale)
+        /// were aboard (the game's <c>GameState.lastOwnedBoat</c>, or <see cref="VesselIdentity.StandInForLastOwned"/>
+        /// when a load has emptied it). Boarding a boat that is not theirs (one for sale)
         /// leaves the crew where they are. Only reads the game's fields, never sets them.
         /// </summary>
         private static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked)
@@ -107,13 +108,19 @@ namespace SailwindVirtualCrew
                     topBoat = GameState.lastOwnedBoat;
                 else if (GameState.lastBoat && VesselIdentity.IsOwned(GameState.lastBoat))
                     topBoat = GameState.lastBoat;
+                else if (GameState.lastBoat)
+                {
+                    topBoat = VesselIdentity.StandInForLastOwned(out bool ownsAny);
+                    if (!topBoat && ownsAny)
+                        return false; // theirs are all away under orders, and this boat is someone else's
+                }
 
                 if (topBoat)
                     worldBoat = ResolveWorldBoatFromTopBoat(topBoat);
                 else if (current)
                 {
-                    // The game knows of no boat of the player's (a modded boat without the flag, or a save loaded
-                    // aboard before the game set it): as before, the boat the player is on.
+                    // The game knows of no boat of the player's (a modded boat without the flag, or a save still
+                    // loading): the boat the player is on.
                     worldBoat = current;
                     topBoat = currentTop;
                     playerEmbarked = GameState.lastBoat && topBoat == GameState.lastBoat;

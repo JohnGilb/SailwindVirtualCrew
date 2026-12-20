@@ -314,6 +314,103 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(OutOfSightRules.Next(elsewhere, false, 1, true, 721), Is.EqualTo(NextStep.GoHome));
         }
 
+        // ------------------------------------------------------------------ berthing with the flagship
+
+        private static FlagshipBerth Moored(out FlagshipBerth berth)
+        {
+            berth = new FlagshipBerth();
+            berth.Update(0, false, true, false, 0, 0);
+            return berth;
+        }
+
+        [Test]
+        public void ShiftingHerLinesTheFlagshipHasNotLeft()
+        {
+            Moored(out var berth);
+            Assert.That(berth.Joins, Is.True);
+            berth.Update(10, false, false, false, 5, 0);
+            berth.Update(35, false, false, false, 5, 10);
+            Assert.That(berth.Joins || berth.Left, Is.False);
+            berth.Update(36, false, true, false, 5, 10);
+            berth.Update(50, false, false, false, 5, 10);
+            berth.Update(70, false, false, false, 5, 10);
+            Assert.That(berth.Left, Is.False, "counted afresh");
+            berth.Update(81, false, false, false, 5, 10);
+            Assert.That(berth.Left, Is.True);
+        }
+
+        [Test]
+        public void TheFlagshipHasLeftWhenSheIsOutOfTheWay()
+        {
+            Moored(out var berth);
+            berth.Update(10, false, false, true, 0, 0);
+            berth.Update(100, false, false, true, 0, 40);
+            Assert.That(berth.Left, Is.False, "her crew are still taking her out");
+            berth.Update(101, false, false, true, 0, 51);
+            Assert.That(berth.Left, Is.True);
+        }
+
+        [Test]
+        public void ADockingTheCaptainTakesOverIsNotGivenUpAtOnce()
+        {
+            Moored(out var berth);
+            berth.Update(10, false, false, false, 0, 60);
+            Assert.That(berth.Left, Is.False, "from where she was first seen loose");
+            berth.Update(11, false, false, false, 0, 120);
+            Assert.That(berth.Left, Is.True);
+            berth.Update(500, true, false, false, 5000, 0);
+            Assert.That(berth.Joins && !berth.Left, Is.True);
+            berth.Update(600, false, false, false, 5200, 0);
+            berth.Update(700, false, false, false, 5300, 0);
+            Assert.That(berth.Left, Is.False);
+            berth.Update(701, false, true, false, 5300, 0);
+            Assert.That(berth.Joins, Is.True, "brought in by hand");
+            berth.Update(800, false, false, false, 5300, 0);
+            berth.Update(831, false, false, false, 5300, 0);
+            Assert.That(berth.Left, Is.True);
+        }
+
+        [Test]
+        public void AGameLoadedLeavesTimeForTheLines()
+        {
+            var berth = new FlagshipBerth();
+            berth.Update(0, false, false, false, 0, 0);
+            berth.Update(5, false, false, false, 0, 0);
+            Assert.That(berth.Left || berth.Joins, Is.False);
+            berth.Update(31, false, false, false, 0, 0);
+            Assert.That(berth.Left, Is.True);
+        }
+
+        [Test]
+        public void InHerBerthAFollowerIsNotUnderWay()
+        {
+            var order = FlotillaOrderRules.Follow(1);
+            Assert.That(FlotillaOrderRules.BerthsWithFlagship(order), Is.False);
+            order.berths = true;
+            Assert.That(FlotillaOrderRules.UnderWay(order) && FlotillaOrderRules.BerthsWithFlagship(order), Is.True);
+            order.arrived = order.docked = true;
+            Assert.That(FlotillaOrderRules.UnderWay(order), Is.False);
+            Assert.That(OutOfSightRules.Next(order, false, 1, true, 1e6), Is.EqualTo(NextStep.GoOn), "she stays while the flagship does");
+            var data = new VirtualCrewSaveData();
+            data.vessels["ship"] = new VesselSaveData { flotillaOrder = order };
+            string json = ModSaveIO.ToJson(data);
+            Assert.That(ModSaveIO.FromJson(json).vessels["ship"].flotillaOrder.berths, Is.True);
+            Assert.That(ModSaveIO.FromJson(json.Replace("\"berths\"", "\"unknown\"")).vessels["ship"].flotillaOrder.berths, Is.False, "older saves");
+        }
+
+        [Test]
+        public void TwoShipsDoNotShareABerth()
+        {
+            SailwindVirtualCrew.Core.Docking.MooredVessel Ship(float x, float z, float heading) =>
+                new SailwindVirtualCrew.Core.Docking.MooredVessel { X = x, Z = z, Heading = heading, HalfLength = 12, HalfWidth = 4 };
+            Assert.That(BerthRules.Clash(Ship(0, 0, 0), Ship(0, 0, 180), -1), Is.True);
+            Assert.That(BerthRules.Clash(Ship(0, 0, 0), Ship(0, 20, 0), -1), Is.True);
+            Assert.That(BerthRules.Clash(Ship(0, 0, 0), Ship(0, 25, 0), -1), Is.False, "bow to stern");
+            Assert.That(BerthRules.Clash(Ship(0, 0, 0), Ship(9, 0, 0), -1), Is.False, "side by side");
+            Assert.That(BerthRules.Clash(Ship(0, 0, 0), Ship(9, 0, 90), -1), Is.True, "across her");
+            Assert.That(BerthRules.Clash(Ship(0, 0, 45), Ship(14, -14, 45), -1), Is.False);
+        }
+
         [Test]
         public void MooredOutOfSightIsInTheSave()
         {

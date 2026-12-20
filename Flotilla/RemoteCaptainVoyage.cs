@@ -60,7 +60,7 @@ namespace SailwindVirtualCrew
             _route = null;
             _blocked = _plans = 0;
             _leastLeft = double.MaxValue;
-            _anchorNow = false;
+            _anchorNow = _anchorHere = false;
             StopDropping();
         }
 
@@ -233,6 +233,11 @@ namespace SailwindVirtualCrew
         private void Arrived(bool moored = false)
         {
             var order = Order;
+            if (Berths)
+            {
+                LiesHere();
+                return;
+            }
             StopDropping();
             bool port = FlotillaPorts.IsPort(order.placeKey);
             order.arrived = true;
@@ -246,7 +251,7 @@ namespace SailwindVirtualCrew
         // Live, every second while she lies near her berth with her sails in.
         private bool LettingGo()
         {
-            if (!FlotillaOrderRules.IsVoyage(_under) || _under.arrived || _route == null || !_lying || !_station.HasValue || !_berth.Anchors)
+            if (!_anchorHere && (!FlotillaOrderRules.IsVoyage(_under) || _under.arrived || _route == null) || !_lying || !_station.HasValue || !_berth.Anchors)
                 return false;
             var rope = _ropes ? _ropes.GetAnchorController() : null;
             if (!rope)
@@ -363,6 +368,26 @@ namespace SailwindVirtualCrew
         {
             var island = IslandNaming.FindByKey(key);
             return island && IslandNaming.IsPort(island);
+        }
+
+        /// <summary>The port a ship made fast there lies at; null: there is none so near.</summary>
+        internal static string Near(Vector3 at)
+        {
+            var tracker = IslandDistanceTracker.instance;
+            IslandHorizon best = null;
+            float nearest = DocksWithin;
+            if (tracker != null && tracker.islands != null)
+                foreach (var island in tracker.islands)
+                {
+                    if (!island || !IslandNaming.IsPort(island) || !IslandNaming.TryGetPort(island, out var port))
+                        continue;
+                    float off = new Vector2(port.transform.position.x - at.x, port.transform.position.z - at.z).magnitude;
+                    if (off >= nearest)
+                        continue;
+                    nearest = off;
+                    best = island;
+                }
+            return best ? LookoutVisibility.GetIslandKey(best) : null;
         }
 
         /// <summary>A port with bollards to lie at.</summary>

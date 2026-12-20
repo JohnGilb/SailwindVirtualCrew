@@ -105,6 +105,8 @@ namespace SailwindVirtualCrew
                     look.Bearing = _under.heading;
                 else if (FlotillaOrderRules.IsVoyage(_under) && IslandNaming.FindByKey(_under.placeKey) is IslandHorizon to && to && to != _dockAt)
                     look.Bearing = SeaRules.Bearing(to.transform.position.x - Top.position.x, to.transform.position.z - Top.position.z);
+                else if (_under.kind == FlotillaOrderKind.Follow && FlotillaSea.Flagship is FlotillaSea.Contact flagship && flagship.Root)
+                    look.Bearing = SeaRules.Bearing(flagship.Root.position.x - Top.position.x, flagship.Root.position.z - Top.position.z);
                 return;
             }
             // Lying still she can be turned to any heading; with way on, no sharp turn if there is another way, and from where she will be then.
@@ -287,6 +289,8 @@ namespace SailwindVirtualCrew
                 if (_passage.StandsIntoDanger(at.x, at.y, yaw))
                     return "she stands into danger";
             }
+            if (FlagshipTakesBerth())
+                return "the flagship takes that berth";
             return ShipAhead(at) ? "there is a ship in the way" : null;
         }
 
@@ -452,6 +456,14 @@ namespace SailwindVirtualCrew
         {
             ForgetBerthing();
             _under.moored = false;
+            if (Berths)
+            {
+                // She looks for herself, and anchors if there is none.
+                _under.arrived = _under.atPort = false;
+                _dockNext = _clock;
+                CrewDebugLog.Info("Flotilla", Key + " can't be set alongside: " + why + ".");
+                return;
+            }
             _dockNext = _clock + DockAgainSeconds;
             CrewDebugLog.Info("Flotilla", Key + " can't be set alongside: " + why + ".");
             FlotillaService.Tell(Key, "there was no berth for her at " + NameOf(_under.placeKey) + ", and she lies " + (Anchored ? "at anchor" : "off it"));

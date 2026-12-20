@@ -176,7 +176,12 @@ namespace SailwindVirtualCrew
             TakeSpeeds();
             WatchSight();
             if (!ReferenceEquals(_under, Order))
+            {
                 TakeOrder();
+                MindFlagship(now: true);
+            }
+            else
+                MindFlagship(now: false);
             SetAlongside();
             // Far off, its bare rock is only known from there.
             if (FlotillaOrderRules.UnderWay(_under))
@@ -724,6 +729,7 @@ namespace SailwindVirtualCrew
             StopDropping();
             ForgetLines(); // Lines that are ashore stay there: they are the Captain's now.
             ForgetDocking(5f);
+            _anchorHere = false;
             _inHarbour = false;
         }
 

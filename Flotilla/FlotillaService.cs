@@ -25,6 +25,11 @@ namespace SailwindVirtualCrew
         private static float _handOverHeading;
         private static string _handOverPlace;
 
+        /// <summary>Whether the flagship berths, for the ships that follow her; and at which port, null when it is none.</summary>
+        internal static FlagshipBerth FlagshipBerth { get; private set; } = new FlagshipBerth();
+        internal static string FlagshipPort { get; private set; }
+        private static Transform _berthOf;
+
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
         private static double Now => CrewReactions.GameHoursNow;
 
@@ -177,6 +182,8 @@ namespace SailwindVirtualCrew
         {
             if (order == null || order.kind == FlotillaOrderKind.None) return "no orders";
             if (order.kind == FlotillaOrderKind.HoldHeading) return "hold " + Mathf.RoundToInt(order.heading).ToString("000") + "°";
+            if (FlotillaOrderRules.BerthsWithFlagship(order))
+                return "follow you, " + (order.docked ? "made fast" : order.arrived ? "lying" : "berthing") + (order.placeKey == null ? " where you are" : " at " + PlaceName(order.placeKey)) + " until you leave";
             if (order.kind == FlotillaOrderKind.Follow) return order.place > 1 ? "follow you, " + Ordinal(order.place) + " in line" : "follow you";
             if (FlotillaOrderRules.IsVoyage(order))
                 return (order.arrived ? "lie at " : order.kind == FlotillaOrderKind.ReturnHome ? "return home to " : "go to ") + PlaceName(order.placeKey);
@@ -284,6 +291,7 @@ namespace SailwindVirtualCrew
             {
                 SeaBed.Tick(Captains.Values.Where(c => c.Top).Select(c => c.Top.position).ToList());
                 DressLine();
+                WatchBerth();
             }
             // One ship plans her sails at a time.
             RemoteCaptain planning = Captains.Values.FirstOrDefault(c => c.Sails.Planning);
@@ -293,6 +301,26 @@ namespace SailwindVirtualCrew
                 RemoteLog.Tick(captain);
             }
         }
+
+        private static void WatchBerth()
+        {
+            var flagship = FlotillaSea.Flagship;
+            if (flagship == null || !flagship.Root)
+                return;
+            if (_berthOf != flagship.Root)
+            {
+                _berthOf = flagship.Root;
+                FlagshipBerth = new FlagshipBerth();
+            }
+            bool docking = DockingOrder.Current?.BerthAhead(Vector3.zero) != null, joined = FlagshipBerth.Joins;
+            FlagshipBerth.Update(Time.time, docking, FlotillaSea.FlagshipMoored, PutToSeaOrder.Current?.Active ?? false, flagship.Ship.X, flagship.Ship.Z);
+            if (FlagshipBerth.Joins && !joined)
+                FlagshipPort = FlotillaPorts.Near(flagship.Root.position);
+        }
+
+        /// <summary>One after another: those before her in the line are to be out of the port first.</summary>
+        internal static bool WaitsToLeave(RemoteCaptain captain) => Captains.Values.Any(c => c != captain && c.LeavingPort && c.Order != null && c.Order.place < captain.Order.place
+            && Vector3.Distance(c.Top.position, captain.Top.position) < FlotillaPorts.DocksWithin);
 
         internal static void FixedTick()
         {
@@ -451,6 +479,9 @@ namespace SailwindVirtualCrew
             _flagship = _handOver = null;
             _boarded = null;
             _nextLook = _nextPassing = 0f;
+            _berthOf = null;
+            FlagshipBerth = new FlagshipBerth();
+            FlagshipPort = null;
             RemoteCaptain.Charts.Clear();
             RemoteCrew.Clear();
             FlotillaSea.Reset();

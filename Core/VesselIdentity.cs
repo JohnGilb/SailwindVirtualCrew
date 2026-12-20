@@ -70,7 +70,8 @@ namespace SailwindVirtualCrew
         internal static Transform TopBoatOf(Transform worldBoat) => worldBoat ? worldBoat.parent : null;
 
         private static float _nextOwnedScan;
-        private static readonly List<Transform> _owned = new List<Transform>();
+        private static List<Transform> _owned = new List<Transform>();
+        private static Transform _standIn;
 
         /// <summary>
         /// The player's vessels in the scene, in save index order. Looked up at most once every few seconds (it
@@ -78,10 +79,52 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal static IReadOnlyList<Transform> OwnedVessels()
         {
+            ScanOwned();
+            var active = CrewBoatContextResolver.GetActiveTopBoat();
+            if (active && !_owned.Contains(active))
+                _owned.Insert(0, active);
+            return _owned;
+        }
+
+        /// <summary>
+        /// The player's ship when the game has no last owned boat: it isn't saved, so after a load it is empty until they
+        /// step aboard one of theirs. The nearest, as the game's own recovery chooses, and the same one from then on. Never
+        /// a ship under flotilla orders, which would lose them by becoming the flagship. Null when there is none;
+        /// <paramref name="ownsAny"/> then tells whether the player has ships at all.
+        /// </summary>
+        internal static Transform StandInForLastOwned(out bool ownsAny)
+        {
+            ownsAny = true;
+            if (_standIn && IsOwned(_standIn))
+                return _standIn;
+            _standIn = null;
+            ownsAny = false;
+            if (!GameState.playing || GameState.currentlyLoading || !Refs.observerMirror)
+                return null;
+            ScanOwned();
+            Vector3 captain = Refs.observerMirror.transform.position;
+            float nearest = float.MaxValue;
+            foreach (var top in _owned)
+            {
+                if (!IsOwned(top))
+                    continue;
+                ownsAny = true;
+                float distance = Vector3.Distance(top.position, captain);
+                if (distance >= nearest || FlotillaService.OrderOf(KeyFor(top)) != null)
+                    continue;
+                nearest = distance;
+                _standIn = top;
+            }
+            return _standIn;
+        }
+
+        // Must not ask for the active vessel, which may be asking for this.
+        private static void ScanOwned()
+        {
             if (Time.unscaledTime >= _nextOwnedScan)
             {
                 _nextOwnedScan = Time.unscaledTime + 3f;
-                _owned.Clear();
+                _owned = new List<Transform>(); // a caller may be going through the old one
                 foreach (var refs in Object.FindObjectsOfType<BoatRefs>())
                     Own(refs ? refs.transform : null);
                 // The game switches ships off beyond 10 km, and those aren't found above.
@@ -93,10 +136,6 @@ namespace SailwindVirtualCrew
                 _owned.Sort((a, b) => SceneIndex(a).CompareTo(SceneIndex(b)));
             }
             _owned.RemoveAll(t => !t);
-            var active = CrewBoatContextResolver.GetActiveTopBoat();
-            if (active && !_owned.Contains(active))
-                _owned.Insert(0, active);
-            return _owned;
         }
 
         private static void Own(Transform top)

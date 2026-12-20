@@ -1,0 +1,178 @@
+using System.Linq;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Docking;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// The captain of a ship following the flagship into port and out again (docs/Flotilla.md, Follow me). When the flagship is
+    /// sailed in to a berth, or is made fast, she goes alongside too, in another one: under sail, else by the help alone, and with no
+    /// berth to be had she anchors where she is. When the flagship leaves she casts off and follows. Her order stays the same one
+    /// throughout (<see cref="FlotillaOrderSaveData.berths"/>); the docking itself is in the other parts.
+    /// </summary>
+    internal sealed partial class RemoteCaptain
+    {
+        /// <summary>Lying to further than this from the flagship (metres), she isn't there yet.</summary>
+        private const float ThereWithin = 500f;
+        /// <summary>With the flagship not in yet, a berth may still turn up: she looks again after so long.</summary>
+        private const float FlagshipStillMoving = 30f;
+        /// <summary>At anchor with a bollard this near, she is among the quays, and is brought out like a ship that was made fast.</summary>
+        private const float AmongQuays = 120f;
+        /// <summary>Hulls are measured roughly: berths clash when they overlap by more than a metre.</summary>
+        private const float BerthRoom = -1f;
+
+        /// <summary>Her anchor is to go down here, whatever the place.</summary>
+        private bool _anchorHere;
+        private float _nextFlagshipLook;
+
+        private bool Berths => FlotillaOrderRules.BerthsWithFlagship(_under);
+
+        /// <summary>She has cast off to follow the flagship out, or is about to, and isn't clear of the port yet.</summary>
+        internal bool LeavingPort => _mode == RemoteMode.Live && _under != null && _under.kind == FlotillaOrderKind.Follow && !_under.berths && (_inHarbour || Moored(_ropes));
+
+        // Once a second, whichever way she is moved, and at once with a new order.
+        private void MindFlagship(bool now)
+        {
+            if (_under == null || _under.kind != FlotillaOrderKind.Follow || !ReferenceEquals(_under, Order) || !now && Time.unscaledTime < _nextFlagshipLook)
+                return;
+            _nextFlagshipLook = Time.unscaledTime + 1f;
+            var flagship = FlotillaService.FlagshipBerth;
+            if (_under.berths && flagship.Left)
+                FollowOut();
+            else if (!_under.berths && flagship.Joins && State.lostAtHours <= 0)
+                FollowIn();
+            // Nobody sees it, and a frozen ship can't work her way in among the quays: in the morning she is set down alongside.
+            if (Berths && !_under.arrived && GameState.sleeping && FlotillaSea.FlagshipMoored && !_anchorHere && _under.placeKey != null && FlotillaPorts.HasDocks(_under.placeKey))
+            {
+                _under.arrived = _under.atPort = _under.moored = true;
+                _station = null;
+                CrewDebugLog.Info("Flotilla", Key + " counts as moored with the flagship, as the Captain sleeps.");
+            }
+        }
+
+        private void FollowIn()
+        {
+            _under.berths = true;
+            _under.placeKey = FlotillaService.FlagshipPort;
+            _dockTries = _outTries = _sailTries = 0;
+            _dockNext = _clock;
+            // Made fast here already.
+            bool fast = Moored(_ropes);
+            if (fast)
+                _under.arrived = _under.docked = _under.atPort = true;
+            string told = "the flagship berths at " + (_under.placeKey == null ? "no port" : NameOf(_under.placeKey)) + (fast ? ", where she is made fast already" : ", and she is to as well");
+            RemoteLog.Event(Key, told);
+            CrewDebugLog.Info("Flotilla", Key + ": " + told + ".");
+        }
+
+        private void FollowOut()
+        {
+            bool lay = _under.arrived;
+            // Broken off on her way in, or at anchor among the quays, she has to find her way out of them.
+            if (Docking || _ashore || Anchored && !Moored(_ropes) && QuaysWithin(AmongQuays))
+                _inHarbour = true;
+            _under.berths = _under.arrived = _under.docked = _under.atPort = _under.moored = false;
+            _under.placeKey = null;
+            _anchorHere = false;
+            StopDropping();
+            ForgetBerthing();
+            ForgetDocking();
+            _dockTries = _outTries = _sailTries = 0;
+            _follow.Reset();
+            _stuck = false;
+            Lie(null); // Until she is clear, or her course is set.
+            RemoteLog.Event(Key, "the flagship has left");
+            if (lay)
+                FlotillaService.Tell(Key, "she puts out to follow you");
+        }
+
+        private bool QuaysWithin(float metres) => MooringLocator.KnownDocks().Any(d => d && d.gameObject.activeInHierarchy
+            && !d.GetComponentInParent<BoatMooringRopes>() && Vector3.Distance(d.transform.position, Top.position) < metres);
+
+        // Near the flagship, with her sails in and no way on.
+        private bool LiesThere()
+        {
+            var flagship = FlotillaSea.Flagship;
+            return _lying && Sails.SailsSet == 0 && _drift.magnitude <= 0.8f && flagship != null && flagship.Root
+                && (new Vector2(flagship.Root.position.x - Top.position.x, flagship.Root.position.z - Top.position.z).magnitude < ThereWithin || QuaysWithin(NearlyAlongside));
+        }
+
+        // Whether she may look for a berth now. From sea under sail only; lying there, also by the help alone.
+        private bool MayBerth(out bool comes)
+        {
+            comes = false;
+            if (_under.arrived || _under.moored || _anchorHere || Moored(_ropes))
+                return false;
+            if (_under.placeKey == null || !FlotillaPorts.IsPort(_under.placeKey))
+            {
+                if (LiesThere())
+                    AnchorHere();
+                return false;
+            }
+            if (LiesThere())
+                return true;
+            comes = !_lying && !_inHarbour;
+            return comes && MaySailIn();
+        }
+
+        // There is no berth she can get to.
+        private void NoBerthHere()
+        {
+            bool settled = FlotillaSea.FlagshipMoored;
+            ForgetDocking(settled ? 0f : FlagshipStillMoving);
+            _dockTries = _sailTries = 0;
+            if (settled)
+                AnchorHere();
+        }
+
+        private void AnchorHere()
+        {
+            Lie(null);
+            var rope = _ropes ? _ropes.GetAnchorController() : null;
+            float depth = SeaBed.Depth(Here.x, Here.z);
+            _berth = new Berth { At = new SeaPoint(FlotillaSea.Place(Top.position).x, FlotillaSea.Place(Top.position).y), Depth = depth - LandSurvey.Tide };
+            _berth.Anchors = rope && !float.IsInfinity(depth) && AnchorRules.Fits(depth + Mathf.Clamp(rope.transform.position.y - DockingSurvey.SeaNow(), 0.5f, 10f), rope.maxLength);
+            if (Anchored || !_berth.Anchors)
+            {
+                LiesHere();
+                return;
+            }
+            if (!_station.HasValue)
+                _station = FlotillaSea.Place(Top.position);
+            _anchorHere = true;
+        }
+
+        private void LiesHere()
+        {
+            _anchorHere = false;
+            StopDropping();
+            _under.arrived = true;
+            FlotillaService.Tell(Key, "there is no berth for her here, so she " + (Anchored ? "lies at anchor" : "lies to: it is too deep to anchor"));
+        }
+
+        /// <summary>The flagship is being sailed to the berth she is making for.</summary>
+        private bool FlagshipTakesBerth()
+        {
+            if (_dockOut || !_dockAt || !(DockingOrder.Current?.BerthAhead(_dockAt.transform.position) is MooredVessel flagship))
+                return false;
+            return DockTaken(_dockAt.transform.position) is MooredVessel hers && BerthRules.Clash(hers, flagship, BerthRoom);
+        }
+
+        // Somebody settled on it while she was working out her way.
+        private bool BerthIsTaken()
+        {
+            if (_dockOut || !_dockAt || _dockPlan?.Berth == null)
+                return false;
+            Vector3 origin = _dockAt.transform.position;
+            var hers = BerthAt(_dockPlan.Berth, Vector3.zero);
+            return FlotillaService.DocksTaken(this, origin).Any(other => BerthRules.Clash(hers, other, BerthRoom));
+        }
+
+        private MooredVessel BerthAt(DockingBerth berth, Vector3 off) => new MooredVessel
+        {
+            X = berth.LieX + off.x, Z = berth.LieZ + off.z, Heading = berth.LieHeading,
+            HalfLength = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f, HalfWidth = HalfBeam,
+        };
+    }
+}

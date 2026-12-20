@@ -70,14 +70,9 @@ namespace SailwindVirtualCrew
         /// <summary>The berth she is making for (as <see cref="FlotillaSea"/> gives places); null: none.</summary>
         internal MooredVessel? DockTaken(Vector3 origin)
         {
-            if (_dockOut || _dockPlan?.Berth == null || !_dockAt || !Docking)
+            if (_dockOut || _dockPlan?.Berth == null || !_dockAt || _dock < DockStage.Weighing)
                 return null;
-            Vector3 off = _dockAt.transform.position - origin;
-            return new MooredVessel
-            {
-                X = _dockPlan.Berth.LieX + off.x, Z = _dockPlan.Berth.LieZ + off.z, Heading = _dockPlan.Berth.LieHeading,
-                HalfLength = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f, HalfWidth = HalfBeam,
-            };
+            return BerthAt(_dockPlan.Berth, _dockAt.transform.position - origin);
         }
 
         private string DockDoing =>
@@ -103,7 +98,7 @@ namespace SailwindVirtualCrew
             _creep = null;
             _shipSince = -1f;
             _dockNext = _clock + again;
-            if (_leftAnchor && _under != null && _under.arrived && !_under.docked && !Anchored && !Moored(_ropes))
+            if (_leftAnchor && _under != null && !Berths && _under.arrived && !_under.docked && !Anchored && !Moored(_ropes))
                 BackToAnchor();
             _leftAnchor = false;
         }
@@ -160,7 +155,7 @@ namespace SailwindVirtualCrew
             bool moored = Moored(_ropes);
             if (_dock == DockStage.None && !MayStart(moored))
             {
-                if (!_inHarbour || moored || !FlotillaOrderRules.UnderWay(_under))
+                if (!_inHarbour || moored || _anchorHere || !FlotillaOrderRules.UnderWay(_under))
                     return false;
                 // Cast off, and not out yet: she sets no sail among the quays, but waits to try again.
                 if (PortAbout(Top))
@@ -202,7 +197,7 @@ namespace SailwindVirtualCrew
         // She goes on in from there, rather than set sail among the quays.
         private bool CaughtGoingIn()
         {
-            if (_inHarbour || _route != null || !FlotillaOrderRules.IsVoyage(_under) || _under.arrived || _under.docked || _under.moored || !FlotillaPorts.IsPort(_under.placeKey))
+            if (_inHarbour || _route != null || _anchorHere || !FlotillaOrderRules.IsVoyage(_under) && !Berths || _under.arrived || _under.docked || _under.moored || !FlotillaPorts.IsPort(_under.placeKey))
                 return false;
             var port = PortAbout(Top);
             return port && port == IslandNaming.FindByKey(_under.placeKey) && MooringLocator.KnownDocks().Any(d => d && d.gameObject.activeInHierarchy
@@ -218,11 +213,22 @@ namespace SailwindVirtualCrew
                 if (moored)
                     TakeBackLines();
                 moored = false;
-                _under.arrived = true;
+                if (!Berths)
+                    _under.arrived = true;
+                else if (!_lying)
+                    Lie(null);
             }
-            if (moored || _inHarbour)
+            if (Berths)
             {
-                if (!FlotillaOrderRules.UnderWay(_under))
+                if (!MayBerth(out bool comes))
+                    return false;
+                _dockAt = IslandNaming.FindByKey(_under.placeKey);
+                _dockOut = false;
+                _approach = comes;
+            }
+            else if (moored || _inHarbour)
+            {
+                if (!FlotillaOrderRules.UnderWay(_under) || moored && _under.kind == FlotillaOrderKind.Follow && FlotillaService.WaitsToLeave(this))
                     return false;
                 _dockAt = PortAbout(Top);
                 _dockOut = true;
@@ -380,6 +386,11 @@ namespace SailwindVirtualCrew
                 ForgetDocking(SailAgainSeconds);
                 return;
             }
+            if (_dockPlan?.Path == null && !_dockOut && Berths)
+            {
+                NoBerthHere();
+                return;
+            }
             if (_dockPlan?.Path == null)
             {
                 if (_dockOut && ++_outTries >= MostDockTries)
@@ -388,6 +399,13 @@ namespace SailwindVirtualCrew
                 if (!_dockOut && _under.arrived && !Anchored && _berth.Anchors)
                     BackToAnchor();
                 ForgetDocking(_dockOut ? OutAgainSeconds : DockAgainSeconds);
+                return;
+            }
+            if (BerthIsTaken() && ++_dockTries <= MostDockTries)
+            {
+                CrewDebugLog.Info("Flotilla", Key + "'s berth has been taken meanwhile: she looks for another.");
+                _dockPlan = null;
+                Look();
                 return;
             }
             DrawWay();
@@ -451,6 +469,11 @@ namespace SailwindVirtualCrew
                 return;
             }
             _shipSince = -1f;
+            if (FlagshipTakesBerth())
+            {
+                TryAnew("the flagship takes that berth");
+                return;
+            }
             if (_wish.Lost)
             {
                 TryAnew("she is off her way");
@@ -491,6 +514,11 @@ namespace SailwindVirtualCrew
                 return;
             }
             _dockTries = _sailTries = 0;
+            if (!_dockOut && Berths)
+            {
+                NoBerthHere();
+                return;
+            }
             if (!_dockOut)
                 BackToAnchor();
             ForgetDocking(DockAgainSeconds);

@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew.Core
         public bool finished;
         /// <summary>Her place in the line astern of the flagship, from 1 (Follow).</summary>
         [OptionalField] public int place;
-        /// <summary>The island she is bound for, by its key (Go to, Return home).</summary>
+        /// <summary>The island she is bound for, by its key (Go to, Return home; Follow: where the flagship berths, null when that is no port).</summary>
         [OptionalField] public string placeKey;
         /// <summary>She is there, at anchor or lying off it; and whether that is as good as in port.</summary>
         [OptionalField] public bool arrived, atPort;
@@ -41,6 +41,11 @@ namespace SailwindVirtualCrew.Core
         /// near enough for the quays to be there; then she is set down alongside, and is <see cref="docked"/>.
         /// </summary>
         [OptionalField] public bool moored;
+        /// <summary>
+        /// The flagship she follows berths, and so does she: on her way in until she has <see cref="arrived"/>, made fast or at anchor.
+        /// Cleared when the flagship leaves.
+        /// </summary>
+        [OptionalField] public bool berths;
         /// <summary>What she gave up (Stop, finished), and when: out of sight she only waits so long. 0: not waiting.</summary>
         [OptionalField] public FlotillaOrderKind gaveUp;
         [OptionalField] public double waitsSinceHours;
@@ -79,8 +84,11 @@ namespace SailwindVirtualCrew.Core
         public static FlotillaOrderSaveData ReturnHome(string homeKey) => new FlotillaOrderSaveData { kind = FlotillaOrderKind.ReturnHome, placeKey = homeKey };
 
         /// <summary>She needs her crew and her sails for it.</summary>
-        public static bool UnderWay(FlotillaOrderSaveData order) => order != null && (order.kind == FlotillaOrderKind.HoldHeading || order.kind == FlotillaOrderKind.Follow
+        public static bool UnderWay(FlotillaOrderSaveData order) => order != null && (order.kind == FlotillaOrderKind.HoldHeading || order.kind == FlotillaOrderKind.Follow && !(order.berths && order.arrived)
             || IsVoyage(order) && !order.arrived);
+
+        /// <summary>She follows the flagship, which berths.</summary>
+        public static bool BerthsWithFlagship(FlotillaOrderSaveData order) => order != null && order.kind == FlotillaOrderKind.Follow && order.berths;
 
         /// <summary>She is bound for a place.</summary>
         public static bool IsVoyage(FlotillaOrderSaveData order) =>

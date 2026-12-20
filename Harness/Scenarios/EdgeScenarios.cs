@@ -638,6 +638,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             // Only the player's own boats are vessels the crew move to (Ship Management). A boat for sale is not.
             yield return s.Seconds(4f);
             s.Equal(homeKey, mgr.CurrentVesselKey, "boarding a boat that isn't the player's leaves the crew on the dhow");
+            // The game does not save its last owned boat: after a load it is empty until the player boards one of theirs.
+            GameState.lastOwnedBoat = null;
+            yield return s.Seconds(4f);
+            s.Equal(homeKey, mgr.CurrentVesselKey, "the crew stay on the dhow when the game has forgotten the last owned boat");
             otherSaveable.extraSetting = true;
             yield return s.WaitUntil(() => mgr.CurrentVesselKey != homeKey, 20f, "the mod rescanned for the new vessel");
             yield return s.Seconds(3f);
