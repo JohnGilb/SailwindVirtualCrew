@@ -15,15 +15,19 @@ namespace SailwindVirtualCrew
     /// destination lies upwind (<see cref="FirstOfficerSettings.DestinationWindPoints"/>); and Changing Tack, whether
     /// the pilot tacks through the wind or wears round the long way (<see cref="FirstOfficerSettings.DestinationWear"/>);
     /// and Automatic Trim, what the First Officer weighs when trimming: all the wind, or keeping her heel under a limit
-    /// (<see cref="FirstOfficerSettings.MaxHeelDegrees"/>; 0 is the max-forward trim of old).
+    /// (<see cref="FirstOfficerSettings.MaxHeelDegrees"/>; 0 is the max-forward trim of old); and Formation, how the
+    /// Captain's other ships keep company when they follow (<see cref="FlotillaSettings.Formation"/>, docs/Formations.md).
     /// </summary>
     internal sealed class FirstOfficerPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { DestinationNavigation, ChangingTack, AutomaticTrim }
+        private enum Policy { DestinationNavigation, ChangingTack, AutomaticTrim, Formation }
 
-        private static readonly Policy[] Policies = { Policy.DestinationNavigation, Policy.ChangingTack, Policy.AutomaticTrim };
+        private static readonly Policy[] Policies = { Policy.DestinationNavigation, Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation };
+
+        private static string FormationAnswer(FlotillaFormation formation) =>
+            formation == FlotillaFormation.Wedge ? "In a wedge astern of us." : "In line astern, in our wake.";
 
         /// <summary>Automatic Trim answers: no heel limit, then 5° steps up to the most allowed.</summary>
         private static int HeelChoices => (int)(FirstOfficerSettings.MaxMaxHeel / FirstOfficerSettings.MaxHeelStep) + 1;
@@ -154,6 +158,7 @@ namespace SailwindVirtualCrew
             policy == Policy.DestinationNavigation ? "Destination Navigation"
             : policy == Policy.ChangingTack ? "Changing Tack"
             : policy == Policy.AutomaticTrim ? "Automatic Trim"
+            : policy == Policy.Formation ? "Formation"
             : policy.ToString();
 
         private static string TackName(bool wear) => wear ? "Wear (turn the long way round)" : "Tack (turn through the wind)";
@@ -164,6 +169,7 @@ namespace SailwindVirtualCrew
             _policy == null ? "Which policy, Captain?"
             : _policy == Policy.ChangingTack ? "When we change tack for a destination, how should we come round?"
             : _policy == Policy.AutomaticTrim ? "When I'm adjusting the sails, what should we consider?"
+            : _policy == Policy.Formation ? "When the others follow us, how should they keep company?"
             : "How close should we approach the wind?";
 
         private List<string> Options
@@ -180,6 +186,11 @@ namespace SailwindVirtualCrew
                         TackName(false) + (!wear ? "  (current)" : ""),
                         TackName(true) + (wear ? "  (current)" : ""),
                     };
+                }
+                if (_policy == Policy.Formation)
+                {
+                    var now = FlotillaService.Formation;
+                    return FormationRules.All.Select(f => FormationAnswer(f) + (f == now ? "  (current)" : "")).ToList();
                 }
                 if (_policy == Policy.AutomaticTrim)
                 {
@@ -224,6 +235,13 @@ namespace SailwindVirtualCrew
                     Say(_officer, "fo.policy.tack.ask", CrewChats.Situation());
                     return;
                 }
+                if (_policy == Policy.Formation)
+                {
+                    _choice = Array.IndexOf(FormationRules.All, FlotillaService.Formation);
+                    Changed();
+                    Say(_officer, "fo.policy.formation.ask", CrewChats.Situation());
+                    return;
+                }
                 if (_policy == Policy.AutomaticTrim)
                 {
                     _choice = Mathf.RoundToInt(mgr.FirstOfficerMaxHeelDegrees / FirstOfficerSettings.MaxHeelStep);
@@ -243,6 +261,15 @@ namespace SailwindVirtualCrew
                 var by = _officer;
                 Close();
                 SetWear(by, choice == 1);
+                return;
+            }
+
+            if (_policy == Policy.Formation)
+            {
+                if (choice < 0 || choice >= FormationRules.All.Length) return;
+                var by = _officer;
+                Close();
+                SetFormation(by, FormationRules.All[choice]);
                 return;
             }
 
@@ -302,6 +329,17 @@ namespace SailwindVirtualCrew
             return Say(officer, "fo.policy.tack.set", ctx);
         }
 
+        private static string SetFormation(Crewman officer, FlotillaFormation formation)
+        {
+            var was = FlotillaService.Formation;
+            CrewCommands.SetFlotillaFormation(CommandSource.Crew("first officer"), formation);
+            CrewDebugLog.Info(Phase, officer.Name + ": Formation, " + FormationRules.Name(was) + " -> " + FormationRules.Name(formation) + ".");
+            var ctx = CrewChats.Situation()
+                .Set("formation", formation == FlotillaFormation.Wedge ? "wedge" : "line")
+                .Set("changed", formation == was ? "no" : "yes");
+            return Say(officer, "fo.policy.formation.set", ctx);
+        }
+
         private static string SetMaxHeel(Crewman officer, float degrees)
         {
             var mgr = VirtualCrewManager.Instance;
@@ -356,7 +394,8 @@ namespace SailwindVirtualCrew
         internal static string State() =>
             _instance == null ? "no dialog" :
             _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
-            (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.AutomaticTrim ? "heel" : "wind") + " (choice " + _instance._choice + "): "
+            (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.AutomaticTrim ? "heel"
+                : _instance._policy == Policy.Formation ? "formation" : "wind") + " (choice " + _instance._choice + "): "
                 + string.Join(", ", _instance.Options.ToArray());
 
         internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FirstOfficer);

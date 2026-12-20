@@ -139,15 +139,21 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check((float)CitizenKit.Describe()["waterfront"] > 0.9f, "the player is on the waterfront");
 
             int near = 0, carrying = 0;
+            float furthest = 0f;
             for (int i = 0; i < 60; i++)
             {
                 var here = CitizenKit.People().Where(c => CitizenKit.Distance(c) < 45f).ToList();
                 near += here.Count;
                 carrying += here.Count(c => H.Get(c, "Crate") != null);
+                // Everyone, not only those near: a crate astray from someone far off can hang right before the player.
+                foreach (var c in CitizenKit.People())
+                    if (H.Get(c, "Crate") is object crate)
+                        furthest = Mathf.Max(furthest, (((Transform)H.Get(crate, "Object")).position - CitizenKit.Root(c).position).magnitude);
                 yield return s.Seconds(1f);
             }
             s.Note("share", new { near = near / 60f, carrying = carrying / 60f });
             s.Check(near > 0 && carrying >= near * 0.2f, "at least a fifth of those near carry a crate (" + (carrying / 60f).ToString("0.0") + " of " + (near / 60f).ToString("0.0") + ")");
+            s.Check(furthest < 2f, "every carried crate is with its carrier (furthest " + furthest.ToString("0.0") + " m)");
             s.Note("timing", CitizenKit.Timing());
             s.Note("after", CitizenKit.Describe());
             yield return s.Screenshot("waterfront", new { ui = false });

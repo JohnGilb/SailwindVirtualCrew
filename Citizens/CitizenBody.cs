@@ -148,6 +148,32 @@ namespace SailwindVirtualCrew
             _crateEase = 0f;
         }
 
+        /// <summary>
+        /// Has a crate in both arms from the start, standing upright: for someone who turns up with a load. They may not be
+        /// posed until the player faces them, and until then the crate stays where it is put here.
+        /// </summary>
+        internal void CarryCrate(Transform crate, Vector3 half)
+        {
+            float scale = Root.localScale.x;
+            HeldCrate = crate;
+            _crateHalf = half;
+            crate.SetParent(Root, false);
+            _crateFrom = _crateAt = LoadAt(scale, 0f, 0f);
+            _crateFromTurn = _crateTurn = Quaternion.identity;
+            _crateEase = 1f;
+            crate.localPosition = _crateAt;
+            crate.localRotation = _crateTurn;
+            crate.localScale = Vector3.one / scale;
+        }
+
+        // Where the middle of the load belongs (body space); drop is how much lower than standing the body is.
+        private Vector3 LoadAt(float scale, float drop, float stoop)
+        {
+            float half = _crateHalf.y / scale;
+            float high = Mathf.Max(0.90f, 0.74f + half) + drop * (1f - stoop);
+            return new Vector3(0f, Mathf.Lerp(high, half, stoop), Mathf.Lerp(0.20f, 0.30f, stoop) + _crateHalf.z / scale);
+        }
+
         internal Transform ReleaseCrate()
         {
             var crate = HeldCrate;
@@ -357,9 +383,7 @@ namespace SailwindVirtualCrew
             float drop = hips - Joints[Hips].y;
             if (Loaded)
             {
-                float half = _crateHalf.y / scale;
-                float high = Mathf.Max(0.90f, 0.74f + half) + drop * (1f - _stoop);
-                var at = new Vector3(0f, Mathf.Lerp(high, half, _stoop), Mathf.Lerp(0.20f, 0.30f, _stoop) + _crateHalf.z / scale);
+                Vector3 at = LoadAt(scale, drop, _stoop);
                 // At the ground the crate stays where it is; its owner stands at the right distance.
                 _crateEase = Mathf.Min(1f, _crateEase + dt / CrateEaseSeconds);
                 _crateAt = Vector3.Lerp(_crateFrom, at, _crateEase);

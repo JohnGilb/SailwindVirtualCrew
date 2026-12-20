@@ -508,6 +508,138 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         private void Save(ScenarioContext s) => System.IO.File.WriteAllLines(System.IO.Path.Combine(s.Dir, "trace.txt"), _trace.ToArray());
     }
 
+    [Scenario("flotilla.wedge", "at_sea_crewed", Tags = "flotilla,sailing", Dirties = true)]
+    public sealed class FlotillaWedge : Scenario
+    {
+        public override string Description => "Formations, short (docs/Formations.md): with the wedge chosen, a sanbuq and a medi ordered to follow take the two wings of the first rank, keep them round a right-angled turn, and never come within 40 m of the flagship or 35 m of each other. The flagship is moved along by the scenario at a set speed.";
+        public override float TimeoutSec => 700f;
+
+        private const string Service = "SailwindVirtualCrew.FlotillaService.";
+        private Transform _flag;
+        private Rigidbody _body;
+        private SecondShip[] _ships;
+        private float _heading, _going, _leastFlag = float.MaxValue, _leastPair = float.MaxValue, _log, _start;
+        private readonly List<string> _trace = new List<string>();
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            _flag = TaskKit.ActiveTopBoat();
+            _body = _flag.GetComponent<Rigidbody>();
+            SecondShip a = null, b = null;
+            yield return SecondShip.Bring(s, "BOAT dhow medium (20)", Quaternion.Euler(0f, 135f, 0f) * new Vector3(-90f, 0f, -170f), 135f, x => a = x);
+            yield return SecondShip.Bring(s, "BOAT medi medium (50)", Quaternion.Euler(0f, 135f, 0f) * new Vector3(90f, 0f, -170f), 135f, x => b = x);
+            _ships = new[] { a, b };
+            _heading = _flag.eulerAngles.y;
+            _start = Time.time;
+            TaskKit.Internal("CrewCommands", "SetFlotillaFormation", CommandSource.Harness, FlotillaFormation.Wedge);
+            s.Equal("Wedge", H.Get(Service + "Formation").ToString(), "the wedge is chosen");
+
+            s.Step("taking the wings");
+            foreach (var ship in _ships)
+                if (!ship.Order(s, "Follow", 0f, 30)) yield break;
+            yield return s.WaitUntil(() => _ships.All(x => x.Captain != null), 10f, "their captains take over");
+            yield return Sail(135f, 2.5f, 200f);
+            Save(s);
+            Check(s, "on station", 50f);
+            yield return s.Screenshot("wedge", new { target = H.Path(_flag.gameObject), distance = 260, elevation = 60, azimuth = 315 });
+
+            s.Step("a right-angled turn");
+            yield return Sail(225f, 2.5f, 220f);
+            Save(s);
+            Check(s, "after the turn", 70f);
+            yield return s.Screenshot("turned", new { target = H.Path(_flag.gameObject), distance = 260, elevation = 60, azimuth = 45 });
+
+            s.Check(_leastFlag > 40f, "never within 40 m of the flagship, hull to hull (" + _leastFlag.ToString("F0") + " m)");
+            s.Check(_leastPair > 35f, "nor 35 m of each other (" + _leastPair.ToString("F0") + " m)");
+            TaskKit.Internal("CrewCommands", "SetFlotillaFormation", CommandSource.Harness, FlotillaFormation.Line);
+            Time.timeScale = 1f;
+            foreach (var ship in _ships)
+                foreach (var c in ship.Crew) s.Mgr.RemoveFromRoster(c);
+        }
+
+        private void Check(ScenarioContext s, string when, float within)
+        {
+            var places = new List<int>();
+            foreach (var ship in _ships)
+            {
+                object order = TaskKit.Internal("FlotillaService", "OrderOf", ship.Key);
+                int place = (int)H.Get(order, "place");
+                places.Add(place);
+                string said = (string)TaskKit.Internal("FlotillaService", "Describe", order);
+                s.Note(when + ", " + ship.Key, State(ship) + " | " + said);
+                s.Check(said.Contains("wing"), ship.Key + " says where she is: " + said);
+                float off = Off(ship, place);
+                s.Check(off < within, ship.Key + " within " + within.ToString("F0") + " m of her station (" + off.ToString("F0") + " m, " + H.Get(ship.Captain, "Following") + ")");
+                // Port wing to port of the wedge's axis, starboard to starboard. The axis swings round slowly after a turn, so
+                // not the flagship's own heading.
+                Vector3 rel = Quaternion.Euler(0f, -(float)H.Get(Service + "Axis.Heading"), 0f) * (ship.Top.position - _flag.position);
+                s.Check(place == 1 ? rel.x < 0f : rel.x > 0f, ship.Key + " on the " + (place == 1 ? "port" : "starboard") + " wing (" + rel.x.ToString("F0") + " m across the axis, " + rel.z.ToString("F0") + " m ahead)");
+            }
+            s.Check(places.OrderBy(p => p).SequenceEqual(new[] { 1, 2 }), "the two wings of the first rank (" + string.Join(", ", places.Select(p => p.ToString()).ToArray()) + ")");
+        }
+
+        // How far she is from her place in the wedge.
+        private float Off(SecondShip ship, int place)
+        {
+            float axis = (float)H.Get(Service + "Axis.Heading"), spacing = (float)H.Get(Service + "Spacing");
+            Vector2 flag = Plan(_flag.position), me = Plan(ship.Top.position);
+            FormationRules.Station(flag.x, flag.y, axis, place, spacing, out float x, out float z);
+            return (new Vector2(x, z) - me).magnitude;
+        }
+
+        private static Vector2 Plan(Vector3 world) => (Vector2)TaskKit.Internal("FlotillaSea", "Place", world);
+
+        private IEnumerator Sail(float heading, float speed, float seconds)
+        {
+            Time.timeScale = 3f;
+            float until = Time.time + seconds;
+            while (Time.time < until)
+            {
+                yield return new WaitForFixedUpdate();
+                float dt = Time.fixedDeltaTime;
+                _heading = Mathf.MoveTowardsAngle(_heading, heading, 4f * dt);
+                _going = Mathf.MoveTowards(_going, speed, 0.15f * dt);
+                Vector3 v = Quaternion.Euler(0f, _heading, 0f) * Vector3.forward * _going;
+                _body.velocity = new Vector3(v.x, _body.velocity.y, v.z);
+                Vector3 spin = _body.angularVelocity;
+                spin.y = Mathf.Clamp(Mathf.DeltaAngle(_flag.eulerAngles.y, _heading) * 0.5f, -6f, 6f) * Mathf.Deg2Rad;
+                _body.angularVelocity = spin;
+                foreach (var ship in _ships)
+                    _leastFlag = Mathf.Min(_leastFlag, Room(_flag, ship.Top));
+                _leastPair = Mathf.Min(_leastPair, Room(_ships[0].Top, _ships[1].Top));
+                if (Time.time < _log) continue;
+                _log = Time.time + 5f;
+                foreach (var ship in _ships)
+                    _trace.Add(ship.Key + " " + State(ship));
+            }
+            Time.timeScale = 1f;
+        }
+
+        private static float Half(Transform ship)
+        {
+            object contact = TaskKit.Internal("FlotillaSea", "Find", ship);
+            return contact != null ? ((SeaShip)H.Get(contact, "Ship")).HalfLength : 15f;
+        }
+
+        private static float Room(Transform one, Transform other)
+        {
+            Vector3 d = one.position - other.position;
+            return new Vector2(d.x, d.z).magnitude - Half(one) - Half(other);
+        }
+
+        private string State(SecondShip ship)
+        {
+            object order = TaskKit.Internal("FlotillaService", "OrderOf", ship.Key);
+            int place = (int)H.Get(order, "place");
+            return ship.State(_start) + " | flagship " + _flag.eulerAngles.y.ToString("F0") + " at " + _going.ToString("F1") + ", axis "
+                + ((float)H.Get(Service + "Axis.Heading")).ToString("F0") + ", place " + place + ", off " + Off(ship, place).ToString("F0") + " m, room "
+                + Room(_flag, ship.Top).ToString("F0") + " m, " + H.Get(ship.Captain, "Following") + ", behind " + ((float)H.Get(ship.Captain, "Behind")).ToString("F0")
+                + ", wants " + ((float)H.Get(ship.Captain, "SpeedWanted")).ToString("F1");
+        }
+
+        private void Save(ScenarioContext s) => System.IO.File.WriteAllLines(System.IO.Path.Combine(s.Dir, "trace.txt"), _trace.ToArray());
+    }
+
     [Scenario("flotilla.shoal", "at_sea_crewed", Tags = "flotilla,sailing", Dirties = true)]
     public sealed class FlotillaShoal : Scenario
     {

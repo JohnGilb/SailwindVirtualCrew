@@ -20,6 +20,7 @@ namespace SailwindVirtualCrew.Core
         public LookoutSettings Lookout { get; } = new LookoutSettings();
         public NavigatorSettings Navigator { get; } = new NavigatorSettings();
         public QuartermasterSettings Quartermaster { get; } = new QuartermasterSettings();
+        public FlotillaSettings Flotilla { get; } = new FlotillaSettings();
 
         internal static float ClampPercent(float percent) => percent < 0f ? 0f : percent > 100f ? 100f : percent;
     }

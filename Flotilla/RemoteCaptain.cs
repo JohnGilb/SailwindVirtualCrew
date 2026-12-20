@@ -109,6 +109,8 @@ namespace SailwindVirtualCrew
         internal bool InPassage => Docking;
         internal bool CloseHauled => _course.CloseHauled;
         internal FollowState Following => _follow.State;
+        /// <summary>Given another place in the formation: her station is worked out afresh.</summary>
+        internal void Replaced() => _follow.Reset();
         /// <summary>How far along the flagship's track she is; null when she isn't on it.</summary>
         internal float? Along => _follow.Along;
         /// <summary>Metres to her station.</summary>
@@ -153,6 +155,7 @@ namespace SailwindVirtualCrew
                     return _follow.State == FollowState.Sheer ? "getting out of your way"
                         : _follow.State == FollowState.Ahead ? "dropping back to her station"
                         : _follow.State == FollowState.Stopped ? "coming up to lie near you"
+                        : _follow.State == FollowState.Join && FlotillaService.InWedge ? "making for her place"
                         : _follow.Behind > 30f ? "catching up" : "keeping station";
                 string course = Mathf.RoundToInt(_course.Steer).ToString("000") + "°";
                 return _course.Tacking ? "tacking to " + course : _course.Wearing ? "wearing round"
@@ -392,8 +395,14 @@ namespace SailwindVirtualCrew
                 }
                 var ahead = Hindsight.Of(flagship.Ship, _late);
                 float spacing = FollowRules.Spacing(FlotillaSea.FlagshipSpeed, FlotillaService.LongestInLine);
-                _follow.Update(me, ahead, FlotillaSea.FlagshipSpeed, FlotillaSea.Track, _under.place,
-                    Hindsight.Spacing(spacing, _under.place, FlotillaSea.FlagshipSpeed, _late), FlotillaSea.FlagshipHeldFast, from, 1f, open, straight);
+                // In the wedge her place is laid out from where the flagship was then; in line, from her track (docs/Formations.md).
+                if (FlotillaService.InWedge)
+                    _follow.UpdateWedge(me, ahead, FlotillaSea.FlagshipSpeed, FlotillaService.Axis.Heading, _under.place, spacing,
+                        FlotillaSea.FlagshipHeldFast, from, 1f, open);
+                else
+                    _follow.Update(me, ahead, FlotillaSea.FlagshipSpeed, FlotillaSea.Track, _under.place,
+                        Hindsight.Spacing(spacing, _under.place, FlotillaSea.FlagshipSpeed, _late), FlotillaSea.FlagshipHeldFast, from, 1f, open, straight,
+                        FlotillaService.Folded ? FormationRules.FoldSlowing : FollowRules.MostCorrection);
                 goal = _follow.Steer;
                 speed = float.IsInfinity(_follow.Speed) ? (float?)null : _follow.Speed;
                 if (_follow.State == FollowState.Stopped && _follow.Speed < (_lying ? 1f : 0.6f))
@@ -402,8 +411,9 @@ namespace SailwindVirtualCrew
                     Lie(new Vector2(_follow.StationX, _follow.StationZ));
                     return;
                 }
-                // On the flagship's own track only the next stretch matters: it bends with the land.
-                if (_follow.State == FollowState.Track)
+                // On the flagship's own track only the next stretch matters: it bends with the land. Not on the stretch made up
+                // astern of a new flagship, which nobody has sailed.
+                if (_follow.State == FollowState.Track && _follow.Along is float along && FlotillaSea.Track.IsSailed(along))
                     look = Mathf.Min(look, Mathf.Max(120f, StopSeconds * _speed));
                 // That heading already takes her out of the flagship's way.
                 if (_follow.State == FollowState.Sheer)

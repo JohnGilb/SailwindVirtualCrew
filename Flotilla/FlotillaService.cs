@@ -184,7 +184,9 @@ namespace SailwindVirtualCrew
             if (order.kind == FlotillaOrderKind.HoldHeading) return "hold " + Mathf.RoundToInt(order.heading).ToString("000") + "°";
             if (FlotillaOrderRules.BerthsWithFlagship(order))
                 return "follow you, " + (order.docked ? "made fast" : order.arrived ? "lying" : "berthing") + (order.placeKey == null ? " where you are" : " at " + PlaceName(order.placeKey)) + " until you leave";
-            if (order.kind == FlotillaOrderKind.Follow) return order.place > 1 ? "follow you, " + Ordinal(order.place) + " in line" : "follow you";
+            if (order.kind == FlotillaOrderKind.Follow)
+                return Formation == FlotillaFormation.Wedge ? "follow you, " + FormationRules.Where(order.place) + (Folded ? " (in line near land)" : "")
+                    : order.place > 1 ? "follow you, " + Ordinal(order.place) + " in line" : "follow you";
             if (FlotillaOrderRules.IsVoyage(order))
                 return (order.arrived ? "lie at " : order.kind == FlotillaOrderKind.ReturnHome ? "return home to " : "go to ") + PlaceName(order.placeKey);
             return order.finished ? "waiting for orders" : "stop";
@@ -205,16 +207,73 @@ namespace SailwindVirtualCrew
         /// <summary>The longest ship of the line, the flagship's included (metres).</summary>
         internal static float LongestInLine { get; private set; }
 
+        // ------------------------------------------------------------------ formation (docs/Formations.md)
+
+        /// <summary>The wedge's water ahead is looked over this often (seconds).</summary>
+        private const float FoldLookSeconds = 2f;
+        /// <summary>Less water than this anywhere in the wedge's way, and it folds into line (metres).</summary>
+        private const float FoldDepth = 8f;
+        /// <summary>Soundings for the wedge's way are this far apart (metres).</summary>
+        private const float FoldStep = 100f;
+
+        /// <summary>The Captain's choice of formation.</summary>
+        internal static FlotillaFormation Formation => Manager?.Settings.Flotilla.Formation ?? FlotillaFormation.Line;
+        /// <summary>The line the wedge is laid out along.</summary>
+        internal static readonly FormationAxis Axis = new FormationAxis();
+        private static readonly FormationFold Fold = new FormationFold();
+        /// <summary>The wedge sails as a line just now, for land ahead.</summary>
+        internal static bool Folded => Formation == FlotillaFormation.Wedge && Fold.Folded;
+        /// <summary>The followers keep their places in the wedge just now.</summary>
+        internal static bool InWedge => Formation == FlotillaFormation.Wedge && !Fold.Folded;
+        private static bool _wasWedge;
+        private static int _axisTurns = -1, _flagshipsTaken = -1;
+        private static float _lastDress, _nextFoldLook;
+        private static string _lineKeys = "";
+
+        /// <summary>The Captain chose another formation: the places are given out afresh for it.</summary>
+        internal static void SetFormation(FlotillaFormation formation)
+        {
+            if (Manager == null || Manager.Settings.Flotilla.Formation == formation)
+                return;
+            Manager.Settings.Flotilla.Formation = formation;
+            Fold.Reset();
+            _nextPassing = 0f;
+            CrewDebugLog.Info("Flotilla", "Formation: " + FormationRules.Name(formation) + ".");
+        }
+
+        /// <summary>The spacing between places now.</summary>
+        internal static float Spacing => FollowRules.Spacing(FlotillaSea.FlagshipSpeed, LongestInLine);
+
         // When a ship leaves the line the others move up; once a minute one who has got ahead of the next takes her place.
+        // In the wedge the places go by where the ships are (docs/Formations.md, section 3).
         private static void DressLine()
         {
             var line = Line();
-            for (int i = 0; i < line.Count; i++)
-                line[i].Order.place = i + 1;
+            float dt = _lastDress > 0f ? Mathf.Clamp(Time.time - _lastDress, 0f, 10f) : 1f;
+            _lastDress = Time.time;
+            string keys = string.Join(",", line.Select(c => c.Key).OrderBy(k => k).ToArray());
+            bool joined = keys != _lineKeys;
+            _lineKeys = keys;
+            if (Formation == FlotillaFormation.Line || !InWedge && !joined)
+                for (int i = 0; i < line.Count; i++)
+                    line[i].Order.place = i + 1;
             float longest = FlotillaSea.Flagship?.Ship.HalfLength ?? 0f;
             foreach (var c in line)
                 longest = Mathf.Max(longest, FlotillaSea.Find(c.Top)?.Ship.HalfLength ?? 0f);
             LongestInLine = 2f * longest;
+            if (Formation == FlotillaFormation.Wedge)
+            {
+                DressWedge(line, joined, dt);
+                return;
+            }
+            if (_wasWedge && line.Count > 0 && FlotillaSea.Flagship != null)
+            {
+                // Out of the wedge into line: the places by where they are along the track.
+                float spacing = Spacing, heading = FlotillaSea.Flagship.Ship.Heading;
+                Give(line, FormationRules.Assign(line.Select(c => Where(c).x).ToList(), line.Select(c => Where(c).y).ToList(), (int place, out float px, out float pz) =>
+                    FlotillaSea.Track.At(FlotillaSea.Track.Sailed - place * spacing, heading, out px, out pz)));
+            }
+            _wasWedge = false;
             if (Time.time < _nextPassing)
                 return;
             _nextPassing = Time.time + 60f;
@@ -226,6 +285,94 @@ namespace SailwindVirtualCrew
                     line[i + 1].Order.place = i + 1;
                     break;
                 }
+        }
+
+        private static void DressWedge(List<RemoteCaptain> line, bool joined, float dt)
+        {
+            var flagship = FlotillaSea.Flagship;
+            if (flagship == null)
+                return;
+            float spacing = Spacing;
+            if (FlotillaSea.FlagshipsTaken != _flagshipsTaken)
+            {
+                _flagshipsTaken = FlotillaSea.FlagshipsTaken;
+                Axis.Start(flagship.Ship.Heading);
+                Fold.Reset();
+                joined = true;
+            }
+            var ship = flagship.Ship;
+            float course = ship.Speed > FormationAxis.Moving ? SeaRules.Bearing(ship.VelocityX, ship.VelocityZ) : ship.Heading;
+            Axis.Update(course, FlotillaSea.FlagshipSpeed, FormationRules.Reach(line.Count, spacing), dt);
+            if (Time.time >= _nextFoldLook)
+            {
+                _nextFoldLook = Time.time + FoldLookSeconds;
+                bool was = Fold.Folded;
+                Fold.Update(LandAhead(line.Count, spacing), FoldLookSeconds);
+                if (Fold.Folded != was)
+                    CrewDebugLog.Info("Flotilla", Fold.Folded ? "Land ahead: the wedge falls into line." : "Clear water: the wedge spreads out again.");
+            }
+            if (line.Count == 0)
+                return;
+            List<float> x = line.Select(c => Where(c).x).ToList(), z = line.Select(c => Where(c).y).ToList();
+            if (!InWedge)
+            {
+                // Folded: in line, the places by where they are along the track, once on folding and as ships come and go.
+                if (_wasWedge || joined)
+                    Give(line, FormationRules.Assign(x, z, (int place, out float px, out float pz) =>
+                        FlotillaSea.Track.At(FlotillaSea.Track.Sailed - place * spacing, ship.Heading, out px, out pz)));
+                _wasWedge = false;
+                return;
+            }
+            FormationRules.PlaceAt station = (int place, out float px, out float pz) => FormationRules.Station(ship.X, ship.Z, Axis.Heading, place, spacing, out px, out pz);
+            if (!_wasWedge || joined || Axis.Turns != _axisTurns)
+                Give(line, FormationRules.Assign(x, z, station));
+            else if (Time.time >= _nextPassing)
+            {
+                // Once a minute, if a ship is held up behind another on her way to her place.
+                _nextPassing = Time.time + 60f;
+                var better = FormationRules.Better(x, z, line.Select(c => c.Order.place).ToList(), station);
+                if (better != null)
+                    Give(line, better);
+            }
+            _wasWedge = true;
+            _axisTurns = Axis.Turns;
+        }
+
+        private static Vector2 Where(RemoteCaptain c)
+        {
+            var contact = FlotillaSea.Find(c.Top);
+            return contact != null ? new Vector2(contact.Ship.X, contact.Ship.Z) : FlotillaSea.Place(c.Top.position);
+        }
+
+        private static void Give(List<RemoteCaptain> line, int[] places)
+        {
+            for (int i = 0; i < line.Count; i++)
+                if (line[i].Order.place != places[i])
+                {
+                    CrewDebugLog.Debug("Flotilla", line[i].Key + " takes place " + places[i] + " (" + FormationRules.Name(Formation) + ").");
+                    line[i].Order.place = places[i];
+                    line[i].Replaced();
+                }
+        }
+
+        // Shoal water or land anywhere in the wedge's way, from astern of its last rank to well ahead of the flagship.
+        private static bool LandAhead(int ships, float spacing)
+        {
+            var flagship = FlotillaSea.Flagship;
+            if (ships == 0 || flagship == null || !flagship.Root)
+                return false;
+            float reach = FormationRules.Reach(ships, spacing), half = FormationRules.Width(ships, spacing) / 2f + FoldStep;
+            if (!SeaBed.LandNear(flagship.Root.position, FormationRules.FoldLook + reach + half))
+                return false;
+            float sin = Mathf.Sin(Axis.Heading * Mathf.Deg2Rad), cos = Mathf.Cos(Axis.Heading * Mathf.Deg2Rad);
+            for (float ahead = -reach; ahead <= FormationRules.FoldLook; ahead += FoldStep)
+                for (float side = -half; side <= half; side += FoldStep)
+                {
+                    Vector3 at = FlotillaSea.World(flagship.Ship.X + ahead * sin + side * cos, flagship.Ship.Z + ahead * cos - side * sin);
+                    if (SeaBed.Depth(at.x, at.z) < FoldDepth)
+                        return true;
+                }
+            return false;
         }
 
         /// <summary>Whether the first of two ships under way is the one to keep clear: the one further back, or the later by name.</summary>
@@ -479,6 +626,12 @@ namespace SailwindVirtualCrew
             _flagship = _handOver = null;
             _boarded = null;
             _nextLook = _nextPassing = 0f;
+            Axis.Reset();
+            Fold.Reset();
+            _wasWedge = false;
+            _axisTurns = _flagshipsTaken = -1;
+            _lastDress = _nextFoldLook = 0f;
+            _lineKeys = "";
             _berthOf = null;
             FlagshipBerth = new FlagshipBerth();
             FlagshipPort = null;

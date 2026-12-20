@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew
                 {
                     "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
                     "firstOfficerStandingOrdersStoodDown",
-                    "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees",
+                    "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees", "flotillaFormation",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour", "stewardThrowOutRotten",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
@@ -149,6 +149,7 @@ namespace SailwindVirtualCrew
                 firstOfficerDestinationWindPoints = mgr.FirstOfficerDestinationWindPoints,
                 firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
                 firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
+                flotillaFormation = (int)mgr.Settings.Flotilla.Formation,
                 stewardSettingsVersion = StewardSettings.CurrentVersion,
                 stewardSoupEnabled = mgr.Settings.Steward.PreferSoup,
                 stewardHailMask = mgr.Settings.Steward.HailMask,
@@ -250,6 +251,7 @@ namespace SailwindVirtualCrew
                 data.firstOfficerDestinationWindPoints,
                 data.firstOfficerDestinationWear);
             VirtualCrewManager.Instance.RestoreFirstOfficerMaxHeel(data.firstOfficerMaxHeelDegrees);
+            VirtualCrewManager.Instance.Settings.Flotilla.Formation = FormationRules.FromSaved(data.flotillaFormation);
             VirtualCrewManager.Instance.RestoreStewardSettings(data.stewardSettingsVersion, data.stewardThirstLimitPercent, data.stewardHungerLimitPercent,
                 data.stewardTuckInEnabled);
             VirtualCrewManager.Instance.Settings.Steward.RestorePolicies(data.stewardSettingsVersion, data.stewardSoupEnabled,

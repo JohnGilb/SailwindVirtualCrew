@@ -26,6 +26,7 @@ namespace SailwindVirtualCrew
         private readonly List<Row> _rows = new List<Row>();
         private List<string> _keys = new List<string>();
         private KitSlider _headingSlider;
+        private KitDropdown _formation;
         private float _heading;
         private int _days = FlotillaOrderRules.DefaultDays;
         private int _shape;
@@ -60,6 +61,7 @@ namespace SailwindVirtualCrew
             _rows.Clear();
             _nextRefresh = 0f;
             _headingSlider = null;
+            _formation = null;
             if (_choosing != null && !_keys.Contains(_choosing))
                 _choosing = null;
             if (_choosing != null)
@@ -72,6 +74,9 @@ namespace SailwindVirtualCrew
                 body.Label("You have no other ship.");
                 return;
             }
+            // How those that follow keep company (docs/Formations.md).
+            _formation = body.Dropdown("Formation", FormationRules.All.Select(FormationRules.Name).ToList(), (int)FlotillaService.Formation,
+                i => CrewCommands.SetFlotillaFormation(CommandSource.Player("Flotilla"), FormationRules.All[i]));
             _headingSlider = body.Slider("Heading", 0f, 360f / HeadingStep - 1f, _heading / HeadingStep,
                 v => _heading = Mathf.Round(v) * HeadingStep, v => Degrees(v * HeadingStep), wholeNumbers: true);
             body.Button("Same heading as this ship", () =>
@@ -183,6 +188,9 @@ namespace SailwindVirtualCrew
 
         protected override void Refresh()
         {
+            // The First Officer may have changed it.
+            if (_formation != null && !_formation.Open && _formation.Selected != (int)FlotillaService.Formation)
+                _formation.Selected = (int)FlotillaService.Formation;
             foreach (var row in _rows)
                 row.Hold.Set("Hold " + Degrees(_heading));
             if (Time.unscaledTime < _nextRefresh)

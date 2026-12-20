@@ -80,6 +80,16 @@ namespace SailwindVirtualCrew
                 return FlotillaService.Give(vesselKey, order, out reason) || cmd.Reject(reason);
         }
 
+        /// <summary>How the ships that follow arrange themselves: in line or in a wedge (docs/Formations.md).</summary>
+        internal static bool SetFlotillaFormation(CommandSource source, FlotillaFormation formation)
+        {
+            using (Begin(source, "flotilla.formation", FormationRules.Name(formation)))
+            {
+                FlotillaService.SetFormation(formation);
+                return true;
+            }
+        }
+
         /// <summary>One of the Captain's other ships loads the Captain's cargo on the dock by her (docs/Flotilla.md, Her cargo).</summary>
         internal static bool FlotillaLoad(CommandSource source, string vesselKey, out string reason)
         {

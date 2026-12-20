@@ -222,6 +222,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool firstOfficerDestinationWear;
         // Heeling policy: Max heel in degrees, 0 (off) in older saves.
         [System.Runtime.Serialization.OptionalField] public float firstOfficerMaxHeelDegrees;
+        // Flotilla formation (FlotillaFormation as a number): 0, the line, in older saves.
+        [System.Runtime.Serialization.OptionalField] public int flotillaFormation;
         public int stewardSettingsVersion;
         public float stewardThirstLimitPercent = 50f;
         public float stewardHungerLimitPercent = 50f;

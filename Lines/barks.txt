@@ -1264,6 +1264,8 @@ She's yours, Captain! Mind the shore!
 # Heeling: the most the First Officer lets her heel; auto-trim reefs and re-trims for the best drive within it.
 #   {degrees}      the answer ("15°", or "No limit")     heel: off, gentle (5-10°), moderate (15-20°), hard (25-30°)
 #   changed        yes, or no when the Captain kept the standing value
+# Formation: how the Captain's other ships keep company when they follow (docs/Formations.md).
+#   formation      line or wedge (fo.policy.formation.set)
 [fo.policy.ask]
 @cooldown 0s
 Which policy, Captain?
@@ -1311,6 +1313,18 @@ When I'm adjusting the sails, what should we consider?
 (changed=yes, heel=hard) {degrees}? She'll be on her ear, but aye. Hold on to something.
 (changed=yes, heel=hard) {degrees}. We'll carry sail hard.
 (changed=yes, cha<=2) {degrees}. Fine.
+
+[fo.policy.formation.ask]
+@cooldown 0s
+When the others follow us, how should they keep company?
+
+[fo.policy.formation.set]
+@cooldown 0s
+(changed=no) As they are, Captain.
+(changed=yes, formation=line) Line astern, aye. Each in the wake of the ship ahead.
+(changed=yes, formation=line) In line it is. They'll follow our track.
+(changed=yes, formation=wedge) A wedge, aye. I'll have them spread out astern of us.
+(changed=yes, formation=wedge) Wedge it is. They'll fall into line when there's shoal water about.
 
 [fo.autotrim.start]
 # The Captain switched auto-trim on: the First Officer looks the sails over.

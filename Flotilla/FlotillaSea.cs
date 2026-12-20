@@ -16,6 +16,8 @@ namespace SailwindVirtualCrew
         private const float FlagshipSmoothing = 5f, SpeedSmoothing = 3f;
         /// <summary>Further than this in one look, and it is another ship: Economy Overhaul uses its hulls again.</summary>
         private const float JumpSpeed = 30f, JumpMetres = 50f;
+        /// <summary>A new flagship's track starts this long, astern of her (docs/Formations.md, section 5).</summary>
+        private const float SeededTrack = 1500f;
 
         internal sealed class Contact
         {
@@ -42,6 +44,8 @@ namespace SailwindVirtualCrew
         /// <summary>By a line to something ashore, rather than by her anchor.</summary>
         internal static bool FlagshipMoored { get; private set; }
         internal static readonly FollowTrack Track = new FollowTrack();
+        /// <summary>Counts the flagships taken up: a new one lays the formation out afresh.</summary>
+        internal static int FlagshipsTaken { get; private set; }
         internal static IEnumerable<Contact> Ships => Contacts.Values;
 
         /// <summary>The game is moving everything: nothing can be measured for the moment.</summary>
@@ -123,7 +127,8 @@ namespace SailwindVirtualCrew
             var flagship = Find(top);
             if (flagship != null && (Flagship == null || flagship.Root != Flagship.Root))
             {
-                Track.Clear();
+                Track.Seed(flagship.Ship.X, flagship.Ship.Z, flagship.Ship.Heading, SeededTrack);
+                FlagshipsTaken++;
                 FlagshipSpeed = flagship.Ship.Speed;
                 _ropes = top.GetComponent<BoatMooringRopes>();
             }

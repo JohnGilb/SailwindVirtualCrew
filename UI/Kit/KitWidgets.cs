@@ -739,6 +739,89 @@ namespace SailwindVirtualCrew.UI
     /// A container that lays out its children in a column or a row and makes widgets in it. Views build their
     /// widgets once (or when the structure they show changes) and keep the returned handles to update.
     /// </summary>
+    /// <summary>
+    /// A drop-down: a label and a button with the current choice; the button opens the choices beneath it, and one
+    /// picked closes them again. Built from the kit's own rows and buttons, so it takes the theme as they do.
+    /// </summary>
+    public sealed class KitDropdown : KitElement
+    {
+        private readonly KitPanel _outer, _list;
+        private readonly KitButton _current;
+        private readonly List<KitButton> _choices = new List<KitButton>();
+        private readonly IList<string> _options;
+        private readonly Action<int> _changed;
+        private int _selected;
+        private bool _interactable = true;
+
+        internal KitDropdown(KitWindow window, Transform parent, string label, IList<string> options, int selected, Action<int> changed)
+        {
+            _options = options;
+            _changed = changed;
+            _outer = new KitPanel(window, parent, horizontal: false, spacing: 2f);
+            Go = _outer.Go;
+            var row = _outer.Row();
+            if (!string.IsNullOrEmpty(label))
+                row.Label(label, KitTextStyle.Plain);
+            _current = row.Button("", () => Open = !Open);
+            _list = _outer.Column(2f);
+            for (int i = 0; i < options.Count; i++)
+            {
+                int choice = i;
+                _choices.Add(_list.Button(options[i], () => Pick(choice)));
+            }
+            _list.Visible = false;
+            Selected = selected;
+        }
+
+        /// <summary>The choices are showing.</summary>
+        public bool Open
+        {
+            get => _list.Visible;
+            set
+            {
+                _list.Visible = value && _interactable;
+                Caption();
+            }
+        }
+
+        /// <summary>The current choice; setting it doesn't call the changed action.</summary>
+        public int Selected
+        {
+            get => _selected;
+            set
+            {
+                _selected = Math.Max(0, Math.Min(_options.Count - 1, value));
+                for (int i = 0; i < _choices.Count; i++)
+                    _choices[i].Selected = i == _selected;
+                Caption();
+            }
+        }
+
+        public bool Interactable
+        {
+            get => _interactable;
+            set
+            {
+                _interactable = value;
+                _current.Interactable = value;
+                if (!value) Open = false;
+            }
+        }
+
+        private void Caption() => _current.Set((_options.Count > 0 ? _options[_selected] : "") + (Open ? "" : " ..."));
+
+        private void Pick(int choice)
+        {
+            bool changed = choice != _selected;
+            Selected = choice;
+            Open = false;
+            if (changed)
+                _changed?.Invoke(choice);
+        }
+
+        internal override void ApplyTheme() => _outer.ApplyTheme();
+    }
+
     public sealed class KitPanel : KitElement
     {
         private readonly KitWindow _window;
@@ -807,6 +890,10 @@ namespace SailwindVirtualCrew.UI
 
         public KitToggle Toggle(string label, bool value, Action<bool> changed) =>
             Add(new KitToggle(Content, label, value, changed, _window.AfterInput));
+
+        /// <summary>A choice of one from a few, shown as its current value; clicked, the others open below it.</summary>
+        public KitDropdown Dropdown(string label, IList<string> options, int selected, Action<int> changed) =>
+            Add(new KitDropdown(_window, Content, label, options, selected, changed));
 
         public KitSlider Slider(string label, float min, float max, float value, Action<float> changed,
                                 Func<float, string> format = null, bool wholeNumbers = false) =>

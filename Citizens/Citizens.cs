@@ -390,9 +390,8 @@ namespace SailwindVirtualCrew
                     var crate = NewCrate();
                     if (crate != null)
                     {
-                        crate.Object.localPosition = c.Position + Vector3.up;
                         c.Crate = crate;
-                        body.HoldCrate(crate.Object, crate.Half);
+                        body.CarryCrate(crate.Object, crate.Half);
                         c.Until = now;
                     }
                 }
