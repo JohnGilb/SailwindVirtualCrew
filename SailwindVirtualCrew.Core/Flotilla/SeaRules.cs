@@ -110,7 +110,7 @@ namespace SailwindVirtualCrew.Core
 
         public static float Bearing(float x, float z) => RemoteCourse.Compass((float)(Math.Atan2(x, z) * 180 / Math.PI));
         public static float Far(float x, float z) => (float)Math.Sqrt(x * x + z * z);
-        internal static float Sin(float degrees) => (float)Math.Sin(degrees * Math.PI / 180);
-        internal static float Cos(float degrees) => (float)Math.Cos(degrees * Math.PI / 180);
+        public static float Sin(float degrees) => (float)Math.Sin(degrees * Math.PI / 180);
+        public static float Cos(float degrees) => (float)Math.Cos(degrees * Math.PI / 180);
     }
 }

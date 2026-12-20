@@ -66,6 +66,19 @@ namespace SailwindVirtualCrew
         /// <summary>The rules she is being sailed in by; null when she isn't.</summary>
         internal DockingHelm Helm => _helm;
 
+        /// <summary>The berth she is being sailed to, measured from <paramref name="origin"/>, for her consorts to leave free; null: none.</summary>
+        internal MooredVessel? BerthAhead(Vector3 origin)
+        {
+            if (Now < Stage.Sailing || _route == null || !_island || !_ship) return null;
+            Vector3 off = _island.position - origin;
+            var berth = _route.Berth;
+            return new MooredVessel
+            {
+                X = berth.LieX + off.x, Z = berth.LieZ + off.z, Heading = berth.LieHeading,
+                HalfLength = FlotillaSea.Find(_ship)?.Ship.HalfLength ?? 12f, HalfWidth = FlotillaSea.Find(_ship)?.HalfBeam ?? 4f,
+            };
+        }
+
         private string _key, _name;
         private Task<DockingPlan> _plan;
         private DockingHelm _helm;

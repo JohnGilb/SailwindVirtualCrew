@@ -1,0 +1,498 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using SailwindVirtualCrew.Core;
+using SailwindVirtualCrew.Core.Docking;
+using UnityEngine;
+
+namespace SailwindVirtualCrew
+{
+    /// <summary>
+    /// The captain of a ship going alongside, or leaving a quay (docs/Flotilla.md, Docking by assist): her sails in, she creeps
+    /// along a checked way at 1 knot by the quiet help alone, slides in sideways and makes fast; and out again the same way. Only with
+    /// the Captain near enough for the town to be there. Otherwise she stays at her anchor.
+    /// </summary>
+    internal sealed partial class RemoteCaptain
+    {
+        private enum DockStage { None, Reading, Planning, Weighing, Creeping, Sliding, MakingFast }
+
+        private const float DockAgainSeconds = 250f, ReadSeconds = 60f, OutAgainSeconds = 60f, WaitsForShip = 30f;
+        private const int MostDockTries = 3, MostBerths = 40;
+        private const long MostMilliseconds = 4000;
+        /// <summary>So much open water will do to set sail in, the best first.</summary>
+        private static readonly float[] OpenEnough = { 100f, 70f, 45f };
+        private const float SlideOver = 0.5f, SlideStuckSeconds = 20f, SlideGoodEnough = 3f;
+        private const float LongestLine = 20f, ThrowSeconds = 8f;
+        /// <summary>A ship that has moved so far since the way was made, or come so near to it (metres), is looked out for.</summary>
+        private const float ShipMoved = 3f, WayAhead = 25f, ShipRoom = 3f;
+
+        private sealed class DockPlan
+        {
+            internal List<CreepPoint> Path;
+            internal DockingBerth Berth;
+            internal string Log;
+        }
+
+        private DockStage _dock;
+        private bool _dockOut;
+        private IslandHorizon _dockAt;
+        private IslandSurvey _dockSurvey;
+        private bool _dockRead;
+        private string _dockProblem;
+        private Task<DockPlan> _dockPlanning;
+        private DockPlan _dockPlan;
+        private CreepHelm _creep;
+        private CreepWish _wish;
+        private readonly Dictionary<Transform, Vector3> _dockShips = new Dictionary<Transform, Vector3>();
+        private int _dockTries, _outTries;
+        private float _dockNext, _dockSince, _slideLeast, _slideSince, _shipSince = -1f;
+        private int _thrown, _landed;
+        /// <summary>She has weighed from her anchorage to go alongside; and cast off, without being clear of the port yet.</summary>
+        private bool _leftAnchor, _inHarbour;
+
+        /// <summary>She is moved by the help alone, and nothing else is to steer her.</summary>
+        private bool Docking => _dock >= DockStage.Creeping;
+        /// <summary>Moored, or moving among the quays.</summary>
+        internal bool InHarbourWaters => _dock != DockStage.None || _inHarbour || Moored(_ropes);
+        internal string DockingStage => _dock.ToString();
+        /// <summary>The berth she is making for (as <see cref="FlotillaSea"/> gives places); null: none.</summary>
+        internal MooredVessel? DockTaken(Vector3 origin)
+        {
+            if (_dockOut || _dockPlan?.Berth == null || !_dockAt || !Docking)
+                return null;
+            Vector3 off = _dockAt.transform.position - origin;
+            return new MooredVessel
+            {
+                X = _dockPlan.Berth.LieX + off.x, Z = _dockPlan.Berth.LieZ + off.z, Heading = _dockPlan.Berth.LieHeading,
+                HalfLength = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f, HalfWidth = HalfBeam,
+            };
+        }
+
+        private string DockDoing =>
+            _dock == DockStage.None ? null
+            : _dockOut ? Docking ? "creeping out from the quay" : "making ready to cast off"
+            : _dock == DockStage.MakingFast ? "making fast" : Docking ? "going alongside" : _dock == DockStage.Weighing ? "weighing anchor" : "looking for a berth";
+
+        private void ForgetDocking(float again = 0f)
+        {
+            _dock = DockStage.None;
+            _dockPlanning = null;
+            _dockPlan = null;
+            _creep = null;
+            _shipSince = -1f;
+            _dockNext = _clock + again;
+            if (_leftAnchor && _under != null && _under.arrived && !_under.docked && !Anchored && !Moored(_ropes))
+                BackToAnchor();
+            _leftAnchor = false;
+        }
+
+        /// <summary>A port near enough to see her quays, where she is made fast: she can find her own way out.</summary>
+        internal static IslandHorizon PortAbout(Transform ship)
+        {
+            var tracker = IslandDistanceTracker.instance;
+            return tracker == null || tracker.islands == null ? null
+                : tracker.islands.Where(i => i && i.islandIndex > 0 && IslandNaming.IsPort(i) && IslandSurveyCapture.Ready(i, out _))
+                    .OrderBy(i => IslandNaming.TryGetPort(i, out var port) ? (port.transform.position - ship.position).sqrMagnitude : float.MaxValue).FirstOrDefault();
+        }
+
+        // ------------------------------------------------------------------ every second
+
+        // True while it keeps her: nothing else is to steer her, or work her anchor.
+        private bool Dock()
+        {
+            bool moored = Moored(_ropes);
+            if (_dock == DockStage.None && !MayStart(moored))
+            {
+                if (!_inHarbour || moored || !FlotillaOrderRules.UnderWay(_under))
+                    return false;
+                // Cast off, and not out yet: she sets no sail among the quays, but waits to try again.
+                if (PortAbout(Top))
+                {
+                    if (!_lying)
+                        Lie(null);
+                    return true;
+                }
+                _inHarbour = false;
+                return false;
+            }
+            if (!_dockAt || !IslandSurveyCapture.Ready(_dockAt, out _))
+            {
+                bool had = Docking;
+                ForgetDocking(30f);
+                return had;
+            }
+            switch (_dock)
+            {
+                case DockStage.Reading: ReadHarbour(); break;
+                case DockStage.Planning: WaitForWay(); break;
+                case DockStage.Weighing:
+                    if (!Weigh())
+                        Look(); // She has swung: the way starts from where she is now.
+                    break;
+                case DockStage.Creeping: Creep(); break;
+                case DockStage.Sliding: Slide(); break;
+                case DockStage.MakingFast: MakeFast(); break;
+            }
+            // While they look for a berth she lies where she is.
+            return _dock != DockStage.None;
+        }
+
+        private bool MayStart(bool moored)
+        {
+            if (_clock < _dockNext || _damage && _damage.sunk)
+                return false;
+            if (moored || _inHarbour)
+            {
+                if (!FlotillaOrderRules.UnderWay(_under))
+                    return false;
+                _dockAt = PortAbout(Top);
+                _dockOut = true;
+            }
+            else
+            {
+                if (!FlotillaOrderRules.IsVoyage(_under) || _under.docked || Sails.SailsSet > 0 || _drift.magnitude > 0.8f
+                    || !_under.arrived && (_route == null || !_lying || _stuck) || !FlotillaPorts.IsPort(_under.placeKey))
+                    return false;
+                _dockAt = IslandNaming.FindByKey(_under.placeKey);
+                _dockOut = false;
+            }
+            if (!_dockAt || !IslandSurveyCapture.Ready(_dockAt, out _))
+                return false;
+            _dock = DockStage.Reading;
+            _dockSurvey = DockingSurvey.ReadingOf(LookoutVisibility.GetIslandKey(_dockAt));
+            _dockRead = false;
+            _dockSince = _clock;
+            if (_dockOut && !_lying)
+                Lie(null);
+            return true;
+        }
+
+        private void ReadHarbour()
+        {
+            if (_dockSurvey != null)
+            {
+                Look();
+                return;
+            }
+            if (_dockProblem != null)
+            {
+                CrewDebugLog.Info("Flotilla", Key + " can't look the harbour over: " + _dockProblem);
+                _dockProblem = null;
+                ForgetDocking(DockAgainSeconds);
+                return;
+            }
+            // One island is looked over at a time, and the flagship may be at it.
+            if (_clock - _dockSince > ReadSeconds)
+            {
+                CrewDebugLog.Info("Flotilla", Key + " can't get the harbour looked over.");
+                ForgetDocking(DockAgainSeconds);
+                return;
+            }
+            if (!_dockRead)
+                _dockRead = DockingSurvey.ReadIsland(_dockAt, s => _dockSurvey = s, p => _dockProblem = p);
+        }
+
+        // Finds her way from where she is, on another thread.
+        private void Look()
+        {
+            if (!DockingSurvey.TryReadFor(Top, _dockAt, _dockSurvey, out var input, out var ship, out var at, out string why))
+            {
+                CrewDebugLog.Info("Flotilla", Key + " can't dock: " + why + ".");
+                ForgetDocking(DockAgainSeconds);
+                return;
+            }
+            Vector3 origin = _dockAt.transform.position;
+            input.Vessels.AddRange(FlotillaService.DocksTaken(this, origin));
+            _dockShips.Clear();
+            foreach (var c in FlotillaSea.Ships)
+                if (c != null && c.Root && c.Root != Top)
+                    _dockShips[c.Root] = c.Root.position - origin;
+            float goalX = 0f, goalZ = 0f;
+            if (!_dockSurvey.TryPoi("port_trader", out goalX, out goalZ) && input.Bollards.Count > 0)
+            {
+                goalX = input.Bollards.Average(b => b[0]);
+                goalZ = input.Bollards.Average(b => b[1]);
+            }
+            var from = new CreepPoint { X = at.x, Z = at.y, Heading = Top.eulerAngles.y };
+            bool leaving = _dockOut;
+            input.TroughAtDocks = 0.4f;
+            _dock = DockStage.Planning;
+            _dockPlanning = Task.Run(() => FindWay(new DockingHarbour(input, ship), ship, from, goalX, goalZ, leaving));
+        }
+
+        private static DockPlan FindWay(DockingHarbour harbour, DockingShip ship, CreepPoint from, float goalX, float goalZ, bool leaving)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var creep = new CreepPlanner(harbour);
+            if (leaving)
+            {
+                foreach (float open in OpenEnough)
+                {
+                    var way = creep.FindOut(from, open);
+                    if (way != null)
+                        return new DockPlan { Path = way, Log = "out by " + way.Count + " corners, " + CreepPlanner.Length(way).ToString("F0") + " m, to where " + open.ToString("F0") + " m are clear, worked out in " + clock.ElapsedMilliseconds + " ms." };
+                }
+                return new DockPlan { Log = "no way out from " + from.X.ToString("F0") + ", " + from.Z.ToString("F0") + " (" + harbour.HullClearance(from.X, from.Z, from.Heading * Mathf.Deg2Rad).ToString("F1") + " m clear)." };
+            }
+            var planner = new DockingPlanner(harbour, ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            planner.FindBerths(goalX, goalZ);
+            var tried = new HashSet<string>();
+            foreach (var berth in planner.Berths.OrderBy(b => b.Walk).ThenBy(b => Math.Abs(RemoteCourse.Delta(from.Heading, b.LieHeading))))
+            {
+                if (tried.Count >= MostBerths || clock.ElapsedMilliseconds > MostMilliseconds)
+                    break;
+                if (!tried.Add(berth.LieX.ToString("F0") + "," + berth.LieZ.ToString("F0") + "," + berth.LieHeading.ToString("F0")))
+                    continue;
+                var way = creep.FindIn(from, berth);
+                if (way != null)
+                    return new DockPlan
+                    {
+                        Path = way, Berth = berth, Log = "alongside " + berth.Walk.ToString("F0") + " m from the trader, by " + way.Count + " corners, " + CreepPlanner.Length(way).ToString("F0")
+                            + " m, worked out in " + clock.ElapsedMilliseconds + " ms; " + planner.BerthNote,
+                    };
+            }
+            return new DockPlan { Log = "no berth she can get to, of " + tried.Count + " tried (no room to slide in " + creep.NoRoom + ", no way there " + creep.NoWay + "; she is " + (harbour.HalfBeam * 2f).ToString("F1") + " m wide, " + (ship.Bow + ship.Stern).ToString("F1") + " long); " + planner.BerthNote + "; " + clock.ElapsedMilliseconds + " ms." };
+        }
+
+        private void WaitForWay()
+        {
+            if (!_dockPlanning.IsCompleted)
+                return;
+            var done = _dockPlanning;
+            _dockPlanning = null;
+            if (done.Status != TaskStatus.RanToCompletion)
+                CrewDebugLog.Warn("Flotilla", Key + "'s way alongside can't be worked out: " + done.Exception?.GetBaseException());
+            _dockPlan = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
+            CrewDebugLog.Info("Flotilla", Key + ": " + (_dockPlan?.Log ?? "no way"));
+            if (_dockPlan?.Path == null)
+            {
+                if (_dockOut && ++_outTries >= MostDockTries)
+                    FlotillaService.GiveUp(Key, "there is no way out from her berth");
+                // Adrift in the harbour, or still at her anchor.
+                if (!_dockOut && _under.arrived && !Anchored && _berth.Anchors)
+                    BackToAnchor();
+                ForgetDocking(_dockOut ? OutAgainSeconds : DockAgainSeconds);
+                return;
+            }
+            var rope = _ropes ? _ropes.GetAnchorController() : null;
+            if (rope && rope.currentLength > AnchorAweigh)
+            {
+                _dock = DockStage.Weighing;
+                _leftAnchor = !_dockOut;
+                return;
+            }
+            if (_dockOut)
+                LetGoLines();
+            _creep = new CreepHelm(_dockPlan.Path);
+            _dock = DockStage.Creeping;
+            _dockSince = _clock;
+            _shipSince = -1f;
+            if (!_lying)
+                Lie(null);
+        }
+
+        private void LetGoLines()
+        {
+            foreach (var r in _ropes.ropes)
+                if (r)
+                    MooringLineTender.Release(r);
+            _ropes.UnmoorAllRopes();
+            _inHarbour = true;
+            CrewDebugLog.Info("Flotilla", Key + " casts off.");
+        }
+
+        private void BackToAnchor()
+        {
+            _under.arrived = _under.atPort = false;
+            _route = null;
+        }
+
+        // ------------------------------------------------------------------ on the way
+
+        private Vector2 InHarbour => new Vector2(Top.position.x - _dockAt.transform.position.x, Top.position.z - _dockAt.transform.position.z);
+
+        private void Creep()
+        {
+            var at = InHarbour;
+            if (ShipAhead(at))
+            {
+                _wish = new CreepWish { Heading = Heading };
+                if (_shipSince < 0f)
+                    _shipSince = _clock;
+                if (_clock - _shipSince > WaitsForShip)
+                    TryAnew("there is a ship in the way");
+                return;
+            }
+            _shipSince = -1f;
+            if (_wish.Lost)
+            {
+                TryAnew("she is off her way");
+                return;
+            }
+            if (!_wish.Arrived)
+                return;
+            if (_dockOut)
+            {
+                CrewDebugLog.Info("Flotilla", Key + " is clear of the quay after " + (_clock - _dockSince).ToString("F0") + " s.");
+                _outTries = 0;
+                _inHarbour = false;
+                ForgetDocking();
+                _station = null;
+                return;
+            }
+            CrewDebugLog.Debug("Flotilla", Key + " is off her berth after " + (_clock - _dockSince).ToString("F0") + " s.");
+            _dock = DockStage.Sliding;
+            _slideLeast = float.MaxValue;
+            _slideSince = _clock;
+        }
+
+        private void TryAnew(string why)
+        {
+            _wish = new CreepWish { Heading = Heading };
+            CrewDebugLog.Info("Flotilla", Key + " stops on her way: " + why + ".");
+            _station = null;
+            if (++_dockTries <= MostDockTries)
+            {
+                Look();
+                return;
+            }
+            _dockTries = 0;
+            if (!_dockOut)
+                BackToAnchor();
+            ForgetDocking(DockAgainSeconds);
+        }
+
+        // Others are only looked out for when they aren't where they were as the way was made: that went clear of them.
+        private bool ShipAhead(Vector2 at)
+        {
+            Vector3 origin = _dockAt.transform.position;
+            float length = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f;
+            foreach (var c in FlotillaSea.Ships)
+            {
+                if (c == null || !c.Root || c.Root == Top)
+                    continue;
+                Vector3 place = c.Root.position - origin;
+                if (_dockShips.TryGetValue(c.Root, out var was) && new Vector2(place.x - was.x, place.z - was.z).magnitude < ShipMoved)
+                    continue;
+                if (new Vector2(place.x - at.x, place.z - at.y).magnitude > WayAhead + length + c.Ship.HalfLength)
+                    continue;
+                // End to end at the worst: a new way goes by how she lies now.
+                for (float d = 0f; d <= WayAhead; d += 5f)
+                {
+                    var p = CreepPlanner.Along(_dockPlan.Path, _creep.Leg, at.x, at.y, d);
+                    if (new Vector2(place.x - p.X, place.z - p.Z).magnitude < length + c.Ship.HalfLength + ShipRoom)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private void Slide()
+        {
+            var berth = _dockPlan.Berth;
+            float off = (InHarbour - new Vector2(berth.LieX, berth.LieZ)).magnitude;
+            if (off < _slideLeast - 0.1f)
+            {
+                _slideLeast = off;
+                _slideSince = _clock;
+            }
+            if (off > SlideOver && _clock - _slideSince < SlideStuckSeconds)
+                return;
+            if (off > SlideGoodEnough)
+            {
+                TryAnew("she can't get in to her berth, " + off.ToString("F1") + " m off");
+                return;
+            }
+            ThrowLines();
+        }
+
+        // ------------------------------------------------------------------ the lines
+
+        private void ThrowLines()
+        {
+            float side = _dockPlan.Berth.Starboard ? 1f : -1f, length = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f;
+            float Along(Vector3 p) => Vector3.Dot(p - Top.position, Top.forward);
+            float Abeam(Vector3 p) => Vector3.Dot(p - Top.position, Top.right) * side;
+            var free = _ropes.ropes.Where(r => r && !r.IsMoored()).ToList();
+            var ropes = free.Where(r => Abeam(MooringLocator.GetRopeAnchorWorld(r)) > -0.5f).ToList();
+            if (ropes.Count < 2)
+                ropes = free;
+            var docks = MooringLocator.KnownDocks().Where(d => d && d.gameObject.activeInHierarchy && !d.GetComponentInParent<BoatMooringRopes>()
+                && !(d.spring && d.spring.connectedBody) && Abeam(d.transform.position) > 0f && Abeam(d.transform.position) < LongestLine
+                && Mathf.Abs(Along(d.transform.position)) < length + 12f).ToList();
+            var plan = MooringHeaveRules.PlanUncrossedLines(ropes.Select(r => Along(MooringLocator.GetRopeAnchorWorld(r))).ToList(), docks.Select(d => Along(d.transform.position)).ToList(),
+                (i, j) => Vector3.Distance(MooringLocator.GetRopeAnchorWorld(ropes[i]), docks[j].transform.position));
+            _thrown = _landed = 0;
+            _dock = DockStage.MakingFast; // A throw stops as soon as this isn't so.
+            _dockSince = _clock;
+            for (int i = 0; i < plan.Length; i++)
+            {
+                if (plan[i] < 0 || Vector3.Distance(MooringLocator.GetRopeAnchorWorld(ropes[i]), docks[plan[i]].transform.position) > LongestLine)
+                    continue;
+                _thrown++;
+                MooringRopeThrowAnimator.ThrowTo(ropes[i], docks[plan[i]], () => _dock != DockStage.MakingFast, ok => _landed++);
+            }
+            CrewDebugLog.Info("Flotilla", Key + " is alongside, " + _thrown + " lines thrown (" + ropes.Count + " lines, " + docks.Count + " bollards).");
+            if (_thrown == 0)
+                TryAnew("there is no bollard her lines reach");
+        }
+
+        private void MakeFast()
+        {
+            if (_landed < _thrown && _clock - _dockSince < ThrowSeconds)
+                return;
+            var fast = _ropes.ropes.Where(r => r && r.IsMoored()).ToList();
+            if (fast.Count == 0)
+            {
+                // Again from where she is, rather than off and in once more.
+                if (++_dockTries <= MostDockTries)
+                {
+                    CrewDebugLog.Info("Flotilla", Key + "'s lines didn't hold: again.");
+                    ThrowLines();
+                }
+                else
+                    TryAnew("her lines didn't hold");
+                return;
+            }
+            foreach (var r in fast)
+            {
+                HeaveInSurvey.SetLength(r, MooringHeaveRules.SnugLength(HeaveInSurvey.Length(r), HeaveInSurvey.Run(r), MooringHeaveRules.MinLength(HeaveInSurvey.Height(r))));
+                MooringLineTender.Tend(r);
+            }
+            _dockTries = 0;
+            _under.arrived = _under.atPort = _under.docked = true;
+            _inHarbour = false;
+            _under.endsAtHours = 0;
+            string place = NameOf(_under.placeKey);
+            ForgetDocking();
+            ForgetVoyage();
+            FlotillaService.Tell(Key, "she is moored at " + place);
+        }
+
+        // ------------------------------------------------------------------ the help
+
+        // Every physics step while she is moved by it alone.
+        private void DriveDocking(float dt)
+        {
+            if (FlotillaSea.Shifting || !_dockAt || _dockPlan == null)
+                return;
+            var at = InHarbour;
+            if (_dock == DockStage.Creeping)
+            {
+                if (_shipSince < 0f && !_wish.Arrived)
+                    _wish = _creep.Step(at.x, at.y, Top.eulerAngles.y);
+            }
+            else
+            {
+                var berth = _dockPlan.Berth;
+                var off = new Vector2(berth.LieX - at.x, berth.LieZ - at.y);
+                Vector2 go = off.magnitude < 0.05f ? Vector2.zero : off.normalized * Mathf.Clamp(off.magnitude * 0.12f, 0f, AssistRules.Speed);
+                _wish = new CreepWish { SpeedX = go.x, SpeedZ = go.y, Heading = berth.LieHeading };
+            }
+            Body.AddForce(new Vector3(_east.Step(_wish.SpeedX, _drift.x, dt), 0f, _north.Step(_wish.SpeedZ, _drift.z, dt)), ForceMode.Acceleration);
+            float push = _turn.Step(AssistRules.TurnWanted(RemoteCourse.Delta(Top.eulerAngles.y, _wish.Heading)), Body.angularVelocity.y * Mathf.Rad2Deg, dt);
+            Body.AddTorque(Vector3.up * push * Mathf.Deg2Rad, ForceMode.Acceleration);
+        }
+    }
+}

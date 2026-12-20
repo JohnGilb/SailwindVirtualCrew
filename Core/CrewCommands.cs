@@ -71,14 +71,37 @@ namespace SailwindVirtualCrew
 
         /// <summary>Tells one of the Captain's other ships what to do (docs/Flotilla.md).</summary>
         /// <param name="heading">The compass heading, for Hold heading.</param>
-        /// <param name="days">How long she is to do it, 1-90 days; Follow has no limit.</param>
-        internal static bool FlotillaOrder(CommandSource source, string vesselKey, FlotillaOrderKind kind, float heading, int days, out string reason)
+        /// <param name="days">How long she is to do it, 1-90 days; Follow, and a voyage to a port, have no limit.</param>
+        /// <param name="place">The key of the island to go to, for Go to.</param>
+        internal static bool FlotillaOrder(CommandSource source, string vesselKey, FlotillaOrderKind kind, float heading, int days, out string reason, string place = null)
         {
-            double now = CrewReactions.GameHoursNow;
-            var order = kind == FlotillaOrderKind.HoldHeading ? FlotillaOrderRules.HoldHeading(heading, days, now)
-                : kind == FlotillaOrderKind.Follow ? FlotillaOrderRules.Follow(FlotillaService.NextPlace(vesselKey)) : FlotillaOrderRules.Stop(days, now);
+            var order = FlotillaService.MakeOrder(vesselKey, kind, heading, days, place, CrewReactions.GameHoursNow);
             using (var cmd = Begin(source, "flotilla.order", FlotillaService.Describe(order) + ForShip(vesselKey)))
                 return FlotillaService.Give(vesselKey, order, out reason) || cmd.Reject(reason);
+        }
+
+        /// <summary>Sends an order on paper to a ship out of sight, from the port the flagship lies at (docs/Flotilla.md, Dispatches).</summary>
+        /// <param name="join">To come to that port; the rest of the order doesn't count then.</param>
+        internal static bool SendDispatch(CommandSource source, string vesselKey, FlotillaOrderKind kind, bool join, float heading, string place, int days, out string reason)
+        {
+            using (var cmd = Begin(source, "flotilla.dispatch", (join ? "join me" : kind.ToString()) + ForShip(vesselKey)))
+            {
+                var dispatch = DispatchOffice.Draft(vesselKey, kind, join, heading, place, days, out reason);
+                if (dispatch == null) return cmd.Reject(reason);
+                DispatchOffice.Send(dispatch);
+                return true;
+            }
+        }
+
+        /// <summary>The port one of the Captain's ships belongs to.</summary>
+        internal static bool SetHomePort(CommandSource source, string vesselKey, string place)
+        {
+            using (var cmd = Begin(source, "flotilla.home", (place ?? "none") + ForShip(vesselKey)))
+            {
+                if (IslandNaming.FindByKey(place) == null) return cmd.Reject("there is no such place");
+                FlotillaHomes.Set(vesselKey, place);
+                return true;
+            }
         }
 
         internal static bool FireCrew(CommandSource source, Crewman crewman)

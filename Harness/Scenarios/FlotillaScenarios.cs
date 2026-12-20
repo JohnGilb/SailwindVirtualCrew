@@ -159,6 +159,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             ship.Damage.hullDamage = 0f;
             ship.Crew = new List<Crewman>();
             var roles = new[] { ShipRole.Pilot, ShipRole.Navigator, ShipRole.Lookout, ShipRole.Quartermaster, ShipRole.ChiefOfficer, ShipRole.Deckhand, ShipRole.Deckhand, ShipRole.Deckhand };
+            // A large ship needs more of them.
+            if (boat.Contains("large")) roles = roles.Concat(new[] { ShipRole.Pilot, ShipRole.Lookout, ShipRole.ChiefOfficer }).Concat(Enumerable.Repeat(ShipRole.Deckhand, 5)).ToArray();
             for (int i = 0; i < roles.Length; i++)
             {
                 var c = new Crewman("Afar " + (char)('A' + i), roles[i], new System.Random(i + 1));
@@ -187,11 +189,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             SafetyMonitor.Moved(weight);
         }
 
-        internal bool Order(ScenarioContext s, string kind, float heading, int days, bool expected = true)
+        internal bool Order(ScenarioContext s, string kind, float heading, int days, bool expected = true, string place = null)
         {
-            var args = new object[] { CommandSource.Harness, Key, System.Enum.Parse(typeof(FlotillaOrderKind), kind), heading, days, null };
+            var args = new object[] { CommandSource.Harness, Key, System.Enum.Parse(typeof(FlotillaOrderKind), kind), heading, days, null, place };
             bool given = (bool)TaskKit.Internal("CrewCommands", "FlotillaOrder", args);
-            s.Check(given == expected, (expected ? "ordered " : "refused ") + kind + " " + heading.ToString("F0") + (given ? "" : ": " + ReasonNow()));
+            s.Check(given == expected, (expected ? "ordered " : "refused ") + kind + " " + (place ?? heading.ToString("F0")) + (given ? "" : ": " + ReasonNow()));
             return given;
         }
 
@@ -582,5 +584,277 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(seen.Contains("another ship"), "and says so");
             foreach (var c in ship.Crew) s.Mgr.RemoveFromRoster(c);
         }
+    }
+
+    [Scenario("flotilla.far", "at_sea_crewed", Tags = "flotilla,sailing", Dirties = true)]
+    public sealed class FlotillaFar : Scenario
+    {
+        public override string Description => "Phase 3, short: a sanbuq under way is put 1,150 m off, is frozen and reckoned on; turns there, and her crate with her; comes back within 900 m and is let go without a leap, her crate where it was; her state is in the save.";
+        public override float TimeoutSec => 500f;
+
+        private SecondShip _ship;
+        private float _start, _log;
+        private readonly List<string> _trace = new List<string>();
+
+        private string Mode => H.Get(_ship.Captain, "Mode").ToString();
+        private float Away => Vector3.Distance(_ship.Top.position, Camera.main.transform.position);
+        private SaveablePrefab Crate() => SaveLoadManager.instance.GetCurrentPrefabs().FirstOrDefault(p => p && p.GetParentObject() == _ship.Top.GetComponent<SaveableObject>().sceneIndex && p.GetGood() != null);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return SecondShip.Bring(s, "BOAT dhow medium (20)", new Vector3(250f, 0f, 350f), 135f, x => _ship = x);
+            _start = Time.time;
+            // The reckoning goes by the sun.
+            yield return s.Cmd("time", new { hour = 10f, rate = 1f });
+
+            s.Step("a crate aboard");
+            s.Require(SwitchBoats.TryDeckPoint(_ship.Top.GetComponent<BoatRefs>(), out Vector3 deck), "a place on her deck");
+            var dir = PrefabsDirectory.instance.directory;
+            int prefab = System.Array.FindIndex(dir, g => g && g.GetComponent<Good>() && g.name.ToLowerInvariant().Contains("crate"));
+            if (prefab < 0) prefab = System.Array.FindIndex(dir, g => g && g.GetComponent<Good>());
+            s.Note("cargo", prefab < 0 ? "none" : dir[prefab].name);
+            yield return s.Cmd("spawnItem", new { item = prefab.ToString(), position = deck + Vector3.up * 0.6f });
+            yield return s.WaitUntil(() => Crate(), 10f, "it is aboard");
+            yield return s.Seconds(8f);
+            _ship.Order(s, "HoldHeading", 135f, 30);
+            yield return Watch(40f);
+            var crate = Crate();
+            s.Require(crate, "the crate is still aboard");
+            Vector3 stood = _ship.Top.InverseTransformPoint(crate.transform.position);
+            Quaternion lay = Quaternion.Inverse(_ship.Top.rotation) * crate.transform.rotation;
+            float way = _ship.Speed;
+            s.Note("before", State() + ", crate at " + stood.ToString("F2"));
+            s.Equal("Live", Mode, "she is sailed by the game");
+
+            s.Step("too far off");
+            Vector3 cam = Camera.main.transform.position;
+            // Seaward: the island is the other way.
+            Vector3 off = Quaternion.Euler(0f, 135f, 0f) * Vector3.forward * 1150f;
+            _ship.Put(new Vector3(cam.x + off.x, _ship.Top.position.y, cam.z + off.z), 135f);
+            yield return Watch(3f);
+            s.Equal("Reckoned", Mode, "she is frozen");
+            s.Check(_ship.Body.isKinematic, "and the game doesn't let her go");
+            yield return s.WaitUntil(() => !Crate(), 45f, "her cargo is put away");
+            Vector2 from = Place();
+            float at = Time.time;
+            _ship.Order(s, "HoldHeading", 225f, 30);
+            yield return Watch(45f);
+            Vector2 gone = Place() - from;
+            float made = gone.magnitude / (Time.time - at);
+            s.Note("reckoned", State() + "; made " + gone.magnitude.ToString("F0") + " m in " + (Time.time - at).ToString("F0") + " s");
+            s.Near(225f, _ship.Heading, 5f, "she turned as ordered");
+            s.Check(made > 0.4f * way && made < 1.6f * way, "and sails about as fast as before (" + made.ToString("F1") + " of " + way.ToString("F1") + " m/s)");
+            s.Check(_ship.Body.isKinematic, "still frozen");
+
+            s.Step("the save");
+            string json = (string)TaskKit.Internal("ModSaveIO", "ToJson", TaskKit.Internal("ModSaveIO", "Capture"));
+            int there = json.IndexOf("\"lostAtHours\"", System.StringComparison.Ordinal);
+            s.Check(there > 0 && json.IndexOf("\"speeds\":[", there, System.StringComparison.Ordinal) > 0, "how she gets on is in the save");
+            s.Note("saved", there > 0 ? json.Substring(there, System.Math.Min(300, json.Length - there)) : "not found");
+
+            s.Step("back within reach");
+            cam = Camera.main.transform.position;
+            off = Quaternion.Euler(0f, 135f, 0f) * Vector3.forward * 840f;
+            _ship.Put(new Vector3(cam.x + off.x, _ship.Top.position.y, cam.z + off.z), 225f);
+            yield return s.WaitUntil(() => Mode == "Held", 5f, "she is held, floating");
+            float asked = Time.time;
+            while (Mode == "Held" && Time.time - asked < 40f) yield return Watch(0.1f);
+            s.Equal("Live", Mode, "and let go");
+            float height = _ship.Top.position.y, speed = _ship.Speed, lowest = height, highest = height, heel = 0f;
+            s.Note("let go", "after " + (Time.time - asked).ToString("F1") + " s: " + State());
+            float until = Time.time + 12f;
+            while (Time.time < until)
+            {
+                yield return new WaitForFixedUpdate();
+                lowest = Mathf.Min(lowest, _ship.Top.position.y);
+                highest = Mathf.Max(highest, _ship.Top.position.y);
+                heel = Mathf.Max(heel, Mathf.Abs(_ship.Heel));
+            }
+            s.Note("after", State() + "; height " + (lowest - height).ToString("F2") + " to " + (highest - height).ToString("F2") + " m, most heel " + heel.ToString("F0"));
+            s.Check(highest - lowest < 2.5f && heel < 25f, "without a leap");
+            s.Check(_ship.Speed > 0.3f * speed, "and keeps her way (" + speed.ToString("F1") + " then " + _ship.Speed.ToString("F1") + " m/s)");
+            crate = Crate();
+            s.Require(crate, "her cargo is back");
+            Vector3 stands = _ship.Top.InverseTransformPoint(crate.transform.position);
+            float askew = Quaternion.Angle(lay, Quaternion.Inverse(_ship.Top.rotation) * crate.transform.rotation);
+            s.Note("crate", stood.ToString("F2") + " -> " + stands.ToString("F2") + ", turned " + askew.ToString("F0") + " deg");
+            s.Check((stands - stood).magnitude < 0.6f, "where it stood");
+            s.Check(askew < 15f, "and as it lay, though she turned a quarter round");
+            yield return s.Screenshot("back", new { target = H.Path(_ship.Top.gameObject), distance = 60, elevation = 25, azimuth = 220 });
+            Save(s);
+            foreach (var c in _ship.Crew) s.Mgr.RemoveFromRoster(c);
+        }
+
+        private Vector2 Place() => (Vector2)TaskKit.Internal("FlotillaSea", "Place", _ship.Top.position);
+
+        private IEnumerator Watch(float seconds)
+        {
+            for (float until = Time.time + seconds; Time.time < until;)
+            {
+                yield return null;
+                if (Time.time < _log) continue;
+                _log = Time.time + 2f;
+                _trace.Add(State());
+            }
+        }
+
+        private string State() => _ship.State(_start) + " | " + Mode + " at " + ((float)H.Get(_ship.Captain, "Speed")).ToString("F2") + ", " + Away.ToString("F0") + " m off, y " + _ship.Top.position.y.ToString("F2");
+        private void Save(ScenarioContext s) => System.IO.File.WriteAllLines(System.IO.Path.Combine(s.Dir, "trace.txt"), _trace.ToArray());
+    }
+
+    [Scenario("flotilla.night", "at_sea_crewed", Tags = "flotilla,sailing", Dirties = true)]
+    public sealed class FlotillaNight : Scenario
+    {
+        public override string Description => "Phase 3, short: a follower is on station after the Captain has slept a night under way; one too slow loses the flagship, sails to where it was last seen and waits; with it back in sight she follows again. The flagship is moved along by the scenario.";
+        public override float TimeoutSec => 700f;
+
+        private Transform _flag;
+        private Rigidbody _body;
+        private SecondShip _ship;
+        private float _heading, _course = 135f, _speed = 2.5f, _log, _start, _least = float.MaxValue;
+        private readonly List<string> _trace = new List<string>();
+
+        private string Mode => H.Get(_ship.Captain, "Mode").ToString();
+        private bool Lost => (bool)H.Get(_ship.Captain, "Lost");
+        private float Room => new Vector2(_flag.position.x - _ship.Top.position.x, _flag.position.z - _ship.Top.position.z).magnitude;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            _flag = TaskKit.ActiveTopBoat();
+            _body = _flag.GetComponent<Rigidbody>();
+            yield return SecondShip.Bring(s, "BOAT dhow medium (20)", Quaternion.Euler(0f, 135f, 0f) * new Vector3(20f, 0f, -150f), 135f, x => _ship = x);
+            yield return s.Cmd("time", new { hour = 10f, rate = 1f });
+            _heading = _flag.eulerAngles.y;
+            _start = Time.time;
+            if (!_ship.Order(s, "Follow", 0f, 30)) yield break;
+            yield return s.WaitUntil(() => _ship.Captain != null, 10f, "her captain takes over");
+
+            s.Step("under way");
+            Time.timeScale = 3f;
+            yield return Sail(() => false, 120f);
+            Time.timeScale = 1f;
+            Save(s);
+            s.Note("before", State());
+
+            s.Step("a night's sleep");
+            double hours = Hours;
+            try
+            {
+                Sleep.instance.FallAsleep();
+                yield return Sail(() => GameState.eyesFullyClosed, 15f);
+                s.Check(GameState.sleeping, "asleep");
+                yield return Sail(() => !GameState.sleeping, 900f);
+            }
+            finally
+            {
+                if (GameState.sleeping) Sleep.instance.WakeUp();
+            }
+            s.Note("slept", (Hours - hours).ToString("F1") + " h: " + State());
+            yield return Sail(() => Mode == "Live", 40f);
+            Save(s);
+            s.Note("morning", State());
+            s.Equal("Live", Mode, "she is let go after");
+            s.Check(Hours - hours > 1, "it was a night");
+            s.Near(0f, (float)H.Get(_ship.Captain, "Behind"), 60f, "she is on station");
+            s.Check(_least > 60f, "and was never on top of the flagship (" + _least.ToString("F0") + " m between their middles)");
+            yield return Sail(() => false, 15f);
+            s.Check(Mathf.Abs(_ship.Heel) < 25f && _ship.Speed > 0.8f, "sailing as she should: " + State());
+            yield return s.Screenshot("morning", new { target = H.Path(_ship.Top.gameObject), distance = 60, elevation = 25, azimuth = 220 });
+
+            s.Step("left behind");
+            // Back towards the island, so that astern is the open sea.
+            _course = 315f;
+            Vector3 way = Quaternion.Euler(0f, _course, 0f) * Vector3.forward;
+            yield return Sail(() => false, 50f);
+            var slow = Enumerable.Range(0, 6).Select(r => Enumerable.Repeat(0.6f, 13).ToArray()).ToArray();
+            H.Call(H.Get(_ship.Captain, "Speeds"), "Set", new object[] { slow });
+            PutAstern(way, 2250f);
+            yield return Sail(() => false, 2f);
+            s.Equal("Reckoned", Mode, "frozen, far astern");
+            yield return Sail(() => Lost, 100f);
+            s.Check(Lost, "she loses sight of the flagship (" + Room.ToString("F0") + " m)");
+            s.Equal("making for where she last saw you", _ship.Doing, "what she does");
+            string why = _ship.ReasonNow();
+            yield return Sail(() => _ship.ReasonNow() != null, 10f);
+            s.Check(_ship.ReasonNow() != null, "out of sight she takes no orders (" + (_ship.ReasonNow() ?? why) + ")");
+
+            s.Step("where it was last seen");
+            object trail = H.Get(_ship.Captain, "_lost");
+            Vector3 last = (Vector3)TaskKit.Internal("FlotillaSea", "World", H.Get(trail, "X"), H.Get(trail, "Z"));
+            // Most of the way there at once; the flagship is gone by then.
+            Vector3 gone = _flag.position;
+            Jump(_ship, last - way * 75f);
+            PutFlag(last + way * 2500f);
+            yield return Sail(() => _ship.Doing.StartsWith("waiting"), 120f);
+            Save(s);
+            s.Note("waits", State());
+            s.Equal("waiting where she last saw you", _ship.Doing, "she waits there");
+            Vector2 at = (Vector2)TaskKit.Internal("FlotillaSea", "Place", _ship.Top.position);
+            yield return Sail(() => false, 30f);
+            float drifted = ((Vector2)TaskKit.Internal("FlotillaSea", "Place", _ship.Top.position) - at).magnitude;
+            s.Check(Lost && drifted < 90f, "and stays (" + drifted.ToString("F0") + " m)");
+
+            s.Step("found again");
+            Jump(_ship, _flag.position - way * 1500f);
+            yield return Sail(() => !Lost, 10f);
+            s.Check(!Lost, "she sees the flagship");
+            yield return Sail(() => false, 20f);
+            s.Note("follows", State());
+            s.Check(!(bool)H.Get(_ship.Captain, "Lying"), "and follows again");
+            s.Check(_ship.ReasonNow() == null, "and takes orders (" + _ship.ReasonNow() + ")");
+            Save(s);
+            foreach (var c in _ship.Crew) s.Mgr.RemoveFromRoster(c);
+        }
+
+        private static double Hours => GameState.day * 24.0 + Sun.sun.globalTime;
+
+        private void PutAstern(Vector3 way, float metres) => Jump(_ship, _flag.position - way * metres);
+
+        private void Jump(SecondShip ship, Vector3 at)
+        {
+            at.y = ship.Top.position.y;
+            ship.Put(at, _course);
+        }
+
+        // Moving the flagship moves the Captain, the world's origin and all that hangs on them: the other goes instead.
+        private void PutFlag(Vector3 to)
+        {
+            Vector3 back = to - _flag.position;
+            back.y = 0f;
+            Jump(_ship, _ship.Top.position - back);
+            object trail = H.Get(_ship.Captain, "_lost");
+            Vector3 there = (Vector3)TaskKit.Internal("FlotillaSea", "World", H.Get(trail, "X"), H.Get(trail, "Z")) - back;
+            Vector2 place = (Vector2)TaskKit.Internal("FlotillaSea", "Place", there);
+            H.Set(_ship.Captain, "_lost", System.Activator.CreateInstance(trail.GetType(), place.x, place.y));
+        }
+
+        // Moves the flagship along, as a ship under way would go.
+        private IEnumerator Sail(System.Func<bool> done, float seconds)
+        {
+            float until = Time.time + seconds;
+            while (Time.time < until && !done())
+            {
+                yield return new WaitForFixedUpdate();
+                float dt = Time.fixedDeltaTime;
+                _heading = Mathf.MoveTowardsAngle(_heading, _course, 4f * dt);
+                Vector3 v = Quaternion.Euler(0f, _heading, 0f) * Vector3.forward * _speed;
+                if (!_body.isKinematic)
+                {
+                    _body.velocity = new Vector3(v.x, _body.velocity.y, v.z);
+                    Vector3 spin = _body.angularVelocity;
+                    spin.y = Mathf.Clamp(Mathf.DeltaAngle(_flag.eulerAngles.y, _heading) * 0.5f, -6f, 6f) * Mathf.Deg2Rad;
+                    _body.angularVelocity = spin;
+                }
+                _least = Mathf.Min(_least, Room);
+                if (Time.time < _log) continue;
+                _log = Time.time + 5f;
+                _trace.Add(State());
+            }
+        }
+
+        private string State() => _ship.State(_start) + " | " + Mode + " at " + ((float)H.Get(_ship.Captain, "Speed")).ToString("F2") + ", " + Room.ToString("F0") + " m from the flagship (" + _body.velocity.magnitude.ToString("F1")
+            + " m/s), " + H.Get(_ship.Captain, "Following") + ", behind " + ((float)H.Get(_ship.Captain, "Behind")).ToString("F0") + ", wants " + ((float)H.Get(_ship.Captain, "SpeedWanted")).ToString("F1") + ", x" + Time.timeScale.ToString("F0") + (FloatingOriginManager.ShiftingThisFrame || GameState.waitingForShift ? ", shifting" : "");
+
+        private void Save(ScenarioContext s) => System.IO.File.WriteAllLines(System.IO.Path.Combine(s.Dir, "trace.txt"), _trace.ToArray());
     }
 }

@@ -43,10 +43,14 @@ namespace SailwindVirtualCrew
             _nextIslands = 0f;
         }
 
+        /// <summary>Another second of sailing, and soundings to go with it.</summary>
+        internal static void Refill() => _reads = ReadsEachSecond;
+
         /// <summary>Once a second, before any sounding.</summary>
-        internal static void Tick()
+        /// <param name="ships">Where land matters, beside where the Captain is.</param>
+        internal static void Tick(IList<Vector3> ships)
         {
-            _reads = ReadsEachSecond;
+            Refill();
             _sea = DockingSurvey.SeaNow();
             if (Time.time >= _nextIslands)
             {
@@ -66,15 +70,22 @@ namespace SailwindVirtualCrew
             {
                 if (!g.Island || Time.time - g.LookedAt < AgainSeconds)
                     continue;
-                Vector3 to = g.Island.transform.position - captain.transform.position;
-                to.y = 0f;
-                if (to.magnitude >= nearest)
+                float off = Off(g, captain.transform.position);
+                foreach (var ship in ships)
+                    off = Mathf.Min(off, Off(g, ship));
+                if (off >= nearest)
                     continue;
-                nearest = to.magnitude;
+                nearest = off;
                 next = g;
             }
             if (next != null)
                 LookOver(next);
+        }
+
+        private static float Off(Ground g, Vector3 from)
+        {
+            Vector3 to = g.Island.transform.position - from;
+            return new Vector2(to.x, to.z).magnitude;
         }
 
         private static void LookOver(Ground g)
@@ -83,8 +94,8 @@ namespace SailwindVirtualCrew
             var terrains = g.Island.GetComponentsInChildren<Terrain>(true).Where(t => t && t.terrainData).ToList();
             var solid = g.Island.GetComponentsInChildren<Collider>().Where(c => c && c.enabled && !c.isTrigger && c.GetType().Name != "TerrainCollider"
                 && (c.gameObject.layer == GroundLayer || IslandSurveyCapture.IsRock(c))).ToList();
-            // More of it may be loaded now than before.
-            if (g.Solid != null && g.Solid.Count == solid.Count && g.Terrains.Count == terrains.Count && g.Solid.All(c => c))
+            // More of it may be loaded now than before. With less, what was sounded still stands.
+            if (g.Solid != null && solid.Count <= g.Solid.Count(c => c) && terrains.Count <= g.Terrains.Count(x => x))
                 return;
             g.Terrains = terrains;
             g.Solid = solid;
@@ -108,7 +119,7 @@ namespace SailwindVirtualCrew
         internal static bool LandNear(Vector3 world, float within)
         {
             foreach (var g in Lands)
-                if (g.Any && g.Island && Over(g, world.x, world.z, within))
+                if (g.Island && (g.Any && Over(g, world.x, world.z, within) || LandSurvey.RockNear(g.Island, world.x, world.z, within)))
                     return true;
             return false;
         }
@@ -127,9 +138,20 @@ namespace SailwindVirtualCrew
             float depth = float.PositiveInfinity;
             foreach (var g in Lands)
             {
-                if (!g.Any || !g.Island || !Over(g, x, z, 0f))
+                if (!g.Island)
                     continue;
                 Vector3 o = g.Island.transform.position;
+                // Land sinks with its distance from the Captain: taken as high as it stands close to.
+                float sunk = InitialHeight?.GetValue(g.Island) is float initial ? initial - g.Island.transform.localPosition.y : 0f;
+                // Its rock is switched off this far from the Captain: the coarse reading has it.
+                if (g.Solid == null || g.Solid.Count == 0)
+                {
+                    float rock = LandSurvey.Height(g.Island, x - o.x, z - o.z);
+                    if (!float.IsNaN(rock))
+                        depth = Mathf.Min(depth, _sea - (o.y + sunk + rock));
+                }
+                if (!g.Any || !Over(g, x, z, 0f))
+                    continue;
                 int i = Mathf.FloorToInt((x - o.x) / Cell), j = Mathf.FloorToInt((z - o.z) / Cell);
                 long key = ((long)i << 32) | (uint)j;
                 if (!g.Cells.TryGetValue(key, out float height))
@@ -141,8 +163,6 @@ namespace SailwindVirtualCrew
                 }
                 if (float.IsNaN(height))
                     continue;
-                // Land sinks with its distance from the Captain: taken as high as it stands close to.
-                float sunk = InitialHeight?.GetValue(g.Island) is float initial ? initial - g.Island.transform.localPosition.y : 0f;
                 depth = Mathf.Min(depth, _sea - (o.y + sunk + height));
             }
             return depth;

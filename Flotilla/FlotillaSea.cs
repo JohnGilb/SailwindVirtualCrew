@@ -45,6 +45,8 @@ namespace SailwindVirtualCrew
         /// <summary>The game is moving everything: nothing can be measured for the moment.</summary>
         internal static bool Shifting => FloatingOriginManager.ShiftingThisFrame || GameState.waitingForShift;
         internal static bool Known => _mark;
+        /// <summary>What places are measured from.</summary>
+        internal static Transform Origin => _mark;
 
         internal static Vector2 Place(Vector3 world) => new Vector2(world.x - _mark.position.x, world.z - _mark.position.z);
         internal static Vector3 World(float x, float z) => new Vector3(_mark.position.x + x, 0f, _mark.position.z + z);
@@ -71,12 +73,16 @@ namespace SailwindVirtualCrew
             if (!_mark)
             {
                 Reset();
+                // The nearest: the smaller the numbers, the finer they are.
+                float nearest = float.MaxValue;
                 foreach (var island in Object.FindObjectsOfType<IslandHorizon>())
-                    if (island.transform.IsChildOf(Refs.shiftingWorld))
-                    {
-                        _mark = island.transform;
-                        break;
-                    }
+                {
+                    float off = Vector3.Distance(island.transform.position, Camera.main.transform.position);
+                    if (off >= nearest || !island.transform.IsChildOf(Refs.shiftingWorld))
+                        continue;
+                    nearest = off;
+                    _mark = island.transform;
+                }
                 if (!_mark)
                     return false;
             }
@@ -88,8 +94,8 @@ namespace SailwindVirtualCrew
             foreach (Transform root in Refs.shiftingWorld)
             {
                 Vector3 at = root.position;
-                if (!root.gameObject.activeInHierarchy || Mathf.Abs(at.y - sea) > LookoutShips.AfloatMetres
-                    || Mathf.Abs(at.x - captain.x) > Range || Mathf.Abs(at.z - captain.z) > Range)
+                if (!root.gameObject.activeInHierarchy || FlotillaService.CaptainOf(root) == null && (Mathf.Abs(at.y - sea) > LookoutShips.AfloatMetres
+                    || Mathf.Abs(at.x - captain.x) > Range || Mathf.Abs(at.z - captain.z) > Range))
                     continue;
                 int id = root.GetInstanceID();
                 if (!Contacts.TryGetValue(id, out var contact))
@@ -143,7 +149,10 @@ namespace SailwindVirtualCrew
             bool seen = c.Look == _look - 1 && (at - was).magnitude < JumpSpeed * passed + JumpMetres;
             // She may be bought, or sold, meanwhile.
             c.Key = VesselIdentity.IsOwned(c.Root) ? VesselIdentity.KeyFor(c.Root) : null;
-            if (c.Key != null && c.Body && !c.Body.isKinematic)
+            var run = FlotillaService.CaptainOf(c.Root);
+            if (run != null && run.Holds)
+                speed = run.Velocity;
+            else if (c.Key != null && c.Body && !c.Body.isKinematic)
                 speed = new Vector2(c.Body.velocity.x, c.Body.velocity.z);
             else if (seen)
                 // The game's traders are moved about without a speed to read.

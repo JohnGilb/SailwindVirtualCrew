@@ -36,6 +36,19 @@ namespace SailwindVirtualCrew
             if (crew == null || string.IsNullOrEmpty(description) || !cam || nav == null
                 || !nav.TryGetCrewWorldPose(crew, out var feet, out var rotation) || !Ensure())
                 return;
+            Show(crew, feet + rotation * Vector3.up * ChestHeight, cam, key, description);
+        }
+
+        /// <summary>The same over someone who is not of the crew, standing at <paramref name="feet"/>.</summary>
+        internal static void Show(Vector3 feet, string key, string description)
+        {
+            var cam = Camera.main;
+            if (cam && Ensure())
+                Show(null, feet + Vector3.up * ChestHeight, cam, key, description);
+        }
+
+        private static void Show(Crewman crew, Vector3 at, Camera cam, string key, string description)
+        {
             // Several keys can apply to one crewman (a navigator: J for a chart, L for the Island Log): each caller's
             // hint goes on its own line, for this frame.
             if (_shownFrame != Time.frameCount || _frameCrew != crew)
@@ -55,7 +68,7 @@ namespace SailwindVirtualCrew
             if (_keys.text != keys)
                 _keys.text = keys;
             var t = _root.transform;
-            t.position = feet + rotation * Vector3.up * ChestHeight;
+            t.position = at;
             // LookUI.ShowLookText: the look UI faces the camera, its texts turned 180° inside it.
             t.LookAt(cam.transform);
             if (!_root.activeSelf)

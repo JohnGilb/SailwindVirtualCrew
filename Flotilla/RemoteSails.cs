@@ -81,6 +81,9 @@ namespace SailwindVirtualCrew
         internal bool Planning => _builder != null;
         /// <summary>The last plan, for the harness.</summary>
         internal string LastPlan { get; private set; } = "";
+        internal IEnumerable<ICommonSailActions> All => _sails;
+        /// <summary>The hands have nothing left to do.</summary>
+        internal bool AtRest => _jobs.Count == 0 && !_speedWanted.HasValue;
         internal int SailsSet => _sails.Count(IsSet);
 
         private static bool IsSet(ICommonSailActions s) => s.getRealSail() && s.getRealSail().currentUnroll > SailPlanBuilder.FurledUnroll;

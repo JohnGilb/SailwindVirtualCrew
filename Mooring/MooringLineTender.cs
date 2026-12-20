@@ -100,8 +100,7 @@ namespace SailwindVirtualCrew
                 return;
 
             // Someone has to tend them: with no deckhand in the crew the lines are left as they lie.
-            var mgr = VirtualCrewManager.Instance;
-            bool hands = mgr != null && mgr.Crew.Any(mgr.IsDeckhandCapable);
+            var hands = new Dictionary<Rigidbody, bool>();
 
             for (int i = _lines.Count - 1; i >= 0; i--)
             {
@@ -111,8 +110,24 @@ namespace SailwindVirtualCrew
                     _lines.RemoveAt(i);
                     continue;
                 }
-                Tend(t, dt, hands);
+                var body = t.Rope.GetBoatRigidbody();
+                if (!body)
+                    continue;
+                if (!hands.TryGetValue(body, out bool tended))
+                    hands[body] = tended = HandsAboard(body.transform);
+                Tend(t, dt, tended);
             }
+        }
+
+        // One of the Captain's other ships has a crew of her own (docs/Flotilla.md).
+        private static bool HandsAboard(Transform ship)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null)
+                return false;
+            string key = VesselIdentity.KeyFor(ship);
+            bool others = key != null && key != mgr.CurrentVesselKey && VesselIdentity.IsOwned(ship) && FlotillaShips.PostedTo(key).Any(mgr.IsDeckhandCapable);
+            return others || mgr.Crew.Any(mgr.IsDeckhandCapable);
         }
 
         private static void Tend(Tended t, float dt, bool hands)

@@ -44,6 +44,15 @@ namespace SailwindVirtualCrew
             };
         }
 
+        /// <summary>Any ship, the active one or not; null when she has no model or no walk collider.</summary>
+        internal static CrewBoatContext ResolveFor(Transform topBoat)
+        {
+            var worldBoat = ResolveWorldBoatFromTopBoat(topBoat);
+            var walkCol = worldBoat ? ResolveWalkCol(topBoat, worldBoat, playerEmbarked: false) : null;
+            var saveable = topBoat ? topBoat.GetComponent<SaveableObject>() : null;
+            return walkCol ? new CrewBoatContext { TopBoat = topBoat, WorldBoat = worldBoat, WalkCol = walkCol, SaveSceneIndex = saveable ? saveable.sceneIndex : -1 } : null;
+        }
+
         internal static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat)
         {
             return TryResolveBoatTransforms(out topBoat, out worldBoat, out _);

@@ -7,7 +7,7 @@ namespace SailwindVirtualCrew.Core
     public sealed class FollowTrack
     {
         /// <summary>Metres between two points of it, and the length kept.</summary>
-        public const float Step = 5f, Keep = 1500f;
+        public const float Step = 5f, Keep = 3000f;
 
         private struct Point { public float X, Z, Sailed; }
 
@@ -16,6 +16,14 @@ namespace SailwindVirtualCrew.Core
         public int Count => _points.Count;
         public float Sailed => _points.Count == 0 ? 0f : _points[_points.Count - 1].Sailed;
         public void Clear() => _points.Clear();
+
+        /// <summary>As it is now, whatever is added to this one later.</summary>
+        public FollowTrack Copy()
+        {
+            var copy = new FollowTrack();
+            copy._points.AddRange(_points);
+            return copy;
+        }
 
         public void Add(float x, float z)
         {
@@ -26,6 +34,13 @@ namespace SailwindVirtualCrew.Core
                 float d = SeaRules.Far(x - last.X, z - last.Z);
                 if (d < Step)
                     return;
+                // Nobody looked for a while: straight on, without a hole for those who follow it step by step.
+                int steps = Math.Min((int)(d / Step), (int)(Keep / Step));
+                for (int i = 1; i < steps; i++)
+                {
+                    float part = (float)i / steps;
+                    _points.Add(new Point { X = last.X + (x - last.X) * part, Z = last.Z + (z - last.Z) * part, Sailed = last.Sailed + d * part });
+                }
                 sailed = last.Sailed + d;
             }
             _points.Add(new Point { X = x, Z = z, Sailed = sailed });
@@ -49,6 +64,15 @@ namespace SailwindVirtualCrew.Core
                 at = p.Sailed;
             }
             return at;
+        }
+
+        /// <summary>The last time it came this near to a place; -1: never.</summary>
+        public float Latest(float x, float z, float within)
+        {
+            for (int i = _points.Count - 1; i >= 0; i--)
+                if (SeaRules.Far(_points[i].X - x, _points[i].Z - z) <= within)
+                    return _points[i].Sailed;
+            return -1f;
         }
 
         /// <summary>The place so far along; past the end, straight on along <paramref name="course"/>; before the start, the start.</summary>
@@ -101,7 +125,7 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Two speeds, so she doesn't waver between lying to and following.</summary>
         public const float StoppedSpeed = 0.5f, UnderWaySpeed = 0.8f, StoppedSeconds = 15f, UnderWaySeconds = 5f;
         public const float StopOff = 100f;
-        private const float TurnBack = 110f, SheerAngle = 50f, SheerSpeed = 2.5f;
+        private const float TurnBack = 110f, SheerAngle = 50f, SheerSpeed = 2.5f, NearStation = 60f;
 
         private float _at = -1f, _still, _moving, _sheerCourse;
         private bool _joined, _stopped;
@@ -181,7 +205,15 @@ namespace SailwindVirtualCrew.Core
                     State = FollowState.Cut;
                     Behind = direct;
                     Steer = SeaRules.Bearing(sx - me.X, sz - me.Z);
-                    Speed = direct > behind ? float.PositiveInfinity : Wanted(flagshipSpeed, direct);
+                    if (direct < NearStation)
+                    {
+                        // All but there: on the way the flagship went, and never back for it.
+                        float went = track.CourseAt(station, flagship.Heading);
+                        Behind = (sx - me.X) * SeaRules.Sin(went) + (sz - me.Z) * SeaRules.Cos(went);
+                        track.At(station + Math.Max(60f, 10f * me.Speed), flagship.Heading, out ax, out az);
+                        Steer = SeaRules.Bearing(ax - me.X, az - me.Z);
+                    }
+                    Speed = direct > behind ? float.PositiveInfinity : Wanted(flagshipSpeed, Behind);
                 }
                 return;
             }

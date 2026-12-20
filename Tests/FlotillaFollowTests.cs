@@ -26,13 +26,13 @@ namespace SailwindVirtualCrew.Tests
             var track = new FollowTrack();
             for (int i = 0; i <= 4000; i++) track.Add(0f, i);
             Assert.That(track.Sailed, Is.EqualTo(4000f));
-            Assert.That(track.Count, Is.InRange(300, 302));
+            Assert.That(track.Count, Is.InRange(600, 602));
             track.At(3900f, 0f, out _, out float z);
             Assert.That(z, Is.EqualTo(3900f));
             track.At(4010f, 90f, out float x, out z);
             Assert.That(x, Is.EqualTo(10f).Within(0.01));
             track.At(0f, 0f, out _, out z);
-            Assert.That(z, Is.EqualTo(2500f), "before its start, its start");
+            Assert.That(z, Is.EqualTo(1000f), "before its start, its start");
         }
 
         [Test]

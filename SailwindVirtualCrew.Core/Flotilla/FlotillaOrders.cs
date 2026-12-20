@@ -11,6 +11,10 @@ namespace SailwindVirtualCrew.Core
         Stop = 2,
         /// <summary>Keep station astern of the flagship.</summary>
         Follow = 3,
+        /// <summary>Sail to an island or port, and anchor there.</summary>
+        GoTo = 4,
+        /// <summary>The same, to her home port.</summary>
+        ReturnHome = 5,
     }
 
     /// <summary>A ship's order, as saved with her record.</summary>
@@ -26,6 +30,19 @@ namespace SailwindVirtualCrew.Core
         public bool finished;
         /// <summary>Her place in the line astern of the flagship, from 1 (Follow).</summary>
         [OptionalField] public int place;
+        /// <summary>The island she is bound for, by its key (Go to, Return home).</summary>
+        [OptionalField] public string placeKey;
+        /// <summary>She is there, at anchor or lying off it; and whether that is as good as in port.</summary>
+        [OptionalField] public bool arrived, atPort;
+        /// <summary>She has been made fast there: under this order she doesn't go alongside again.</summary>
+        [OptionalField] public bool docked;
+        /// <summary>What she gave up (Stop, finished), and when: out of sight she only waits so long. 0: not waiting.</summary>
+        [OptionalField] public FlotillaOrderKind gaveUp;
+        [OptionalField] public double waitsSinceHours;
+        /// <summary>She gave it up for losing sight of the flagship, and takes it up again when she sees it.</summary>
+        [OptionalField] public bool lostSight;
+        /// <summary>Why she gave it up.</summary>
+        [OptionalField] public string why;
     }
 
     /// <summary>How long an order lasts. The limit is the failsafe against a ship running away.</summary>
@@ -48,11 +65,28 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Follow has no limit: she is in the Captain's sight.</summary>
         public static FlotillaOrderSaveData Follow(int place) => new FlotillaOrderSaveData { kind = FlotillaOrderKind.Follow, place = Math.Max(1, place) };
 
-        /// <summary>She needs her crew and her sails for it.</summary>
-        public static bool UnderWay(FlotillaOrderKind kind) => kind == FlotillaOrderKind.HoldHeading || kind == FlotillaOrderKind.Follow;
+        /// <summary>No limit where the place is a port: she is safe there. Anywhere else her time runs on when she has arrived.</summary>
+        public static FlotillaOrderSaveData GoTo(string placeKey, bool port, int days, double nowHours) => new FlotillaOrderSaveData
+        {
+            kind = FlotillaOrderKind.GoTo, placeKey = placeKey, endsAtHours = port ? 0 : nowHours + ClampDays(days) * 24.0,
+        };
 
-        /// <summary>Her time is up: she lies to for as long as it takes.</summary>
-        public static FlotillaOrderSaveData Waiting() => new FlotillaOrderSaveData { kind = FlotillaOrderKind.Stop, finished = true };
+        public static FlotillaOrderSaveData ReturnHome(string homeKey) => new FlotillaOrderSaveData { kind = FlotillaOrderKind.ReturnHome, placeKey = homeKey };
+
+        /// <summary>She needs her crew and her sails for it.</summary>
+        public static bool UnderWay(FlotillaOrderSaveData order) => order != null && (order.kind == FlotillaOrderKind.HoldHeading || order.kind == FlotillaOrderKind.Follow
+            || IsVoyage(order) && !order.arrived);
+
+        /// <summary>She is bound for a place.</summary>
+        public static bool IsVoyage(FlotillaOrderSaveData order) =>
+            order != null && (order.kind == FlotillaOrderKind.GoTo || order.kind == FlotillaOrderKind.ReturnHome);
+
+        /// <summary>Her time is up, or she can't go on: she lies to for as long as it takes.</summary>
+        /// <param name="gaveUp">The order she can't carry out; None: it is finished.</param>
+        public static FlotillaOrderSaveData Waiting(double nowHours, FlotillaOrderKind gaveUp = FlotillaOrderKind.None, string why = null) => new FlotillaOrderSaveData
+        {
+            kind = FlotillaOrderKind.Stop, finished = true, gaveUp = gaveUp, waitsSinceHours = nowHours, why = why,
+        };
 
         public static bool Expired(FlotillaOrderSaveData order, double nowHours) =>
             order != null && order.endsAtHours > 0 && nowHours >= order.endsAtHours;

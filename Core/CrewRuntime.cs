@@ -98,6 +98,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<LookoutPoliciesDialog>();
             Host.AddComponent<NavigatorPoliciesDialog>();
             Host.AddComponent<HiringDialog>();
+            Host.AddComponent<DispatchDialog>();
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
             Host.AddComponent<ScrollCaseNameDialog>();

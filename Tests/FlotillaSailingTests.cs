@@ -27,7 +27,7 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void LyingToForTheNextOrderNeverRunsOut()
         {
-            var order = FlotillaOrderRules.Waiting();
+            var order = FlotillaOrderRules.Waiting(100);
             Assert.That(order.kind, Is.EqualTo(FlotillaOrderKind.Stop));
             Assert.That(FlotillaOrderRules.Expired(order, 1e9), Is.False);
             Assert.That(FlotillaOrderRules.DaysLeft(order, 5), Is.Null);

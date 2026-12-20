@@ -186,6 +186,10 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public List<string> postedCrewIds;
         // What she was told to do on her own (docs/Flotilla.md, Orders). Null: no orders.
         [System.Runtime.Serialization.OptionalField] public Core.FlotillaOrderSaveData flotillaOrder;
+        // How she was getting on with it, and when she was last seen. Null: she has had no orders.
+        [System.Runtime.Serialization.OptionalField] public Core.FlotillaStateSaveData flotillaState;
+        // The island of her home port, by its key (docs/Flotilla.md, Home). Null: not settled yet.
+        [System.Runtime.Serialization.OptionalField] public string flotillaHomeKey;
         // The vessel's model name ("dhow"), shown when it has no friendly name. Kept so a record keyed by the
         // vessel's save index still reads well.
         [System.Runtime.Serialization.OptionalField] public string modelName;
@@ -322,6 +326,8 @@ namespace SailwindVirtualCrew
         public float panicRemainingSeconds;
         // Shore leave under way when saved (docs/ShoreLeave.md); null when none.
         [System.Runtime.Serialization.OptionalField] public ShoreLeaveSaveData shoreLeave;
+        // Orders on paper still on their way to the Captain's other ships (docs/Flotilla.md, Dispatches). Null: none.
+        [System.Runtime.Serialization.OptionalField] public List<Core.DispatchSaveData> dispatches;
         // Mooring lines the deckhands tend against tide and swell after a Heave In; null in older saves.
         [System.Runtime.Serialization.OptionalField] public List<TendedLineSaveData> tendedMooringLines;
         // Trader boards the navigator copied (Scrambled Seas, docs/ScrambledSeasCharting.md 5.1); null in older saves.

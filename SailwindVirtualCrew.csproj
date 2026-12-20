@@ -182,6 +182,11 @@
     <Compile Include="Flotilla\FlotillaService.cs" />
     <Compile Include="Flotilla\FlotillaShips.cs" />
     <Compile Include="Flotilla\RemoteCaptain.cs" />
+    <Compile Include="Flotilla\RemoteCaptainFar.cs" />
+    <Compile Include="Flotilla\RemoteCaptainVoyage.cs" />
+    <Compile Include="Flotilla\RemoteCaptainDocking.cs" />
+    <Compile Include="Flotilla\LandSurvey.cs" />
+    <Compile Include="Flotilla\FlotillaHomes.cs" />
     <Compile Include="Flotilla\RemoteHelm.cs" />
     <Compile Include="Flotilla\RemoteSailJobs.cs" />
     <Compile Include="Flotilla\RemoteSails.cs" />
@@ -189,6 +194,8 @@
     <Compile Include="Flotilla\RudderSprings.cs" />
     <Compile Include="Flotilla\SeaBed.cs" />
     <Compile Include="UI\HiringDialog.cs" />
+    <Compile Include="UI\DispatchDialog.cs" />
+    <Compile Include="Flotilla\DispatchOffice.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
     <Compile Include="Core\ModIntegrations.cs" />
     <Compile Include="Core\ShipRole.cs" />
@@ -426,6 +433,8 @@
     <Compile Include="Patches\PortDudePatches.cs" />
     <Compile Include="Patches\RecruitLookPatches.cs" />
     <Compile Include="Patches\TemporaryItemPatches.cs" />
+    <Compile Include="Patches\FarShipPatches.cs" />
+    <Compile Include="Patches\PurchasableBoatPatches.cs" />
     <Compile Include="Patches\SleepPatches.cs" />
     <Compile Include="Patches\SupercargoTradePatches.cs" />
     <Compile Include="Patches\WaitingWaterIntakePatches.cs" />

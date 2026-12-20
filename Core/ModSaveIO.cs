@@ -58,6 +58,7 @@ namespace SailwindVirtualCrew
             { "windows", new[] { "windowPositions", "windowVisibility" } },
             { "mooring", new[] { "tendedMooringLines" } },
             { "shoreLeave", new[] { "shoreLeave" } },
+            { "flotilla", new[] { "dispatches" } },
         };
 
         public sealed class SaveEnvelope
@@ -220,6 +221,7 @@ namespace SailwindVirtualCrew
                 panicRemainingSeconds = (float)(mgr.Alerts?.Remaining(VirtualCrewManager.AllHandsAlertId) ?? 0),
                 tendedMooringLines = MooringLineTender.Capture(),
                 shoreLeave = ShoreLeave.CaptureSave(),
+                dispatches = DispatchOffice.Capture(),
                 navigatorBoardLedger = ScrambledSeasCharting.Ledger.Snapshot(),
             };
             runtime.NavigatorMaps.Capture(data);
@@ -296,6 +298,7 @@ namespace SailwindVirtualCrew
             runtime.NavigatorMaps.Restore(data);
             MooringLineTender.Restore(data.tendedMooringLines);
             ShoreLeave.RestoreSave(data.shoreLeave);
+            DispatchOffice.Restore(data.dispatches);
             ScrambledSeasCharting.Ledger.Restore(data.navigatorBoardLedger);
             ScrambledSeasCharting.ForgetChecks();
             var windowPositions = _loadedWindowPositions = WindowKeys.Current(data.windowPositions);

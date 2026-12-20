@@ -45,6 +45,13 @@ namespace SailwindVirtualCrew
             return ship && captain && Vector3.Distance(ship.position, captain.transform.position) <= FlotillaCrewRules.ReachMetres;
         }
 
+        /// <summary>The hour of the day where she lies, which far to the east or west is not the Captain's.</summary>
+        internal static float HourAt(Transform ship)
+        {
+            var captain = Camera.main;
+            return Sun.sun ? DispatchRules.LocalHour(Sun.sun.localTime, ship && captain ? ship.position.x - captain.transform.position.x : 0f) : 12f;
+        }
+
         internal static ShipSize SizeOf(string key)
         {
             var ship = Find(key);

@@ -104,6 +104,7 @@ namespace SailwindVirtualCrew
             data.piloting = null;
             data.panicRemainingSeconds = 0f;
             data.shoreLeave = null;
+            data.dispatches = null;
             data.tendedMooringLines = null;
             data.firstOfficerStandingOrdersEnabled |= data.firstOfficerStandingOrdersStoodDown; // the old berth's
             data.firstOfficerStandingOrdersStoodDown = false;
@@ -138,6 +139,7 @@ namespace SailwindVirtualCrew
             carried.piloting = live.piloting;
             carried.panicRemainingSeconds = live.panicRemainingSeconds;
             carried.shoreLeave = live.shoreLeave;
+            carried.dispatches = live.dispatches;
             carried.tendedMooringLines = live.tendedMooringLines;
             carried.lookoutCertainties = live.lookoutCertainties;
             carried.lookoutIgnoredUntil = live.lookoutIgnoredUntil;
@@ -209,6 +211,7 @@ namespace SailwindVirtualCrew
             ship.chipLogHours = 0;
             ship.heelReefedSails = null;
             ship.flotillaOrder = null;
+            ship.flotillaState = null;
             ship.keptCargoInstanceIds = (ship.keptCargoInstanceIds ?? new List<int>()).Where(items.Contains).ToList();
             if (!request.crew)
             {

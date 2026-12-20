@@ -318,6 +318,8 @@ namespace SailwindVirtualCrew.Core.Docking
             return _shore - _ship.Draft - (docks ? _troughAtDocks : _trough);
         }
 
+        public float HalfBeam => _ship.HalfBeam;
+
         /// <summary>Metres between her hull and the nearest hazard, lying at x, z on this heading (radians). Below 0 she touches.</summary>
         public float HullClearance(float x, float z, float heading)
         {

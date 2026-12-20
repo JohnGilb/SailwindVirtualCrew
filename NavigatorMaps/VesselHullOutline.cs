@@ -32,10 +32,11 @@ namespace SailwindVirtualCrew
         /// <summary>The layer of the islands' ground, seabed included.</summary>
         private const int GroundLayer = 14;
 
-        internal static bool TryCapture(out NavigatorDepthChartSaveData vessel)
+        internal static bool TryCapture(out NavigatorDepthChartSaveData vessel) => TryCapture(CrewBoatContextResolver.Resolve(), out vessel);
+
+        internal static bool TryCapture(CrewBoatContext context, out NavigatorDepthChartSaveData vessel)
         {
             vessel = null;
-            var context = CrewBoatContextResolver.Resolve();
             var boat = context?.WorldBoat;
             if (!boat)
                 return false;

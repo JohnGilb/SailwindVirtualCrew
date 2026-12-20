@@ -320,14 +320,48 @@ namespace SailwindVirtualCrew
             if (context == null || !context.TopBoat) return Refuse(out why, "no vessel");
             ship = ReadShip(context, planned, out model);
             if (ship == null) return Refuse(out why, "her hull can't be measured");
+            input = ReadWater(island, survey, context.TopBoat, out position);
+            why = null;
+            return true;
+        }
 
+        /// <summary>The harbour for one of the Captain's other ships, which needs no sounding and no sails (docs/Flotilla.md, Docking by assist).</summary>
+        internal static bool TryReadFor(Transform topBoat, IslandHorizon island, IslandSurvey survey, out HarbourInput input, out DockingShip ship, out Vector2 position, out string why)
+        {
+            input = null;
+            position = default(Vector2);
+            var context = CrewBoatContextResolver.ResolveFor(topBoat);
+            ship = context == null ? null : ReadHull(context);
+            if (ship == null) return Refuse(out why, "her hull can't be measured");
+            input = ReadWater(island, survey, topBoat, out position);
+            why = null;
+            return true;
+        }
+
+        /// <summary>What the crew have seen of an island already; null: nothing.</summary>
+        internal static IslandSurvey ReadingOf(string islandKey) => _readingOf == islandKey ? _reading : null;
+
+        /// <summary>Looks an island over, for any ship. False: they can't begin just now.</summary>
+        internal static bool ReadIsland(IslandHorizon island, Action<IslandSurvey> done, Action<string> failed)
+        {
+            string key = LookoutVisibility.GetIslandKey(island);
+            return IslandSurveyCapture.Begin(island, reading =>
+            {
+                _reading = reading;
+                _readingOf = key;
+                done(reading);
+            }, failed, out _);
+        }
+
+        private static HarbourInput ReadWater(IslandHorizon island, IslandSurvey survey, Transform topBoat, out Vector2 position)
+        {
             var origin = island.transform.position;
-            position = Flat(context.TopBoat.position - origin);
+            position = Flat(topBoat.position - origin);
             var tides = SimpleTidesBridge.For(survey.Meta);
             // Low water, until whoever plans knows how long she has.
             float sea = SeaNow() - SimpleTidesBridge.DefaultSeaLevel();
             if (tides.On) sea = Mathf.Min(sea, DepthChartRules.Datum(DepthChartTide.Low, true, tides.Magnitude, tides.Offset));
-            input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered };
+            var input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered };
             if (tides.On) input.HighWater = DepthChartRules.Datum(DepthChartTide.High, true, tides.Magnitude, tides.Offset);
 
             input.Around = NeighbouringGround.Read(island, survey, position, tides.GroundLowered);
@@ -341,7 +375,7 @@ namespace SailwindVirtualCrew
                 var p = Flat(dock.transform.position - origin);
                 if (Within(survey, p)) input.Bollards.Add(new[] { p.x, p.y });
             }
-            foreach (var other in OtherVessels(context.TopBoat))
+            foreach (var other in OtherVessels(topBoat))
             {
                 var vessel = ReadVessel(other, origin);
                 if (!Within(survey, new Vector2(vessel.X, vessel.Z))) continue;
@@ -349,8 +383,7 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Debug(Phase, other.name + " lies at " + vessel.X.ToString("0") + ", " + vessel.Z.ToString("0") + " heading " + vessel.Heading.ToString("0")
                     + ", " + (vessel.HalfLength * 2f).ToString("0") + " m by " + (vessel.HalfWidth * 2f).ToString("0") + " m.");
             }
-            why = null;
-            return true;
+            return input;
         }
 
         /// <summary>
@@ -397,7 +430,14 @@ namespace SailwindVirtualCrew
         private static DockingShip ReadShip(CrewBoatContext context, ICollection<Sail> planned, out ShipModel model)
         {
             model = null;
-            if (!VesselHullOutline.TryCapture(out var hull) || hull.hullOutline == null || hull.hullOutline.Length < 6)
+            var ship = ReadHull(context);
+            if (ship != null) model = Work(context, ship, planned);
+            return ship;
+        }
+
+        private static DockingShip ReadHull(CrewBoatContext context)
+        {
+            if (!VesselHullOutline.TryCapture(context, out var hull) || hull.hullOutline == null || hull.hullOutline.Length < 6)
                 return null;
             // The outline is measured from the boat model; she is steered by the top boat's position.
             var top = context.TopBoat;
@@ -409,9 +449,7 @@ namespace SailwindVirtualCrew
                 bow = Mathf.Max(bow, hull.hullOutline[i + 1] + ahead);
                 stern = Mathf.Max(stern, -hull.hullOutline[i + 1] - ahead);
             }
-            var ship = new DockingShip { HalfBeam = beam, Bow = bow, Stern = stern, Draft = hull.draft };
-            model = Work(context, ship, planned);
-            return ship;
+            return new DockingShip { HalfBeam = beam, Bow = bow, Stern = stern, Draft = hull.draft };
         }
 
         /// <summary>How she sails, worked out from the vessel herself and what was seen of her under way. Failing that, as the large dhow.</summary>

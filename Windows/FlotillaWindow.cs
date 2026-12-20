@@ -16,7 +16,7 @@ namespace SailwindVirtualCrew
         {
             internal string Key;
             internal KitLabel Name, State, Why;
-            internal KitButton Hold, Follow, Stop;
+            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send;
         }
 
         public override string WindowKey => "FlotillaWindow";
@@ -29,6 +29,9 @@ namespace SailwindVirtualCrew
         private float _heading;
         private int _days = FlotillaOrderRules.DefaultDays;
         private int _shape;
+        // The ship a place is being chosen for, and whether it is to be her home.
+        private string _choosing;
+        private bool _choosingHome;
         private float _nextLook, _nextRefresh;
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
@@ -57,6 +60,13 @@ namespace SailwindVirtualCrew
             _rows.Clear();
             _nextRefresh = 0f;
             _headingSlider = null;
+            if (_choosing != null && !_keys.Contains(_choosing))
+                _choosing = null;
+            if (_choosing != null)
+            {
+                BuildPlaces(body);
+                return;
+            }
             if (_keys.Count == 0)
             {
                 body.Label("You have no other ship.");
@@ -81,14 +91,77 @@ namespace SailwindVirtualCrew
                 row.Hold = buttons.Button("", () => Order(ship, FlotillaOrderKind.HoldHeading));
                 row.Follow = buttons.Button("Follow me", () => Order(ship, FlotillaOrderKind.Follow));
                 row.Stop = buttons.Button("Stop", () => Order(ship, FlotillaOrderKind.Stop));
+                var more = body.Row();
+                row.GoTo = more.Button("Go to...", () => Choose(ship, home: false));
+                row.Return = more.Button("Return home", () => Order(ship, FlotillaOrderKind.ReturnHome));
+                row.Home = body.Button("", () => Choose(ship, home: true));
+                row.Send = body.Button("Send dispatch...", () => DispatchDialog.AskFor(ship));
                 row.Why = body.Label("");
                 _rows.Add(row);
             }
         }
 
-        private void Order(string key, FlotillaOrderKind kind)
+        private void Choose(string key, bool home)
         {
-            if (!CrewCommands.FlotillaOrder(CommandSource.Player("Flotilla"), key, kind, _heading, _days, out string reason))
+            _choosing = key;
+            _choosingHome = home;
+            _shape++;
+        }
+
+        private void BuildPlaces(KitPanel body)
+        {
+            string ship = _choosing;
+            bool home = _choosingHome;
+            body.Label(home ? "Where is " + Manager.Vessels.DisplayName(ship) + " at home?" : "Where shall " + Manager.Vessels.DisplayName(ship) + " go?");
+            var places = Places(home);
+            if (places.Count == 0)
+                body.Label(home ? "You have not been to any port yet." : "There is no land on your charts yet, and you have been to no port.");
+            ChartRegion? region = null;
+            foreach (var place in places)
+            {
+                if (region != place.Region)
+                {
+                    body.Space(4);
+                    body.Label(ChartRegions.Name(place.Region));
+                    region = place.Region;
+                }
+                string island = place.Key;
+                body.Button(place.Name, () =>
+                {
+                    if (home)
+                        CrewCommands.SetHomePort(CommandSource.Player("Flotilla"), ship, island);
+                    else
+                        Order(ship, FlotillaOrderKind.GoTo, island);
+                    Choose(null, false);
+                });
+            }
+            body.Space(4);
+            body.Button("Back", () => Choose(null, false));
+        }
+
+        internal struct Place
+        {
+            internal string Key, Name;
+            internal ChartRegion Region;
+        }
+
+        // The ports the Captain has been to, and for a voyage the land on their charts too.
+        internal static List<Place> Places(bool home)
+        {
+            var places = FlotillaHomes.Visited().Select(i => new Place { Key = LookoutVisibility.GetIslandKey(i), Name = IslandNaming.DisplayName(i) }).ToList();
+            if (!home)
+                places.AddRange(IslandNaming.Destinations(Manager.NavigatorLog).Where(i => places.All(p => p.Key != i.Key))
+                    .Select(i => new Place { Key = i.Key, Name = i.DisplayName }).ToList());
+            for (int i = 0; i < places.Count; i++)
+                places[i] = new Place { Key = places[i].Key, Name = places[i].Name, Region = IslandNaming.RegionOf(places[i].Key) };
+            return places.OrderBy(p => p.Region).ThenBy(p => p.Name).ToList();
+        }
+
+        private void Order(string key, FlotillaOrderKind kind) => Order(key, kind, null);
+
+        private void Order(string key, FlotillaOrderKind kind, string place)
+        {
+            if (!CrewCommands.FlotillaOrder(CommandSource.Player("Flotilla"), key, kind, _heading, _days, out string reason, place))
                 NotificationUi.instance?.ShowNotification(reason);
             _nextRefresh = 0f;
         }
@@ -109,19 +182,30 @@ namespace SailwindVirtualCrew
                 if (left.HasValue)
                     state += ", " + (left == 1 ? "1 day" : left + " days") + " left";
                 string doing = order != null ? FlotillaService.CaptainOf(row.Key)?.Doing : null;
-                if (!string.IsNullOrEmpty(doing))
+                string seen = LastSeen(row.Key);
+                if (seen != null)
+                    state = seen;
+                else if (!string.IsNullOrEmpty(doing))
                     state += "\nNow: " + doing;
-                row.State.Set(state);
+                string sent = DispatchOffice.Line(row.Key);
+                row.State.Set(sent == null ? state : state + "\n" + sent);
                 bool answers = FlotillaService.Answers(row.Key, out string why);
-                row.Hold.Interactable = row.Follow.Interactable = row.Stop.Interactable = answers;
+                row.Hold.Interactable = row.Follow.Interactable = row.Stop.Interactable = row.GoTo.Interactable = answers;
+                string home = FlotillaHomes.Of(row.Key);
+                row.Return.Interactable = answers && home != null;
+                row.Home.Set("Home port: " + (IslandNaming.FindByKey(home) is IslandHorizon port ? IslandNaming.DisplayName(port) : "none yet"));
+                row.Home.Interactable = answers;
+                bool away = !FlotillaService.InSight(row.Key);
+                row.Send.Visible = away;
+                row.Send.Interactable = away && DispatchOffice.Here(out _, out _);
                 row.Why.Visible = !answers;
                 if (!answers)
-                    row.Why.Set(why);
+                    row.Why.Set(away && !row.Send.Interactable ? why + " A dispatch can be sent from a port." : why);
             }
         }
 
         // Two ships may have the same name. "BOAT dhow medium (20)" is a dhow medium.
-        private static string NameAndType(string key)
+        internal static string NameAndType(string key)
         {
             string name = Manager.Vessels.DisplayName(key);
             var ship = FlotillaShips.Find(key);
@@ -129,13 +213,39 @@ namespace SailwindVirtualCrew
             return type.Length == 0 || type == name ? name : name + " (" + type + ")";
         }
 
+        // Out of sight, a ship under orders is only known by when she was last seen. Null: in sight, or never sent anywhere.
+        private static string LastSeen(string key)
+        {
+            var seen = OutOfSight(key);
+            if (seen == null)
+                return null;
+            double hours = CrewReactions.GameHoursNow - seen.seenAtHours;
+            return "Out of sight. Last seen " + (hours < 1 ? "less than an hour" : hours < 48 ? Mathf.RoundToInt((float)hours) + " h" : Mathf.RoundToInt((float)hours / 24f) + " days")
+                + " ago, with orders to " + seen.seenOrder;
+        }
+
+        private static FlotillaStateSaveData OutOfSight(string key)
+        {
+            var captain = FlotillaService.CaptainOf(key);
+            return captain == null || captain.InSight || captain.State.seenAtHours <= 0 ? null : captain.State;
+        }
+
         private static string Where(string key)
         {
+            var seen = OutOfSight(key);
+            if (seen != null)
+                return Towards(FloatingOriginManager.instance.RealPosToShiftingPos(new Vector3(seen.seenX, 0f, seen.seenZ)));
             var ship = FlotillaShips.Find(key);
+            return ship ? Towards(ship.position) : "";
+        }
+
+        private static string Towards(Vector3 place)
+        {
             var captain = Camera.main;
-            if (!ship || !captain)
+            if (!captain)
                 return "";
-            Vector3 off = ship.position - captain.transform.position;
+            Vector3 off = place - captain.transform.position;
+            off.y = 0f;
             float bearing = RemoteCourse.Compass(Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg);
             float metres = off.magnitude;
             return ": " + (metres < 1000f ? Mathf.RoundToInt(metres / 10f) * 10 + " m " : (metres / 1000f).ToString("F1") + " km ") + CompassWords.Point16(bearing);

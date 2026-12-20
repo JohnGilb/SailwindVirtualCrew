@@ -83,11 +83,13 @@ namespace SailwindVirtualCrew
                 _nextOwnedScan = Time.unscaledTime + 3f;
                 _owned.Clear();
                 foreach (var refs in Object.FindObjectsOfType<BoatRefs>())
-                {
-                    var top = refs ? refs.transform : null;
-                    if (top && top.GetComponent<SaveableObject>() && IsOwned(top) && !_owned.Contains(top))
-                        _owned.Add(top);
-                }
+                    Own(refs ? refs.transform : null);
+                // The game switches ships off beyond 10 km, and those aren't found above.
+                var saved = SaveLoadManager.instance ? SaveLoadManager.instance.GetCurrentObjects() : null;
+                if (saved != null)
+                    foreach (var saveable in saved)
+                        if (saveable && saveable.GetComponent<BoatRefs>())
+                            Own(saveable.transform);
                 _owned.Sort((a, b) => SceneIndex(a).CompareTo(SceneIndex(b)));
             }
             _owned.RemoveAll(t => !t);
@@ -95,6 +97,12 @@ namespace SailwindVirtualCrew
             if (active && !_owned.Contains(active))
                 _owned.Insert(0, active);
             return _owned;
+        }
+
+        private static void Own(Transform top)
+        {
+            if (top && top.GetComponent<SaveableObject>() && IsOwned(top) && !_owned.Contains(top))
+                _owned.Add(top);
         }
 
         /// <summary>Forget the cached list (a boat was just bought).</summary>
