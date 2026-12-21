@@ -183,7 +183,7 @@ namespace SailwindVirtualCrew
             float heading = context.TopBoat.eulerAngles.y;
             if (context.Rigidbody) position += Flat(context.Rigidbody.velocity) * PlanningSeconds;
             // The tide is planned for as it will be, at its lowest until she is tied up. Where it can't be told, for low water.
-            float lowWater = input.SeaLevel, seaNow = SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), hoursASecond = Sun.sun ? Sun.sun.timescale : 0f;
+            float lowWater = input.SeaLevel, seaNow = SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), hoursASecond = AwakeHoursASecond();
             float SeaFor(float seconds) => tide == null ? lowWater : Mathf.Max(lowWater, Mathf.Min(seaNow, tide.Lowest(seconds * hoursASecond)));
             CrewDebugLog.Debug(Phase, "Planning for " + islandKey + " (" + goal + ") from " + position.x.ToString("0") + ", " + position.y.ToString("0")
                 + ": low water " + input.SeaLevel.ToString("0.00") + " m, " + (tide == null ? "no tide to go by" : tide.ToString()) + ", ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
@@ -268,6 +268,14 @@ namespace SailwindVirtualCrew
 
         /// <summary>Seconds to a berth this far off as the crow flies, before there is a route.</summary>
         private static float GuessedSeconds(float distance) => 240f + distance / 2f;
+
+        /// <summary>
+        /// Game hours a second while the Captain is awake. Docking and putting to sea both wake a sleeping Captain once the
+        /// way is planned, so the tide runs at this pace for the rest of it: planning at the sleeping pace (nine times
+        /// faster) would cover days of tides and always plan for low water.
+        /// </summary>
+        internal static float AwakeHoursASecond() =>
+            !Sun.sun ? 0f : Sun.sun.initialTimescale > 0f ? Sun.sun.initialTimescale : Sun.sun.timescale;
 
         /// <summary>The tide to come at an island; null when there is none or it can't be told.</summary>
         private static TideForecast Tide(IslandSurvey survey) => SimpleTidesBridge.Forecast(SimpleTidesBridge.For(survey.Meta));

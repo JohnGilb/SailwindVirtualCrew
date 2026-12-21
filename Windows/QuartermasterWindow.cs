@@ -32,6 +32,7 @@ namespace SailwindVirtualCrew
         // Finding the trader is a search, but a quick one.
         private const float ResupplyCheckSeconds = 1f;
         private float _nextResupplyCheck;
+        private string _resupplyWhyNot;
         // So is looking the ship over for bilge pumps.
         private const float PumpCheckSeconds = 1f;
         private float _nextPumpCheck;
@@ -196,9 +197,8 @@ namespace SailwindVirtualCrew
             }).ToArray();
             _resupply = body.Button("Resupply", () =>
             {
-                // The conversation takes the cursor itself.
-                FreeMouseMode.Disable();
-                CrewCommands.Resupply(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"));
+                // Closes the inventory if the mouse was freed with it; the mouse stays free after the conversation.
+                FreeMouseMode.OpenConversation(() => CrewCommands.Resupply(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster")));
                 _nextSurvey = 0f;
             });
         }
@@ -235,12 +235,15 @@ namespace SailwindVirtualCrew
 
         private void RefreshResupply()
         {
-            if (Time.unscaledTime < _nextResupplyCheck)
-                return;
-            _nextResupplyCheck = Time.unscaledTime + ResupplyCheckSeconds;
+            if (Time.unscaledTime >= _nextResupplyCheck)
+            {
+                _nextResupplyCheck = Time.unscaledTime + ResupplyCheckSeconds;
+                _resupplyWhyNot = Manager.BestAvailableQuartermaster() == null ? "no quartermaster free"
+                    : SuppliesService.WhyNot(out _) != null ? "not at a port" : null;
+            }
 
-            string why = Manager.BestAvailableQuartermaster() == null ? "no quartermaster free"
-                : SuppliesService.WhyNot(out _) != null ? "not at a port" : null;
+            // The inventory gives the cursor up to the button; another game menu (map table, shipyard...) keeps it.
+            string why = _resupplyWhyNot ?? (FreeMouseMode.OtherMenuHoldsCursor ? "close the menu first" : null);
             _resupply.Set(why == null ? "Resupply" : "Resupply (" + why + ")");
             _resupply.Interactable = why == null;
         }

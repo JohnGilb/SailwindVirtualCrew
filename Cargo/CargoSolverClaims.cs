@@ -171,7 +171,7 @@ namespace SailwindVirtualCrew
 
             lastCoarseFailure = null;
             if (!TryCoarseFit(area, profile, ix, iz, origin.y, out float floorRest, out float estimatedRest, out float startY,
-                    out bool roofed, out float walkLimit))
+                    out bool roofed, out float walkLimit, out _))
             {
                 report.GridCoarse = "rejected: " + lastCoarseFailure;
                 return report;

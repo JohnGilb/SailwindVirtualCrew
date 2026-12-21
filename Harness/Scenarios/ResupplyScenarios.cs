@@ -295,7 +295,36 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Screenshot("conversation_from_button", new { ui = true });
             TaskKit.Internal("QuartermasterSupplyDialog", "HarnessAnswer", 1);
             yield return s.Seconds(0.5f);
-            s.Check(!GameState.inCursorMenu && Cursor.lockState == CursorLockMode.Locked, "the cursor goes back to the game");
+            s.Check(FreeMouseOn() && Cursor.lockState != CursorLockMode.Locked, "the mouse stays free after the conversation");
+
+            s.Step("from the inventory");
+            // The way players freed the mouse before hold-B: open the inventory and click the windows over it.
+            TaskKit.Internal("FreeMouseMode", "Disable");
+            yield return s.Seconds(0.3f);
+            s.Check(!GameState.inCursorMenu && Cursor.lockState == CursorLockMode.Locked, "B: the cursor goes back to the game");
+            VirtualInput.Schedule("Inventory", 1);
+            yield return s.Seconds(0.5f);
+            s.Check(InventoryOpen() && GameState.inCursorMenu && !FreeMouseOn(), "the inventory is open and has the cursor");
+            yield return s.Seconds(1.2f);
+            s.Check((bool)H.Get(window, "_resupply.Interactable"), "the button is on over the inventory: " + H.Get(window, "_resupply._value"));
+            ((UnityEngine.Events.UnityEvent)H.Get(window, "_resupply.Button.onClick")).Invoke();
+            yield return s.Seconds(0.5f);
+            said = (string)TaskKit.Internal("QuartermasterSupplyDialog", "State");
+            s.Check(said.Contains("lions, Captain"), "the conversation opens: " + said);
+            s.Check(!InventoryOpen(), "the inventory closes");
+            s.Check(!((string)H.Get(window, "_resupply._value")).Contains("menu"), "the button doesn't take the conversation for a game menu: " + H.Get(window, "_resupply._value"));
+            yield return s.Screenshot("conversation_from_inventory", new { ui = true });
+            TaskKit.Internal("QuartermasterSupplyDialog", "HarnessAnswer", 1);
+            yield return s.Seconds(0.5f);
+            s.Check(FreeMouseOn() && GameState.inCursorMenu && Cursor.lockState != CursorLockMode.Locked, "the mouse stays free");
+
+            s.Step("inventory again");
+            VirtualInput.Schedule("Inventory", 1);
+            yield return s.Seconds(0.5f);
+            s.Check(InventoryOpen() && !FreeMouseOn(), "Tab opens the inventory from free mouse");
+            VirtualInput.Schedule("Inventory", 1);
+            yield return s.Seconds(0.5f);
+            s.Check(!InventoryOpen() && !GameState.inCursorMenu && Cursor.lockState == CursorLockMode.Locked, "Tab again closes it and the cursor goes back to the game");
 
             s.Step("no quartermaster");
             var kept = s.Mgr.Crew.Where(c => c.Role == ShipRole.Quartermaster).ToList();
@@ -307,6 +336,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             H.Set(window, "showWindow", false);
             H.Set("SailwindVirtualCrew.WindowLayoutUtility._modLayerVisible", false);
         }
+
+        private static bool FreeMouseOn() => (bool)H.Get("SailwindVirtualCrew.FreeMouseMode.IsActive");
+        private static bool InventoryOpen() => PlayerNeedsUI.instance.IsActive();
     }
 
     [Scenario("supplies.auto_resupply", "goldrock_dhow_moored", Tags = "supplies,resupply", Dirties = true)]

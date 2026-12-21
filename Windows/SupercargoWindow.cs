@@ -53,9 +53,8 @@ namespace SailwindVirtualCrew
             // What to buy where, worked out with the supercargo (docs/TradingOpportunities.md), and the plan noted down.
             _opportunities = body.Button("Trading Opportunities", () =>
             {
-                // The conversation takes the cursor itself.
-                FreeMouseMode.Disable();
-                SupercargoTradeDialog.AskAnyone();
+                // Closes the inventory if the mouse was freed with it; the mouse stays free after the conversation.
+                FreeMouseMode.OpenConversation(SupercargoTradeDialog.AskAnyone);
             });
             _tradeNote = body.Label("");
             _buyPlan = body.Button("Buy by the Plan", () => SupercargoTradeDialog.BuyByPlan());
@@ -156,7 +155,7 @@ namespace SailwindVirtualCrew
             _missionList.Interactable = haveDude && !gameUiOpen;
 
             string whyNot = !CrewRoleAvailability.HasAwakeCrew(ShipRole.Supercargo) ? "no supercargo awake"
-                : gameUiOpen || GameState.inCursorMenu && !FreeMouseMode.IsActive ? "close the menu first" : null;
+                : gameUiOpen || FreeMouseMode.OtherMenuHoldsCursor ? "close the menu first" : null;
             _opportunities.Interactable = whyNot == null;
             _opportunities.Set(whyNot == null ? "Trading Opportunities" : "Trading Opportunities (" + whyNot + ")");
             var order = Settings.TradeOrder;

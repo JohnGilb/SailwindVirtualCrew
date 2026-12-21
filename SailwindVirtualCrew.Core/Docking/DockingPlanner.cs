@@ -164,7 +164,7 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The headings too close to the wind to plan on, but for the last stretch.</summary>
         private readonly bool[] _pinched = new bool[Headings];
         /// <summary>The first of the headings, 0 to 15°: the steps need not start at north.</summary>
-        private readonly float _first;
+        private readonly float _first, _spare;
         /// <summary>The closest headings she can hold either side of the wind: a tack runs between them. -1: none.</summary>
         private readonly int _tackLeft = -1, _tackRight = -1;
         /// <summary>The fastest she can make good in any direction, as half-planes.</summary>
@@ -283,6 +283,7 @@ namespace SailwindVirtualCrew.Core.Docking
             _ship = ship;
             _wind = wind;
             _first = first;
+            _spare = spare;
             BetweenTacks = (float)(3 * 2 * Math.PI * 0.9 * ship.TackRadius);
             float left = WidestTack, right = WidestTack;
             for (int h = 0; h < Headings; h++)
@@ -571,6 +572,8 @@ namespace SailwindVirtualCrew.Core.Docking
             public float Lee;
             /// <summary>She is there: the route starts with this opening (an index into <see cref="_openings"/>) and then this node. 0: not yet.</summary>
             public int Opening;
+            /// <summary>At a start: she sails straight from where the opening leaves her to here (<see cref="Joins(Node, Opening, out float)"/>).</summary>
+            public bool Joins;
         }
 
         /// <summary>The turn from the heading she is on now to the route's first: where it brings her, and what it costs.</summary>
@@ -640,11 +643,14 @@ namespace SailwindVirtualCrew.Core.Docking
                         var opening = _openings[o];
                         float off = Length(n.X - opening.X, n.Z - opening.Z);
                         distance = Math.Min(distance, off);
-                        if (off >= StartWithin || !Fetches(n, opening)) continue;
+                        float join = 0f;
+                        bool joins = off >= StartWithin || !Fetches(n, opening);
+                        if (joins && !Joins(n, opening, out join)) continue;
                         // She could start here, once round on this heading; the search goes on while another start may be better.
                         var start = n;
                         start.Opening = o;
-                        start.Cost += opening.Cost;
+                        start.Joins = joins;
+                        start.Cost += opening.Cost + join;
                         _nodes.Add(start);
                         _queue.Add(_nodes.Count - 1, start.Cost);
                     }
@@ -676,6 +682,49 @@ namespace SailwindVirtualCrew.Core.Docking
             float leeward = side * ((opening.X - n.X) * Cos(course) - (opening.Z - n.Z) * Sin(course));
             return leeward <= Math.Max(Onto, n.Lee);
         }
+
+        /// <summary>
+        /// She can sail straight from where her opening turn leaves her to here, on a course within half a step of this heading,
+        /// and then on along the route: in open water the search's places are too coarse to pass within <see cref="StartWithin"/>
+        /// of her, and without this it roams the sea for a way that happens to. <paramref name="cost"/>: what that leg costs.
+        /// </summary>
+        private bool Joins(Node n, Opening opening, out float cost)
+        {
+            cost = 0f;
+            if (_speed[n.Heading] <= 0f || _pinched[n.Heading] || Near(n.X, n.Z)) return false;
+            float dx = n.X - opening.X, dz = n.Z - opening.Z, length = Length(dx, dz);
+            if (length < 1f) return false;
+            float bearing = (float)(Math.Atan2(dx, dz) / Rad), apart = (bearing - Degrees(n.Heading)) % 360f;
+            if (apart > 180f) apart -= 360f;
+            if (apart < -180f) apart += 360f;
+            // No closer to the wind than the headings the search may take (it keeps a little off her limit where it can).
+            if (Math.Abs(apart) > JoinAngle || Math.Abs(SignedOffWind(bearing)) < _wind.Limit + _spare) return false;
+            float course = bearing * Rad, sin = Sin(course), cos = Cos(course), least = float.PositiveInfinity;
+            for (float q = 0; q < length + 3.9f; q += Math.Max(4f, least * 0.5f))
+            {
+                float u = Math.Min(q, length), c = _harbour.HullClearance(opening.X + sin * u, opening.Z + cos * u, course);
+                if (c < Margin) return false;
+                least = Math.Min(least, c);
+            }
+            // Costed as a stretch of the route is: at what she makes on this bearing, dearer for what she may sag to leeward.
+            float off = Math.Abs(SignedOffWind(bearing)), speed = _ship.PlanningSpeed(off, _wind.Limit, _wind.Speed), risk = 0f;
+            if (speed <= 0f) return false;
+            if (off < _wind.Limit + Free)
+            {
+                float lee = n.Lee - Sag * length;
+                if (lee < 0f) risk = NoLeeCost * Math.Min(1f, -lee / ShortOfLee);
+            }
+            cost = length / speed * (Dearness(least) + risk);
+            return true;
+        }
+
+        /// <summary>
+        /// The most a joining leg may lie off the heading it joins: a step, so that a bearing she can sail has a heading to join
+        /// even when the one on its other side is too close to the wind to plan on.
+        /// </summary>
+        private const float JoinAngle = StepDegrees - 0.5f;
+        /// <summary>A joining leg is drawn in pieces no longer than this, like the rest of the route.</summary>
+        private const float JoinPiece = 60f;
 
         /// <summary>So far to leeward of the route's start she counts as on it.</summary>
         private const float Onto = 4f;
@@ -968,16 +1017,25 @@ namespace SailwindVirtualCrew.Core.Docking
         private void AddOpening(DockingRoute r, Node first)
         {
             var o = _openings[first.Opening];
-            if (o.Turn == 0f) return;
-            int steps = TurnSteps(o.Turn);
-            float x = _fromX, z = _fromZ, offX = first.X - o.X, offZ = first.Z - o.Z;
-            AddPoint(r, x, z, _fromHeading * Rad, false);
-            for (int q = 0; q < steps - 1; q++)
+            float offX = first.Joins ? 0f : first.X - o.X, offZ = first.Joins ? 0f : first.Z - o.Z;
+            if (o.Turn != 0f)
             {
-                TurnOn(ref x, ref z, o.Radius, _fromHeading, o.Turn, q, steps);
-                float share = (q + 1f) / steps;
-                AddPoint(r, x + offX * share, z + offZ * share, (_fromHeading + o.Turn * share) * Rad, false);
+                int steps = TurnSteps(o.Turn);
+                float x = _fromX, z = _fromZ;
+                AddPoint(r, x, z, _fromHeading * Rad, false);
+                for (int q = 0; q < steps - 1; q++)
+                {
+                    TurnOn(ref x, ref z, o.Radius, _fromHeading, o.Turn, q, steps);
+                    float share = (q + 1f) / steps;
+                    AddPoint(r, x + offX * share, z + offZ * share, (_fromHeading + o.Turn * share) * Rad, false);
+                }
             }
+            if (!first.Joins) return;
+            // Straight from the end of the turn onto the route.
+            float dx = first.X - o.X, dz = first.Z - o.Z, course = (float)Math.Atan2(dx, dz);
+            int pieces = Math.Max(1, (int)Math.Ceiling(Length(dx, dz) / JoinPiece));
+            for (int q = 0; q < pieces; q++)
+                AddPoint(r, o.X + dx * q / pieces, o.Z + dz * q / pieces, course, false);
         }
 
         private static void AddPoint(DockingRoute r, float x, float z, float heading, bool tack)

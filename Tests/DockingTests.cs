@@ -662,9 +662,10 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void KeepsOffHerClosestCourseWhereItCostsLittle()
         {
+            // Straight in would be 3 degrees inside the 6 she keeps off her limit; keeping off costs her next to nothing.
             var harbour = new DockingHarbour(Plain, Ship);
             var wind = Wind(0, 4, wear: true);
-            var route = DockingPlanner.Plan(harbour, Ship, wind, -1100, -300, 0, 0, out _, out _, 60);
+            var route = DockingPlanner.Plan(harbour, Ship, wind, -1100, -250, 0, 0, out _, out _, 60);
             Assert.That(route, Is.Not.Null);
             foreach (var p in route.Points)
             {
@@ -674,6 +675,18 @@ namespace SailwindVirtualCrew.Tests
             }
         }
 
+        [Test]
+        public void KeepingOffIsNotWorthGoingRoundFor()
+        {
+            // A little further to leeward, keeping off would take her round in circles out at sea: she goes straight in, inside her limit.
+            var harbour = new DockingHarbour(Plain, Ship);
+            var wind = Wind(0, 4, wear: true);
+            var route = DockingPlanner.Plan(harbour, Ship, wind, -1100, -300, 0, 0, out _, out _, 60);
+            Assert.That(route, Is.Not.Null);
+            Assert.That(route.Length, Is.LessThan(1.2f * (float)Math.Sqrt(1100 * 1100 + 300 * 300)));
+            foreach (var p in route.Points)
+                Assert.That(Math.Abs(DockingHelm.Delta(p.Heading, 0)), Is.GreaterThanOrEqualTo(wind.Limit - 0.1f), p.X + ", " + p.Z);
+        }
         // ---- the shipyard
 
         /// <summary>Gold Rock as charted in the developer's game (the goldrock_shipyard_approach fixture), for the medium dhow there.</summary>
@@ -745,6 +758,43 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route, Is.Not.Null, note);
             Assert.That(route.Berth.InArea, Is.False);
             Assert.That(route.LeastClearance, Is.GreaterThanOrEqualTo(2.4f));
+        }
+
+        // ---- Fort Aestrin, as charted in the developer's game (2026-12-20)
+
+        /// <summary>Fort Aestrin with the trading dhow that lay at its trader quay, at this sea and with 0.4 m to spare for waves at the docks.</summary>
+        private static HarbourInput FortAestrin(float sea)
+        {
+            string chart = System.IO.File.ReadAllText(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Tests", "Data", "fort_aestrin_chart.txt")).Trim();
+            var h = new HarbourInput { Survey = IslandSurveyCodec.FromBase64(chart), SeaLevel = sea, HighWater = 0.35f, TroughAtDocks = 0.4f };
+            float[] bollards =
+            {
+                -30.7f, 87.9f, -38.3f, 72.0f, -46.1f, 55.9f, 15.8f, 98.2f, 30.3f, 91.3f, -60.0f, 55.4f, -156.2f, 55.4f, -124.0f, 55.4f, -171.3f, 55.4f,
+                44.6f, 84.5f, -91.9f, 55.4f, -188.0f, 51.0f, -15.2f, 120.1f, -23.1f, 104.0f, -139.0f, 55.4f, -74.9f, 55.4f, 2.8f, 104.4f, -107.0f, 55.4f,
+            };
+            for (int i = 0; i < bollards.Length; i += 2) h.Bollards.Add(new[] { bollards[i], bollards[i + 1] });
+            h.Vessels.Add(new MooredVessel { X = -83, Z = 75, Heading = 199, HalfLength = 16, HalfWidth = 4 });
+            return h;
+        }
+
+        // The Captain's medium dhow as she was figured then: wind from 79 at 13.5 m/s, no closer than 75 degrees, no tacking.
+        private static readonly DockingShip AestrinDhow = new DockingShip
+        {
+            HalfBeam = 2.7f, Bow = 13.0f, Stern = 14.3f, Draft = 2.67f, TurnRadius = 115f, TackRadius = 61f, TackSpeed = 1f, CanTack = false,
+            CloseHauled = 75f, Drag = 0.0089f, TurnDrag = 0.0165f, WindDrag = 0.0019f, BoxAhead = 9.6f, BoxAstern = 11f, BoxHalfWidth = 2.52f,
+        };
+        private static readonly DockingWind AestrinWind = new DockingWind { From = 79f, Speed = 13.5f, Limit = 75f };
+
+        [Test]
+        public void RunningDownToFortAestrinSheGoesStraightIn()
+        {
+            // The Captain ran in by hand from here, 152 then 160 then round onto 125 into the quay: about 1.3 km. The planner found
+            // the same last leg, but first stood 2.5 km north and back.
+            var harbour = new DockingHarbour(FortAestrin(-1.09f), AestrinDhow);
+            var route = DockingPlanner.Plan(harbour, AestrinDhow, AestrinWind, -621, 1178, -19, 78, out var refusal, out string note, 150f);
+            Assert.That(route, Is.Not.Null, refusal + ": " + note);
+            Assert.That(route.Points.Max(p => p.Z), Is.LessThan(1250f), "no standing off to the north");
+            Assert.That(route.Length, Is.LessThan(1800f));
         }
 
         [Test]

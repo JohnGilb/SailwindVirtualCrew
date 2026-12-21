@@ -110,7 +110,7 @@ namespace SailwindVirtualCrew
                     _nextRefresh = 0f;
                 });
                 row.Home = body.Button("", () => Choose(ship, home: true));
-                row.Send = body.Button("Send dispatch...", () => DispatchDialog.AskFor(ship));
+                row.Send = body.Button("Send dispatch...", () => FreeMouseMode.OpenConversation(() => DispatchDialog.AskFor(ship)));
                 row.Why = body.Label("");
                 _rows.Add(row);
             }

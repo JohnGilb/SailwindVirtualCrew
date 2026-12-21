@@ -97,6 +97,9 @@ namespace SailwindVirtualCrew
                 try
                 {
                     Refs.SetPlayerControl(state: true);
+                    // Opened from a window with the mouse free: it stays free until the windows are hidden.
+                    if (FreeMouseMode.ResumeAfterConversation())
+                        return;
                     if (Cursor.lockState != CursorLockMode.Locked)
                         MouseLook.ToggleMouseLookAndCursor(newState: true);
                 }

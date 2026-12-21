@@ -50,6 +50,8 @@ namespace SailwindVirtualCrew
             public Quaternion Rotation;
             public string PoseLabel;
             public long CandidateKey;
+            // A settled spot (see CargoSettleSim): confirmed by settling again there, not by a flat drop.
+            public bool Settled;
             public Bounds LocalBounds;
             public GameObject Phantom;
             // What the player sees: a translucent copy of the item at the spot.
@@ -181,7 +183,8 @@ namespace SailwindVirtualCrew
             using (CrewBoatContextResolver.For(reservation.Ship))
                 valid = reservation.Slot != null
                     ? PalletSlots.Confirm(reservation, out detail)
-                    : CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail);
+                    : CargoPackingSolver.ValidatePose(reservation.Item, reservation.Position, reservation.Rotation, out detail,
+                        reservation.Settled);
             if (!valid)
             {
                 CrewDebugLog.Debug(Phase, "Reserved spot for '" + reservation.Item.name + "' no longer works: " + detail);
@@ -336,7 +339,8 @@ namespace SailwindVirtualCrew
             if (solve.HasPlacement && job.Reserve)
             {
                 // The solve took several frames; make sure the spot is still good before handing it out.
-                if (!CargoPackingSolver.ValidatePose(solve.Item, solve.Best.Position, solve.Best.Rotation, out string detail))
+                if (!CargoPackingSolver.ValidatePose(solve.Item, solve.Best.Position, solve.Best.Rotation, out string detail,
+                        solve.Best.Settled))
                 {
                     // Struck off, so the retry picks another spot even if this one only failed here and not in the solve.
                     CargoPackingSolver.ForgetSpot(solve.Item, solve.Best.CandidateKey);
@@ -375,6 +379,7 @@ namespace SailwindVirtualCrew
                 Rotation = placement.Rotation,
                 PoseLabel = placement.PoseLabel,
                 CandidateKey = placement.CandidateKey,
+                Settled = placement.Settled,
                 LocalBounds = localBounds,
                 Phantom = phantom,
                 Slot = slot

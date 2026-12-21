@@ -162,6 +162,7 @@
     <Compile Include="Cargo\TradeDesk.cs" />
     <Compile Include="Cargo\TradeErrand.cs" />
     <Compile Include="Patches\TradeDeskPatches.cs" />
+    <Compile Include="Cargo\CargoSettleSim.cs" />
     <Compile Include="Cargo\CargoSolverClaims.cs" />
     <Compile Include="Core\BuiltInRoles.cs" />
     <Compile Include="Core\GameMoney.cs" />

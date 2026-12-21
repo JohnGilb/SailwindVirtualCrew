@@ -102,7 +102,7 @@ namespace SailwindVirtualCrew
                 var tide = Tide(reading);
                 if (tide != null)
                 {
-                    float hours = Sun.sun ? Sun.sun.timescale : 0f, lowest = input.SeaLevel;
+                    float hours = DockingSurvey.AwakeHoursASecond(), lowest = input.SeaLevel;
                     input.SeaLevel = Mathf.Max(lowest, Mathf.Min(seaNow, tide.Lowest(DepartureSeconds * hours)));
                     higher = Mathf.Max(0f, Mathf.Max(lowest, Mathf.Min(seaNow, tide.Lowest(ByTheDocksSeconds * hours))) - input.SeaLevel);
                 }

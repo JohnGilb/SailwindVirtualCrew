@@ -285,13 +285,15 @@ namespace SailwindVirtualCrew
             var line = Line();
             var followers = line.Select(c => new PaceFollower
             {
+                Key = c.Key,
                 Behind = c.Behind,
                 Speed = c.Speed,
+                Spare = c.Sails?.Spare ?? false,
                 Following = c.Top && !c.InPassage && (c.Following == FollowState.Track || c.Following == FollowState.Cut
                     || c.Following == FollowState.Join || c.Following == FollowState.Station),
             }).ToList();
             bool was = Pace.Waiting;
-            Pace.Update(followers, dt);
+            Pace.Update(followers, dt, FlotillaSea.FlagshipSpeed);
             _waitedFor = Pace.WaitingFor >= 0 ? Manager.Vessels.DisplayName(line[Pace.WaitingFor].Key) : null;
             if (Pace.Waiting != was && KeepTogether)
                 CrewDebugLog.Info("Flotilla", Pace.Waiting

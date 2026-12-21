@@ -80,6 +80,11 @@ namespace SailwindVirtualCrew
         /// <summary>The hands have nothing left to do.</summary>
         internal bool AtRest => _jobs.Count == 0 && !_speedWanted.HasValue;
         internal int SailsSet => _sails.Count(IsSet);
+        /// <summary>
+        /// The last plan held sail back to keep the speed asked: she could go faster, so her speed is her choice and not her
+        /// best (the flotilla's pace doesn't slow for her). False under all the sail she can carry.
+        /// </summary>
+        internal bool Spare { get; private set; }
 
         private static bool IsSet(ICommonSailActions s) => s.getRealSail() && s.getRealSail().currentUnroll > SailPlanBuilder.FurledUnroll;
 
@@ -284,6 +289,7 @@ namespace SailwindVirtualCrew
                 _keeper?.Learn(present.Forward, _speed, _acceleration, _helped);
             double? drive = _speedWanted.HasValue ? _keeper.DriveFor(_speedWanted.Value, _speed) : null;
             bool easing = drive.HasValue && plan.Forward > drive.Value;
+            Spare = easing;
             if (easing)
                 plan = SailPlanner.Ease(p, plan, drive.Value, keepOne: true);
             float fast = easing ? _speed - _speedWanted.Value : 0f;

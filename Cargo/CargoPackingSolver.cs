@@ -143,6 +143,9 @@ namespace SailwindVirtualCrew
             public int SupportSamples;
             public int FlatHits;
             public int SideContacts;
+            // Found by letting physics settle the item from a flat drop (see CargoSettleSim): Position and Rotation are
+            // where it came to rest, usually tilted, so it is confirmed by settling again rather than by a flat drop.
+            public bool Settled;
         }
 
         private struct Candidate
@@ -161,6 +164,8 @@ namespace SailwindVirtualCrew
             public int Band;
             // Some column of the spot is under structure rather than open to the sky.
             public bool Roofed;
+            // Every column the item reaches is under structure: an enclosed hold, where settled spots are allowed.
+            public bool Enclosed;
             // The lowest painted floor of its level, which layers are counted up from.
             public float LevelFloor;
             // The highest the origin may rest and leave the player room to cross the item's top (CargoStowLayers);
@@ -281,6 +286,9 @@ namespace SailwindVirtualCrew
             // (adding cargo can't unblock anything); any other failure when anything there changes (new cargo may hold
             // it up). Reserved spots count as cargo here, so releasing one reopens the spots it blocked.
             public readonly Dictionary<long, bool> Failed = new Dictionary<long, bool>();
+            // Candidates whose settle trial failed (or that weren't worth one), forgotten on the same terms as a failure
+            // that isn't blocked: when anything changes over them.
+            public readonly HashSet<long> SettleFailed = new HashSet<long>();
         }
 
         private static readonly Dictionary<int, PlanCache> PlanCaches = new Dictionary<int, PlanCache>();
@@ -562,11 +570,13 @@ namespace SailwindVirtualCrew
                         // Something changed over this spot: forget a failure it could have undone.
                         if (cache.Failed.TryGetValue(candidate.Key, out bool blocked) && (!blocked || Touches(candidate, RemovedCargo)))
                             cache.Failed.Remove(candidate.Key);
+                        cache.SettleFailed.Remove(candidate.Key);
                     }
                 }
                 else
                 {
                     cache?.Failed.Clear();
+                    cache?.SettleFailed.Clear();
                     for (int poseIndex = 0; poseIndex < probe.Profiles.Count; poseIndex++)
                     {
                         var profile = probe.Profiles[poseIndex];
@@ -710,6 +720,114 @@ namespace SailwindVirtualCrew
                     }
                 }
 
+                // Nothing in an enclosed hold below the best spot fits by the rules above: try letting physics settle the
+                // item into the corners they turn down (see CargoSettleSim).
+                ResetSettleStatistics();
+                if (SettledSpots && probe != null)
+                {
+                    int bestLevel = HasPlacement ? best.Level : int.MaxValue;
+                    int maxTier = probe.IsRound ? 0 : 1;
+                    bool ready = false;
+                    var tried = new List<Vector3>();
+                    for (int i = 0; i < Candidates.Count && settleTrials < MaxSettleTrials; i++)
+                    {
+                        var candidate = Candidates[i];
+                        if (!candidate.Enclosed || candidate.Level >= bestLevel || candidate.Tier > maxTier)
+                            continue;
+                        if (cache != null && (cache.SettleFailed.Contains(candidate.Key)
+                            || cache.Failed.TryGetValue(candidate.Key, out bool blockedSpot) && blockedSpot))
+                            continue;
+
+                        if (SliceExpired)
+                        {
+                            LeavePhysics();
+                            yield return null;
+                            if (!item || !walkCol)
+                            {
+                                job.Failure = "The item or the boat went away while planning.";
+                                yield break;
+                            }
+                            EnterPhysics();
+                        }
+
+                        if (!ready)
+                        {
+                            ClearSettleStatics();
+                            if (!EnsureSettleScene() || !EnsureSettleBody(item, selectedBody))
+                                break;
+                            ready = true;
+                        }
+
+                        Vector2 origin = CandidateOrigin(candidate);
+                        if (NearTriedSettle(tried, candidate.PoseIndex, origin))
+                        {
+                            cache?.SettleFailed.Add(candidate.Key);
+                            continue;
+                        }
+
+                        lastSweepHit = null;
+                        var outcome = Evaluate(candidate, out var flat, out float restY, out _);
+                        if (outcome == Outcome.Valid)
+                        {
+                            // Cargo moved since the main pass (or it was remembered as failed): an ordinary spot after all.
+                            flat.CandidateKey = candidate.Key;
+                            flat.Level = candidate.Level;
+                            flat.Stage = StageOf(candidate, flat.Position.y, layerRoofed, likelyBlocked: false);
+                            flat.Tier = candidate.Tier;
+                            flat.Band = candidate.Band;
+                            best = flat;
+                            HasPlacement = true;
+                            break;
+                        }
+                        if (outcome != Outcome.Hanging && outcome != Outcome.Unstable)
+                        {
+                            cache?.SettleFailed.Add(candidate.Key);
+                            continue;
+                        }
+
+                        tried.Add(new Vector3(origin.x, candidate.PoseIndex, origin.y));
+                        settleTrials++;
+                        SettleWatch.Start();
+                        var profile = probe.Profiles[candidate.PoseIndex];
+                        GatherSettleStatics(new Vector3(origin.x, restY, origin.y), profile.Rotation);
+                        BeginSettle(new Vector3(origin.x, restY + SettleStartLift, origin.y), profile.Rotation);
+                        SettleState state;
+                        while ((state = StepSettle()) == SettleState.Running)
+                        {
+                            SettleWatch.Stop();
+                            LeavePhysics();
+                            yield return null;
+                            if (!item || !walkCol)
+                            {
+                                job.Failure = "The item or the boat went away while planning.";
+                                yield break;
+                            }
+                            EnterPhysics();
+                            SettleWatch.Start();
+                        }
+
+                        Placement settled = default(Placement);
+                        bool accepted = state == SettleState.Rested && TryAcceptSettled(candidate, area, out settled);
+                        SettleWatch.Stop();
+                        RecordSettleSample(candidate, origin, accepted);
+                        if (!accepted)
+                        {
+                            cache?.SettleFailed.Add(candidate.Key);
+                            continue;
+                        }
+
+                        settled.CandidateKey = candidate.Key;
+                        settled.Level = candidate.Level;
+                        settled.Stage = StageOf(candidate, settled.Position.y, layerRoofed, likelyBlocked: false);
+                        settled.Tier = candidate.Tier;
+                        settled.Band = candidate.Band;
+                        best = settled;
+                        HasPlacement = true;
+                        settleAccepted++;
+                        break;
+                    }
+                }
+
                 Best = best;
                 job.HasPlacement = HasPlacement;
                 job.Best = best;
@@ -719,6 +837,7 @@ namespace SailwindVirtualCrew
             finally
             {
                 LeavePhysics();
+                ClearSettleStatics();
                 ReleaseProbe();
             }
 
@@ -734,6 +853,7 @@ namespace SailwindVirtualCrew
                 + " hanging=" + CountOf(Outcome.Hanging)
                 + " unstable=" + CountOf(Outcome.Unstable)
                 + " valid=" + CountOf(Outcome.Valid)
+                + DescribeSettleStatistics()
                 + " activeMs=" + total.ToString("0.0")
                 + " (shape " + shapeMilliseconds.ToString("0") + ", candidates " + candidatesMilliseconds.ToString("0")
                 + ", physics " + (total - shapeMilliseconds - candidatesMilliseconds).ToString("0") + ")"
@@ -771,6 +891,7 @@ namespace SailwindVirtualCrew
                 + " restBottom=" + best.RestBottomY.ToString("0.000")
                 + " support=" + best.SupportHits + "/" + best.SupportSamples + " flat=" + best.FlatHits
                 + " contacts=" + best.SideContacts
+                + (best.Settled ? " SETTLED" : "")
                 + timing + " " + job.Summary);
             LogOutcomeSamples();
         }
@@ -779,7 +900,7 @@ namespace SailwindVirtualCrew
         /// Checks, now, that the item would still come to rest at a planned pose: dropped from just above it, it lands
         /// within a few cm and is stable. Cheap (one evaluation); safe to call between slices of a solve in progress.
         /// </summary>
-        internal static bool ValidatePose(ShipItem item, Vector3 position, Quaternion rotation, out string detail)
+        internal static bool ValidatePose(ShipItem item, Vector3 position, Quaternion rotation, out string detail, bool settled = false)
         {
             detail = null;
             var context = CrewBoatContextResolver.Resolve();
@@ -832,6 +953,9 @@ namespace SailwindVirtualCrew
                 EnterPhysics();
                 try
                 {
+                    if (settled)
+                        return RecheckSettled(item, body, position, rotation, out detail);
+
                     if (profile == null)
                     {
                         var rigidbody = body.GetBody();
@@ -1049,6 +1173,8 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < OutcomeSamples.Length; i++)
                 foreach (var sample in OutcomeSamples[i])
                     CrewDebugLog.Debug(Phase, "  " + (Outcome)i + ": " + sample);
+            foreach (var sample in SettleSamples)
+                CrewDebugLog.Debug(Phase, "  Settle: " + sample);
         }
 
         /// <summary>Moves the selected item (which must be aboard and not held) to the previewed spot.</summary>
@@ -1668,7 +1794,10 @@ namespace SailwindVirtualCrew
         {
             int prefab = item ? item.GetPrefabIndex() : -1;
             if (prefab >= 0 && PlanCaches.TryGetValue(prefab, out var cache) && cache.Valid)
+            {
                 cache.Failed[candidateKey] = false;
+                cache.SettleFailed.Add(candidateKey);
+            }
         }
 
         /// <summary>Forgets every plan cache (a save was loaded).</summary>
@@ -1721,7 +1850,7 @@ namespace SailwindVirtualCrew
             reestimated++;
             var profile = probe.Profiles[candidate.PoseIndex];
             if (TryCoarseFit(area, profile, candidate.Ix, candidate.Iz, candidate.AnchorFloorY - profile.BaseY,
-                    out float floorRest, out float estimatedRest, out _, out _, out _))
+                    out float floorRest, out float estimatedRest, out _, out _, out _, out _))
             {
                 candidate.EstimatedRest = estimatedRest;
                 candidate.LikelyBlocked = estimatedRest > floorRest + 50f;
@@ -1733,7 +1862,8 @@ namespace SailwindVirtualCrew
         private static void AddCandidate(CargoArea area, PoseProfile profile, int poseIndex, CargoArea.PaintedRun anchor)
         {
             if (!TryCoarseFit(area, profile, anchor.Ix, anchor.Iz, anchor.Run.FloorY - profile.BaseY,
-                    out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit))
+                    out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit,
+                    out bool enclosed))
                 return;
 
             int level = area.GetLevel(anchor.Ix, anchor.Iz, anchor.Run.FloorY);
@@ -1757,6 +1887,7 @@ namespace SailwindVirtualCrew
                 LikelyBlocked = estimatedRest > floorRest + 50f,
                 StartY = startY,
                 Roofed = roofed,
+                Enclosed = enclosed,
                 WalkLimit = walkLimit,
                 LevelFloor = area.GetLevelFloor(level)
             });
@@ -1785,8 +1916,11 @@ namespace SailwindVirtualCrew
         // Roofed: some of those runs end at structure rather than open sky; WalkLimit: the highest the origin may rest
         // and leave the player room under that structure to cross the item (CargoStowLayers.WalkClearance).
         private static bool TryCoarseFit(CargoArea area, PoseProfile profile, int ix, int iz, float referenceY,
-            out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit)
+            out float floorRest, out float estimatedRest, out float startY, out bool roofed, out float walkLimit,
+            out bool enclosed)
         {
+            enclosed = false;
+            bool anyOpen = false;
             floorRest = float.MinValue;
             estimatedRest = float.MinValue;
             startY = float.MaxValue;
@@ -1844,7 +1978,9 @@ namespace SailwindVirtualCrew
                     floorRest = Mathf.Max(floorRest, chosen.FloorY - bottom);
                     estimatedRest = Mathf.Max(estimatedRest, cargoFloor - bottom);
                     startY = Mathf.Min(startY, ceiling - top);
-                    if (!chosen.IsOpen)
+                    if (chosen.IsOpen)
+                        anyOpen = true;
+                    else
                     {
                         roofed = true;
                         walkLimit = Mathf.Min(walkLimit, chosen.CeilingY - top - CargoStowLayers.WalkClearance);
@@ -1861,6 +1997,7 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
+            enclosed = !anyOpen;
             WalkRing(area, profile, ix, iz, spanFloor, spanCeiling, itemTop, ref roofed, ref walkLimit);
 
             // Feasibility is judged on the painted space alone; cargo only reorders candidates and physics decides. When

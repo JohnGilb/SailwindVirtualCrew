@@ -111,7 +111,7 @@ namespace SailwindVirtualCrew
             if (why != null)
                 return why;
             if (_quartermaster != null || !ConversationRules.CanBegin)
-                return "the Captain is busy";
+                return FreeMouseMode.OtherMenuHoldsCursor || FreeMouseMode.InventoryOpen ? "close the menu first" : "the Captain is busy";
             _quartermaster = quartermaster;
             _requoted = false;
             _controls.Take();
