@@ -139,7 +139,7 @@ namespace SailwindVirtualCrew
             if (look.Leaving)
             {
                 var lying = new DepartureStart { X = look.From.X, Z = look.From.Z, Heading = look.From.Heading };
-                var starts = look.QuayToStarboard.HasValue ? DepartureShove.Starts(harbour, look.Ship, lying, look.QuayToStarboard.Value) : new List<DepartureStart> { lying };
+                var starts = look.QuayToStarboard.HasValue ? DepartureShove.Starts(harbour, look.Ship, lying, look.QuayToStarboard.Value) : DepartureShove.Turned(harbour, lying);
                 var refusal = DepartureRefusal.NoRoom;
                 var route = starts.Count == 0 ? null : DeparturePlanner.Plan(harbour, look.Ship, look.Model, wind, starts, out refusal, look.Bearing);
                 if (route == null)
@@ -164,6 +164,101 @@ namespace SailwindVirtualCrew
                 In = found, Berth = found.Berth, Path = Path(found.Points), From = look.From, Ship = look.Ship,
                 Log = "in under sail to " + found.Berth.Walk.ToString("F0") + " m from the trader, " + found.Length.ToString("F0") + " m with " + found.Tacks + " tacks" + told + clock.ElapsedMilliseconds + " ms in all; " + note,
             };
+        }
+
+        // ------------------------------------------------------------------ sail from part way out
+
+        /// <summary>
+        /// While she creeps out, whether she could sail from where she is now is asked this often (seconds), once she has moved so far
+        /// (metres) since it was last asked: what kept her from sailing is often only the berth itself.
+        /// </summary>
+        private const float SailCheckSeconds = 15f, SailCheckMoved = 10f;
+        private Task<DockPlan> _sailCheck;
+        private float _sailCheckAt;
+        private Vector2 _sailCheckFrom;
+        private readonly Dictionary<Transform, Vector3> _sailCheckShips = new Dictionary<Transform, Vector3>();
+
+        private void StartSailChecks()
+        {
+            _sailCheck = null;
+            _sailCheckAt = _clock + SailCheckSeconds;
+            _sailCheckFrom = InHarbour;
+        }
+
+        // Every second while she creeps out. True: she has set sail by the way found.
+        private bool SailFromHere(Vector2 at)
+        {
+            if (_sailCheck != null)
+                return _sailCheck.IsCompleted && SailCheckDone();
+            if (_clock < _sailCheckAt || (at - _sailCheckFrom).magnitude < SailCheckMoved || _sailTries >= MostSailTries || _windMean < LeastWind)
+                return false;
+            _sailCheckAt = _clock + SailCheckSeconds;
+            _sailCheckFrom = at;
+            if (!DockingSurvey.TryReadFor(Top, _dockAt, _dockSurvey, out var input, out var ship, out var from, out _))
+                return false;
+            Vector3 origin = _dockAt.transform.position;
+            input.Vessels.AddRange(FlotillaService.DocksTaken(this, origin));
+            input.TroughAtDocks = 0.4f;
+            // Cast off, she has no quay to be shoved from: the way starts where she is, as she heads.
+            var look = new DockQuestion { Input = input, Ship = ship, Leaving = true, From = new CreepPoint { X = from.x, Z = from.y, Heading = Top.eulerAngles.y } };
+            AskForSail(look);
+            if (look.Model == null)
+                return false;
+            _sailCheckShips.Clear();
+            foreach (var c in FlotillaSea.Ships)
+                if (c != null && c.Root && c.Root != Top)
+                    _sailCheckShips[c.Root] = c.Root.position - origin;
+            _sailCheck = Task.Run(() =>
+            {
+                var harbour = new DockingHarbour(look.Input, look.Ship);
+                var way = FindSailed(harbour, look, out string refused);
+                if (way == null)
+                    return new DockPlan { Log = refused };
+                way.Picture = harbour.Picture();
+                return way;
+            });
+            return false;
+        }
+
+        private bool SailCheckDone()
+        {
+            var done = _sailCheck;
+            _sailCheck = null;
+            if (done.Status != TaskStatus.RanToCompletion)
+            {
+                CrewDebugLog.Warn("Flotilla", Key + "'s way out under sail can't be worked out: " + done.Exception?.GetBaseException());
+                return false;
+            }
+            var plan = done.Result;
+            if (plan.Out == null)
+            {
+                CrewDebugLog.Debug("Flotilla", Key + " creeps on: " + plan.Log + ".");
+                return false;
+            }
+            // Held up by a ship, she waits for it to pass and then creeps on, or tries anew; under sail she couldn't wait.
+            if (_dock != DockStage.Creeping || !_dockOut || _shipSince >= 0f)
+                return false;
+            string crept = (_clock - _dockSince).ToString("F0");
+            CrewDebugLog.Info("Flotilla", Key + " sets sail after creeping " + crept + " s: " + plan.Log);
+            RemoteLog.Event(Key, "sets sail after creeping " + crept + " s: " + plan.Log);
+            _dockPlan = plan;
+            _dockShips.Clear();
+            foreach (var s in _sailCheckShips)
+                _dockShips[s.Key] = s.Value;
+            _creep = null;
+            DrawWay();
+            SetOff();
+            return true;
+        }
+
+        // Shoved off, or turned on the spot to the heading the way out starts on, first if need be.
+        private void SetOff()
+        {
+            var start = _dockPlan.Out?.Start;
+            if (start.HasValue && (start.Value.Off > 0f || Mathf.Abs(start.Value.Swing) > 0f))
+                StartShoving();
+            else
+                StartSailing();
         }
 
         // ------------------------------------------------------------------ off the quay

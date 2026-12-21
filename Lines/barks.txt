@@ -1266,6 +1266,8 @@ She's yours, Captain! Mind the shore!
 #   changed        yes, or no when the Captain kept the standing value
 # Formation: how the Captain's other ships keep company when they follow (docs/Formations.md).
 #   formation      line or wedge (fo.policy.formation.set)
+# Flagship Stance: a list of its own. Followers: whether auto-trim eases her sail so stragglers catch up.
+#   keep           yes (keep together) or no (leave stragglers) (fo.policy.followers.set)
 [fo.policy.ask]
 @cooldown 0s
 Which policy, Captain?
@@ -1325,6 +1327,23 @@ When the others follow us, how should they keep company?
 (changed=yes, formation=line) In line it is. They'll follow our track.
 (changed=yes, formation=wedge) A wedge, aye. I'll have them spread out astern of us.
 (changed=yes, formation=wedge) Wedge it is. They'll fall into line when there's shoal water about.
+
+[fo.policy.stance.ask]
+@cooldown 0s
+Our stance as flagship, Captain? Which part?
+
+[fo.policy.followers.ask]
+@cooldown 0s
+Should I moderate our speed to keep the Flotilla together when trimming the sails?
+
+[fo.policy.followers.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, keep=yes) Aye. If one of ours falls astern, I'll take in sail until she's up with us.
+(changed=yes, keep=yes) Together it is. We'll sail at the pace of the slowest that's keeping up.
+(changed=yes, keep=no) Aye. We sail our own pace; they'll catch us when they can.
+(changed=yes, keep=no) Stragglers stay behind, then. All the sail she'll carry.
+(changed=yes, cha<=2) Fine.
 
 [fo.autotrim.start]
 # The Captain switched auto-trim on: the First Officer looks the sails over.

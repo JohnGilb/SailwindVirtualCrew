@@ -9,31 +9,27 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// The sails of a remote vessel (docs/Flotilla.md, Setting sail): her own standing orders where they speak, and the sail
-    /// planner for the rest. The planner weighs every sail at full hoist, furled or not, so one that can't drive her
-    /// ahead however it is trimmed is taken in, and sail comes off as her heel passes <see cref="MaxHeel"/>.
+    /// planner for the rest. The planner weighs every sail at full hoist, furled or not, and sets each straight to whatever
+    /// drives her ahead most: one that can't drive her ahead however it is trimmed is taken in. Heel is no concern of it, as
+    /// the hull is never let roll past <see cref="AssistRules.HeelClamp"/>: with so little awareness of what is about her, she
+    /// needs the edge to keep up with the Captain.
     /// </summary>
     internal sealed class RemoteSails
     {
-        /// <summary>The heel the sails are planned for, degrees. The hull itself is held under 30 (<see cref="AssistRules"/>).</summary>
-        internal const float MaxHeel = 20f;
-        private const float OverHeel = MaxHeel + 2f, OverHeelSeconds = 3f, HeelSmoothing = 4f;
-        private const float PlanSeconds = 20f, PlanSecondsOver = 8f, PlanSecondsKeeping = 10f;
+        private const float HeelSmoothing = 4f;
+        private const float PlanSeconds = 20f, PlanSecondsKeeping = 10f;
         /// <summary>Drive this far off what her speed needs is left be, as a share of it.</summary>
         private const double KeepingBand = 0.25;
         /// <summary>But not when her speed shows it: this far off (m/s), the same way as the drive, and only this much is let be.</summary>
         private const float SpeedBand = 0.4f;
         private const double KeepingBandOff = 0.08;
         private const float TooFast = 1f;
-        /// <summary>Over the limit, each further plan that hasn't stood her up allows this share of the last one's heel.</summary>
-        private const double Squeeze = 0.75;
-        /// <summary>What stood her up is the most she carries for this long.</summary>
-        private const float SqueezeHoldSeconds = 300f;
         /// <summary>A heel trigger's orders keep the sails they set for this long.</summary>
         private const float TriggerHoldSeconds = 300f;
         /// <summary>A rope or yard nearer its target than this is left alone.</summary>
         private const float Notice = 0.03f;
-        /// <summary>Until it is known how she heels, no more sail once she heels this far.</summary>
-        private const float CautiousHeel = 12f;
+        /// <summary>How she heels is still learned, for when the Captain comes aboard (the flagship's heel limit uses it).</summary>
+        private const float LearnForHeel = 20f;
 
         private readonly List<ICommonSailActions> _sails;
         private readonly Func<VesselSaveData> _record;
@@ -45,13 +41,11 @@ namespace SailwindVirtualCrew
 
         private SailPlanBuilder _builder;
         private SailPlanBuilder _built;
-        private float _builtAt, _windAtBuild, _nextPlanAt, _heel = float.NaN, _overSince = -1f;
+        private float _builtAt, _windAtBuild, _nextPlanAt, _heel = float.NaN;
         private double _seedMoment, _seedHeel;
         private int _seedCount, _savedWindows;
         private StandingOrderWindState _windOrders, _tackOrders;
-        private bool _over, _steady;
-        private double? _squeezed;
-        private float _squeezedUntil;
+        private bool _steady;
         private readonly SpeedKeeper _keeper;
         private float? _speedWanted;
         private float _speed, _acceleration, _helped, _plannedAt, _plannedFor = float.PositiveInfinity;
@@ -68,7 +62,7 @@ namespace SailwindVirtualCrew
             });
             var saved = _record();
             _stiffness.Restore(saved.heelStiffness, saved.heelStiffnessWindows);
-            _stiffness.TargetHeel = MaxHeel;
+            _stiffness.TargetHeel = LearnForHeel;
             _savedWindows = _stiffness.Windows;
         }
 
@@ -165,29 +159,10 @@ namespace SailwindVirtualCrew
                 _nextPlanAt = 0f;
             }
 
-            if (_heel > OverHeel)
-            {
-                if (_overSince < 0f)
-                    _overSince = Time.time;
-                // Whatever the hands are at waits: sail comes off first.
-                if (!_over && Time.time - _overSince >= OverHeelSeconds)
-                {
-                    _over = true;
-                    CallOff();
-                    _nextPlanAt = 0f;
-                }
-            }
-            else
-            {
-                _overSince = -1f;
-                if (_heel < MaxHeel)
-                    _over = false;
-            }
-
-            if (_builder != null || _jobs.Count > 0 || Time.time < _nextPlanAt || changingTack && !_over || DipFirst())
+            if (_builder != null || _jobs.Count > 0 || Time.time < _nextPlanAt || changingTack || DipFirst())
                 return;
             _builder = new SailPlanBuilder(_sails, _ => false);
-            _nextPlanAt = Time.time + (_over ? PlanSecondsOver : _speedWanted.HasValue ? PlanSecondsKeeping : PlanSeconds);
+            _nextPlanAt = Time.time + (_speedWanted.HasValue ? PlanSecondsKeeping : PlanSeconds);
             _plannedAt = Time.time;
             _plannedFor = _speedWanted ?? float.PositiveInfinity;
             _steady = !turning;
@@ -272,8 +247,6 @@ namespace SailwindVirtualCrew
         // Yards on the bad tack first: a plan only weighs trims on the side the yard is on.
         private bool DipFirst()
         {
-            if (_over)
-                return false;
             foreach (var sail in _sails.OfType<SimpleSail>().Where(IsSet))
             {
                 var trim = BreathingLateens.Get(sail.getRealSail());
@@ -290,7 +263,7 @@ namespace SailwindVirtualCrew
             _windAtBuild = Wind.currentWind.magnitude;
             var p = built.Problem;
             var orders = built.Sails.Select(OrdersFor).ToList();
-            bool known = _stiffness.Windows > 0;
+            // Any hoist at once, for the most drive ahead: no heel budget.
             for (int i = 0; i < p.Sails.Count; i++)
             {
                 var ps = p.Sails[i];
@@ -298,36 +271,13 @@ namespace SailwindVirtualCrew
                     continue;
                 if (orders[i] != null && orders[i].HasHalyard)
                     ps.MinStep = ps.MaxStep = Mathf.RoundToInt(orders[i].Halyard * SailPlanner.Steps);
-                else if (_over || !known && _heel > CautiousHeel)
-                    ps.MaxStep = ps.CurrentStep;
                 else
-                    // A little at a time: the heel builds, and is measured, in between.
-                    ps.MaxStep = Math.Min(SailPlanner.Steps, ps.CurrentStep + (known ? 2 : 1));
+                    ps.MaxStep = SailPlanner.Steps;
                 ps.MinStep = Math.Min(ps.MinStep, ps.MaxStep);
             }
 
             var present = SailPlanner.Present(p);
-            double? budget = _stiffness.Budget(MaxHeel);
-            // Over the limit, the heel she has tells more than what was learned, and less than all of it: the hull is held
-            // up by then. So what she may carry goes down with every plan until she stands up.
-            if (_over)
-            {
-                _squeezed = _squeezed * Squeeze ?? Math.Abs(present.Heel) * Squeeze * MaxHeel / Math.Max(_heel, MaxHeel);
-                _squeezedUntil = Time.time + SqueezeHoldSeconds;
-            }
-            else if (Time.time > _squeezedUntil)
-                _squeezed = null;
-            if (_squeezed.HasValue)
-                budget = Math.Min(budget ?? double.PositiveInfinity, _squeezed.Value);
-            SailPlan plan;
-            if (budget == null)
-                plan = SailPlanner.Solve(p);
-            else
-            {
-                plan = HeelTrimDirector.Constrain(p, budget.Value);
-                if (Math.Abs(plan.Heel) > budget.Value)
-                    plan = SailPlanner.Solve(p);
-            }
+            var plan = SailPlanner.Solve(p);
             PlansMade++;
             Draws = plan.Forward > 0;
             if (_steady)
@@ -338,11 +288,11 @@ namespace SailwindVirtualCrew
                 plan = SailPlanner.Ease(p, plan, drive.Value, keepOne: true);
             float fast = easing ? _speed - _speedWanted.Value : 0f;
             bool shows = Math.Abs(fast) > SpeedBand && Math.Sign(fast) == Math.Sign(present.Forward - plan.Forward);
-            bool change = _over || present.Forward <= 0
+            bool change = present.Forward <= 0
                 || (easing ? Math.Abs(present.Forward - plan.Forward) > (shows ? KeepingBandOff : KeepingBand) * Math.Max(plan.Forward, present.Forward)
                     : SailPlanner.ShouldReplace(p, present, plan));
-            LastPlan = plan.Describe(p) + string.Format(CultureInfo.InvariantCulture, " (heel {0:F0}, budget {1:F0}, now {2:F0} ahead{3})",
-                _heel, budget ?? -1, present.Forward, change ? "" : "; kept")
+            LastPlan = plan.Describe(p) + string.Format(CultureInfo.InvariantCulture, " (heel {0:F0}, now {1:F0} ahead{2})",
+                _heel, present.Forward, change ? "" : "; kept")
                 + (_speedWanted.HasValue ? string.Format(CultureInfo.InvariantCulture, " (for {0:F1} m/s, makes {1:F1}, drive {2:F0})", _speedWanted.Value, _speed, drive ?? -1) : "");
             CrewDebugLog.Debug("Flotilla", "Sail plan: " + LastPlan);
 
@@ -457,7 +407,7 @@ namespace SailwindVirtualCrew
             double moment = Math.Abs(SailPlanner.Present(p).Heel) * (_windAtBuild > 0.1f ? wind / _windAtBuild : 1f);
             // Held up by the help, she tells nothing of her own stiffness.
             bool steady = !turning && _jobs.Count == 0 && heel < AssistRules.HeelResistedFrom;
-            _stiffness.Sample(Time.time, wind, moment, heel, steady, _heel > MaxHeel);
+            _stiffness.Sample(Time.time, wind, moment, heel, steady, _heel > LearnForHeel);
             if (!steady)
             {
                 _seedCount = 0;

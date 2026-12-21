@@ -226,6 +226,87 @@ namespace SailwindVirtualCrew
                 && path.status == NavMeshPathStatus.PathComplete;
         }
 
+        /// <summary>
+        /// Up to <paramref name="count"/> random points (world) on the proxy boat's NavMesh, spread evenly by area, so
+        /// every deck gets its share by size (a roof is as likely as the floor under it only when as large).
+        /// </summary>
+        internal List<Vector3> RandomPointsByArea(System.Random random, int count)
+        {
+            var points = new List<Vector3>();
+            if (random == null || count <= 0 || _proxy == null || !_proxy.IsValid)
+                return points;
+
+            var triangulation = NavMesh.CalculateTriangulation();
+            var vertices = triangulation.vertices;
+            var indices = triangulation.indices;
+            if (vertices == null || indices == null || indices.Length < 3)
+                return points;
+
+            Bounds bounds = _proxy.Bounds;
+            bounds.Expand(1f);
+            var tris = new List<int>();
+            var cumulative = new List<float>();
+            float total = 0f;
+            for (int i = 0; i + 2 < indices.Length; i += 3)
+            {
+                Vector3 a = vertices[indices[i]], b = vertices[indices[i + 1]], c = vertices[indices[i + 2]];
+                if (!bounds.Contains(a) || !bounds.Contains(b) || !bounds.Contains(c))
+                    continue;
+                float area = 0.5f * Vector3.Cross(b - a, c - a).magnitude;
+                if (area <= 0f)
+                    continue;
+                total += area;
+                tris.Add(i);
+                cumulative.Add(total);
+            }
+            if (tris.Count == 0)
+                return points;
+
+            for (int n = 0; n < count; n++)
+            {
+                float pick = (float)random.NextDouble() * total;
+                int k = cumulative.BinarySearch(pick);
+                if (k < 0) k = ~k;
+                k = Mathf.Min(k, tris.Count - 1);
+                int i = tris[k];
+                Vector3 a = vertices[indices[i]], b = vertices[indices[i + 1]], c = vertices[indices[i + 2]];
+                float u = (float)random.NextDouble(), v = (float)random.NextDouble();
+                if (u + v > 1f) { u = 1f - u; v = 1f - v; }
+                // Drawn a little toward the middle of the triangle: a spot on the very edge of the NavMesh can
+                // resolve to the deck below it.
+                Vector3 p = a + (b - a) * u + (c - a) * v;
+                points.Add(Vector3.Lerp(p, (a + b + c) / 3f, 0.3f));
+            }
+            return points;
+        }
+
+        /// <summary>
+        /// The NavMesh floor under <paramref name="localPosition"/> (within <paramref name="maxHorizontal"/> of it and
+        /// at least <paramref name="minDrop"/> lower), the highest such floor first. A point in a bed or hammock is
+        /// often nearer the roof over the cabin than its floor; this finds the floor. False when there is none.
+        /// </summary>
+        internal bool TryGetFloorBelowLocal(Vector3 localPosition, float minDrop, float maxDrop, float maxHorizontal, out Vector3 floorLocal)
+        {
+            floorLocal = localPosition;
+            if (_proxy == null || !_proxy.IsValid)
+                return false;
+
+            Transform root = _proxy.Root.transform;
+            for (float drop = minDrop; drop <= maxDrop + 0.001f; drop += 0.25f)
+            {
+                Vector3 probeLocal = localPosition - Vector3.up * drop;
+                if (!NavMesh.SamplePosition(root.TransformPoint(probeLocal), out var hit, 0.5f, NavMesh.AllAreas))
+                    continue;
+                Vector3 local = root.InverseTransformPoint(hit.position);
+                Vector2 offset = new Vector2(local.x - localPosition.x, local.z - localPosition.z);
+                if (local.y > localPosition.y - minDrop || offset.magnitude > maxHorizontal)
+                    continue;
+                floorLocal = local;
+                return true;
+            }
+            return false;
+        }
+
         internal Vector3 WorldToProxyLocal(Vector3 worldPosition)
         {
             if (_proxy == null || !_proxy.IsValid)

@@ -180,18 +180,33 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void ASteadyGaleCannotHeelHerPastTheLimit()
+        public void ASteadyGaleCannotHeelHerPastTheClamp()
         {
-            // A hull that rights herself at 1 degree/s² for each degree, in a wind that would lay her at 60.
-            float heel = 0f, roll = 0f, worst = 0f;
-            for (int i = 0; i < 5000; i++)
+            // A hull that rights herself at 1 degree/s² for each degree, in a wind that would lay her at 90, either way.
+            foreach (float side in new[] { 1f, -1f })
             {
-                roll = AssistRules.RollAllowed(heel, roll + (60f - heel - 0.5f * roll + AssistRules.Righting(heel, roll)) * 0.02f);
-                heel += roll * 0.02f;
-                worst = Math.Max(worst, heel);
+                float heel = 0f, roll = 0f, worst = 0f;
+                for (int i = 0; i < 5000; i++)
+                {
+                    roll = AssistRules.RollAllowed(heel, roll + (side * 90f - heel - 0.5f * roll + AssistRules.Righting(heel, roll)) * 0.02f);
+                    heel += roll * 0.02f;
+                    heel += AssistRules.BackToClamp(heel);
+                    worst = Math.Max(worst, Math.Abs(heel));
+                }
+                Assert.That(worst, Is.LessThanOrEqualTo(AssistRules.HeelClamp));
+                Assert.That(Math.Abs(heel), Is.GreaterThan(AssistRules.HeelResistedFrom));
             }
-            Assert.That(worst, Is.LessThan(30f));
-            Assert.That(heel, Is.GreaterThan(AssistRules.HeelResistedFrom));
+        }
+
+        [Test]
+        public void TheClampSetsHerBackOnlyPastIt()
+        {
+            Assert.That(AssistRules.BackToClamp(29.9f), Is.Zero);
+            Assert.That(AssistRules.BackToClamp(-30f), Is.Zero);
+            Assert.That(AssistRules.BackToClamp(34f), Is.EqualTo(-4f).Within(1e-4));
+            Assert.That(AssistRules.BackToClamp(-31f), Is.EqualTo(1f).Within(1e-4));
+            Assert.That(AssistRules.RollAllowed(30f, 3f), Is.Zero, "no further out");
+            Assert.That(AssistRules.RollAllowed(30f, -3f), Is.EqualTo(-3f), "back up freely");
         }
     }
 }

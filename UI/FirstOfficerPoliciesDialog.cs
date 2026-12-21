@@ -16,15 +16,22 @@ namespace SailwindVirtualCrew
     /// the pilot tacks through the wind or wears round the long way (<see cref="FirstOfficerSettings.DestinationWear"/>);
     /// and Automatic Trim, what the First Officer weighs when trimming: all the wind, or keeping her heel under a limit
     /// (<see cref="FirstOfficerSettings.MaxHeelDegrees"/>; 0 is the max-forward trim of old); and Formation, how the
-    /// Captain's other ships keep company when they follow (<see cref="FlotillaSettings.Formation"/>, docs/Formations.md).
+    /// Captain's other ships keep company when they follow (<see cref="FlotillaSettings.Formation"/>, docs/Formations.md); and
+    /// Flagship Stance, a list of its own: Followers, whether auto-trim eases her sail so stragglers catch up
+    /// (<see cref="FlotillaSettings.KeepTogether"/>, docs/Flotilla.md).
     /// </summary>
     internal sealed class FirstOfficerPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { DestinationNavigation, ChangingTack, AutomaticTrim, Formation }
+        private enum Policy { DestinationNavigation, ChangingTack, AutomaticTrim, Formation, FlagshipStance, Followers }
 
-        private static readonly Policy[] Policies = { Policy.DestinationNavigation, Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation };
+        private static readonly Policy[] Policies = { Policy.DestinationNavigation, Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation, Policy.FlagshipStance };
+
+        /// <summary>The policies under Flagship Stance.</summary>
+        private static readonly Policy[] Stances = { Policy.Followers };
+
+        private static string FollowersAnswer(bool keep) => keep ? "Yes, keep us together." : "No, leave stragglers behind.";
 
         private static string FormationAnswer(FlotillaFormation formation) =>
             formation == FlotillaFormation.Wedge ? "In a wedge astern of us." : "In line astern, in our wake.";
@@ -159,6 +166,8 @@ namespace SailwindVirtualCrew
             : policy == Policy.ChangingTack ? "Changing Tack"
             : policy == Policy.AutomaticTrim ? "Automatic Trim"
             : policy == Policy.Formation ? "Formation"
+            : policy == Policy.FlagshipStance ? "Flagship Stance"
+            : policy == Policy.Followers ? "Followers"
             : policy.ToString();
 
         private static string TackName(bool wear) => wear ? "Wear (turn the long way round)" : "Tack (turn through the wind)";
@@ -170,6 +179,8 @@ namespace SailwindVirtualCrew
             : _policy == Policy.ChangingTack ? "When we change tack for a destination, how should we come round?"
             : _policy == Policy.AutomaticTrim ? "When I'm adjusting the sails, what should we consider?"
             : _policy == Policy.Formation ? "When the others follow us, how should they keep company?"
+            : _policy == Policy.FlagshipStance ? "Our stance as flagship, Captain? Which part?"
+            : _policy == Policy.Followers ? "Should I moderate our speed to keep the Flotilla together when trimming the sails?"
             : "How close should we approach the wind?";
 
         private List<string> Options
@@ -185,6 +196,17 @@ namespace SailwindVirtualCrew
                     {
                         TackName(false) + (!wear ? "  (current)" : ""),
                         TackName(true) + (wear ? "  (current)" : ""),
+                    };
+                }
+                if (_policy == Policy.FlagshipStance)
+                    return Stances.Select(PolicyName).ToList();
+                if (_policy == Policy.Followers)
+                {
+                    bool keep = FlotillaService.KeepTogether;
+                    return new List<string>
+                    {
+                        FollowersAnswer(false) + (!keep ? "  (current)" : ""),
+                        FollowersAnswer(true) + (keep ? "  (current)" : ""),
                     };
                 }
                 if (_policy == Policy.Formation)
@@ -235,6 +257,13 @@ namespace SailwindVirtualCrew
                     Say(_officer, "fo.policy.tack.ask", CrewChats.Situation());
                     return;
                 }
+                if (_policy == Policy.FlagshipStance)
+                {
+                    _choice = 0;
+                    Changed();
+                    Say(_officer, "fo.policy.stance.ask", CrewChats.Situation());
+                    return;
+                }
                 if (_policy == Policy.Formation)
                 {
                     _choice = Array.IndexOf(FormationRules.All, FlotillaService.Formation);
@@ -252,6 +281,25 @@ namespace SailwindVirtualCrew
                 _choice = mgr.FirstOfficerDestinationWindPoints - FirstOfficerSettings.MinDestinationWindPoints;
                 Changed();
                 Say(_officer, "fo.policy.wind.ask", CrewChats.Situation());
+                return;
+            }
+
+            if (_policy == Policy.FlagshipStance)
+            {
+                if (choice < 0 || choice >= Stances.Length) return;
+                _policy = Stances[choice];
+                _choice = FlotillaService.KeepTogether ? 1 : 0;
+                Changed();
+                Say(_officer, "fo.policy.followers.ask", CrewChats.Situation());
+                return;
+            }
+
+            if (_policy == Policy.Followers)
+            {
+                if (choice < 0 || choice > 1) return;
+                var by = _officer;
+                Close();
+                SetKeepTogether(by, choice == 1);
                 return;
             }
 
@@ -296,6 +344,13 @@ namespace SailwindVirtualCrew
                 Cancel();
                 return;
             }
+            if (Array.IndexOf(Stances, _policy.Value) >= 0)
+            {
+                _choice = Array.IndexOf(Stances, _policy.Value);
+                _policy = Policy.FlagshipStance;
+                Changed();
+                return;
+            }
             _choice = Math.Max(0, Array.IndexOf(Policies, _policy.Value));
             _policy = null;
             Changed();
@@ -338,6 +393,17 @@ namespace SailwindVirtualCrew
                 .Set("formation", formation == FlotillaFormation.Wedge ? "wedge" : "line")
                 .Set("changed", formation == was ? "no" : "yes");
             return Say(officer, "fo.policy.formation.set", ctx);
+        }
+
+        private static string SetKeepTogether(Crewman officer, bool keep)
+        {
+            bool was = FlotillaService.KeepTogether;
+            CrewCommands.SetFlotillaKeepTogether(CommandSource.Crew("first officer"), keep);
+            CrewDebugLog.Info(Phase, officer.Name + ": Followers, " + (was ? "keep together" : "leave stragglers") + " -> " + (keep ? "keep together" : "leave stragglers") + ".");
+            var ctx = CrewChats.Situation()
+                .Set("keep", keep ? "yes" : "no")
+                .Set("changed", keep == was ? "no" : "yes");
+            return Say(officer, "fo.policy.followers.set", ctx);
         }
 
         private static string SetMaxHeel(Crewman officer, float degrees)
@@ -395,7 +461,8 @@ namespace SailwindVirtualCrew
             _instance == null ? "no dialog" :
             _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
             (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.AutomaticTrim ? "heel"
-                : _instance._policy == Policy.Formation ? "formation" : "wind") + " (choice " + _instance._choice + "): "
+                : _instance._policy == Policy.Formation ? "formation" : _instance._policy == Policy.FlagshipStance ? "stance"
+                : _instance._policy == Policy.Followers ? "followers" : "wind") + " (choice " + _instance._choice + "): "
                 + string.Join(", ", _instance.Options.ToArray());
 
         internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FirstOfficer);

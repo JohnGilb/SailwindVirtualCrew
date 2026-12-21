@@ -103,6 +103,29 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void OutFromATightBerthWithAShoalUnderHerStern()
+        {
+            // As Brigador lay at the Fort (2026-12-20): hard against the quay face, with a shoal (drawn as a vessel) 1 m past her stern
+            // and out to port. At 0.3 m clear no first move was allowed, and she had no way out at all. She is 0.14 m beamier than
+            // Brigador: along this grid the face is a whole number of metres off, and so she lies 0.2 m from it.
+            var ship = new DockingShip { HalfBeam = 3.8f, Bow = 14f, Stern = 15.43f, Draft = 2.36f };
+            var input = new HarbourInput { Survey = DockingTests.Island() };
+            foreach (float x in new[] { -30f, -10f, 10f, 30f }) input.Bollards.Add(new[] { x, -1f });
+            input.Vessels.Add(new MooredVessel { X = 10f - ship.Stern - 1f - 5f, Z = 9f, Heading = 90f, HalfLength = 5f, HalfWidth = 9f });
+            var harbour = new DockingHarbour(input, ship);
+            var lying = new CreepPoint { X = 10f, Heading = 90f };
+            // The nearest she can lie to the face and not be in it: the grid gives her clearance in steps.
+            for (lying.Z = 8f; harbour.HullClearance(lying.X, lying.Z - 0.05f, lying.Heading * Rad) >= 0f; lying.Z -= 0.05f) { }
+            float lies = harbour.HullClearance(lying.X, lying.Z, lying.Heading * Rad);
+            TestContext.WriteLine("lying " + lying.Z + " off the quay face, " + lies + " m clear");
+            Assert.That(lies, Is.LessThan(CreepPlanner.MarginAtQuay), "tighter in than she would be let go");
+            var path = new CreepPlanner(harbour).FindOut(lying);
+            Assert.That(path, Is.Not.Null);
+            Assert.That(harbour.Clearance(path.Last().X, path.Last().Z), Is.GreaterThanOrEqualTo(CreepPlanner.OpenWater));
+            Assert.That(Least(harbour, path), Is.GreaterThan(lies - CreepPlanner.StartSlack - 0.01f));
+        }
+
+        [Test]
         public void HalfAKilometreIsFoundInGoodTime()
         {
             var harbour = Harbour();

@@ -41,6 +41,39 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void CastOffHeadToWindSheIsTurnedOnTheSpotAndSailsOut()
+        {
+            // Brigador at the Fort (2026-12-20): crept off the quay pointing 13 degrees off the wind, she had one start, and no way out.
+            var harbour = Harbour();
+            var lying = new DepartureStart { X = 0f, Z = 40f, Heading = 0f };
+            var wind = Wind(10f);
+            Assert.That(DeparturePlanner.Plan(harbour, Ship, Model, wind, new[] { lying }, out var refusal), Is.Null);
+            Assert.That(refusal, Is.EqualTo(DepartureRefusal.HeadToWind));
+            var starts = DepartureShove.Turned(harbour, lying);
+            Assert.That(starts.Count, Is.EqualTo(12), "as she lies, and every 30 degrees round");
+            Assert.That(starts.Select(s => s.Swing).Distinct().Count(), Is.EqualTo(12));
+            Assert.That(starts.All(s => s.X == lying.X && s.Z == lying.Z && s.Off == 0f), Is.True, "turned where she is");
+            var route = DeparturePlanner.Plan(harbour, Ship, Model, wind, starts, out refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            Assert.That(Math.Abs(route.Start.Swing), Is.GreaterThanOrEqualTo(30f));
+            Assert.That(route.LeastClearance, Is.GreaterThan(0.4f));
+        }
+
+        [Test]
+        public void SheIsTurnedOnlyAsFarAsSheHasRoomFor()
+        {
+            // Bow to the quay, 2 m clear of it: turning either way swings her bow into it.
+            var harbour = Harbour();
+            float z = 2f + Ship.Bow;
+            for (; harbour.HullClearance(0f, z, (float)Math.PI) > 2f; z -= 0.25f) { }
+            var starts = DepartureShove.Turned(harbour, new DepartureStart { X = 0f, Z = z, Heading = 180f });
+            Assert.That(starts.Count, Is.LessThan(12));
+            foreach (var s in starts)
+                for (float a = 0f; a <= Math.Abs(s.Swing); a += 5f)
+                    Assert.That(harbour.HullClearance(0f, z, (180f + Math.Sign(s.Swing) * a) * (float)(Math.PI / 180)), Is.GreaterThanOrEqualTo(0.7f), "swing " + s.Swing);
+        }
+
+        [Test]
         public void SheGetsOutToOpenWaterWithoutTouching()
         {
             var harbour = Harbour();

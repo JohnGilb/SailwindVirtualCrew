@@ -21,6 +21,12 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>This near the quay end of the path she may go sideways or astern.</summary>
         public const float WorkingClose = 25f;
         public const float OpenWater = 150f;
+        /// <summary>
+        /// Leaving a berth she lies too tight in to find a way out at <see cref="MarginAtQuay"/>, near it she need only be no closer to
+        /// anything than she lies, less this for the 1 m grid: a hull sliding along a pier reads up to about 0.4 m nearer or further
+        /// from one metre to the next.
+        /// </summary>
+        public const float StartSlack = 0.5f;
 
         private const float Rad = (float)(Math.PI / 180), Speed = 0.514f, TurnRate = 5f;
         // The help makes 1 knot any way; ahead is only a little better. Dearer, she would turn her bow to the quay to get near it.
@@ -37,7 +43,7 @@ namespace SailwindVirtualCrew.Core.Docking
         private readonly List<Node> _nodes = new List<Node>();
         private readonly NodeQueue _queue = new NodeQueue();
         private readonly Dictionary<long, float> _best = new Dictionary<long, float>();
-        private float _first, _quayX, _quayZ, _open = OpenWater;
+        private float _first, _quayX, _quayZ, _open = OpenWater, _atQuay = MarginAtQuay;
 
         public CreepPlanner(DockingHarbour harbour) => _harbour = harbour;
 
@@ -79,7 +85,17 @@ namespace SailwindVirtualCrew.Core.Docking
         public List<CreepPoint> FindOut(CreepPoint from, float open = OpenWater, int most = 400000)
         {
             _open = open;
-            return Search(from, from.Heading, from.X, from.Z, null, most);
+            _atQuay = MarginAtQuay;
+            var way = Search(from, from.Heading, from.X, from.Z, null, most);
+            // Lying tighter in than she would be let go (a pier at her side, a shoal under her stern), no first move may be clear
+            // enough: then near the berth she need only get no closer to anything than she lies.
+            float lies = Clear(from.X, from.Z, from.Heading);
+            if (way != null || lies - StartSlack >= MarginAtQuay)
+                return way;
+            _atQuay = lies - StartSlack;
+            way = Search(from, from.Heading, from.X, from.Z, null, most);
+            _atQuay = MarginAtQuay;
+            return way;
         }
 
         /// <summary>The length of a path, metres.</summary>
@@ -272,7 +288,7 @@ namespace SailwindVirtualCrew.Core.Docking
         private static bool Bends(CreepPoint a, CreepPoint b, CreepPoint c) =>
             Math.Abs((b.X - a.X) * (c.Z - b.Z) - (b.Z - a.Z) * (c.X - b.X)) > 0.1f || (b.X - a.X) * (c.X - b.X) + (b.Z - a.Z) * (c.Z - b.Z) < -0.1f;
 
-        private float Need(float x, float z) => Length(x - _quayX, z - _quayZ) <= WorkingClose ? MarginAtQuay : Margin;
+        private float Need(float x, float z) => Length(x - _quayX, z - _quayZ) <= WorkingClose ? _atQuay : Margin;
         private float Clear(float x, float z, float degrees) => _harbour.HullClearance(x, z, degrees * Rad);
         private float Degrees(int heading) => _first + heading * TurnStep;
         private static int Wrap(int h) => ((h % Headings) + Headings) % Headings;

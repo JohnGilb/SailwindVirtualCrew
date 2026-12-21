@@ -60,8 +60,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The turn is helped in full below the first speed (m/s), and not at all above the second: a ship sailing well turns by her rudder.</summary>
         public const float FullTurnHelpSpeed = 1.5f, NoTurnHelpSpeed = 2f;
 
-        /// <summary>Past the first the heel is resisted, more the further she goes; past the second she rolls no further out.</summary>
-        public const float HeelResistedFrom = 25f, HeelStopsAt = 28f;
+        /// <summary>
+        /// Past the first the heel is resisted, more the further she goes; she is never let roll past the second, at all times
+        /// (docs/Flotilla.md, Heel): her sails are set for drive alone, and this is what keeps her up.
+        /// </summary>
+        public const float HeelResistedFrom = 25f, HeelClamp = 30f;
 
         // Degrees a second, squared, for each degree past HeelResistedFrom, and for each degree a second of outward roll.
         private const float HeelStiffness = 30f, HeelDamping = 6f;
@@ -89,9 +92,12 @@ namespace SailwindVirtualCrew.Core
             return -side * (over * HeelStiffness + Math.Max(0f, rollRate * side) * HeelDamping);
         }
 
-        /// <summary>The roll rate she may have at this heel: past the limit, none outward.</summary>
+        /// <summary>The roll rate she may have at this heel: at the clamp, none outward.</summary>
         public static float RollAllowed(float heel, float rollRate) =>
-            Math.Abs(heel) >= HeelStopsAt && rollRate * Math.Sign(heel) > 0f ? 0f : rollRate;
+            Math.Abs(heel) >= HeelClamp && rollRate * Math.Sign(heel) > 0f ? 0f : rollRate;
+
+        /// <summary>Degrees she is to be turned about her fore-and-aft axis (to starboard down) to be back at the clamp: 0 within it.</summary>
+        public static float BackToClamp(float heel) => Math.Abs(heel) <= HeelClamp ? 0f : Math.Sign(heel) * HeelClamp - heel;
 
         private static float Limit(float v, float most) => Math.Max(-most, Math.Min(most, v));
     }

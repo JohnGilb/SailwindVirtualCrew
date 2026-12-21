@@ -90,6 +90,16 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>The Followers policy: whether auto-trim eases the flagship's sail so stragglers catch up.</summary>
+        internal static bool SetFlotillaKeepTogether(CommandSource source, bool keep)
+        {
+            using (Begin(source, "flotilla.keepTogether", keep ? "keep together" : "leave stragglers"))
+            {
+                FlotillaService.SetKeepTogether(keep);
+                return true;
+            }
+        }
+
         /// <summary>One of the Captain's other ships loads the Captain's cargo on the dock by her (docs/Flotilla.md, Her cargo).</summary>
         internal static bool FlotillaLoad(CommandSource source, string vesselKey, out string reason)
         {

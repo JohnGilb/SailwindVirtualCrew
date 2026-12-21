@@ -224,6 +224,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public float firstOfficerMaxHeelDegrees;
         // Flotilla formation (FlotillaFormation as a number): 0, the line, in older saves.
         [System.Runtime.Serialization.OptionalField] public int flotillaFormation;
+        // Followers policy: the flagship waits for stragglers; false (leave them) in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool flotillaKeepTogether;
         public int stewardSettingsVersion;
         public float stewardThirstLimitPercent = 50f;
         public float stewardHungerLimitPercent = 50f;

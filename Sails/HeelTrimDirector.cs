@@ -23,6 +23,10 @@ namespace SailwindVirtualCrew
     /// auto-trim is switched on again. A sail the First Officer struck is not the Captain's furl and may be set again,
     /// unless the Captain works its halyard (it is then the Captain's). The Captain's hands on any of a sail's ropes,
     /// or a Captain's order on it, keep the plan off that sail for <see cref="HandsOffSeconds"/>.
+    ///
+    /// The Followers policy (Flagship Stance, docs/Flotilla.md, Keeping together) uses the same plans: while one of her
+    /// followers lags and can't close the gap, the plan is eased (<see cref="SailPlanner.Ease"/>) to the drive that holds
+    /// <see cref="FlotillaService.PaceWanted"/>, heel limit or not. With no heel limit only the sails it took in are set again.
     /// </summary>
     internal sealed class HeelTrimDirector
     {
@@ -76,6 +80,10 @@ namespace SailwindVirtualCrew
         internal const int MinRaiseWindows = 2;
         /// <summary>After a raise is done, no sail goes up for this long (seconds): the heel builds and is measured first.</summary>
         internal const float RaiseSettleSeconds = 20f;
+        /// <summary>Keeping pace, the sails are changed only when the plan's drive is this share off what they make now.</summary>
+        internal const double PaceBand = 0.15;
+        /// <summary>The flagship's acceleration is smoothed over about this long (seconds).</summary>
+        internal const float AccelerationSeconds = 5f;
 
         private static readonly CommandSource Issuer = new CommandSource(CommandSourceKind.AutoTrim, "Heel limit");
 
@@ -114,6 +122,10 @@ namespace SailwindVirtualCrew
         private double seedMoment, seedHeel;
         private int seedCount, savedWindows = -1;
         private bool active;
+        // What the water takes from her, and what the planner's drive gives her: the drive for a pace.
+        private SpeedKeeper keeper;
+        private float lastSpeed = float.NaN, acceleration;
+        private double? paceDrive;
         // Where each sail's lines (identifier|line) stood when the trim round began.
         // When auto-trim was last switched on: a halyard the Captain works after this caps that sail's hoist.
         private float invokedAt;
@@ -144,7 +156,7 @@ namespace SailwindVirtualCrew
         {
             get
             {
-                if (!mgr.Settings.FirstOfficer.MaxHeelEnabled) return "no heel limit set";
+                if (!Wanted) return "no heel limit set";
                 float now = Time.time;
                 if (!active)
                     return raisedAt.Count > 0 ? "trim round over; still watching " + raisedAt.Count + " sail(s) set lately" : "not minding the sails";
@@ -160,7 +172,10 @@ namespace SailwindVirtualCrew
                 else if (issued.Count > 0 || mgr.SailWorkOnBoard) state = "Waiting for sail work to finish.";
                 else if (now < settleUntil) state = "Letting her settle after setting sail (" + Secs(settleUntil - now) + ").";
                 else state = "Next look in " + Secs(Mathf.Max(0f, nextPlanAt - now)) + ".";
-                return state + (decision.Length > 0 ? " Last: " + decision : "") + learn;
+                string pace = FlotillaService.PaceWanted is float wanted
+                    ? " Waiting for " + (FlotillaService.WaitedFor ?? "a follower") + ": holding " + wanted.ToString("F1", CultureInfo.InvariantCulture) + " m/s."
+                    : "";
+                return state + (decision.Length > 0 ? " Last: " + decision : "") + pace + (Limited ? learn : "");
             }
         }
 
@@ -176,6 +191,14 @@ namespace SailwindVirtualCrew
 
         /// <summary>The heel limit bound in the last plan made, however long ago.</summary>
         internal bool LimitBoundLastPlan => lastPlan != null && !lastPlan.Unconstrained;
+
+        private bool Limited => mgr.Settings.FirstOfficer.MaxHeelEnabled;
+
+        /// <summary>
+        /// Auto-trim plans the sails: a heel limit is set, the flotilla is kept together, or sails it took in are to be set
+        /// again. Never the last two while she is docked or put to sea (the order has her sails).
+        /// </summary>
+        internal bool Wanted => Limited || mgr.PacingWanted || ReefedFrom().Count > 0 && !FlotillaService.FlagshipManoeuvring;
 
         internal HeelTrimDirector(VirtualCrewManager manager)
         {
@@ -231,7 +254,7 @@ namespace SailwindVirtualCrew
             estimator.ResetFeedback();
             estimator.TargetHeel = now;
             nextPlanAt = 0f;
-            if (now <= 0f)
+            if (now <= 0f && !mgr.PacingWanted)
             {
                 // Off: the sails it reefed or struck go back to being the Captain's to set.
                 var record = mgr.CurrentVesselRecord;
@@ -374,6 +397,10 @@ namespace SailwindVirtualCrew
             seedCount = 0;
             seedMoment = seedHeel = 0;
             active = false;
+            keeper = null;
+            lastSpeed = float.NaN;
+            acceleration = 0f;
+            paceDrive = null;
         }
 
         // ------------------------------------------------------------------ per second
@@ -384,11 +411,14 @@ namespace SailwindVirtualCrew
         internal void Tick(Crewman officer, bool autoTrimAllowed, bool guardAllowed)
         {
             var settings = mgr.Settings.FirstOfficer;
-            if (!settings.MaxHeelEnabled || officer == null || !autoTrimAllowed || GameState.currentBoat == null)
+            if (!Wanted || officer == null || !autoTrimAllowed || GameState.currentBoat == null)
             {
                 active = false;
                 builder = null;
-                Status = !settings.MaxHeelEnabled ? "off" : officer == null ? "no First Officer"
+                // Docking or putting to sea: nothing of ours is set after it, on the order's sails.
+                if (FlotillaService.FlagshipManoeuvring && !Limited)
+                    pendingRaises.Clear();
+                Status = !Wanted ? "off" : officer == null ? "no First Officer"
                     : mgr.FirstOfficerAutoTrimEnabled && guardAllowed ? "resting until the next trim round" : "auto-trim off or held";
                 if (settings.MaxHeelEnabled && officer != null && guardAllowed && GameState.currentBoat != null && raisedAt.Count > 0)
                 {
@@ -400,9 +430,12 @@ namespace SailwindVirtualCrew
             active = true;
             EnsureVessel();
             float maxHeel = settings.MaxHeelDegrees;
-            estimator.TargetHeel = maxHeel;
+            bool limited = Limited;
+            if (limited)
+                estimator.TargetHeel = maxHeel;
 
             Sample(SmoothHeel());
+            Accelerating();
 
             if (Time.time < pausedUntil)
             {
@@ -420,7 +453,8 @@ namespace SailwindVirtualCrew
                 BeginRound();
             }
 
-            UndoOvershootingRaises(maxHeel);
+            if (limited)
+                UndoOvershootingRaises(maxHeel);
 
             // A raise is done: let the heel build and be measured, then look again.
             if (raisesInFlight && !WorkInHand())
@@ -431,7 +465,7 @@ namespace SailwindVirtualCrew
             }
 
             // Heeling past the limit: don't wait for the next round.
-            if (smoothHeel > maxHeel + OverLimitMargin)
+            if (limited && smoothHeel > maxHeel + OverLimitMargin)
             {
                 if (overSince < 0f) overSince = Time.time;
                 if (Time.time - overSince >= OverLimitSeconds && nextPlanAt > Time.time && !WorkInHand())
@@ -451,7 +485,7 @@ namespace SailwindVirtualCrew
         /// </summary>
         private bool DipFirst()
         {
-            if (smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees + OverLimitMargin) return false;
+            if (Limited && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees + OverLimitMargin) return false;
             var due = mgr.AllSails.OfType<SimpleSail>().Where(l => BreathingLateens.Handles(l)
                 && l.getRealSail().currentUnroll >= SailPlanBuilder.FurledUnroll && BreathingLateens.Get(l.getRealSail()).OnBadTack
                 && !dippedThisRound.Contains(l.getDefaultIdentifier()) && !CaptainHands(l)).ToList();
@@ -564,6 +598,7 @@ namespace SailwindVirtualCrew
             vesselKey = key;
             active = true;
             var record = mgr.CurrentVesselRecord;
+            keeper = ShipReader.Keeper(GameState.currentBoat ? GameState.currentBoat.GetComponentInParent<Rigidbody>() : null);
             estimator.Restore(record?.heelStiffness ?? 0, record?.heelStiffnessWindows ?? 0);
             savedWindows = estimator.Windows;
             CrewDebugLog.Debug("HeelTrim", "Vessel " + key + ": stiffness " + (estimator.Windows > 0
@@ -611,7 +646,7 @@ namespace SailwindVirtualCrew
             // Binding when the plan was cut to the limit, or when she heels past it anyway (the prediction is short):
             // either way the feedback steers the budget toward the limit.
             bool binding = (lastPlan != null && !lastPlan.Unconstrained)
-                || (!float.IsNaN(smoothHeel) && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees);
+                || (Limited && !float.IsNaN(smoothHeel) && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees);
             estimator.Sample(Time.time, wind, moment, heel, steady, binding);
 
             if (estimator.Windows == 0 && steady && heel >= HeelBudgetEstimator.MinLearnHeel && moment > 0)
@@ -752,7 +787,7 @@ namespace SailwindVirtualCrew
         private void HoldFailedRaises(SailPlanProblem p, List<ICommonSailActions> sails)
         {
             float wind = Wind.currentWind.magnitude;
-            if (!float.IsNaN(smoothHeel) && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees + OverLimitMargin)
+            if (Limited && !float.IsNaN(smoothHeel) && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees + OverLimitMargin)
                 foreach (var kv in raisedAt.ToList())
                 {
                     raisedAt.Remove(kv.Key);
@@ -796,13 +831,18 @@ namespace SailwindVirtualCrew
             // Any sail the Captain left set may go up to full hoist, unless the Captain has worked its halyard since
             // auto-trim was switched on: that hoist is the Captain's choice, and the ceiling. Up one step per plan, and
             // not while the last raise settles or the stiffness is only a seed.
-            bool mayRaise = Time.time >= settleUntil && estimator.Windows >= MinRaiseWindows;
+            // With no heel limit only the sails it took in may go up again, back to where they were, all at once.
+            bool limited = Limited;
+            bool mayRaise = Time.time >= settleUntil && (!limited || estimator.Windows >= MinRaiseWindows);
+            var reefedFrom = limited ? null : ReefedFrom();
             for (int i = 0; i < sails.Count; i++)
             {
                 var ps = p.Sails[i];
                 if (ps.CaptainFurled) continue;
                 bool captainsHoist = CaptainWorkedSince(sails[i].getHalyardWinch(), invokedAt);
-                ps.MaxStep = captainsHoist || !mayRaise ? ps.CurrentStep : Math.Min(SailPlanner.Steps, ps.CurrentStep + 1);
+                int ceiling = !limited ? (reefedFrom.TryGetValue(sails[i].getDefaultIdentifier(), out int from) ? Math.Max(ps.CurrentStep, from) : ps.CurrentStep)
+                    : Math.Min(SailPlanner.Steps, ps.CurrentStep + 1);
+                ps.MaxStep = captainsHoist || !mayRaise ? ps.CurrentStep : ceiling;
                 ps.MinStep = Math.Min(ps.MinStep, ps.MaxStep);
             }
 
@@ -819,7 +859,7 @@ namespace SailwindVirtualCrew
             }
 
             float maxHeel = mgr.Settings.FirstOfficer.MaxHeelDegrees;
-            double? budget = estimator.Budget(maxHeel);
+            double? budget = limited ? estimator.Budget(maxHeel) : double.PositiveInfinity;
             if (budget == null)
             {
                 lastPlan = null;
@@ -829,6 +869,28 @@ namespace SailwindVirtualCrew
             }
             var free = Constrain(p, budget.Value);
             string heelNow = (float.IsNaN(smoothHeel) ? 0f : smoothHeel).ToString("F0", CultureInfo.InvariantCulture);
+            var present = SailPlanner.Present(p);
+            paceDrive = PaceDrive(present.Forward);
+            // Under a heel limit that would let her drive past the pace, or with no limit at all (the eased plan sets back only
+            // as much of what was taken in as the pace allows).
+            if (paceDrive.HasValue && (!limited || free.Forward > paceDrive.Value))
+            {
+                KeepPace(p, sails, free, present, Math.Abs(free.Heel) > budget.Value, heelNow);
+                return;
+            }
+            if (!limited)
+            {
+                // Nobody to wait for, and no heel limit: the sails taken in for the pace go back up.
+                var back = RaisesOnly(p, free);
+                lastPlan = back;
+                back.Unconstrained = true;
+                issuedSteps = null;
+                LastPlanText = back.Describe(p);
+                int up = Issue(p, sails, back, raisesOnly: true);
+                decision = up > 0 ? "nobody to wait for; setting back " + up + " sail(s) taken in." : "nobody to wait for.";
+                Status = up > 0 ? "setting back " + up + " sail(s)" : "nobody to wait for";
+                return;
+            }
             if (Math.Abs(free.Heel) <= budget.Value)
             {
                 // The limit doesn't bind: trims and balance are the First Officer's usual round. Sails are only set
@@ -856,7 +918,6 @@ namespace SailwindVirtualCrew
             }
 
             var plan = LimitRaises(p, SailPlanner.Solve(p), raisesOnly: false);
-            var present = SailPlanner.Present(p);
             lastPlan = plan;
             LastPlanText = plan.Describe(p);
 
@@ -893,6 +954,76 @@ namespace SailwindVirtualCrew
             Status = ordered + pendingRaises.Count == 0 ? "holding the plan (heel " + heelNow + "°, limit " + Degrees(maxHeel) + ")"
                 : "reefing and trimming for " + Degrees(maxHeel) + (pendingRaises.Count > 0 ? " (setting " + pendingRaises.Count + " sail(s) after)" : "");
             estimator.ResetWindow();
+        }
+
+        // ------------------------------------------------------------------ keeping together
+
+        // The flagship's speed and acceleration, smoothed (FlotillaSea smooths the speed).
+        private void Accelerating()
+        {
+            float speed = FlotillaSea.FlagshipSpeed;
+            if (!float.IsNaN(lastSpeed))
+                acceleration += (speed - lastSpeed - acceleration) / AccelerationSeconds;
+            lastSpeed = speed;
+        }
+
+        /// <summary>
+        /// The planner's drive that holds the pace the followers need, or null when nobody is waited for. Learned from how she
+        /// goes under the sails she has; until then the drive she has now, scaled by what the water takes at each speed.
+        /// </summary>
+        private double? PaceDrive(double present)
+        {
+            if (!(FlotillaService.PaceWanted is float wanted))
+                return null;
+            float speed = FlotillaSea.FlagshipSpeed;
+            if (keeper != null && mgr.SailsQuiet)
+                keeper.Learn(present, speed, acceleration, 0f);
+            double? drive = keeper?.DriveFor(wanted, speed);
+            if (drive.HasValue || present <= 0 || speed < 0.5f)
+                return drive;
+            double ratio = keeper != null ? keeper.Drag(wanted) / Math.Max(1e-4f, keeper.Drag(speed)) : (wanted * wanted) / (double)(speed * speed);
+            return present * ratio;
+        }
+
+        // A follower lags: the plan (under the heel limit, if it binds) eased to the pace's drive, all of it ordered.
+        private void KeepPace(SailPlanProblem p, List<ICommonSailActions> sails, SailPlan free, SailPlan present, bool limitBinds, string heelNow)
+        {
+            var plan = limitBinds ? LimitRaises(p, SailPlanner.Solve(p), raisesOnly: false) : free;
+            plan = SailPlanner.Ease(p, plan, paceDrive.Value, keepOne: true);
+            lastPlan = plan;
+            LastPlanText = plan.Describe(p);
+            float wanted = FlotillaService.PaceWanted ?? 0f;
+            string who = FlotillaService.WaitedFor ?? "a follower";
+            string pace = wanted.ToString("F1", CultureInfo.InvariantCulture) + " m/s";
+            bool change = Math.Abs(present.Forward - plan.Forward) > PaceBand * Math.Max(plan.Forward, present.Forward)
+                || (limitBinds && !present.Feasible);
+            if (!change)
+            {
+                Status = "keeping pace for " + who + " (" + pace + ")";
+                decision = "waiting for " + who + "; the sails already make about " + pace + ".";
+                return;
+            }
+            CrewDebugLog.Info("HeelTrim", "Keeping together: waiting for " + who + " at " + pace + " (drive "
+                + paceDrive.Value.ToString("F0", CultureInfo.InvariantCulture) + "): " + LastPlanText + "  [was " + present.Describe(p) + "]");
+            PlansIssued++;
+            int ordered = Issue(p, sails, plan, raisesOnly: false);
+            issuedSteps = new Dictionary<string, int>();
+            for (int i = 0; i < sails.Count; i++)
+                issuedSteps[sails[i].getDefaultIdentifier()] = plan.Steps[i];
+            issuedForward = plan.Forward;
+            issuedBudget = p.HeelBudget;
+            decision = "waiting for " + who + "; sail for " + pace + ": " + LastPlanText;
+            Status = ordered + pendingRaises.Count == 0 ? "keeping pace for " + who + " (" + pace + ")"
+                : (plan.Forward < present.Forward ? "taking in sail for " : "setting sail for ") + who + " (" + pace + ")";
+        }
+
+        // The plan with no sail lower than it stands now (a sail the Captain furled stays furled).
+        private static SailPlan RaisesOnly(SailPlanProblem p, SailPlan plan)
+        {
+            var steps = (int[])plan.Steps.Clone();
+            for (int i = 0; i < steps.Length; i++)
+                if (!p.Sails[i].CaptainFurled) steps[i] = Math.Max(steps[i], p.Sails[i].CurrentStep);
+            return SailPlanner.Evaluate(p, steps, plan.Options);
         }
 
         /// <summary>

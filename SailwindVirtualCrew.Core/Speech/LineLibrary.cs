@@ -117,8 +117,8 @@ namespace SailwindVirtualCrew.Core
             // The pilot's helm balance (look.pilot.helm): weather, lee or balanced; slight or strong.
             "helm", "helm_strength",
             // The First Officer's policies (fo.policy.*.set): closeness tight, close or free; how tack or wear; formation line or
-            // wedge; and whether the answer changed it.
-            "closeness", "changed", "how", "formation",
+            // wedge; keep yes or no (Followers); and whether the answer changed it.
+            "closeness", "changed", "how", "formation", "keep",
             // The drowsy pilot poked by the Captain (bark.helm.poked): asleep, groggy or alert.
             "was",
             // The Island Log and trader boards (Lines/navigator.txt; docs/ScrambledSeasCharting.md 9).

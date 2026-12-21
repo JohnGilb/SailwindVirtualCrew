@@ -72,6 +72,35 @@ namespace SailwindVirtualCrew.Core.Docking
         public static bool Over(float elapsed, float gained, float distance, float swung, float swing) =>
             elapsed >= LongestSeconds || gained >= distance - NearlyOff && Math.Abs(swing - swung) < NearlyRound;
 
+        /// <summary>Degrees between the headings she may be turned to on the spot, cast off already.</summary>
+        public const float TurnedEvery = 30f;
+
+        /// <summary>
+        /// Cast off already, among the quays: as she lies, and turned on the spot by the help to every <see cref="TurnedEvery"/> degrees
+        /// she has room to turn to, either way round. Head to wind she can't make sail, but turned she may. The cost is the time the
+        /// turn takes (as a swing).
+        /// </summary>
+        public static List<DepartureStart> Turned(DockingHarbour harbour, DepartureStart lying)
+        {
+            var all = new List<DepartureStart> { lying };
+            float least = Math.Min(1f, harbour.HullClearance(lying.X, lying.Z, lying.Heading * Rad)) - 0.3f;
+            foreach (float way in new[] { 1f, -1f })
+                for (float turn = TurnedEvery; turn <= 180f - (way < 0f ? TurnedEvery : 0f); turn += TurnedEvery)
+                {
+                    bool room = true;
+                    for (float a = 5f; a <= turn && room; a += 5f)
+                        room = harbour.HullClearance(lying.X, lying.Z, (lying.Heading + way * a) * Rad) >= least;
+                    // Further round the same way is no better off.
+                    if (!room) break;
+                    var at = lying;
+                    at.Heading = lying.Heading + way * turn;
+                    at.Swing = way * turn;
+                    at.Cost = lying.Cost + turn * SwingCostEach;
+                    all.Add(at);
+                }
+            return all;
+        }
+
         /// <summary>
         /// Where the hands may leave her: shoved bodily, or swung with her bow out, as long as she comes no nearer anything
         /// on the way than she lies now. <paramref name="quayToStarboard"/> says which side she lies to.

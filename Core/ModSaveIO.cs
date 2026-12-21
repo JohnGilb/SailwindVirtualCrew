@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew
                 {
                     "firstOfficerSettingsVersion", "firstOfficerAutoTrimEnabled", "firstOfficerStandingOrdersEnabled",
                     "firstOfficerStandingOrdersStoodDown",
-                    "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees", "flotillaFormation",
+                    "firstOfficerDestinationWindPoints", "firstOfficerDestinationWear", "firstOfficerMaxHeelDegrees", "flotillaFormation", "flotillaKeepTogether",
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour", "stewardThrowOutRotten",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
@@ -150,6 +150,7 @@ namespace SailwindVirtualCrew
                 firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
                 firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
                 flotillaFormation = (int)mgr.Settings.Flotilla.Formation,
+                flotillaKeepTogether = mgr.Settings.Flotilla.KeepTogether,
                 stewardSettingsVersion = StewardSettings.CurrentVersion,
                 stewardSoupEnabled = mgr.Settings.Steward.PreferSoup,
                 stewardHailMask = mgr.Settings.Steward.HailMask,
@@ -252,6 +253,7 @@ namespace SailwindVirtualCrew
                 data.firstOfficerDestinationWear);
             VirtualCrewManager.Instance.RestoreFirstOfficerMaxHeel(data.firstOfficerMaxHeelDegrees);
             VirtualCrewManager.Instance.Settings.Flotilla.Formation = FormationRules.FromSaved(data.flotillaFormation);
+            VirtualCrewManager.Instance.Settings.Flotilla.KeepTogether = data.flotillaKeepTogether;
             VirtualCrewManager.Instance.RestoreStewardSettings(data.stewardSettingsVersion, data.stewardThirstLimitPercent, data.stewardHungerLimitPercent,
                 data.stewardTuckInEnabled);
             VirtualCrewManager.Instance.Settings.Steward.RestorePolicies(data.stewardSettingsVersion, data.stewardSoupEnabled,

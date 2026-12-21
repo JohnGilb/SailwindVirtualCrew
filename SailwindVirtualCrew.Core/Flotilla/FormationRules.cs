@@ -16,6 +16,8 @@ namespace SailwindVirtualCrew.Core
     public sealed class FlotillaSettings
     {
         public FlotillaFormation Formation { get; set; } = FlotillaFormation.Line;
+        /// <summary>The First Officer's Followers policy: auto-trim eases the flagship's sail so stragglers can catch up (<see cref="FlotillaPace"/>).</summary>
+        public bool KeepTogether { get; set; }
     }
 
     /// <summary>Where each place of the wedge lies (docs/Formations.md, section 3).</summary>

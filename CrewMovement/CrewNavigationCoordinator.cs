@@ -742,16 +742,23 @@ namespace SailwindVirtualCrew
             Bounds bounds = _proxyBoat.Bounds;
             Transform proxyRoot = _proxyBoat.Root.transform;
             Vector3 centerLocal = proxyRoot.InverseTransformPoint(bounds.center);
+
+            // Points spread by area over every deck, kept to the deck the helm is on when it has any: a cabin roof
+            // or a raised stern with no way up is somewhere the player put a ladder, not where crew loaf. (Probing
+            // down from the middle of the bounds, as before, found the highest surface: on a junk, the roof.)
+            var points = _navMeshProvider.RandomPointsByArea(random, 24);
+            CrewStation helm = FindClosestStation("helm", centerLocal);
+            if (helm != null)
+            {
+                var onHelmDeck = points.Where(p => _navMeshProvider.HasCompletePathQuiet(helm.ProjectedLocalStand, p, 1f)).ToList();
+                if (onHelmDeck.Count > 0)
+                    points = onHelmDeck;
+            }
+
             bool found = false;
             float bestClearance = -1f;
-            for (int i = 0; i < 24; i++)
+            foreach (var hitWorld in points)
             {
-                float x = Mathf.Lerp(bounds.min.x, bounds.max.x, (float)random.NextDouble());
-                float z = Mathf.Lerp(bounds.min.z, bounds.max.z, (float)random.NextDouble());
-                Vector3 candidateLocal = proxyRoot.InverseTransformPoint(new Vector3(x, bounds.center.y, z));
-                if (!_navMeshProvider.TryGetWorldOnNavMeshQuiet(candidateLocal, GetNavMeshSearchDistance(), out var hitWorld))
-                    continue;
-
                 Vector3 local = _navMeshProvider.WorldToProxyLocal(hitWorld);
                 float clearance = float.MaxValue;
                 foreach (var spot in taken)
@@ -847,6 +854,11 @@ namespace SailwindVirtualCrew
 
             Vector3 feetLocal = boat.InverseTransformPoint(feetWorld);
             Vector3 walkToLocal = boat.InverseTransformPoint(walkToWorld);
+            // The bedside is on the floor under the bed. Projected straight to the NavMesh, a hammock slung under a
+            // cabin roof finds the roof instead (nearer its sleep view than the floor), and the crewman sleeps and
+            // wakes up there.
+            if (_navMeshProvider.TryGetFloorBelowLocal(walkToLocal, 0.2f, 3.5f, 1.5f, out var floorLocal))
+                walkToLocal = floorLocal;
             Quaternion bodyLocalRotation = Quaternion.Inverse(boat.rotation) * bodyWorldRotation;
             string label = "sleep bed='" + bed.name + "'";
 

@@ -2279,6 +2279,9 @@ namespace SailwindVirtualCrew
         /// <summary>Heeling policy: Max heel in degrees, 0 when off (docs/HeelLimitedTrim.md).</summary>
         public float FirstOfficerMaxHeelDegrees => Settings.FirstOfficer.MaxHeelDegrees;
 
+        /// <summary>The Followers policy is to keep the flotilla together, and some of the Captain's ships follow her.</summary>
+        internal bool PacingWanted => Settings.Flotilla.KeepTogether && FlotillaService.HasFollowers && !FlotillaService.FlagshipManoeuvring;
+
         /// <summary>The heel-limited trim's runtime: plans, learned stiffness, the sails it struck.</summary>
         internal HeelTrimDirector HeelTrim => _heelTrim ?? (_heelTrim = new HeelTrimDirector(this));
         private HeelTrimDirector _heelTrim;
@@ -4826,7 +4829,7 @@ namespace SailwindVirtualCrew
                             HeelTrim.BeginRound();
                             CrewDebugLog.Info("AutoTrim", "New trim round: keeping the heel limit.");
                         }
-                        else if (Settings.FirstOfficer.MaxHeelEnabled && AutoTrimWatchSeconds <= 0f)
+                        else if (Settings.FirstOfficer.MaxHeelEnabled ? AutoTrimWatchSeconds <= 0f : HeelTrim.Wanted)
                             HeelTrim.BeginRound();   // always watching: each round still measures its reach afresh
                         if (planTrims)
                         {
@@ -4927,13 +4930,14 @@ namespace SailwindVirtualCrew
             float now = Time.unscaledTime;
             float dt = Mathf.Clamp(now - _heelWatchLastRealTime, 0f, 2f);
             _heelWatchLastRealTime = now;
-            if (!FirstOfficerAutoTrimEnabled || !Settings.FirstOfficer.MaxHeelEnabled)
+            if (!FirstOfficerAutoTrimEnabled || !HeelTrim.Wanted)
             {
                 _heelWatch.Close();
                 return;
             }
-            // No time limit (the config's 0, or validation): always watching.
-            if (AutoTrimWatchSeconds <= 0f)
+            // No time limit (the config's 0, or validation): always watching. So too while keeping the flotilla together,
+            // or setting back sail taken in for it, with no heel limit: that has no rounds.
+            if (AutoTrimWatchSeconds <= 0f || !Settings.FirstOfficer.MaxHeelEnabled)
             {
                 _heelWatch.Open(0f);
                 return;

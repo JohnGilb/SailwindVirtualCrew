@@ -78,7 +78,7 @@ namespace SailwindVirtualCrew
         private string DockDoing =>
             _dock == DockStage.None || _approach && !Docking ? null
             : UnderSail ? _dockOut ? "standing out of harbour" : "sailing in to her berth"
-            : _dockOut ? _dock == DockStage.Shoving ? "shoving off from the quay" : Docking ? "creeping out from the quay" : "making ready to cast off"
+            : _dockOut ? _dock == DockStage.Shoving ? _dockPlan?.Out != null && _dockPlan.Out.Start.Off == 0f ? "turning to make sail" : "shoving off from the quay" : Docking ? "creeping out from the quay" : "making ready to cast off"
             : _dock == DockStage.MakingFast ? "making fast" : Docking ? "going alongside" : _dock == DockStage.Weighing ? "weighing anchor" : "looking for a berth";
 
         private void ForgetDocking(float again = 0f)
@@ -94,6 +94,7 @@ namespace SailwindVirtualCrew
             if (sailed)
                 Lie(null); // Whatever she does next sets her sails for itself.
             _dockPlanning = null;
+            _sailCheck = null;
             _dockPlan = null;
             _creep = null;
             _shipSince = -1f;
@@ -305,6 +306,7 @@ namespace SailwindVirtualCrew
             look.From = new CreepPoint { X = at.x, Z = at.y, Heading = Top.eulerAngles.y };
             input.TroughAtDocks = 0.4f;
             AskForSail(look);
+            _sailCheck = null;
             _dock = DockStage.Planning;
             _dockPlanning = Task.Run(() =>
             {
@@ -421,10 +423,7 @@ namespace SailwindVirtualCrew
             RemoteLog.Begin(Key, _dockPlan.Log, _dockPlan.Path);
             if (_dockPlan.Sailed)
             {
-                if (_dockPlan.Out != null && _dockPlan.Out.Start.Off > 0f)
-                    StartShoving();
-                else
-                    StartSailing();
+                SetOff();
                 return;
             }
             _creep = new CreepHelm(_dockPlan.Path);
@@ -432,6 +431,7 @@ namespace SailwindVirtualCrew
             _dock = DockStage.Creeping;
             _dockSince = _clock;
             _shipSince = -1f;
+            StartSailChecks();
             if (!_lying)
                 Lie(null);
         }
@@ -479,6 +479,8 @@ namespace SailwindVirtualCrew
                 TryAnew("she is off her way");
                 return;
             }
+            if (_dockOut && !_wish.Arrived && SailFromHere(at))
+                return;
             if (!_wish.Arrived)
                 return;
             if (_dockOut)

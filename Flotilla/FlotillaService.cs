@@ -241,6 +241,65 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info("Flotilla", "Formation: " + FormationRules.Name(formation) + ".");
         }
 
+        // ------------------------------------------------------------------ keeping together (docs/Flotilla.md)
+
+        /// <summary>The speed the flagship would hold for her followers (whatever the policy says: it is shown either way).</summary>
+        internal static readonly FlotillaPace Pace = new FlotillaPace();
+        private static float _lastPace;
+        private static string _waitedFor;
+
+        /// <summary>The First Officer's Followers policy: the flagship waits for stragglers.</summary>
+        internal static bool KeepTogether => Manager?.Settings.Flotilla.KeepTogether ?? false;
+
+        internal static void SetKeepTogether(bool keep)
+        {
+            if (Manager == null || Manager.Settings.Flotilla.KeepTogether == keep)
+                return;
+            Manager.Settings.Flotilla.KeepTogether = keep;
+            CrewDebugLog.Info("Flotilla", "Followers: " + (keep ? "keep together" : "leave stragglers") + ".");
+        }
+
+        /// <summary>Any of the Captain's ships is following the flagship.</summary>
+        internal static bool HasFollowers => Captains.Values.Any(c => c.Order != null && c.Order.kind == FlotillaOrderKind.Follow);
+
+        /// <summary>
+        /// The flagship is being docked (from looking the island over on) or put to sea: her sails are the order's, and the
+        /// flotilla is not waited for.
+        /// </summary>
+        internal static bool FlagshipManoeuvring =>
+            (DockingOrder.Current?.Now ?? DockingOrder.Stage.None) > DockingOrder.Stage.Underway || (PutToSeaOrder.Current?.Active ?? false);
+
+        /// <summary>
+        /// The speed the flagship is to hold so her followers catch up (m/s); null when the policy is off, nobody lags, or she
+        /// is docking or putting to sea.
+        /// </summary>
+        internal static float? PaceWanted => KeepTogether && HasFollowers && !FlagshipManoeuvring ? Pace.Wanted : null;
+
+        /// <summary>The ship the flagship waits for most, by name; null when none.</summary>
+        internal static string WaitedFor => PaceWanted.HasValue ? _waitedFor : null;
+
+        private static void KeepPace()
+        {
+            float dt = _lastPace > 0f ? Mathf.Clamp(Time.time - _lastPace, 0f, 10f) : 1f;
+            _lastPace = Time.time;
+            var line = Line();
+            var followers = line.Select(c => new PaceFollower
+            {
+                Behind = c.Behind,
+                Speed = c.Speed,
+                Following = c.Top && !c.InPassage && (c.Following == FollowState.Track || c.Following == FollowState.Cut
+                    || c.Following == FollowState.Join || c.Following == FollowState.Station),
+            }).ToList();
+            bool was = Pace.Waiting;
+            Pace.Update(followers, dt);
+            _waitedFor = Pace.WaitingFor >= 0 ? Manager.Vessels.DisplayName(line[Pace.WaitingFor].Key) : null;
+            if (Pace.Waiting != was && KeepTogether)
+                CrewDebugLog.Info("Flotilla", Pace.Waiting
+                    ? "Keeping together: waiting for " + _waitedFor + " (" + line[Pace.WaitingFor].Behind.ToString("F0") + " m short of her station); the flagship holds "
+                      + Pace.Wanted.Value.ToString("F1") + " m/s."
+                    : "Keeping together: all in their places.");
+        }
+
         /// <summary>The spacing between places now.</summary>
         internal static float Spacing => FollowRules.Spacing(FlotillaSea.FlagshipSpeed, LongestInLine);
 
@@ -438,8 +497,11 @@ namespace SailwindVirtualCrew
             {
                 SeaBed.Tick(Captains.Values.Where(c => c.Top).Select(c => c.Top.position).ToList());
                 DressLine();
+                KeepPace();
                 WatchBerth();
             }
+            else if (Captains.Count == 0)
+                Pace.Reset();
             // One ship plans her sails at a time.
             RemoteCaptain planning = Captains.Values.FirstOrDefault(c => c.Sails.Planning);
             foreach (var captain in Captains.Values)

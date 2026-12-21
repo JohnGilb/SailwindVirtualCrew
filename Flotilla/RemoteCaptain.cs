@@ -642,6 +642,9 @@ namespace SailwindVirtualCrew
         {
             if (_mode == RemoteMode.Held)
                 Wake();
+            // Whatever she is doing, and while the Captain sleeps too.
+            if (Body && !Body.isKinematic)
+                HoldHeel(Top, Body, 1f);
             if (_mode != RemoteMode.Live || _under == null || !Body || Body.isKinematic || GameState.sleeping)
                 return;
             float dt = Time.fixedDeltaTime, smooth = 1f - Mathf.Exp(-dt / SpeedSmoothing);
@@ -673,8 +676,6 @@ namespace SailwindVirtualCrew
             }
             else if (!Sailing && !Anchored && !_weighing && !Moored(_ropes))
                 KeepStation(dt);
-
-            HoldHeel(Top, Body, 1f);
         }
 
         // Lying to: once she has lost her way she keeps her place.
@@ -699,16 +700,24 @@ namespace SailwindVirtualCrew
             Body.AddForce(new Vector3(_east.Step(want.x, _drift.x, dt), 0f, _north.Step(want.z, _drift.z, dt)), ForceMode.Acceleration);
         }
 
-        /// <summary>Resists her heel as it nears the limit; <paramref name="share"/> fades it out once the Captain is aboard.</summary>
+        /// <summary>
+        /// Resists her heel as it nears the limit, and at full <paramref name="share"/> never lets her past
+        /// <see cref="AssistRules.HeelClamp"/>: the heel is set back and the roll outward stopped. A smaller share fades the push
+        /// out once the Captain is aboard, without the clamp.
+        /// </summary>
         internal static void HoldHeel(Transform ship, Rigidbody body, float share)
         {
             float heel = HeelOf(ship), roll = Vector3.Dot(body.angularVelocity, ship.forward) * Mathf.Rad2Deg;
             float push = AssistRules.Righting(heel, roll);
-            if (push == 0f)
+            if (push != 0f)
+                body.AddTorque(ship.forward * push * share * Mathf.Deg2Rad, ForceMode.Acceleration);
+            if (share < 1f)
                 return;
-            body.AddTorque(ship.forward * push * share * Mathf.Deg2Rad, ForceMode.Acceleration);
+            float back = AssistRules.BackToClamp(heel);
+            if (back != 0f)
+                body.rotation = Quaternion.AngleAxis(back, ship.forward) * body.rotation;
             float allowed = AssistRules.RollAllowed(heel, roll);
-            if (share >= 1f && allowed != roll)
+            if (allowed != roll)
                 body.angularVelocity += ship.forward * (allowed - roll) * Mathf.Deg2Rad;
         }
 
