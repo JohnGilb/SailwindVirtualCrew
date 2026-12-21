@@ -230,8 +230,8 @@ namespace SailwindVirtualCrew
                         note += "; sea " + sea.ToString("0.00") + " m";
                     }
 
-                    // How long she takes is only known with a route; a first guess will mostly do.
-                    float seconds = GuessedSeconds(Mathf.Sqrt((goalX - position.x) * (goalX - position.x) + (goalZ - position.y) * (goalZ - position.y)));
+                    // How long she takes is only known with a route: first the soonest she could be in, then the route's own time.
+                    float seconds = DockingRoute.SoonestTieUp(Mathf.Sqrt((goalX - position.x) * (goalX - position.x) + (goalZ - position.y) * (goalZ - position.y)), ship, wind);
                     PlanAt(SeaFor(seconds));
                     for (int again = 0; route != null && route.SecondsToTieUp() > seconds; again++)
                     {
@@ -265,9 +265,6 @@ namespace SailwindVirtualCrew
                 }
             });
         }
-
-        /// <summary>Seconds to a berth this far off as the crow flies, before there is a route.</summary>
-        private static float GuessedSeconds(float distance) => 240f + distance / 2f;
 
         /// <summary>
         /// Game hours a second while the Captain is awake. Docking and putting to sea both wake a sleeping Captain once the

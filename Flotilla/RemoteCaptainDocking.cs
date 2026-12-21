@@ -11,7 +11,7 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The captain of a ship going alongside, or leaving a quay (docs/Flotilla.md, Docking). She sails in by the flagship's own
     /// route and helm (see the other part, RemoteCaptainPassage), and the quiet help slides her in to her berth; where there is no
-    /// way she can sail, she creeps along a checked way at 1 knot by the help alone. Out again the same. Only with the Captain near
+    /// way she can sail, she creeps along a checked way at 3 knots by the help alone. Out again the same. Only with the Captain near
     /// enough for the town to be there.
     /// </summary>
     internal sealed partial class RemoteCaptain
@@ -530,7 +530,7 @@ namespace SailwindVirtualCrew
         private bool ShipAhead(Vector2 at)
         {
             Vector3 origin = _dockAt.transform.position;
-            float length = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f, look = UnderSail ? Mathf.Max(WayAhead, LookAhead * _speed) : WayAhead;
+            float length = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f, look = Mathf.Max(WayAhead, LookAhead * _speed);
             int leg = UnderSail ? _passage.Index + 1 : _creep.Leg;
             foreach (var c in FlotillaSea.Ships)
             {

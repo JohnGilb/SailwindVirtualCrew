@@ -459,6 +459,20 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route.SeaNeededAt(berth.LieX, Ship.HalfBeam - 1f, berth.LieHeading), Is.EqualTo(-7.5f).Within(0.01f));
         }
 
+        [Test]
+        public void TheTideIsFirstPlannedForTheSoonestSheCouldBeIn()
+        {
+            // Fort Aestrin, 2026-12-21: the old first guess (240 s + 1 s for every 2 m) put her alongside after 890 s from 1.3 km,
+            // past the next low water, and turned every berth away. The Captain had her tied up in 400 s.
+            var wind = Wind(90);
+            var route = Plan(Plain, wind, 0f, out _);
+            float soonest = DockingRoute.SoonestTieUp(route.Length, Ship, wind);
+            Assert.That(soonest, Is.LessThanOrEqualTo(route.SecondsToTieUp()), "never longer than the route itself");
+            Assert.That(DockingRoute.SoonestTieUp(1300f, Ship, Wind(90, speed: 16.6f)), Is.LessThan(400f), "the Captain's 400 s from 1.3 km, in that day's wind");
+            Assert.That(DockingRoute.SoonestTieUp(0f, Ship, wind), Is.EqualTo(40f).Within(0.01f), "the lines alone");
+            Assert.That(DockingRoute.SoonestTieUp(2000f, Ship, wind), Is.GreaterThan(DockingRoute.SoonestTieUp(1000f, Ship, wind)));
+        }
+
         /// <summary>A pier along z = 0 off a beach that falls away from it: so deep at the pier, and so much deeper each metre out.</summary>
         private static HarbourInput Beach(float atQuay, float slope)
         {

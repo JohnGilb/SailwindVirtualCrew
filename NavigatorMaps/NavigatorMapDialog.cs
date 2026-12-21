@@ -532,7 +532,12 @@ namespace SailwindVirtualCrew
             _depthPick = pick;
             _depthCtx = ctx;
 
-            if (!DepthChartRules.NeedsSurvey(mooredThere, surveyed, surveyed && service.Survey(pick.Key)?.Meta.caverns_read == true))
+            // A kept survey is taken again if it is from before caverns were looked for, or missed a shipyard the town has
+            // (before Fort Aestrin's keeper could be told by name).
+            var kept = surveyed ? service.Survey(pick.Key) : null;
+            bool keptCurrent = kept != null && kept.Meta.caverns_read
+                && !(mooredThere && !kept.TryPoi("shipyard_npc", out _, out _) && IslandSurveyCapture.ShowsShipyard(here));
+            if (!DepthChartRules.NeedsSurvey(mooredThere, surveyed, keptCurrent))
             {
                 StartDepthFraming();
                 return;

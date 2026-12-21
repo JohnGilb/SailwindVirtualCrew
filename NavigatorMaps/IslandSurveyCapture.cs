@@ -335,9 +335,11 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ town
 
-        private IEnumerable<GameObject> SceneRoots()
+        private IEnumerable<GameObject> SceneRoots() => SceneRoots(_island);
+
+        private static IEnumerable<GameObject> SceneRoots(IslandHorizon island)
         {
-            var scene = SceneManager.GetSceneByBuildIndex(_island.islandIndex);
+            var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
             return scene.isLoaded ? scene.GetRootGameObjects() : new GameObject[0];
         }
 
@@ -569,19 +571,52 @@ namespace SailwindVirtualCrew
             }
 
             // Who's ashore: the port trader, the shipyard keeper, the tavern.
-            var transforms = _island.GetComponentsInChildren<Transform>(true).AsEnumerable()
-                .Concat(SceneRoots().SelectMany(r => r.GetComponentsInChildren<Transform>(true)));
+            var transforms = Ashore(_island);
+            var keepers = Keepers(transforms);
             foreach (var t in transforms)
             {
                 string kind = null;
                 if (t.GetComponent("PortDude") != null) kind = "port_trader";
-                else if (t.name.ToLowerInvariant().StartsWith("shipyardkeeper")) kind = "shipyard_npc";
+                else if (IsShipyardKeeper(t, keepers)) kind = "shipyard_npc";
                 else if (t.GetComponent("Tavern") != null) kind = "tavern";
                 if (kind == null || s.Meta.poi.ContainsKey(kind)) continue;
                 var p = t.position - o;
                 s.Meta.poi[kind] = new[] { p.x, p.z };
             }
             return s;
+        }
+
+        /// <summary>Everything on the island and in its town's scene, inactive too.</summary>
+        private static List<Transform> Ashore(IslandHorizon island) =>
+            island.GetComponentsInChildren<Transform>(true)
+                .Concat(SceneRoots(island).SelectMany(r => r.GetComponentsInChildren<Transform>(true))).ToList();
+
+        /// <summary>The keepers the game's shipyard desks name (<see cref="ShipyardDocuments.keeper"/>).</summary>
+        private static HashSet<Transform> Keepers(List<Transform> transforms) =>
+            new HashSet<Transform>(transforms.Select(t => t.GetComponent<ShipyardDocuments>())
+                .Where(d => d != null && d.keeper != null).Select(d => d.keeper.transform));
+
+        /// <summary>
+        /// The shipyard keeper: the one a shipyard desk names, else by name. Most are "shipyardkeeper (n)", but Fort
+        /// Aestrin's is "shopkeeper (shipyard)".
+        /// </summary>
+        private static bool IsShipyardKeeper(Transform t, HashSet<Transform> keepers)
+        {
+            if (keepers.Contains(t)) return true;
+            var n = t.name.ToLowerInvariant();
+            return n.Contains("keeper") && n.Contains("shipyard");
+        }
+
+        /// <summary>
+        /// Does the island's town, as loaded now, have a shipyard keeper? A survey kept from before he could be found
+        /// lacks him, and is taken again when the vessel lies there.
+        /// </summary>
+        internal static bool ShowsShipyard(IslandHorizon island)
+        {
+            if (island == null) return false;
+            var transforms = Ashore(island);
+            var keepers = Keepers(transforms);
+            return transforms.Any(t => IsShipyardKeeper(t, keepers));
         }
 
         private static bool[] Close(bool[] mask, int w, int h) => Filter(Filter(mask, w, h, true), w, h, false);

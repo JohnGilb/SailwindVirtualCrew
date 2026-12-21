@@ -83,6 +83,9 @@ namespace SailwindVirtualCrew
         // its size changes.
         private static readonly Dictionary<Sail, KeyValuePair<float, SailPush>> Known = new Dictionary<Sail, KeyValuePair<float, SailPush>>();
 
+        /// <summary>What this one sail pushes at full hoist, trimmed its best, as <see cref="Read"/> counts it.</summary>
+        internal static SailPush Alone(Sail sail, Rigidbody body) => FullSail(sail, body.transform, body.centerOfMass);
+
         private static SailPush FullSail(Sail sail, Transform ship, Vector3 centre)
         {
             float power = sail.GetRealSailPower();
@@ -105,6 +108,8 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Adds what one sail pushes with the apparent wind from all round, by the game's own formula (Sail.UpdateWindForceOnSail
         /// and ApplyForce). Trimmed, it swings about its hinge to wherever it drives her best; furled, it stays where it is.
+        /// Where no pose its sheets allow spills the wind (a square yard braced as far as it goes, close-hauled), the best of
+        /// them still has the wind on its back and drags her astern: that is counted, not taken as nothing.
         /// </summary>
         private static void Add(Sail sail, Transform ship, Vector3 centre, float hoist, bool trimmed, SailPush into)
         {
@@ -136,7 +141,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < SailPush.Count; i++)
             {
                 var wind = Quaternion.Euler(0f, i * SailPush.Step, 0f) * Vector3.back;
-                float best = trimmed ? 0f : float.MinValue, aside = 0f;
+                float best = float.MinValue, aside = 0f;
                 var pose = Quaternion.identity;
                 foreach (var q in poses)
                 {

@@ -10,8 +10,9 @@ namespace SailwindVirtualCrew.Core.Docking
     }
 
     /// <summary>
-    /// The way for a ship moved by the assist alone (docs/Flotilla.md, Docking by assist): 1 knot any way, and turning on the spot. She
-    /// goes bow first; sideways and astern only close to where she starts or ends at a quay, as that is what looks wrong.
+    /// The way for a ship moved by the assist alone (docs/Flotilla.md, Docking by assist): 3 knots bow first, 1 knot sideways and
+    /// astern, and turning on the spot. She goes bow first; sideways and astern only close to where she starts or ends at a quay,
+    /// as that is what looks wrong.
     /// </summary>
     public sealed class CreepPlanner
     {
@@ -345,8 +346,10 @@ namespace SailwindVirtualCrew.Core.Docking
                 wish.Arrived = Leg >= _path.Count;
                 return wish;
             }
-            // Turning on the spot, she is only kept on the line.
-            float ahead = _turning ? 0f : Math.Min(AssistRules.Speed, 0.05f + 0.15f * left), back = AssistRules.SpeedToward(-across);
+            // Turning on the spot, she is only kept on the line. Bow first she creeps at 3 knots, sideways or astern at 1.
+            bool bowFirst = length >= 0.01f && Math.Abs(RemoteCourse.Delta(b.Heading, (float)(Math.Atan2(dx, dz) * 180.0 / Math.PI))) < 45f;
+            float most = bowFirst ? AssistRules.CreepSpeed : AssistRules.Speed;
+            float ahead = _turning ? 0f : Math.Min(most, 0.05f + 0.15f * left), back = AssistRules.SpeedToward(-across);
             wish.SpeedX = ux * ahead + uz * back;
             wish.SpeedZ = uz * ahead - ux * back;
             return wish;

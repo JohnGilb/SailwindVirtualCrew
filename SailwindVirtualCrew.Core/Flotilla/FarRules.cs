@@ -95,11 +95,17 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>Never less than the quiet help gives her.</summary>
-        public float At(float offWind, float wind)
+        /// <param name="boost">How much better the flagship is doing than her own figures (<see cref="FlagshipGauge"/>); only ever
+        /// makes her faster.</param>
+        public float At(float offWind, float wind, float boost = 1f)
         {
             float v = _ship == null ? Unknown : Factor * _ship.SteadySpeed(Math.Abs(offWind), Math.Min(wind, ReefedFrom));
-            return Math.Max(AssistRules.Speed, v);
+            return Math.Max(AssistRules.Speed, v * Math.Max(1f, boost));
         }
+
+        /// <summary>Her steady speed by her own figures and how near to them she was seen to come, with no floor; 0 when not known.</summary>
+        public float Expected(float offWind, float wind) =>
+            _ship == null ? 0f : Factor * _ship.SteadySpeed(Math.Abs(offWind), Math.Min(wind, ReefedFrom));
 
         /// <summary>She sails steadily, all sail drawing, at this speed.</summary>
         public void Measure(float speed, float offWind, float wind, float seconds)
@@ -109,6 +115,35 @@ namespace SailwindVirtualCrew.Core
             float seen = Math.Max(LeastFactor, Math.Min(MostFactor, speed / table));
             Factor += (seen - Factor) * (1f - (float)Math.Exp(-seconds / MeasureSeconds));
         }
+    }
+
+    /// <summary>
+    /// How much better the flagship sails than her own figures say: more wind than they allow for, gusts, all sail kept on, a
+    /// good trim. Frozen followers are given the same, so the flagship doesn't leave them behind. It never slows them: the
+    /// remote ships are cheated a little in their favour, never against them.
+    /// </summary>
+    public sealed class FlagshipGauge
+    {
+        public const float MostBoost = 1.3f;
+        /// <summary>Her figures say less than this (m/s): nothing to measure by.</summary>
+        public const float LeastExpected = 1f;
+        private const float MeasureSeconds = 60f, ForgetSeconds = 120f;
+
+        public float Boost { get; private set; } = 1f;
+
+        /// <param name="speed">What the flagship makes (m/s).</param>
+        /// <param name="expected">What her figures say she should, as <see cref="SpeedTable.Expected"/>; 0: not to be measured now
+        /// (berthing, made fast, figures unknown), and what was seen is let go.</param>
+        public void Update(float speed, float expected, float seconds)
+        {
+            if (seconds <= 0f)
+                return;
+            bool measured = expected >= LeastExpected;
+            float seen = measured ? Math.Max(1f, Math.Min(MostBoost, speed / expected)) : 1f;
+            Boost += (seen - Boost) * (1f - (float)Math.Exp(-seconds / (measured ? MeasureSeconds : ForgetSeconds)));
+        }
+
+        public void Reset() => Boost = 1f;
     }
 
     /// <summary>Where a frozen ship is, and how she goes on: she turns, gathers way and loses it, as she would sailing.</summary>
@@ -124,11 +159,12 @@ namespace SailwindVirtualCrew.Core
 
         /// <param name="steer">The compass heading to come to.</param>
         /// <param name="wanted">m/s; infinite: all she can sail; 0: her sails are in.</param>
-        public void Step(float dt, float steer, float wanted, float windFrom, float wind, SpeedTable speeds)
+        /// <param name="boost">The flagship's <see cref="FlagshipGauge.Boost"/> when she follows; 1 otherwise.</param>
+        public void Step(float dt, float steer, float wanted, float windFrom, float wind, SpeedTable speeds, float boost = 1f)
         {
             float most = AssistRules.TurnRate * dt;
             Heading = RemoteCourse.Compass(Heading + Math.Max(-most, Math.Min(most, RemoteCourse.Delta(Heading, steer))));
-            float goal = wanted <= 0f ? 0f : Math.Min(wanted, speeds.At(RemoteCourse.Delta(Heading, windFrom), wind));
+            float goal = wanted <= 0f ? 0f : Math.Min(wanted, speeds.At(RemoteCourse.Delta(Heading, windFrom), wind, boost));
             Speed += (goal - Speed) * (1f - (float)Math.Exp(-dt / (goal < Speed ? CoastSeconds : GatherSeconds)));
             X += SeaRules.Sin(Heading) * Speed * dt;
             Z += SeaRules.Cos(Heading) * Speed * dt;

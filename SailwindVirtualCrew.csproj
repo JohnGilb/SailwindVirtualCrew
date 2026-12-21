@@ -179,6 +179,7 @@
     <Compile Include="Core\CrewCarryOver.cs" />
     <Compile Include="Sails\VesselScanner.cs" />
     <Compile Include="Sails\ShipRig.cs" />
+    <Compile Include="Flotilla\FlagshipFigures.cs" />
     <Compile Include="Flotilla\FlotillaSea.cs" />
     <Compile Include="Flotilla\FlotillaService.cs" />
     <Compile Include="Flotilla\FlotillaShips.cs" />

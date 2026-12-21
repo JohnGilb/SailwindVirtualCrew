@@ -78,6 +78,8 @@ namespace SailwindVirtualCrew
         private Transform _island, _ship;
         private Rigidbody _body;
         private List<ICommonSailActions> _sails = new List<ICommonSailActions>();
+        /// <summary>Sails left furled because they would not drive her on the way out; set after all if there is no way out without them.</summary>
+        private readonly List<ICommonSailActions> _furled = new List<ICommonSailActions>();
         private readonly List<CrewTask> _tasks = new List<CrewTask>();
         private float _since, _clock, _nextSteer, _nextTrack, _unmanned, _shifted, _setOff, _plannedAt, _nextTrim;
         private bool _hoisted, _trimmed, _danger;
@@ -139,6 +141,7 @@ namespace SailwindVirtualCrew
             _helm = null;
             _plan = null;
             _tasks.Clear();
+            _furled.Clear();
             _runs = _trims = _looks = 0;
             _lookAt = 0f;
             _hoisted = _trimmed = _danger = false;
@@ -278,11 +281,49 @@ namespace SailwindVirtualCrew
             var mgr = VirtualCrewManager.Instance;
             if (mgr.ActivePilotTask == null) CrewCommands.PostPilot(Source, mgr.FreshestCrewman(ShipRole.Pilot));
             DockingOrder.WakeAndCall("putting to sea", "fo.depart.begin", Context(), "The crew are putting to sea.", ShipRole.ChiefOfficer, ShipRole.Pilot);
-            foreach (var sail in _sails.Where(s => s.getRealSail() != null && s.getRealSail().currentUnroll < SailSet))
-                Order(new SailWorkTask(sail, "Halyard Full", new WinchTarget(sail.getHalyardWinch(), 1f)));
+            ChooseSails();
+            Hoist();
             if (MooringLocator.IsCurrentBoatAnchoredFast() && mgr.AnchorWinches != null)
                 Order(new SailWorkTask(null, "Raise Anchor", mgr.AnchorWinches.Where(w => w != null).Select(w => new WinchTarget(w, 0f)).ToArray()));
             Enter(Stage.MakingSail);
+        }
+
+        private void Hoist()
+        {
+            foreach (var sail in _sails.Where(s => s.getRealSail() != null && s.getRealSail().currentUnroll < SailSet))
+                Order(new SailWorkTask(sail, "Halyard Full", new WinchTarget(sail.getHalyardWinch(), 1f)));
+        }
+
+        /// <summary>
+        /// Of the sails still furled, sets only those that drive her on the way just planned, or help her get going and don't
+        /// hold her back afterwards (<see cref="DepartureSails"/>). What the Captain has set already stays set.
+        /// </summary>
+        private void ChooseSails()
+        {
+            _furled.Clear();
+            var context = CrewBoatContextResolver.Resolve();
+            if (_route == null || context == null || !context.Rigidbody) return;
+            var real = _sails.Select(s => s.getRealSail()).ToList();
+            var model = ShipReader.Read(context, out _, new HashSet<Sail>(real.Where(r => r)));
+            if (model == null) return;
+            var choice = DepartureSails.Choose(model, real.Select(r => ShipReader.Alone(r, context.Rigidbody)).ToList(), _route);
+            var notes = new List<string>();
+            for (int i = 0; i < _sails.Count; i++)
+            {
+                string figures = _sails[i].getSailName() + " " + F(choice.OnCourse[i], "0") + " N on the way out, " + F(choice.Opening[i], "0") + " getting going";
+                bool set = real[i].currentUnroll >= SailSet;
+                if (choice.Keep[i] || set)
+                {
+                    notes.Add(figures + (choice.Keep[i] ? "" : " (set already)"));
+                    continue;
+                }
+                _furled.Add(_sails[i]);
+                CrewDebugLog.Info(Phase, "Leaving the " + _sails[i].getSailName() + " furled: " + figures + ".");
+            }
+            CrewDebugLog.Debug(Phase, "Sails for the way out: " + string.Join("; ", notes) + ".");
+            if (_furled.Count == 0) return;
+            _sails.RemoveAll(_furled.Contains);
+            Record("left furled: " + string.Join(", ", _furled.Select(s => s.getSailName())));
         }
 
         private void Order(SailWorkTask task)
@@ -311,10 +352,25 @@ namespace SailwindVirtualCrew
                 Describe(plan);
                 return true;
             }
-            if (RoomMayTurnUp(plan.Trouble) && ++_looks < MostLooks)
+            // Under less sail than first planned with, more sail is tried before waiting for room.
+            if (!(Now == Stage.Checking && _furled.Count > 0) && RoomMayTurnUp(plan.Trouble) && ++_looks < MostLooks)
             {
                 Record("no way out as she lies (" + plan.Refusal + ", " + plan.Trouble + "); looking again");
                 _lookAt = Time.time + LookAgainAfter;
+                return false;
+            }
+            if (Now == Stage.Checking && _furled.Count > 0)
+            {
+                // Under less sail there is no way out after all: the rest go up too, and she is looked over again.
+                CrewDebugLog.Info(Phase, "No way out without the " + string.Join(", ", _furled.Select(s => s.getSailName())) + " (" + plan.Refusal + ", " + plan.Trouble + "); setting them too.");
+                Record("no way out under less sail (" + plan.Refusal + ", " + plan.Trouble + "); setting the rest");
+                _sails.AddRange(_furled);
+                _furled.Clear();
+                _looks = 0;
+                _hoisted = _trimmed = false;
+                _trims = 0;
+                Hoist();
+                Enter(Stage.MakingSail);
                 return false;
             }
             Refuse(plan.Refusal + ", " + plan.Trouble + " (" + plan.Note + ")", plan.Trouble);

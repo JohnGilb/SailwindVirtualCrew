@@ -291,5 +291,67 @@ namespace SailwindVirtualCrew.Tests
             lost.Update(new SeaShip { X = 280f, Z = 280f });
             Assert.That(lost.Arrived, Is.True);
         }
+
+        // ------------------------------------------------------------------ the flagship's gauge
+
+        [Test]
+        public void AFlagshipBeatingHerFiguresSpeedsFollowersUpButNoMore()
+        {
+            var g = new FlagshipGauge();
+            for (int i = 0; i < 600; i++)
+                g.Update(5.5f, 5f, 1f);
+            Assert.That(g.Boost, Is.EqualTo(1.1f).Within(0.01f));
+            for (int i = 0; i < 600; i++)
+                g.Update(20f, 5f, 1f);
+            Assert.That(g.Boost, Is.EqualTo(FlagshipGauge.MostBoost).Within(0.01f));
+        }
+
+        [Test]
+        public void AFlagshipFallingShortNeverSlowsFollowers()
+        {
+            var g = new FlagshipGauge();
+            for (int i = 0; i < 600; i++)
+                g.Update(2f, 5f, 1f);
+            Assert.That(g.Boost, Is.EqualTo(1f));
+            var t = Table();
+            Assert.That(t.At(90f, 8f, 0.5f), Is.EqualTo(t.At(90f, 8f)));
+            Assert.That(t.At(90f, 8f, 1.2f), Is.EqualTo(t.At(90f, 8f) * 1.2f).Within(1e-4f));
+        }
+
+        [Test]
+        public void WhatTheGaugeSawIsLetGoWhenSheCantBeMeasured()
+        {
+            var g = new FlagshipGauge();
+            for (int i = 0; i < 600; i++)
+                g.Update(6f, 5f, 1f);
+            Assert.That(g.Boost, Is.GreaterThan(1.15f));
+            g.Update(0f, 0f, 60f);
+            Assert.That(g.Boost, Is.GreaterThan(1.05f), "not dropped at once");
+            g.Update(0f, 0f, 600f);
+            Assert.That(g.Boost, Is.EqualTo(1f).Within(0.01f));
+        }
+
+        [Test]
+        public void AFrozenFollowerIsCarriedFasterByTheBoost()
+        {
+            var t = Table();
+            var plain = new Reckoning { Heading = 90f };
+            var boosted = new Reckoning { Heading = 90f };
+            for (int i = 0; i < 300; i++)
+            {
+                plain.Step(1f, 90f, float.PositiveInfinity, 0f, 8f, t);
+                boosted.Step(1f, 90f, float.PositiveInfinity, 0f, 8f, t, 1.25f);
+            }
+            Assert.That(boosted.Speed, Is.EqualTo(plain.Speed * 1.25f).Within(0.05f));
+            Assert.That(boosted.X, Is.GreaterThan(plain.X * 1.2));
+        }
+
+        [Test]
+        public void TheFlagshipsFiguresAreMeasuredAsSheWasSeenToSail()
+        {
+            Assert.That(new SpeedTable().Expected(90f, 8f), Is.EqualTo(0f));
+            Assert.That(Table(0.8f).Expected(90f, 8f), Is.EqualTo(0.8f * 4f).Within(1e-4f));
+            Assert.That(Table(1f).Expected(90f, 30f), Is.EqualTo(Table(1f).Expected(90f, SpeedTable.ReefedFrom)));
+        }
     }
 }

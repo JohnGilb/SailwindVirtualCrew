@@ -209,7 +209,9 @@ namespace SailwindVirtualCrew
         {
             double x = _reckoned.X, z = _reckoned.Z;
             float wanted = !Sailing ? 0f : _asked ?? float.PositiveInfinity;
-            _reckoned.Step(dt, Sailing ? _course.Steer : _reckoned.Heading, wanted, windFrom, wind, _speeds);
+            // Following, she is given whatever the flagship gets beyond her figures; never less than her own.
+            float boost = Sailing && _under.kind == FlotillaOrderKind.Follow && _lost == null ? FlagshipFigures.Boost : 1f;
+            _reckoned.Step(dt, Sailing ? _course.Steer : _reckoned.Heading, wanted, windFrom, wind, _speeds, boost);
             if (!Sailing && _station.HasValue && _reckoned.Speed < AssistRules.Speed)
             {
                 var off = new Vector2((float)(_station.Value.x - _reckoned.X), (float)(_station.Value.y - _reckoned.Z));

@@ -211,19 +211,23 @@ namespace SailwindVirtualCrew.Tests
             var berth = Berths(harbour).First();
             var path = new CreepPlanner(harbour).FindIn(new CreepPoint { X = 60f, Z = 200f, Heading = 300f }, berth);
             var helm = new CreepHelm(path);
-            float x = 60f, z = 200f, heading = 300f, t = 0f, worst = 1e9f;
+            float x = 60f, z = 200f, heading = 300f, t = 0f, worst = 1e9f, fastest = 0f;
             for (; t < 3000f; t += 0.1f)
             {
                 var wish = helm.Step(x, z, heading);
                 if (wish.Arrived) break;
                 Assert.That(wish.Lost, Is.False);
-                Assert.That(Math.Sqrt(wish.SpeedX * wish.SpeedX + wish.SpeedZ * wish.SpeedZ), Is.LessThan(0.75));
+                // 3 knots bow first, and up to 1 more back to her line.
+                float speed = (float)Math.Sqrt(wish.SpeedX * wish.SpeedX + wish.SpeedZ * wish.SpeedZ);
+                Assert.That(speed, Is.LessThan(1.65f));
+                fastest = Math.Max(fastest, speed);
                 heading += Math.Max(-0.5f, Math.Min(0.5f, RemoteCourse.Delta(heading, wish.Heading)));
                 x += (wish.SpeedX + 0.1f) * 0.1f;
                 z += wish.SpeedZ * 0.1f;
                 worst = Math.Min(worst, harbour.HullClearance(x, z, heading * Rad));
             }
             Assert.That(t, Is.LessThan(1500f), "she gets there");
+            Assert.That(fastest, Is.GreaterThan(AssistRules.CreepSpeed - 0.05f), "at 3 knots along the long legs");
             Assert.That(worst, Is.GreaterThan(0f));
             // Across a leg the drift holds her 2 m off (0.1 m/s against 0.05 for each metre), and a corner counts from 0.75 m.
             Assert.That(Math.Abs(x - path.Last().X), Is.LessThan(2.75f));

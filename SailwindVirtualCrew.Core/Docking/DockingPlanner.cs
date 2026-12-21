@@ -44,12 +44,19 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The water it was planned in.</summary>
         public DockingHarbour Harbour;
 
-        /// <summary>Slower than this she creeps in, whatever the sails would give; the last stretch is sailed so, and the lines take a while.</summary>
-        private const float Creep = 1f, LastStretch = 170f, LinesSeconds = 150f;
+        /// <summary>
+        /// Slower than this she creeps in, whatever the sails would give. The last stretch, sails struck, she makes about
+        /// <c>Approach</c>, and throwing the lines and heaving her in take a while. Measured at Fort Aestrin and elsewhere
+        /// (docs/docking/results/mod, 2026-12-12): about 2 m/s over the last 170 m, heave-in 42-56 s.
+        /// </summary>
+        private const float Creep = 1f, Approach = 1.6f, LastStretch = 170f, LinesSeconds = 60f;
         /// <summary>Lulls, turns and tacks, over steady sailing.</summary>
         private const float Delays = 1.25f;
 
-        /// <summary>Seconds until she is tied up, reckoned generously: what the tide may do meanwhile depends on it.</summary>
+        /// <summary>
+        /// Seconds until she is tied up, with something to spare: what the tide may do meanwhile depends on it. Too generous
+        /// a reckoning plans for a lower tide than she will meet, and turns away berths she could reach in time.
+        /// </summary>
         public float SecondsToTieUp()
         {
             float seconds = LinesSeconds, left = Length;
@@ -59,11 +66,23 @@ namespace SailwindVirtualCrew.Core.Docking
                 float dx = p.X - Points[i - 1].X, dz = p.Z - Points[i - 1].Z, run = (float)Math.Sqrt(dx * dx + dz * dz);
                 float off = (p.Heading - Wind.From) % 360f;
                 off = Math.Abs(off > 180f ? off - 360f : off < -180f ? off + 360f : off);
-                float speed = left < LastStretch ? Creep : Math.Max(Creep, Ship.SteadySpeed(off, Wind.Speed));
-                seconds += Delays * run / speed;
+                seconds += left < LastStretch ? run / Approach : Delays * run / Math.Max(Creep, Ship.SteadySpeed(off, Wind.Speed));
                 left -= run;
             }
             return seconds;
+        }
+
+        /// <summary>
+        /// Seconds until she is tied up this far off as the crow flies, before there is a route: as soon as she could be, sailing
+        /// straight in with the wind abeam. The tide is first planned for over this time; a route that takes longer is planned
+        /// again for the tide it will meet. Starting longer would turn away berths she can reach before the tide falls.
+        /// </summary>
+        public static float SoonestTieUp(float distance, DockingShip ship, DockingWind wind)
+        {
+            // The best seen: lines fast and hove in within 40 s, the last stretch at 2 m/s.
+            const float quickLines = 40f, quickApproach = 2f;
+            float open = Math.Max(0f, distance - LastStretch);
+            return quickLines + Math.Min(distance, LastStretch) / quickApproach + open / Math.Max(Creep, ship.SteadySpeed(90f, wind.Speed));
         }
 
         /// <summary>The sea level below which she may touch bottom lying here, on this heading (degrees): by the berth, but hove in closer.</summary>

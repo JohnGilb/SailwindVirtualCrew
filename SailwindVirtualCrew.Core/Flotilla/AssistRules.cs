@@ -46,6 +46,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>1 knot, in m/s.</summary>
         public const float Speed = 0.514f;
         /// <summary>
+        /// 3 knots, in m/s: a ship that can only creep in or out goes bow first along her way at this. Sideways and astern, near
+        /// the quay, she keeps to <see cref="Speed"/>; the push among the quays can't hold more than that beam-on.
+        /// </summary>
+        public const float CreepSpeed = 1.543f;
+        /// <summary>
         /// The push that moves her among the quays, by which 1 knot is what she makes in any direction. Sideways the water holds a
         /// hull back by about 3 m/s² for each m/s, so 1 knot takes 1.5, and the wind comes on top.
         /// </summary>

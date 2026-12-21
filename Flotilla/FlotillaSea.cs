@@ -69,6 +69,7 @@ namespace SailwindVirtualCrew
             FlagshipSpeed = 0f;
             FlagshipMoored = false;
             _lookedAt = 0f;
+            FlagshipFigures.Reset();
         }
 
         /// <summary>Returns whether it looked: once a second, and not while the game moves its origin.</summary>
@@ -134,11 +135,15 @@ namespace SailwindVirtualCrew
             }
             Flagship = flagship;
             if (flagship == null)
+            {
+                FlagshipFigures.Update(null, passed, false);
                 return;
+            }
             FlagshipSpeed += (flagship.Ship.Speed - FlagshipSpeed) * (1f - Mathf.Exp(-passed / FlagshipSmoothing));
             // The game counts a set anchor here too.
             FlagshipHeldFast = _ropes && _ropes.AnyRopeMoored();
             FlagshipMoored = RemoteCaptain.Moored(_ropes);
+            FlagshipFigures.Update(flagship, passed, !FlagshipHeldFast && !FlotillaService.FlagshipManoeuvring);
             Track.Add(flagship.Ship.X, flagship.Ship.Z);
         }
 
