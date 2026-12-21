@@ -17,6 +17,11 @@ namespace SailwindVirtualCrew.Tests
     /// When the surface changes on purpose: bump VirtualCrewApi.ApiVersion (minor for additions, major for anything
     /// removed or changed), then run the tests once with VC_UPDATE_API_SURFACE=1 to rewrite the snapshot. The
     /// rewrite is refused while the version is the snapshot's, so the contract can't change without a bump.
+    ///
+    /// The working snapshot can be deleted or rewritten, so the bump is also checked against the last release: the
+    /// snapshot in the newest git tag (reachable from HEAD) that has one. Since that release, an addition needs a
+    /// higher version, and a removal or change a higher major. Before the first release with a snapshot, and
+    /// without git, there is nothing to check against.
     /// </summary>
     [TestFixture]
     public class ApiSurfaceTests
@@ -47,6 +52,102 @@ namespace SailwindVirtualCrew.Tests
             Assert.Fail(bumped
                 ? "The API surface changed and " + version + " is new: rerun with VC_UPDATE_API_SURFACE=1 to accept it.\n" + diff
                 : "The API surface changed without a version bump: bump VirtualCrewApi.ApiVersion (minor to add, major to change or remove), then rerun with VC_UPDATE_API_SURFACE=1.\n" + diff);
+        }
+
+        [Test]
+        public void TheSurfaceKeepsFaithWithTheLastRelease()
+        {
+            string tag = LastReleaseWithSnapshot(out string released);
+            if (tag == null)
+                Assert.Pass("no release carries " + SnapshotName + " yet: nothing to keep faith with");
+            string verdict = ReleaseVerdict(released, Describe());
+            Assert.That(verdict, Is.Null, "Since release " + tag + ": " + verdict);
+        }
+
+        [TestCase("ApiVersion 1.0\n\nA\n  m\n", "ApiVersion 1.0\n\nA\n  m\n", true, TestName = "Unchanged at the same version")]
+        [TestCase("ApiVersion 1.0\n\nA\n  m\n", "ApiVersion 1.0\n\nA\n  m\n  n\n", false, TestName = "An addition without a bump fails")]
+        [TestCase("ApiVersion 1.0\n\nA\n  m\n", "ApiVersion 1.1\n\nA\n  m\n  n\n", true, TestName = "An addition with a minor bump passes")]
+        [TestCase("ApiVersion 1.0\n\nA\n  m\n  n\n", "ApiVersion 1.1\n\nA\n  m\n", false, TestName = "A removal with a minor bump fails")]
+        [TestCase("ApiVersion 1.0\n\nA\n  m\n  n\n", "ApiVersion 2.0\n\nA\n  m\n", true, TestName = "A removal with a major bump passes")]
+        [TestCase("ApiVersion 1.2\n\nA\n  m\n", "ApiVersion 1.1\n\nA\n  m\n  n\n", false, TestName = "A lower version fails")]
+        public void ReleaseRules(string released, string actual, bool ok)
+        {
+            Assert.That(ReleaseVerdict(released, actual) == null, Is.EqualTo(ok));
+        }
+
+        // Null when the surface keeps faith with the released one; otherwise what's wrong.
+        internal static string ReleaseVerdict(string released, string actual)
+        {
+            string Body(string s) { int i = s.IndexOf('\n'); return i < 0 ? "" : s.Substring(i + 1); }
+            Version Ver(string s) => Version.Parse(FirstLine(s).Substring("ApiVersion ".Length).Trim());
+            if (Body(released) == Body(actual))
+                return null;
+            Version was = Ver(released), now = Ver(actual);
+            // A member line belongs to the type header above it, so the same signature on another type is another line.
+            var keyed = new Func<string, HashSet<string>>(text =>
+            {
+                var set = new HashSet<string>();
+                string type = "";
+                foreach (var line in Body(text).Split('\n'))
+                {
+                    if (line.Length == 0)
+                        continue;
+                    if (!line.StartsWith("  ", StringComparison.Ordinal))
+                        type = line;
+                    set.Add(type + " | " + line);
+                }
+                return set;
+            });
+            var after = keyed(actual);
+            var gone = keyed(released).Where(l => !after.Contains(l)).ToList();
+            if (gone.Count > 0 && now.Major <= was.Major)
+                return "removed or changed without a major bump (released " + was + ", now " + now + "):\n- " + string.Join("\n- ", gone.Take(20));
+            if (now <= was)
+                return "added to without a bump (released " + was + ", now " + now + "): bump VirtualCrewApi.ApiVersion's minor.";
+            return null;
+        }
+
+        // The newest tag reachable from HEAD whose tree has the snapshot; null without git or such a tag.
+        private static string LastReleaseWithSnapshot(out string snapshot)
+        {
+            snapshot = null;
+            string dir = Path.GetDirectoryName(SnapshotPath());
+            string tags = Git(dir, "tag --merged HEAD --sort=-creatordate");
+            if (tags == null)
+                return null;
+            foreach (var tag in tags.Split('\n').Select(t => t.Trim()).Where(t => t.Length > 0))
+            {
+                string text = Git(dir, "show " + tag + ":Tests/" + SnapshotName);
+                if (text != null && text.StartsWith("ApiVersion ", StringComparison.Ordinal))
+                {
+                    snapshot = text.Replace("\r\n", "\n");
+                    return tag;
+                }
+            }
+            return null;
+        }
+
+        private static string Git(string dir, string args)
+        {
+            try
+            {
+                var info = new System.Diagnostics.ProcessStartInfo("git", args)
+                {
+                    WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
+                };
+                using (var p = System.Diagnostics.Process.Start(info))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit();
+                    return p.ExitCode == 0 ? output : null;
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         [Test]
