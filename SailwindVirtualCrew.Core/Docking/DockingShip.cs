@@ -128,20 +128,28 @@ namespace SailwindVirtualCrew.Core.Docking
         public float Limit;
         /// <summary>May she turn through the wind? False when the Captain's policy is to wear.</summary>
         public bool MayTack;
+        /// <summary>
+        /// Turned through the wind by the help (one of the Captain's other ships): tacking is no risk to her, so a way with tacks is
+        /// taken when it is quicker, not only when there is no other.
+        /// </summary>
+        public bool Assisted;
 
         /// <summary>
         /// The limits in force: the ship's own, the First Officer's Destination Navigation and Changing Tack policies and
         /// the Pilot's Wind Response (0 points ignores the wind). The policies count points off the apparent wind, so the
         /// stricter is taken as the true-wind angle of that course at her speed on it.
+        /// <paramref name="assisted"/>: one of the Captain's other ships, pushed round by the help (docs/Flotilla.md), which can't
+        /// hang in irons: she may always tack, whatever the policy or her rig, at the speed and room her figures give a tack.
         /// </summary>
-        public static DockingWind Under(DockingShip ship, float from, float speed, int destinationPoints, int windResponsePoints, bool wear)
+        public static DockingWind Under(DockingShip ship, float from, float speed, int destinationPoints, int windResponsePoints, bool wear,
+            bool assisted = false)
         {
             float apparent = Math.Max(destinationPoints, windResponsePoints) * FirstOfficerSettings.DegreesPerPoint;
             // Her speed depends on the angle and the angle on her speed: a few rounds settle it.
             float limit = apparent;
             for (int i = 0; i < 6; i++)
                 limit = DestinationSteering.TrueWindLimit(apparent, ship.SteadySpeed(limit, speed), speed);
-            return new DockingWind { From = from, Speed = speed, Limit = Math.Max(ship.CloseHauled, limit), MayTack = !wear && ship.CanTack };
+            return new DockingWind { From = from, Speed = speed, Limit = Math.Max(ship.CloseHauled, limit), MayTack = assisted || !wear && ship.CanTack, Assisted = assisted };
         }
     }
 }

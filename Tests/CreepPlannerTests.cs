@@ -228,5 +228,58 @@ namespace SailwindVirtualCrew.Tests
             // Across a leg the drift holds her 2 m off (0.1 m/s against 0.05 for each metre), and a corner counts from 0.75 m.
             Assert.That(Math.Abs(x - path.Last().X), Is.LessThan(2.75f));
         }
+
+        [Test]
+        public void SheFindsTheRestOfAQuayAnotherShipHalfFills()
+        {
+            // As Eastwind was (2026-12-20): five bollards along 46 m of quay, the Captain's dhow made fast at the east end, and
+            // Brigador refused for every berth "taken". Measured from her longer end whichever end faced the dhow, and from the
+            // middle of each pair of bollards only, there was no room; moved along to the end bollard, lying with whichever end
+            // to the dhow, there is, with all the room for bowsprits kept.
+            var ship = new DockingShip { HalfBeam = 3.4f, Bow = 12.85f, Stern = 15.43f, Draft = 2.03f };
+            var input = new HarbourInput { Survey = DockingTests.Island() };
+            foreach (float x in new[] { -30f, -19f, -7.7f, 4.6f, 15.6f }) input.Bollards.Add(new[] { x, -1f });
+            var dhow = new MooredVessel { X = 10f, Z = 3f, Heading = 270f, HalfLength = 11.5f, HalfWidth = 3f };
+            input.Vessels.Add(dhow);
+            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            planner.FindBerths(0f, 0f);
+            Assert.That(planner.Berths, Is.Not.Empty, planner.BerthNote);
+            int inLine = 0;
+            foreach (var berth in planner.Berths)
+            {
+                bool bowToHer = Math.Abs(berth.LieHeading - 90f) < 1f || Math.Abs(berth.LieHeading + 270f) < 1f;
+                float end = bowToHer ? ship.Bow : ship.Stern;
+                // In line with her, 12 m for the bowsprits; lying off her line, they pass beside the hulls and 3 m will do.
+                float room = Math.Abs(berth.LieZ - dhow.Z) >= Math.Max(ship.HalfBeam, dhow.HalfWidth) + 1.5f ? 3f : 12f;
+                Assert.That(dhow.X - berth.LieX, Is.GreaterThanOrEqualTo(end + dhow.HalfLength + room - 0.01f), "lying " + berth.LieHeading);
+                if (room > 3f) inLine++;
+                Assert.That(berth.LieX, Is.GreaterThanOrEqualTo(-30f - 0.01f), "between the bollards");
+            }
+            Assert.That(inLine, Is.GreaterThan(0), "some berths lie in line with her, keeping 12 m");
+        }
+
+        [Test]
+        public void BesideAShipLyingOffSheKeepsOnlyHullRoom()
+        {
+            // The dhow lies well out from the quay face, Brigador at it: their middle lines are 8.6 m apart, so each bowsprit
+            // passes clear of the other's hull, and 3 m between the hull ends is room enough. In line she keeps 12 m (above).
+            var ship = new DockingShip { HalfBeam = 3.4f, Bow = 12.85f, Stern = 15.43f, Draft = 2.03f };
+            var input = new HarbourInput { Survey = DockingTests.Island() };
+            foreach (float x in new[] { -30f, -19f, -7.7f, 4.6f, 15.6f }) input.Bollards.Add(new[] { x, -1f });
+            var dhow = new MooredVessel { X = 10f, Z = 12f, Heading = 270f, HalfLength = 11.5f, HalfWidth = 3f };
+            input.Vessels.Add(dhow);
+            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            planner.FindBerths(0f, 0f);
+            Assert.That(planner.Berths, Is.Not.Empty, planner.BerthNote);
+            float nearest = float.MaxValue;
+            foreach (var berth in planner.Berths)
+            {
+                bool bowToHer = Math.Abs(berth.LieHeading - 90f) < 1f || Math.Abs(berth.LieHeading + 270f) < 1f;
+                float ends = Math.Abs(dhow.X - berth.LieX) - (bowToHer ? ship.Bow : ship.Stern) - dhow.HalfLength;
+                Assert.That(ends, Is.GreaterThanOrEqualTo(3f - 0.01f), "lying " + berth.LieHeading);
+                if (berth.LieX < dhow.X) nearest = Math.Min(nearest, ends);
+            }
+            Assert.That(nearest, Is.LessThan(12f), "nearer than ships in line keep");
+        }
     }
 }

@@ -111,6 +111,13 @@ namespace SailwindVirtualCrew.Core.Docking
         private const float NearerBy = 0.5f, LeastArriveGap = 2f, BetweenPiers = 1.5f;
         /// <summary>Room kept between her ends and a moored vessel's: bowsprits reach past the hulls.</summary>
         private const float EndRoom = 12f;
+        /// <summary>
+        /// Lying off a moored vessel's line by this much more than the wider half-beam, each bowsprit passes clear of the other
+        /// hull: then only <see cref="HullEndRoom"/> is kept between the hull ends (metres).
+        /// </summary>
+        private const float BowspritClear = 1.5f, HullEndRoom = 3f;
+        /// <summary>A berth is moved along the quay, away from a vessel moored there, in steps of this (metres).</summary>
+        private const float SlideStep = 0.5f;
         /// <summary>What each metre she stops behind the berth costs: the lines have to haul her the rest.</summary>
         private const float BehindCost = 6f;
         /// <summary>Between piers: the way she may carry past where she should stop until the lines hold her, and what each metre short of it costs.</summary>
@@ -196,13 +203,28 @@ namespace SailwindVirtualCrew.Core.Docking
             DockingRoute Best(DockingArea within, out DockingRefusal refused, out string told)
             {
                 var route = Find(false, 0f, float.PositiveInfinity, within, out refused, out told);
+                // Tacking is no risk to her: the quicker way, with tacks or without.
+                bool tacks = false;
+                if (wind.Assisted && wind.MayTack && refused != DockingRefusal.NoBerth)
+                {
+                    var tacked = Find(true, 0f, route?.Cost ?? float.PositiveInfinity, within, out var tackRefused, out string tackTold);
+                    if (tacked != null && (route == null || tacked.Cost < route.Cost))
+                    {
+                        route = tacked;
+                        tacks = true;
+                        refused = tackRefused;
+                        told = tackTold;
+                    }
+                    else if (route == null)
+                        return null;
+                }
                 if (route == null)
                 {
                     if (!wind.MayTack || refused == DockingRefusal.NoBerth) return null;
                     return Find(true, 0f, float.PositiveInfinity, within, out refused, out told);
                 }
                 // A way that points nowhere as close as she can is better: the next lull or shift would set her off it. But not at any price.
-                return Find(false, Spare, route.Cost * DearerForSpare + SlowerForSpare, within, out _, out _) ?? route;
+                return Find(tacks, Spare, route.Cost * DearerForSpare + SlowerForSpare, within, out _, out _) ?? route;
             }
 
             DockingRoute Find(bool tack, float spare, float mostCost, DockingArea within, out DockingRefusal why, out string berths)
@@ -328,9 +350,16 @@ namespace SailwindVirtualCrew.Core.Docking
                         if (gap > MostGap) { shallow++; _spots.Add(spot); continue; }
                         if (DryBetween(spot, gap, span)) { noQuay++; continue; }
                         float x = mx + nx * (_ship.HalfBeam + gap), z = mz + nz * (_ship.HalfBeam + gap);
-                        if (Taken(x, z, ux, uz, nx, nz, gap)) { taken++; _spots.Add(spot); continue; }
-                        float walk = Length(x - goalX, z - goalZ);
-                        if (!AddArrivals(x, z, along, nx, nz, gap, span, walk, within)) { noRoom++; _spots.Add(spot); }
+                        // Each way she may lie, moved along the quay clear of a vessel moored there, if need be.
+                        bool any = false, blocked = false;
+                        for (int end = 0; end < 2; end++)
+                        {
+                            float slide = Slide(x, z, ux, uz, nx, nz, gap, span, end, along);
+                            if (float.IsNaN(slide)) { blocked = true; continue; }
+                            float sx = x + ux * slide, sz = z + uz * slide;
+                            any |= AddArrivals(sx, sz, along, nx, nz, gap, span, Length(sx - goalX, sz - goalZ), within, end);
+                        }
+                        if (!any) { if (blocked) taken++; else noRoom++; _spots.Add(spot); }
                     }
                 }
             if (Berths.Count > 0 && !float.IsInfinity(extraWalk))
@@ -388,7 +417,7 @@ namespace SailwindVirtualCrew.Core.Docking
                     float off = _ship.HalfBeam + gap, x = s.X + s.Nx * off, z = s.Z + s.Nz * off;
                     float sea = _harbour.SeaNeeded(x, z, s.Along, 0.3f, out bool vessel);
                     if (float.IsPositiveInfinity(sea)) continue;
-                    vessel |= Taken(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap);
+                    vessel |= !Clear(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap, 1f) && !Clear(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap, -1f);
                     if (sea <= _harbour.SeaLevel) { if (vessel) taken = true; else noRoom = true; }
                     else if (sea <= _harbour.HighWater) { if (vessel) dryTaken = true; else dry = true; }
                     else shallow = true;
@@ -398,24 +427,51 @@ namespace SailwindVirtualCrew.Core.Docking
         }
 
         /// <summary>Another vessel lies where she would. One across the quay, beyond the line of bollards, is in nobody's way.</summary>
-        private bool Taken(float x, float z, float ux, float uz, float nx, float nz, float gap)
+        /// <summary>
+        /// How far along the quay (metres, + toward the bollards' direction) she lies from the middle of the pair so as to keep
+        /// <see cref="EndRoom"/> between her end and each vessel moored there, lying <paramref name="end"/> 0 bow that way and 1
+        /// the other; the end that faces each vessel is the one measured. The least move that will do, no further than the
+        /// bollards, with the hull clear there; NaN when none will.
+        /// </summary>
+        internal float Slide(float x, float z, float ux, float uz, float nx, float nz, float gap, float span, int end, float along)
+        {
+            float bow = end == 0 ? 1f : -1f, lie = end == 0 ? along : along + (float)Math.PI;
+            for (float step = 0f; step <= span / 2 + 0.01f; step += SlideStep)
+                for (int way = 1; way >= -1; way -= 2)
+                {
+                    float slide = way * step;
+                    if (step == 0f && way < 0) continue;
+                    if (Clear(x + ux * slide, z + uz * slide, ux, uz, nx, nz, gap, bow)
+                        && (step == 0f || _harbour.HullClearance(x + ux * slide, z + uz * slide, lie) >= 0.3f))
+                        return slide;
+                }
+            return float.NaN;
+        }
+
+        // No vessel moored within EndRoom of her ends, lying here with her bow toward bow × (ux, uz).
+        private bool Clear(float x, float z, float ux, float uz, float nx, float nz, float gap, float bow)
         {
             foreach (var v in _harbour.Vessels)
             {
                 float dx = v.X - x, dz = v.Z - z;
                 if (dx * nx + dz * nz < -_ship.HalfBeam - gap) continue;
-                if (Math.Abs(dx * ux + dz * uz) < _ship.Stern + v.HalfLength + EndRoom && Math.Abs(dx * uz - dz * ux) < 15f)
-                    return true;
+                float s = dx * ux + dz * uz, across = Math.Abs(dx * uz - dz * ux);
+                float facing = s * bow > 0 ? _ship.Bow : _ship.Stern;
+                // Bowsprits stick out along the middle line: beside each other's they reach past the hulls.
+                float room = across >= Math.Max(_ship.HalfBeam, v.HalfWidth) + BowspritClear ? HullEndRoom : EndRoom;
+                if (Math.Abs(s) < facing + v.HalfLength + room && across < 15f)
+                    return false;
             }
-            return false;
+            return true;
         }
 
         // The ways to come in to a berth: either end first, up to 90° off the quay, the steeper the dearer.
-        private bool AddArrivals(float x, float z, float along, float nx, float nz, float gap, float span, float walk, DockingArea within)
+        private bool AddArrivals(float x, float z, float along, float nx, float nz, float gap, float span, float walk, DockingArea within, int onlyEnd = -1)
         {
             bool any = false;
             for (int end = 0; end < 2; end++)
             {
+                if (onlyEnd >= 0 && end != onlyEnd) continue;
                 float lie = end == 0 ? along : along + (float)Math.PI;
                 bool inArea = within != null && within.Holds(_ship, x, z, lie / Rad);
                 if (within != null && !inArea) continue;

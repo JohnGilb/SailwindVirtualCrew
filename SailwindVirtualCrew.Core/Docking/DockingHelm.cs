@@ -163,28 +163,56 @@ namespace SailwindVirtualCrew.Core.Docking
         /// </summary>
         public bool StandsIntoDanger(float x, float z, float yaw)
         {
+            DangerNote = null;
             if (!MayStray) return false;
             if (HeadsForDanger(x, z, yaw)) return true;
             if (!Following) return false;
             PointAt(_at, out float x0, out float z0);
+            float limit = Limit(x, z, yaw);
             for (float d = 0; d <= DangerBeside; d += 8f)
             {
                 PointAt(_at + d, out float x1, out float z1);
                 int u = Index;
                 while (u < _p.Length - 1 && _along[u] < _at + d) u++;
-                if (_harbour.HullClearance(x1 + x - x0, z1 + z - z0, _p[u].Heading * (float)(Math.PI / 180)) < 1f) return true;
+                float clear = _harbour.HullClearance(x1 + x - x0, z1 + z - z0, _p[u].Heading * (float)(Math.PI / 180));
+                if (clear < limit)
+                {
+                    DangerNote = "keeping " + OffRoute.ToString("F0") + " m off the route, " + d.ToString("F0") + " m on at " + (x1 + x - x0).ToString("F0") + ", "
+                        + (z1 + z - z0).ToString("F0") + " heading " + _p[u].Heading.ToString("F0") + " (" + clear.ToString("F1") + " m clear)";
+                    return true;
+                }
             }
             return false;
         }
+
+        /// <summary>What <see cref="StandsIntoDanger"/> last found, for the log; null when nothing.</summary>
+        public string DangerNote { get; private set; }
 
         /// <summary>She is off the route, and on the heading she is on she would run into something before long.</summary>
         public bool HeadsForDanger(float x, float z, float yaw)
         {
             if (!MayStray) return false;
-            for (float d = 0; d <= DangerAhead; d += 8f)
-                if (_harbour.HullClearance(x + Sin(yaw) * d, z + Cos(yaw) * d, yaw * (float)(Math.PI / 180)) < 1f) return true;
+            float limit = Limit(x, z, yaw);
+            for (float d = 8f; d <= DangerAhead; d += 8f)
+            {
+                float clear = _harbour.HullClearance(x + Sin(yaw) * d, z + Cos(yaw) * d, yaw * (float)(Math.PI / 180));
+                if (clear < limit)
+                {
+                    DangerNote = "heading " + yaw.ToString("F0") + ", " + OffRoute.ToString("F0") + " m off the route, " + d.ToString("F0") + " m ahead at "
+                        + (x + Sin(yaw) * d).ToString("F0") + ", " + (z + Cos(yaw) * d).ToString("F0") + " (" + clear.ToString("F1") + " m clear)";
+                    return true;
+                }
+            }
             return false;
         }
+
+        /// <summary>
+        /// Less clear than this is danger: 1 m, or 0.5 m less than she has where she is, should she be nearer than that already. The
+        /// reading of the harbour is for low water: she may float where it has her aground, as Brigador lay at anchor at Eastwind
+        /// (2026-12-21), and was stopped for it whenever she got under way.
+        /// </summary>
+        /// Wholly over it by the reading (her middle line on it: as little clear as it ever reads), nothing ahead counts.
+        private float Limit(float x, float z, float yaw) => Math.Min(1f, _harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) - 0.5f);
 
         private bool MayStray => _harbour != null && !Struck && !Tacking && OffRoute >= Astray && (_outward || Remaining >= DangerAhead);
 

@@ -195,6 +195,16 @@ namespace SailwindVirtualCrew.Core.Docking
                 tight = true;
                 route = Find(false, 0f, float.PositiveInfinity, out refusal);
             }
+            // Turned through the wind by the help, tacking is no risk to her: the quicker way, with tacks or without.
+            if (wind.Assisted && wind.MayTack && (route != null || refusal == DepartureRefusal.NoRoute))
+            {
+                var tacked = Find(true, 0f, route?.Cost ?? float.PositiveInfinity, out var tackRefusal);
+                if (tacked != null && (route == null || tacked.Cost < route.Cost))
+                {
+                    refusal = tackRefusal;
+                    return Find(true, DockingPlanner.Spare, tacked.Cost * DearerForSpare + SlowerForSpare, out _) ?? tacked;
+                }
+            }
             if (route != null)
                 return Find(false, DockingPlanner.Spare, route.Cost * DearerForSpare + SlowerForSpare, out _) ?? route;
             return wind.MayTack && refusal == DepartureRefusal.NoRoute ? Find(true, 0f, float.PositiveInfinity, out refusal) : null;

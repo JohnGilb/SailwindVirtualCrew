@@ -16,7 +16,7 @@ namespace SailwindVirtualCrew
         {
             internal string Key;
             internal KitLabel Name, State, Why;
-            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send, Load, Sell;
+            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send, Load, Sell, Alongside;
         }
 
         public override string WindowKey => "FlotillaWindow";
@@ -102,6 +102,13 @@ namespace SailwindVirtualCrew
                 var cargo = body.Row();
                 row.Load = cargo.Button("Load", () => WorkCargo(ship, load: true));
                 row.Sell = cargo.Button("Sell", () => WorkCargo(ship, load: false));
+                // Only while she lies off a port the flagship is berthed at, with no berth of her own.
+                row.Alongside = body.Button("Come alongside", () =>
+                {
+                    if (!CrewCommands.FlotillaComeAlongside(CommandSource.Player("Flotilla"), ship, out string reason))
+                        NotificationUi.instance?.ShowNotification(reason);
+                    _nextRefresh = 0f;
+                });
                 row.Home = body.Button("", () => Choose(ship, home: true));
                 row.Send = body.Button("Send dispatch...", () => DispatchDialog.AskFor(ship));
                 row.Why = body.Label("");
@@ -215,6 +222,7 @@ namespace SailwindVirtualCrew
                     state += "\nCargo: " + cargo;
                 var working = RemoteCargo.Loading(row.Key);
                 row.Load.Visible = row.Sell.Visible = RemoteCargo.SupercargoOf(row.Key) != null;
+                row.Alongside.Visible = FlotillaService.CaptainOf(row.Key)?.MayComeAlongside ?? false;
                 row.Load.Set(working == true ? "Stop loading" : "Load");
                 row.Sell.Set(working == false ? "Stop selling" : "Sell");
                 bool inSight = FlotillaService.InSight(row.Key);

@@ -90,6 +90,25 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>A ship that follows the flagship into port and found no berth there looks again from where she lies.</summary>
+        internal static bool FlotillaComeAlongside(CommandSource source, string vesselKey, out string reason)
+        {
+            using (var cmd = Begin(source, "flotilla.comeAlongside", ForShip(vesselKey)))
+            {
+                reason = null;
+                var captain = FlotillaService.CaptainOf(vesselKey);
+                if (captain == null)
+                    reason = "She is not under your orders.";
+                else if (!FlotillaService.InSight(vesselKey))
+                    reason = "She is out of sight.";
+                else if (!captain.ComeAlongside(out string why))
+                    reason = char.ToUpperInvariant(why[0]) + why.Substring(1) + ".";
+                if (reason != null)
+                    return cmd.Reject(reason);
+                return true;
+            }
+        }
+
         /// <summary>The Followers policy: whether auto-trim eases the flagship's sail so stragglers catch up.</summary>
         internal static bool SetFlotillaKeepTogether(CommandSource source, bool keep)
         {

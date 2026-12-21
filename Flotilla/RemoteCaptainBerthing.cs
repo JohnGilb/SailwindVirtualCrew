@@ -24,6 +24,8 @@ namespace SailwindVirtualCrew
 
         /// <summary>Her anchor is to go down here, whatever the place.</summary>
         private bool _anchorHere;
+        /// <summary>The Captain told her to come alongside: she looks for a berth from where she lies, at anchor or not.</summary>
+        private bool _comeAlongside;
         private float _nextFlagshipLook;
 
         private bool Berths => FlotillaOrderRules.BerthsWithFlagship(_under);
@@ -75,6 +77,7 @@ namespace SailwindVirtualCrew
             _under.berths = _under.arrived = _under.docked = _under.atPort = _under.moored = false;
             _under.placeKey = null;
             _anchorHere = false;
+            _comeAlongside = false;
             StopDropping();
             ForgetBerthing();
             ForgetDocking();
@@ -98,10 +101,49 @@ namespace SailwindVirtualCrew
                 && (new Vector2(flagship.Root.position.x - Top.position.x, flagship.Root.position.z - Top.position.z).magnitude < ThereWithin || QuaysWithin(NearlyAlongside));
         }
 
+        /// <summary>
+        /// The Captain may tell her to come alongside: she follows the flagship, which is berthed, and found no berth herself, so
+        /// she lies at anchor or off the port. A berth may have come free since, or been missed.
+        /// </summary>
+        internal bool MayComeAlongside => _mode == RemoteMode.Live && Berths && _under.arrived && !_under.docked && !_under.moored
+            && !Moored(_ropes) && _dock == DockStage.None && !_comeAlongside && _under.placeKey != null && FlotillaPorts.HasDocks(_under.placeKey)
+            && FlotillaSea.FlagshipMoored;
+
+        /// <summary>The Captain's order: look again for a berth, from where she lies. False with why when she can't now.</summary>
+        internal bool ComeAlongside(out string why)
+        {
+            why = null;
+            if (!MayComeAlongside)
+            {
+                why = Moored(_ropes) || _under != null && _under.docked ? "she is made fast already"
+                    : _dock != DockStage.None ? "she is already going alongside" : "she isn't lying off a port the flagship is berthed at";
+                return false;
+            }
+            _under.arrived = _under.atPort = false;
+            _anchorHere = false;
+            _comeAlongside = true;
+            _dockTries = _sailTries = 0;
+            _dockNext = _clock;
+            RemoteLog.Event(Key, "told to come alongside");
+            CrewDebugLog.Info("Flotilla", Key + ": told to come alongside; she looks for a berth from where she lies.");
+            return true;
+        }
+
         // Whether she may look for a berth now. From sea under sail only; lying there, also by the help alone.
         private bool MayBerth(out bool comes)
         {
             comes = false;
+            if (_comeAlongside)
+            {
+                // From her anchorage or lying off, once her sails are in and she has no way on.
+                if (_under.docked || Moored(_ropes))
+                {
+                    _comeAlongside = false;
+                    return false;
+                }
+                // It stands until she has a berth or there is none (NoBerthHere).
+                return Sails.SailsSet == 0 && _drift.magnitude <= 0.8f;
+            }
             if (_under.arrived || _under.moored || _anchorHere || Moored(_ropes))
                 return false;
             if (_under.placeKey == null || !FlotillaPorts.IsPort(_under.placeKey))
@@ -120,6 +162,7 @@ namespace SailwindVirtualCrew
         private void NoBerthHere()
         {
             bool settled = FlotillaSea.FlagshipMoored;
+            _comeAlongside = false;
             ForgetDocking(settled ? 0f : FlagshipStillMoving);
             _dockTries = _sailTries = 0;
             if (settled)

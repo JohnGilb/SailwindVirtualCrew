@@ -133,7 +133,8 @@ namespace SailwindVirtualCrew
                 return null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             ShipFigures.Work(look.Model, look.WindSpeed, look.Ship);
-            var wind = DockingWind.Under(look.Ship, look.WindFrom, look.WindSpeed, look.WindPoints, look.ResponsePoints, look.Wear);
+            // The help turns her through the wind: she tacks where that is quicker, whatever the Captain's policy or her rig.
+            var wind = DockingWind.Under(look.Ship, look.WindFrom, look.WindSpeed, look.WindPoints, look.ResponsePoints, look.Wear, assisted: true);
             string told = ", wind " + wind.From.ToString("F0") + " at " + wind.Speed.ToString("F1") + " m/s, no closer than " + wind.Limit.ToString("F0") + "; " + clock.ElapsedMilliseconds + " ms for her figures, ";
             List<CreepPoint> Path(List<RoutePoint> points) => points.Select(p => new CreepPoint { X = p.X, Z = p.Z, Heading = p.Heading }).ToList();
             if (look.Leaving)
@@ -382,7 +383,11 @@ namespace SailwindVirtualCrew
             {
                 _nextDanger = _clock + DangerEvery;
                 if (_passage.StandsIntoDanger(at.x, at.y, yaw))
+                {
+                    CrewDebugLog.Info("Flotilla", Key + " stands into danger at " + at.x.ToString("F0") + ", " + at.y.ToString("F0") + ", making "
+                        + _speed.ToString("F1") + " m/s with " + _passage.Remaining.ToString("F0") + " m to go: " + _passage.DangerNote + ".");
                     return "she stands into danger";
+                }
             }
             if (FlagshipTakesBerth())
                 return "the flagship takes that berth";

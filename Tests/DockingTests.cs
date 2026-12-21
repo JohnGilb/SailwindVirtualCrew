@@ -372,6 +372,24 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void OneOfTheCaptainsOtherShipsMayAlwaysTack()
+        {
+            // A beat in from 800 m out, the wind off the quay. Pushed round by the help she can't hang in irons: where she could only wear round the long way, she tacks, as
+            // slowly as her figures say, and is in sooner.
+            var ship = new DockingShip { CanTack = false, TackSpeed = 1f, TackRadius = 60f };
+            var harbour = new DockingHarbour(Plain, ship);
+            var alone = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, 0, true), 0, 800, 0, -20, out var refusal, out _);
+            Assert.That(alone, Is.Not.Null, refusal.ToString());
+            Assert.That(alone.Tacks, Is.EqualTo(0), "she can't tack, by policy and rig");
+            var helped = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, 0, true, assisted: true), 0, 800, 0, -20, out refusal, out _);
+            Assert.That(helped, Is.Not.Null, refusal.ToString());
+            Assert.That(helped.Tacks, Is.GreaterThan(0), "alone " + alone.Length.ToString("F0") + " m, " + alone.Tacks + " tacks, " + alone.SecondsToTieUp().ToString("F0")
+                + " s; helped " + helped.Length.ToString("F0") + " m, " + helped.Tacks + " tacks, " + helped.SecondsToTieUp().ToString("F0") + " s; first legs "
+                + string.Join(" ", helped.Points.Take(12).Select(q => q.Heading.ToString("F0"))));
+            Assert.That(helped.SecondsToTieUp(), Is.LessThan(alone.SecondsToTieUp()), "in sooner: " + helped.Length.ToString("F0") + " m against " + alone.Length.ToString("F0"));
+        }
+
+        [Test]
         public void AVesselAcrossThePierIsInNobodysWay()
         {
             // A pier 3 m wide standing in the water, bollards along its middle, and a dhow on its south side.
@@ -614,6 +632,22 @@ namespace SailwindVirtualCrew.Tests
             z += 21f;
             helm.Step(1f, x, z, 90, 3f);
             Assert.That(helm.StandsIntoDanger(x, z, 90), Is.False, "on the route");
+        }
+
+        [Test]
+        public void WhereSheFloatsAlreadyIsNoDanger()
+        {
+            // Lying over the far edge of the rock (by the low-water reading), well off her route: going on as she lies or out is
+            // no danger, only standing further onto it.
+            var helm = PastARock(out var harbour);
+            float x = harbour.Survey.X0 + 120 * harbour.Survey.Cell, z = harbour.Survey.Z0 + 142 * harbour.Survey.Cell - 15f;
+            while (harbour.HullClearance(x, z, 0f) >= 0f && z < harbour.Survey.Z0 + 146 * harbour.Survey.Cell) z += 0.25f;
+            float here = harbour.HullClearance(x, z, 0f);
+            Assert.That(here, Is.LessThan(0f).And.GreaterThan(-harbour.HalfBeam + 0.6f), "she lies over its edge");
+            for (float t = 0; t < 1f; t += 0.1f) helm.Step(t, x, z, 180, 3f);
+            Assert.That(helm.OffRoute, Is.GreaterThanOrEqualTo(15f), "off her route");
+            Assert.That(helm.HeadsForDanger(x, z, 180), Is.False, "heading out");
+            Assert.That(helm.HeadsForDanger(x, z, 0), Is.True, "heading onto it");
         }
 
         [Test]
