@@ -369,7 +369,7 @@ namespace SailwindVirtualCrew.Core
             foreach (var done in _preemptedFor.Keys.Where(v => v.Status == CrewTaskStatus.Finished).ToList())
                 _preemptedFor.Remove(done);
 
-            var waiting = _tasks.Where(t => t.Status == CrewTaskStatus.Open && !t.Cancelling
+            var waiting = _tasks.Where(t => t.Status == CrewTaskStatus.Open && !t.Cancelling && !t.NeverPreempts
                                             && PriorityOf(t) >= StartFloor
                                             && (PriorityOf(t) >= PreemptFromPriority || t.PreemptsAtAnyPriority))
                 .OrderByDescending(PriorityOf).ToList();

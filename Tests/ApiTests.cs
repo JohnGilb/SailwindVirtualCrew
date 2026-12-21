@@ -353,6 +353,7 @@ namespace SailwindVirtualCrew.Tests
         [TestCase("HaulSellTask", "PriorityHaulSell", nameof(CrewPriorities.HaulCargo))]
         [TestCase("LanternTask", "PriorityLantern", nameof(CrewPriorities.Lanterns))]
         [TestCase("MooringTask", "PriorityMooring", nameof(CrewPriorities.Mooring))]
+        [TestCase("MooringTask", "PriorityThrowLine", nameof(CrewPriorities.ThrowLine))]
         [TestCase("OverboardLineTask", "PriorityRescueLine", nameof(CrewPriorities.RescueLine))]
         [TestCase("SailStorageTask", "PrioritySailStorage", nameof(CrewPriorities.SailStorage))]
         [TestCase("SailWorkTask", "PrioritySailWork", nameof(CrewPriorities.SailOrders))]

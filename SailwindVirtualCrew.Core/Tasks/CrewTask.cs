@@ -162,6 +162,13 @@ namespace SailwindVirtualCrew.Core
         public virtual bool PreemptsAtAnyPriority => false;
 
         /// <summary>
+        /// True for work that ranks high to be taken first, but waits for crew to come free rather than take them
+        /// off running work, whatever its priority (throwing a mooring line ranks above sail orders without
+        /// interrupting them).
+        /// </summary>
+        public virtual bool NeverPreempts => false;
+
+        /// <summary>
         /// True when the crewman is resting rather than working (asleep in a bed): no stamina drain, and not counted
         /// as awake crew for duties that need one.
         /// </summary>

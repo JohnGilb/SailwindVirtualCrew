@@ -188,6 +188,7 @@ static class SailwindVirtualCrew.Api.CrewPriorities
   static readonly System.Int32 SailStorage
   static readonly System.Int32 ShoreLeave
   static readonly System.Int32 SwabDecks
+  static readonly System.Int32 ThrowLine
 
 sealed class SailwindVirtualCrew.Api.CrewSightingChanged : SailwindVirtualCrew.Api.CrewApiEvent
   .ctor(System.String kind, System.String key, System.String thing, System.Boolean identified, System.Double bearing, System.Double distance, System.String how)
@@ -698,6 +699,7 @@ abstract class SailwindVirtualCrew.Core.CrewTask
   protected virtual System.Void OnWaiting(System.Double dtSeconds)
   virtual System.Boolean AlreadyDone { get }
   virtual System.Boolean IsRest { get }
+  virtual System.Boolean NeverPreempts { get }
   virtual System.Boolean PausesStaminaDrain { get }
   virtual System.Boolean Preemptible { get }
   virtual System.Boolean PreemptsAtAnyPriority { get }

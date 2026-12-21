@@ -45,6 +45,8 @@ namespace SailwindVirtualCrew.Tests
         public override bool Preemptible => CanPreempt;
         public bool Urgent;
         public override bool PreemptsAtAnyPriority => Urgent;
+        public bool Waits;
+        public override bool NeverPreempts => Waits;
         public bool InOrder;
         public override bool TakenInOrder => InOrder;
         public bool WorkImmediately = true;
@@ -277,6 +279,27 @@ namespace SailwindVirtualCrew.Tests
             _board.Assign();
             Assert.That(bail.Assigned.Single(), Is.SameAs(a));
             Assert.That(lantern.Status, Is.EqualTo(CrewTaskStatus.Open));
+        }
+
+        [Test]
+        public void WorkThatNeverPreemptsRanksFirstButWaits()
+        {
+            var a = _roster.Add("a");
+            _board.PreemptFromPriority = 90;
+            var sail = _board.Submit(new FakeTask("Haul in", priority: 90) { InOrder = true });
+            _board.Assign();
+
+            var throwLine = _board.Submit(new FakeTask("Moor", priority: 95) { Waits = true });
+            var nextSail = _board.Submit(new FakeTask("Sheet in", priority: 90) { InOrder = true });
+            _board.Assign();
+            Assert.That(sail.Status, Is.EqualTo(CrewTaskStatus.Working), "running sail work is not interrupted");
+            Assert.That(throwLine.Status, Is.EqualTo(CrewTaskStatus.Open));
+
+            sail.Done();
+            _board.Tick(1);
+            _board.Assign();
+            Assert.That(throwLine.Assigned.Single(), Is.SameAs(a), "the line is thrown before the next sail order");
+            Assert.That(nextSail.Status, Is.EqualTo(CrewTaskStatus.Open));
         }
 
         [Test]

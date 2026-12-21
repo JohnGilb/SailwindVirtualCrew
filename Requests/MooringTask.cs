@@ -17,6 +17,12 @@ namespace SailwindVirtualCrew
     public sealed class MooringTask : CrewTask
     {
         internal const int PriorityMooring = 40;
+        /// <summary>
+        /// Throwing a line to the dock: taken before sail orders (the boat is coming alongside now), but never takes
+        /// a hand off sail work already under way (<see cref="CrewTask.NeverPreempts"/>). Casting off stays at
+        /// <see cref="PriorityMooring"/>.
+        /// </summary>
+        internal const int PriorityThrowLine = SailWorkTask.PrioritySailWork + 5;
 
         public MooringSide Side { get; }
         public PickupableBoatMooringRope TargetRope { get; }
@@ -26,7 +32,8 @@ namespace SailwindVirtualCrew
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
 
         public override string Label => CommandName;
-        public override int Priority => PriorityMooring;
+        public override int Priority => Kind == MooringRequestKind.Moor ? PriorityThrowLine : PriorityMooring;
+        public override bool NeverPreempts => Kind == MooringRequestKind.Moor;
 
         public override bool CanBeDoneBy(ICrewMember member) =>
             member is Crewman c && VirtualCrewManager.Instance.IsDeckhandCapable(c);

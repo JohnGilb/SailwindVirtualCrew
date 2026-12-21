@@ -5787,9 +5787,10 @@ namespace SailwindVirtualCrew
         }
 
         // Deckhand task priorities, highest first; ties are broken by distance.
-        // Sail work: pay out 100, haul in 90, other 80 (SailWorkTask). Auto-trim: 60 (TrimTask).
+        // Throwing a mooring line: 95, never preempting (MooringTask.PriorityThrowLine).
+        // Sail work: 90 (SailWorkTask). Auto-trim: 60 (TrimTask).
         // Sail storage: 50 (SailStorageTask.PrioritySailStorage)
-        // Mooring: 40 (MooringTask.PriorityMooring)
+        // Casting off: 40 (MooringTask.PriorityMooring)
         // Lanterns: 30 (LanternTask.PriorityLantern)
         // Haul & sell, haul & load: 20 (HaulSellTask, HaulLoadTask)
 
