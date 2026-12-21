@@ -369,7 +369,7 @@ namespace SailwindVirtualCrew
             // Low water, until whoever plans knows how long she has.
             float sea = SeaNow() - SimpleTidesBridge.DefaultSeaLevel();
             if (tides.On) sea = Mathf.Min(sea, DepthChartRules.Datum(DepthChartTide.Low, true, tides.Magnitude, tides.Offset));
-            var input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered };
+            var input = new HarbourInput { Survey = survey, SeaLevel = sea, GroundLowered = tides.GroundLowered, MastHeight = MastHeight(topBoat) };
             if (tides.On) input.HighWater = DepthChartRules.Datum(DepthChartTide.High, true, tides.Magnitude, tides.Offset);
 
             input.Around = NeighbouringGround.Read(island, survey, position, tides.GroundLowered);
@@ -414,6 +414,15 @@ namespace SailwindVirtualCrew
             }
             found.Remove(own);
             return found;
+        }
+
+        /// <summary>How high the top of her rig stands over the sea now.</summary>
+        private static float MastHeight(Transform topBoat)
+        {
+            float top = float.NegativeInfinity;
+            foreach (var r in topBoat.GetComponentsInChildren<Renderer>())
+                if (r.enabled && r.gameObject.activeInHierarchy) top = Mathf.Max(top, r.bounds.max.y);
+            return float.IsInfinity(top) ? 0f : Mathf.Max(0f, top - SeaNow());
         }
 
         private static bool Refuse(out string why, string reason)

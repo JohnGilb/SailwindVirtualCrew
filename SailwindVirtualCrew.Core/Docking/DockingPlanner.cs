@@ -373,7 +373,10 @@ namespace SailwindVirtualCrew.Core.Docking
                 + ", no room to arrive " + noRoom + "; " + Berths.Select(b => new { b.LieX, b.LieZ }).Distinct().Count() + " berths";
         }
 
-        /// <summary>Quay under the line of bollards, and none out where she would lie.</summary>
+        /// <summary>
+        /// Quay under the line of bollards, and none out where she would lie. The quay may be dry ground rather than the town:
+        /// at Firefly Grotto it is cut from the cavern's rock, which the survey keeps as the island's.
+        /// </summary>
         private bool QuayBehind(float mx, float mz, float ux, float uz, float nx, float nz, float span)
         {
             int samples = 0, quay = 0, open = 0;
@@ -382,7 +385,7 @@ namespace SailwindVirtualCrew.Core.Docking
             {
                 samples++;
                 for (float e = -1.5f; e <= 1.5f; e += 0.5f)
-                    if (_harbour.Survey.TownAt(mx + ux * o + nx * e, mz + uz * o + nz * e) != 0) { quay++; break; }
+                    if (_harbour.Dry(mx + ux * o + nx * e, mz + uz * o + nz * e)) { quay++; break; }
                 if (_harbour.Survey.TownAt(mx + ux * o + nx * off, mz + uz * o + nz * off) == 0) open++;
             }
             return quay >= samples * 0.7f && open == samples;

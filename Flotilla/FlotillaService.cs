@@ -47,6 +47,17 @@ namespace SailwindVirtualCrew
             return null;
         }
 
+        /// <summary>The thing is aboard a ship that has a captain (anywhere under her hull). Cheap enough to ask every frame.</summary>
+        internal static bool Aboard(Transform thing)
+        {
+            if (Captains.Count == 0 || !thing)
+                return false;
+            foreach (var c in Captains.Values)
+                if (c.Top && thing.IsChildOf(c.Top))
+                    return true;
+            return false;
+        }
+
         /// <summary>She is frozen and being reckoned: the game is not to let her go.</summary>
         internal static bool Holds(Transform top)
         {

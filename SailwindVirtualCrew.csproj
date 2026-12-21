@@ -442,6 +442,7 @@
     <Compile Include="Patches\RecruitLookPatches.cs" />
     <Compile Include="Patches\TemporaryItemPatches.cs" />
     <Compile Include="Patches\FarShipPatches.cs" />
+    <Compile Include="Patches\RemoteLanternPatches.cs" />
     <Compile Include="Patches\PurchasableBoatPatches.cs" />
     <Compile Include="Patches\SleepPatches.cs" />
     <Compile Include="Patches\SupercargoTradePatches.cs" />

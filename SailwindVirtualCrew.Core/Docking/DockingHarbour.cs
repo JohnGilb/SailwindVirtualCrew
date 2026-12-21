@@ -24,6 +24,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public float Trough = 0.7f;
         /// <summary>The same in the shelter of the docks, this near a bollard; there she creeps in, and a touch does no harm.</summary>
         public float TroughAtDocks = 0.7f, DocksReach = 120f;
+        /// <summary>How high her masthead stands over the water: the caverns she passes under are open water (<see cref="CoveredWater"/>).</summary>
+        public float MastHeight;
         /// <summary>The bollards: x, z.</summary>
         /// <summary>
         /// The ground of neighbouring landmasses, in the survey's frame and to its datum; null when there is none. A survey holds
@@ -58,7 +60,8 @@ namespace SailwindVirtualCrew.Core.Docking
 
         public DockingHarbour(HarbourInput input, DockingShip ship)
         {
-            Survey = input.Survey;
+            // In a harbour under rock (Firefly Grotto) the survey's heights are the hill over it: she sees its floor.
+            Survey = CoveredWater.Opened(input.Survey, input.SeaLevel + input.GroundLowered, input.MastHeight);
             Bollards = input.Bollards;
             Vessels = input.Vessels;
             _ship = ship;

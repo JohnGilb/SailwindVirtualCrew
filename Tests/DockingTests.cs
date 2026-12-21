@@ -338,6 +338,49 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(Trouble(both), Is.EqualTo(DockingTrouble.BerthsDryAndTaken));
         }
 
+        /// <summary>
+        /// Like Firefly Grotto: the quay is the cavern's rock floor, not the town, and from above the whole harbour is the hill
+        /// over it, with the roof this high.
+        /// </summary>
+        private static HarbourInput Grotto(float roof, float mastHeight)
+        {
+            var h = Harbour();
+            var s = h.Survey;
+            s.Town = new byte[0];
+            s.TownW = s.TownH = 0;
+            int n = s.Nx;
+            s.Under = Enumerable.Repeat(float.NaN, n * n).ToArray();
+            s.Roof = Enumerable.Repeat(float.NaN, n * n).ToArray();
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    float x = s.X0 + i * Cell, z = s.Z0 + j * Cell;
+                    if (Math.Abs(x) > 150f || z < -60f || z > 150f) continue;
+                    int k = j * n + i;
+                    s.Under[k] = s.Heights[k];
+                    s.Roof[k] = roof;
+                    s.Heights[k] = roof + 40f;
+                }
+            h.Bollards.Clear();
+            foreach (float x in new[] { -30f, -10f, 10f, 30f }) h.Bollards.Add(new[] { x, -10f });
+            h.MastHeight = mastHeight;
+            return h;
+        }
+
+        [Test]
+        public void DocksAtARockQuayUnderACavernRoof()
+        {
+            var route = Plan(Grotto(roof: 40f, mastHeight: 20f), Wind(90), 0f, out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            Assert.That(route.Berth.LieZ, Is.InRange(-8f, 0f), "she lies off the rock quay");
+        }
+
+        [Test]
+        public void NoWayInUnderARoofTooLowForHerMasts()
+        {
+            Assert.That(Plan(Grotto(roof: 15f, mastHeight: 20f), Wind(90), 0f, out _), Is.Null);
+        }
+
         [Test]
         public void SaysWhatIsInTheWay()
         {
@@ -763,7 +806,7 @@ namespace SailwindVirtualCrew.Tests
         // ---- Fort Aestrin, as charted in the developer's game (2026-12-20)
 
         /// <summary>Fort Aestrin with the trading dhow that lay at its trader quay, at this sea and with 0.4 m to spare for waves at the docks.</summary>
-        private static HarbourInput FortAestrin(float sea)
+        internal static HarbourInput FortAestrin(float sea)
         {
             string chart = System.IO.File.ReadAllText(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Tests", "Data", "fort_aestrin_chart.txt")).Trim();
             var h = new HarbourInput { Survey = IslandSurveyCodec.FromBase64(chart), SeaLevel = sea, HighWater = 0.35f, TroughAtDocks = 0.4f };

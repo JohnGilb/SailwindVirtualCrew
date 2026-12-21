@@ -215,6 +215,109 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void UnderWayAlreadyTheOpeningIsOneHeadingSteeredAtOnce()
+        {
+            // Fort Aestrin, 2026-12-20: replanned under way, openings like "125 for 18 s, then 290" had her weaving.
+            foreach (float from in new[] { 0f, 62f, 135f, 225f, 300f })
+                foreach (float heading in new[] { 0f, 45f, 330f })
+                {
+                    var start = new DepartureStart { X = 0f, Z = 60f, Heading = heading, Ahead = 3.5f };
+                    var route = DeparturePlanner.Plan(Harbour(), Ship, Model, Wind(from), new[] { start }, out _);
+                    if (route == null) continue;
+                    Assert.That(route.Opening.Count, Is.EqualTo(1), "wind " + from + ", heading " + heading);
+                    Assert.That(route.Opening[0].At, Is.EqualTo(0f));
+                }
+        }
+
+        [Test]
+        public void LeavingFortAestrinUnderWaySheStopsWeavingAndGetsOut()
+        {
+            // The Captain's medium dhow out of Fort Aestrin, 2026-12-20, wind from 62-66 at 18 m/s: every replan gave her a fresh
+            // two-order opening, so she swung between about 314 and 344 for two minutes and never counted herself out.
+            var ship = new DockingShip
+            {
+                HalfBeam = 2.65f, Bow = 12.95f, Stern = 14.28f, Draft = 2.83f, TurnRadius = 117f, TackRadius = 110f, TackSpeed = 2.2f, CanTack = true,
+                CloseHauled = 45f, Drag = 0.0089f, TurnDrag = 0.0163f, WindDrag = 0.0015f, BoxAhead = 9.6f, BoxAstern = 11f, BoxHalfWidth = 2.52f,
+            };
+            var input = DockingTests.FortAestrin(-1.45f);
+            input.Vessels.Clear();
+            input.Vessels.Add(new MooredVessel { X = -74, Z = 60, Heading = 90, HalfLength = 14, HalfWidth = 4 });
+            var harbour = new DockingHarbour(input, ship);
+            var wind = new DockingWind { From = 64f, Speed = 17.8f, Limit = 45f, MayTack = true };
+            // Where the log has her as some of those plans were made. (Nearer the quay this chart, made for docking, has her on the
+            // shoal's edge.)
+            var logged = new[]
+            {
+                new DepartureStart { X = -173, Z = 212, Heading = 333, Ahead = 4.3f },
+                new DepartureStart { X = -192, Z = 268, Heading = 336, Ahead = 4.1f },
+                new DepartureStart { X = -216, Z = 367, Heading = 320, Ahead = 3.5f },
+            };
+            foreach (var start in logged)
+            {
+                var r = DeparturePlanner.Plan(harbour, ship, Model, wind, new[] { start }, out var refusal);
+                Assert.That(r, Is.Not.Null, "from " + start.X + ", " + start.Z + ": " + refusal);
+                Assert.That(r.Opening.Count, Is.EqualTo(1), "from " + start.X + ", " + start.Z);
+                TestContext.Progress.WriteLine("from " + start.X + ", " + start.Z + " heading " + start.Heading + ": steer " + r.Opening[0].Heading
+                    + " for " + r.OpeningSeconds.ToString("0.0") + " s, way out " + r.Length.ToString("0") + " m, " + r.Tacks + " tacks");
+            }
+
+            // Sail the first of them in the model, by the departure helm.
+            var route = DeparturePlanner.Plan(harbour, ship, Model, wind, new[] { logged[0] }, out _);
+            var helm = new DepartureHelm(route);
+            helm.SetWind(wind);
+            double h0 = route.Start.Heading * Math.PI / 180;
+            var s = new ShipModel.State
+            {
+                X = route.Start.X - (float)Math.Sin(h0) * Model.SideDragAhead, Z = route.Start.Z - (float)Math.Cos(h0) * Model.SideDragAhead,
+                Heading = route.Start.Heading, Ahead = route.Start.Ahead,
+            };
+            float least = 99f, openingEnded = float.NaN, t = 0f;
+            for (int i = 0; i < 6000 && !helm.Out && helm.Failure == DockingFailure.None; i++)
+            {
+                t = i * 0.1f;
+                double a = s.Heading * Math.PI / 180;
+                float x = s.X + (float)Math.Sin(a) * Model.SideDragAhead, z = s.Z + (float)Math.Cos(a) * Model.SideDragAhead;
+                least = Math.Min(least, harbour.HullClearance(x, z, (float)a));
+                helm.Step(t, x, z, s.Heading, s.Ahead);
+                if (!helm.Opening && float.IsNaN(openingEnded)) openingEnded = t;
+                Model.Pilot(ref s, helm.Order, 0.1f);
+                Model.Step(ref s, 0.1f, wind.From, wind.Speed, Model.Sails);
+            }
+            TestContext.Progress.WriteLine("opening over at " + openingEnded + " s, out at " + t.ToString("0") + " s, least clearance " + least.ToString("0.0") + " m");
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+            Assert.That(helm.Out, Is.True);
+            Assert.That(openingEnded, Is.LessThan(15f));
+            Assert.That(least, Is.GreaterThan(0f));
+        }
+
+        [Test]
+        public void TheOpeningEndsOnceSheIsOnItsLastHeadingWithWayOn()
+        {
+            var route = Plan(Harbour(), Wind(225f), out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            var last = route.Opening[route.Opening.Count - 1];
+            // The model has her slower round than she is: the clock still runs after she is on the heading.
+            route.OpeningSeconds = last.At + 30f;
+            var helm = new DepartureHelm(route);
+            var p = route.Points[0];
+            helm.Step(last.At, p.X, p.Z, last.Heading + 20f, 2f);
+            Assert.That(helm.Opening, Is.True, "not yet on the heading");
+            helm.Step(last.At + 0.5f, p.X, p.Z, last.Heading + 3f, 2f);
+            Assert.That(helm.Opening, Is.False);
+        }
+
+        [Test]
+        public void WellOutSheIsOutEvenWhileTheOpeningLasts()
+        {
+            var route = Plan(Harbour(), Wind(225f), out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            var helm = new DepartureHelm(route);
+            helm.Step(1f, 5000f, 5000f, route.Opening[0].Heading + 90f, 0.5f);
+            Assert.That(helm.Out, Is.True);
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+        }
+
+        [Test]
         public void SwungOffTheCornerThatStaysNeverNearsTheQuay()
         {
             foreach (float swing in new[] { 30f, 60f, 90f })

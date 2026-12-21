@@ -291,11 +291,15 @@ namespace SailwindVirtualCrew.Core.Docking
                 Refusal = DepartureRefusal.NoOpening;
                 float margin = _rub ? Rub : Math.Min(OpeningMargin, clear);
                 var lying = new Pair { Ship = Lying(start), Sluggish = Lying(start) };
+                // With way on already she answers her helm: one heading, steered at once. Changing the order partway exists to
+                // work a ship off the quay from rest; under way it only made S-bends ("steer 125 for 18 s, then 290") that the
+                // pilot never finished before the next plan, so she weaved (Fort Aestrin, 2026-12-20).
+                bool answers = start.Ahead >= Steerage;
                 for (int a = 0; a < Headings; a++)
                 {
                     if (_speed[a] == 0f) continue;
                     var turns = new List<Pair>();
-                    GetUnderWay(start, lying, a, -1, 0, margin, turns);
+                    GetUnderWay(start, lying, a, -1, 0, margin, answers ? null : turns);
                     for (int i = 1; i < turns.Count; i++)
                         for (int b = 0; b < Headings; b++)
                             if (b != a && _speed[b] > 0f)

@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>This long after the opening should be over she ought to have steerage way.</summary>
         private const float Patience = 45f;
         private const float TrackEvery = 2f;
+        /// <summary>On the heading ordered within so many degrees (as the planner's openings end).</summary>
+        private const float OnHeading = 6f;
         /// <summary>She is slow to gather way at the best of times, and the chart has her nearer the bottom than she is.</summary>
         private const float AgroundSeconds = 25f;
         /// <summary>Out: at the end of the route, or in open water near it, or well out wherever that is.</summary>
@@ -57,8 +59,19 @@ namespace SailwindVirtualCrew.Core.Docking
                 var p = _route.Points[Math.Min(Math.Max(0, _route.OpeningPoints - 1), (int)(time / TrackEvery + 0.5f))];
                 Off = (float)Math.Sqrt((p.X - x) * (p.X - x) + (p.Z - z) * (p.Z - z));
                 _aground = Math.Abs(speed) < 0.3f && _route.Harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) < 0f ? _aground + dt : 0f;
+                var last = _route.Opening[_route.Opening.Count - 1];
                 if (_aground > AgroundSeconds) Failure = DockingFailure.Aground;
+                else if (_route.Harbour.Clearance(x, z) >= DeparturePlanner.OpenWater + WellOut)
+                {
+                    // Well out already, however the opening went.
+                    Opening = false;
+                    Out = true;
+                    return;
+                }
                 else if (time >= _route.OpeningSeconds && speed >= EnoughWay) Opening = false;
+                // She came round sooner than the model said (the game's ship turns faster): on the last order's heading with way
+                // on, the opening has done its work.
+                else if (time >= last.At && speed >= EnoughWay && Math.Abs(DockingHelm.Delta(yaw, last.Heading)) <= OnHeading) Opening = false;
                 else if (time > _route.OpeningSeconds + Patience) Failure = DockingFailure.StoppedShort;
                 if (Opening) return;
             }

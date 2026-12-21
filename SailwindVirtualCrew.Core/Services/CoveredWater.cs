@@ -99,6 +99,21 @@ namespace SailwindVirtualCrew.Core
             return h;
         }
 
+        /// <summary>
+        /// The survey as a vessel this tall sees it at <paramref name="datum"/>: the roofs she passes under taken off (<see
+        /// cref="LiftRoofs"/>), with no caverns left. The survey itself when it has none.
+        /// </summary>
+        public static IslandSurvey Opened(IslandSurvey s, float datum, float mastHeight)
+        {
+            if (s.Roof == null) return s;
+            return new IslandSurvey
+            {
+                Meta = s.Meta, X0 = s.X0, Z0 = s.Z0, Nx = s.Nx, Nz = s.Nz,
+                Heights = LiftRoofs(s, datum, mastHeight, out _),
+                Town = s.Town, TownW = s.TownW, TownH = s.TownH, TownX0 = s.TownX0, TownZ1 = s.TownZ1, TownRes = s.TownRes,
+            };
+        }
+
         private static IEnumerable<int> Around(int i, int nx, int nz)
         {
             int x = i % nx, z = i / nx;
