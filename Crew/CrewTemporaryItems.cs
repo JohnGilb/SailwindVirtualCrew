@@ -110,6 +110,9 @@ namespace SailwindVirtualCrew
                 // scale, which is the size the game spawns the item at.
                 copy.transform.SetParent(parent, true);
                 copy.transform.SetPositionAndRotation(position, rotation);
+                // A mod's prefab is often kept inactive so the template itself stays hidden; the copy is shown.
+                if (!copy.activeSelf)
+                    copy.SetActive(true);
                 return copy;
             }
             catch (System.Exception e)

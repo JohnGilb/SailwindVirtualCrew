@@ -80,6 +80,10 @@ namespace SailwindVirtualCrew
         // Cargo is all they do: no posts, seats or bunks.
         public void SetAction(CrewBodyAction action, Transform target) { }
         public void Nod() { }
+        public void SetHeadLook(Vector3 worldPoint) { }
+        // Their skeleton isn't the crew's: no bones or poses for mods.
+        public Transform GetBone(string name) => null;
+        public bool SetCustomPose(CustomPoseRequest pose) => false;
         public bool TryGetSkeleton(Vector3[] into) => false;
         public void SetLying(Vector3 headWorld, Vector3 alongWorld, Vector3 upWorld) { }
         public void SetLyingCurve(HammockProfile profile) { }

@@ -311,6 +311,9 @@ namespace SailwindVirtualCrew
                 }
                 _editor.Close(keep);
                 _editor = null;
+                // Either way the live figure was dressed and dressed again while the edit was open.
+                if (_crewman != null)
+                    Api.CrewFigures.Changed(_crewman.Id, Api.FigureChange.Redressed);
             }
             if (keep && _crewman != null && _voice != null)
             {

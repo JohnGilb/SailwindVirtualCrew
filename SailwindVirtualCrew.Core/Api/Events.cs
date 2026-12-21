@@ -92,6 +92,41 @@ namespace SailwindVirtualCrew.Api
         public CrewMemberFired(string crewId, string name, string roleId) { CrewId = crewId; Name = name; RoleId = roleId; }
     }
 
+    /// <summary>How a crewman's figure changed (<see cref="CrewFigureChanged"/>).</summary>
+    public enum FigureChange
+    {
+        /// <summary>He came aboard, or back from ashore: a new figure.</summary>
+        Built,
+        /// <summary>His figure was rebuilt in place (a still figure became a posed one once Player Model was ready).</summary>
+        Remade,
+        /// <summary>Same figure, new clothes: the parts were swapped.</summary>
+        Redressed,
+        /// <summary>He left the boat, was fired, or the game was reloaded.</summary>
+        Removed,
+    }
+
+    /// <summary>
+    /// A crewman's figure was built, remade, re-dressed or removed. Look the figure up again with CrewFigures; anything
+    /// hung on the old one has gone with it (attachments made with CrewFigures.Attach are put back by Virtual Crew).
+    /// </summary>
+    public sealed class CrewFigureChanged : CrewApiEvent
+    {
+        public string CrewId { get; }
+        public FigureChange How { get; }
+        public CrewFigureChanged(string crewId, FigureChange how) { CrewId = crewId; How = how; }
+    }
+
+    /// <summary>A crewman was knocked down (CrewFigures.KnockDown), or got up again once his time was up.</summary>
+    public sealed class CrewKnockDownChanged : CrewApiEvent
+    {
+        public string CrewId { get; }
+        /// <summary>True when he went down; false when he is up again.</summary>
+        public bool Down { get; }
+        /// <summary>The reason given to KnockDown.</summary>
+        public string Reason { get; }
+        public CrewKnockDownChanged(string crewId, bool down, string reason) { CrewId = crewId; Down = down; Reason = reason; }
+    }
+
     /// <summary>A standing post (the pilot at the helm, the lookout on watch) was taken or left.</summary>
     public sealed class CrewPostChanged : CrewApiEvent
     {
@@ -127,6 +162,8 @@ namespace SailwindVirtualCrew.Api
             Bridge<CrewHired>(e => new CrewMemberHired(e.CrewId, e.Name, e.Role));
             Bridge<CrewFired>(e => new CrewMemberFired(e.CrewId, e.Name, e.Role));
             Bridge<PostChanged>(e => new CrewPostChanged(e.Post, e.CrewId, e.Name));
+            Bridge<FigureChanged>(e => new CrewFigureChanged(e.CrewId, ParseFigureChange(e.How)));
+            Bridge<KnockDownChanged>(e => new CrewKnockDownChanged(e.CrewId, e.Down, e.Reason));
             Bridge<AlertChanged>(e => new CrewAlertChanged(e.AlertId, e.RaisedBy, (AlertLevel)e.From, (AlertLevel)e.To, e.Reason, e.How));
             Bridge<SightingChanged>(e => new CrewSightingChanged(e.SightingKind, e.Key, e.Thing, e.Identified, e.Bearing, e.Distance, e.How));
             Bridge<OperationChanged>(e => new CrewOperationChanged(e.OperationId, e.Label, e.Stage, (OperationStatus)e.Status, e.Outcome, e.How));
@@ -205,6 +242,9 @@ namespace SailwindVirtualCrew.Api
 
         private static CrewTaskOutcome ParseOutcome(string s) =>
             Enum.TryParse(s, out CrewTaskOutcome outcome) ? outcome : CrewTaskOutcome.Completed;
+
+        private static FigureChange ParseFigureChange(string s) =>
+            Enum.TryParse(s, true, out FigureChange how) ? how : FigureChange.Remade;
 
         private sealed class Subscription : IDisposable
         {

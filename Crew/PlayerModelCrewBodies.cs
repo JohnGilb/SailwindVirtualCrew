@@ -40,6 +40,13 @@ namespace SailwindVirtualCrew
         void SetLookTarget(Vector3 worldPoint);
         // Nods once: the head dips forward and comes back up over a moment.
         void Nod();
+        // Turns the head toward a point this frame, within a neck's reach, besides SetLookTarget's tilt (which the
+        // caller sends too).
+        void SetHeadLook(Vector3 worldPoint);
+        // A bone by name (the rig's own names: "Hand_R", "Head"), or null when this body has none to share.
+        Transform GetBone(string name);
+        // A mod's pose this frame (Api.CrewFigures). False when this body can't take it: the caller poses the fallback.
+        bool SetCustomPose(CustomPoseRequest pose);
         // Where the body's eyes are as posed right now. The drawn body can sit well off the root: hands on the
         // helm or a winch slide it toward the control, and seats and bunks move it too.
         bool TryGetEye(out Vector3 eye);
@@ -348,6 +355,22 @@ namespace SailwindVirtualCrew
         // Set when the Player Model mod throws. The body is then left as it stands rather than letting the
         // exception out into our per-frame update, where it would stop everything after it every frame.
         private bool _faulted;
+        // Head turn: the point asked for this frame, and the eased yaw (degrees about the root's up) being posed.
+        private bool _headLookThisFrame;
+        private Vector3 _headLookPoint;
+        private float _headYaw;
+        private const float MaxHeadYawDeg = 75f;
+        private const float HeadYawRateDeg = 240f;
+        // A mod's pose (Api.CrewFigures): the one asked for this frame, the one whose claim is held, and the bones of
+        // the parts it took as they were before, put back when it ends.
+        private CustomPoseRequest _poseThisFrame;
+        private CustomPoseRequest _posing;
+        private IDisposable _poseClaim;
+        private Transform[] _claimedBones;
+        private Quaternion[] _claimedRotations;
+        private ArmIk _ikLeft, _ikRight;
+        private PoseRig _rig;
+        private float _poseDelta;
 
         private PlayerModelCrewBody(SyntyBody body, Transform root, string name)
         {
@@ -412,6 +435,161 @@ namespace SailwindVirtualCrew
             float across = Vector3.ProjectOnPlane(toTarget, _root.up).magnitude;
             float pitch = Mathf.Atan2(rise, Mathf.Max(across, 0.01f)) * Mathf.Rad2Deg;
             _lookPitchThisFrame = Mathf.Clamp(pitch, -MaxLookDownDeg, MaxLookUpDeg);
+        }
+
+        public void SetHeadLook(Vector3 worldPoint)
+        {
+            if (_faulted)
+                return;
+            _headLookThisFrame = true;
+            _headLookPoint = worldPoint;
+        }
+
+        public Transform GetBone(string name)
+        {
+            if (_faulted || string.IsNullOrEmpty(name))
+                return null;
+            try { return _body.GetBone(name); }
+            catch (Exception e) { Fault("GetBone", e); return null; }
+        }
+
+        public bool SetCustomPose(CustomPoseRequest pose)
+        {
+            if (_faulted || pose == null || pose.Definition == null)
+                return false;
+            _poseThisFrame = pose;
+            if (pose.Definition.Crouch > 0f)
+                _crouchThisFrame = Mathf.Max(_crouchThisFrame, Mathf.Clamp01(pose.Definition.Crouch));
+            if (pose.Definition.FixedToShip)
+                _boundThisFrame = true;
+            return true;
+        }
+
+        // Claims the parts a mod's pose takes while it is asked for, and hands them back (bones as they were) once it
+        // isn't. Its writer runs inside the body's own tick, after the body has posed the parts nobody claimed.
+        private void UpdatePoseClaim(float deltaTime)
+        {
+            var want = _poseThisFrame;
+            _poseThisFrame = null;
+            if (want != null && want.Failed)
+                want = null;
+            if (_posing != null && (want == null || want.Definition != _posing.Definition))
+                ReleasePoseClaim();
+            _poseDelta = deltaTime;
+            if (want == null)
+                return;
+            if (_posing == null)
+            {
+                var def = want.Definition;
+                int parts = (int)def.Parts & (int)PoseParts.All;
+                if (parts != 0 || def.Write != null)
+                {
+                    CaptureClaimedBones((PoseParts)parts);
+                    want.StartedAt = Time.time;
+                    _poseClaim = _body.ClaimPose("VirtualCrew " + def.Id, PosePriority.Holding, (PoseParts)parts, WriteCustomPose);
+                }
+            }
+            _posing = want;
+        }
+
+        private void ReleasePoseClaim()
+        {
+            _poseClaim?.Dispose();
+            _poseClaim = null;
+            _posing = null;
+            if (_claimedBones != null)
+                for (int i = 0; i < _claimedBones.Length; i++)
+                    if (_claimedBones[i])
+                        _claimedBones[i].localRotation = _claimedRotations[i];
+            _claimedBones = null;
+            _claimedRotations = null;
+        }
+
+        private static readonly string[] LegBoneNames = { "UpperLeg_L", "LowerLeg_L", "Foot_L", "UpperLeg_R", "LowerLeg_R", "Foot_R" };
+        private static readonly string[] SpineBoneNames = { "Spine_01", "Spine_02", "Spine_03" };
+        private static readonly string[] LeftArmBoneNames = { "Shoulder_L", "Elbow_L", "Hand_L" };
+        private static readonly string[] RightArmBoneNames = { "Shoulder_R", "Elbow_R", "Hand_R" };
+
+        private void CaptureClaimedBones(PoseParts parts)
+        {
+            var bones = new System.Collections.Generic.List<Transform>();
+            void Add(string[] names)
+            {
+                foreach (var n in names)
+                {
+                    var b = _body.GetBone(n);
+                    if (b) bones.Add(b);
+                }
+            }
+            if ((parts & PoseParts.Legs) != 0) Add(LegBoneNames);
+            if ((parts & PoseParts.Spine) != 0) Add(SpineBoneNames);
+            if ((parts & PoseParts.LeftArm) != 0) Add(LeftArmBoneNames);
+            if ((parts & PoseParts.RightArm) != 0) Add(RightArmBoneNames);
+            _claimedBones = bones.ToArray();
+            _claimedRotations = new Quaternion[_claimedBones.Length];
+            for (int i = 0; i < _claimedBones.Length; i++)
+                _claimedRotations[i] = _claimedBones[i].localRotation;
+        }
+
+        // Never throws: the Player Model mod drops a claim whose writer throws, and says so in its own words.
+        private void WriteCustomPose(SyntyBody body)
+        {
+            var pose = _posing;
+            if (pose == null || pose.Failed || pose.Definition.Write == null)
+                return;
+            if (_rig == null)
+                _rig = new PoseRig(this);
+            pose.Frame.Prepare(_rig, _root, Time.time - pose.StartedAt, _poseDelta);
+            try { pose.Definition.Write(pose.Frame); }
+            catch (Exception e)
+            {
+                pose.Failed = true;
+                CrewDebugLog.WarnKeyed("Api", "pose:" + pose.Definition.Id, "Pose '" + pose.Definition.Id + "' threw and was stopped for this stage: " + e);
+            }
+        }
+
+        // The rig as a pose's writer sees it: bones by name, and a hand put somewhere by a two-bone solve.
+        private sealed class PoseRig : ICrewPoseRig
+        {
+            private readonly PlayerModelCrewBody _owner;
+            internal PoseRig(PlayerModelCrewBody owner) { _owner = owner; }
+            public Transform Bone(string name) => _owner._body.GetBone(name);
+            public bool PutHand(bool right, Vector3 wristWorld, Vector3 elbowTowardWorld, float dt)
+            {
+                ref ArmIk ik = ref (right ? ref _owner._ikRight : ref _owner._ikLeft);
+                if (ik == null || !ik.Ready || !ik.Hand)
+                {
+                    string side = right ? "_R" : "_L";
+                    ik = new ArmIk();
+                    var b = _owner._body;
+                    if (!ik.Capture(b.GetBone("Shoulder" + side), b.GetBone("Elbow" + side), b.GetBone("Hand" + side) ?? b.GetBone("Wrist" + side)))
+                        return false;
+                }
+                ik.Solve(wristWorld, elbowTowardWorld, 1f, 10f, Mathf.Max(dt, 1e-4f));
+                return true;
+            }
+        }
+
+        // Turns the head about the root's up toward the point asked for, easing there and back.
+        private void ApplyHeadTurn(float deltaTime)
+        {
+            float target = 0f;
+            if (_headLookThisFrame && _root)
+            {
+                Vector3 to = _root.InverseTransformPoint(_headLookPoint);
+                target = Core.TurnToward.Yaw(0f, 1f, to.x, to.z, MaxHeadYawDeg);
+            }
+            _headLookThisFrame = false;
+            _headYaw = Core.TurnToward.Ease(_headYaw, target, HeadYawRateDeg, deltaTime);
+            Transform head = _body.Head;
+            if (Mathf.Abs(_headYaw) < 0.1f || !head || !_root)
+                return;
+            if (!_headNodded)
+            {
+                _headLocalRot = head.localRotation;
+                _headNodded = true;
+            }
+            head.rotation = Quaternion.AngleAxis(_headYaw, _root.up) * head.rotation;
         }
 
         public bool TryGetEye(out Vector3 eye)
@@ -587,9 +765,11 @@ namespace SailwindVirtualCrew
                 RestoreCurve();
                 RestoreHead();
                 CarryRestPoses(deltaTime);
+                UpdatePoseClaim(deltaTime);
                 _body.Tick(deltaTime);
                 ApplyCurve(deltaTime, curve);
                 ApplyHeelBrace(deltaTime, bound, heldInHand);
+                ApplyHeadTurn(deltaTime);
                 ApplyNod();
                 CheckDisplaced();
             }
@@ -772,8 +952,11 @@ namespace SailwindVirtualCrew
                 _nodStart = -1f;
                 return;
             }
-            _headLocalRot = head.localRotation;
-            _headNodded = true;
+            if (!_headNodded)
+            {
+                _headLocalRot = head.localRotation;
+                _headNodded = true;
+            }
             float angle = Mathf.Sin(t * Mathf.PI) * NodDeg;
             head.rotation = Quaternion.AngleAxis(angle, _root.right) * head.rotation;
         }

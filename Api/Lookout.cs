@@ -46,6 +46,14 @@ namespace SailwindVirtualCrew.Api
         public IDictionary<string, string> Tokens;
     }
 
+    /// <summary>
+    /// How clear the air is between two points (world space), from 0 (nothing seen through it) to 1 (clear): smoke from
+    /// a broadside, a fog bank. It multiplies how far the lookout sees along that line.
+    /// </summary>
+    /// <remarks>Cost: called for each thing the lookout looks at, every sweep (land every few seconds, ships and mods'
+    /// sightings every 2 seconds): keep it to arithmetic over what you already track, with no physics.</remarks>
+    public delegate float VisibilityFactor(Vector3 eye, Vector3 target);
+
     /// <summary>The posted lookout, as a source's sweep sees them.</summary>
     public sealed class LookoutObserver
     {
@@ -78,13 +86,21 @@ namespace SailwindVirtualCrew.Api
         public bool BehindLand(Vector3 world, float heightAboveSea) =>
             Physics.Linecast(EyePosition, new Vector3(world.x, SeaLevel + heightAboveSea, world.z), ModSightings.TerrainMask, QueryTriggerInteraction.Ignore);
 
-        /// <summary>Whether this lookout could see it now: in range and not behind land.</summary>
-        /// <remarks>Cost: a physics linecast when in range (out of range costs nothing).</remarks>
+        /// <summary>
+        /// How clear the air is from the lookout to the top of something at <paramref name="world"/>: every mod's
+        /// <see cref="VisibilityFactor"/> multiplied (1 with none).
+        /// </summary>
+        /// <remarks>Cost: one call of each registered factor.</remarks>
+        public float ClearAirTo(Vector3 world, float heightAboveSea) =>
+            CrewLookout.VisibilityBetween(EyePosition, new Vector3(world.x, SeaLevel + heightAboveSea, world.z));
+
+        /// <summary>Whether this lookout could see it now: in range (smoke and fog included) and not behind land.</summary>
+        /// <remarks>Cost: a physics linecast when in range (out of range costs nothing), and the visibility factors.</remarks>
         public bool CanSee(Vector3 world, float heightAboveSea)
         {
             Vector3 to = world - EyePosition;
             to.y = 0f;
-            return to.magnitude <= RangeFor(heightAboveSea) && !BehindLand(world, heightAboveSea);
+            return to.magnitude <= RangeFor(heightAboveSea) * ClearAirTo(world, heightAboveSea) && !BehindLand(world, heightAboveSea);
         }
     }
 
@@ -92,6 +108,47 @@ namespace SailwindVirtualCrew.Api
     public static class CrewLookout
     {
         private static readonly List<ISightingSource> _sources = new List<ISightingSource>();
+        private static readonly List<KeyValuePair<string, VisibilityFactor>> _visibility = new List<KeyValuePair<string, VisibilityFactor>>();
+
+        /// <summary>
+        /// Smoke, fog or anything else that hinders the lookout (docs/CrewApi.md, Smoke and fog): <paramref name="factor"/>
+        /// multiplies how far he sees along each line of sight, for land, ships and every mod's sightings alike. One per
+        /// <paramref name="owner"/> (your mod's id): adding again replaces it. Things marked
+        /// <see cref="SightingCandidate.SeenInstantly"/> (a flare, a gun's flash) are seen whatever it says.
+        /// </summary>
+        /// <remarks>Cost: see <see cref="VisibilityFactor"/>. Remove it when the air clears rather than returning 1.</remarks>
+        public static void AddVisibility(string owner, VisibilityFactor factor)
+        {
+            if (string.IsNullOrEmpty(owner)) throw new ArgumentException("give your mod's id", nameof(owner));
+            if (factor == null) throw new ArgumentNullException(nameof(factor));
+            _visibility.RemoveAll(p => p.Key == owner);
+            _visibility.Add(new KeyValuePair<string, VisibilityFactor>(owner, factor));
+        }
+
+        /// <summary>Takes <paramref name="owner"/>'s factor away. False if it had none.</summary>
+        public static bool RemoveVisibility(string owner) => _visibility.RemoveAll(p => p.Key == owner) > 0;
+
+        /// <summary>Every factor between two world points, multiplied: 1 with none. A factor that throws is reported and dropped.</summary>
+        internal static float VisibilityBetween(Vector3 eye, Vector3 target)
+        {
+            if (_visibility.Count == 0)
+                return 1f;
+            float total = 1f;
+            for (int i = 0; i < _visibility.Count; i++)
+            {
+                var pair = _visibility[i];
+                try
+                {
+                    total *= SightFactors.Clamp(pair.Value(eye, target));
+                }
+                catch (Exception ex)
+                {
+                    ApiHost.ReportFailure("visibility " + pair.Key, ex);
+                    _visibility.RemoveAt(i--);
+                }
+            }
+            return total;
+        }
 
         internal static IReadOnlyList<ISightingSource> Sources => _sources;
 

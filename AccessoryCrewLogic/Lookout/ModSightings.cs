@@ -160,6 +160,8 @@ namespace SailwindVirtualCrew
             Vector3 to = c.WorldPosition - observer.EyePosition;
             to.y = 0f;
             float range = observer.RangeFor(c.HeightAboveSea);
+            if (!c.SeenInstantly)
+                range *= observer.ClearAirTo(c.WorldPosition, c.HeightAboveSea);
             float fraction = c.IdentifyFraction > 0f ? Mathf.Clamp01(c.IdentifyFraction) : DefaultIdentifyFraction;
             var fix = new SightingFix
             {

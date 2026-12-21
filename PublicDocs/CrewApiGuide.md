@@ -30,7 +30,9 @@ stores and trade. This guide shows how. Your mod keeps working for players who d
 14. [Upkeep and the galley](#14-upkeep-and-the-galley)
 15. [Events](#15-events)
 16. [Performance](#16-performance)
-17. [Not possible yet](#17-not-possible-yet)
+17. [Advanced stations (e.g. cannons)](#17-advanced-stations-eg-cannons)
+18. [Advanced crew (e.g. posing, attaching, raycasting)](#18-advanced-crew-eg-posing-attaching-raycasting)
+19. [Not possible yet](#19-not-possible-yet)
 
 ## 1. Setting up
 
@@ -65,7 +67,7 @@ their roles. If you subscribe late, it calls you at once.
 ```csharp
 internal static class CrewBridge
 {
-    internal const string ModId = "dw";   // starts every id you give
+    internal const string ModId = "mymod";   // starts every id you give
     private static bool _registered;
 
     internal static void Start()
@@ -92,7 +94,7 @@ internal static class CrewBridge
 ## 2. Rules that hold everywhere
 
 - **Main thread only**, for calls and callbacks.
-- **Ids start with your mod's id and a dot**: `dw.gunner`. Players' choices are saved by id, so don't change one later.
+- **Ids start with your mod's id and a dot**: `mymod.gunner`. Players' choices are saved by id, so don't change one later.
   Choices for a mod that's missing are kept.
 - **Register once**, not per save. Registrations last until the game closes. Tasks, alerts, holds, trigger
   conditions and running operations end when a save loads; make them again if they still apply.
@@ -129,7 +131,7 @@ internal sealed class ServeGunTask : StationTask
     public override string Label => "Serve gun";
     public override int Priority => CrewPriorities.Bailing - 2;   // just below bailing, wherever we move that
     public override bool CanBeDoneBy(ICrewMember member) =>
-        VirtualCrewApi.Crew.IsRole(member, "dw.gunner") || VirtualCrewApi.Crew.IsDeckhand(member);
+        VirtualCrewApi.Crew.IsRole(member, "mymod.gunner") || VirtualCrewApi.Crew.IsDeckhand(member);
 
     // Time multiplier by Dexterity. Stats can pass 5, so keep the line above 0 at 7 or so.
     protected override StatCurve Speed => StatCurves.Linear("D", atOne: 1.5, atFive: 0.8);
@@ -151,7 +153,7 @@ internal sealed class ServeGunTask : StationTask
 
 ```csharp
 // statements
-var task = VirtualCrewApi.Tasks.Submit(new ServeGunTask("dw.gun1", keg, () => true), "dw");
+var task = VirtualCrewApi.Tasks.Submit(new ServeGunTask("mymod.gun1", keg, () => true), "mymod");
 VirtualCrewApi.Tasks.OnFinished(task, (t, result) =>
 {
     if (result.Outcome != CrewTaskOutcome.Completed)
@@ -176,7 +178,7 @@ A station is a place to work on an object of yours. The player can move its stan
 ```csharp
 internal sealed class GunStations : IStationProvider
 {
-    public string ModId => "dw";
+    public string ModId => "mymod";
 
     // Asked when the crew's boat changes, on a load, and after CrewStations.Invalidate().
     public IEnumerable<StationSpec> GetStations(Transform boat)
@@ -186,12 +188,12 @@ internal sealed class GunStations : IStationProvider
             if (gun.name != "dw_gun") continue;
             yield return new StationSpec
             {
-                Key = "dw.gun@" + gun.localPosition.ToString("F1"),
+                Key = "mymod.gun@" + gun.localPosition.ToString("F1"),
                 DisplayName = "Long gun",
                 Anchor = gun,
                 StandOffsets = new[] { new Vector3(0f, 0f, -1.4f) },   // behind the breech
                 FaceTowardLocal = Vector3.zero,
-                RoleHint = "dw.gunner",
+                RoleHint = "mymod.gunner",
             };
         }
     }
@@ -208,6 +210,8 @@ CrewStations.Invalidate();   // after a gun is added or removed; costly, so once
   not `GetInstanceID()`. It may not contain `|`.
 - **Offsets are in the anchor's space**, its scale included. The stand point is then put on the deck near there.
 - If the anchor is destroyed, tasks there end as `Abandoned`.
+- For a team with named places (a gun's captain and loader), give `Slots` instead of `StandOffsets`: see
+  [section 17](#17-advanced-stations-eg-cannons).
 
 ## 5. A role
 
@@ -215,7 +219,7 @@ CrewStations.Invalidate();   // after a gun is added or removed; costly, so once
 // statements
 VirtualCrewApi.Roles.Register(new RoleDefinition
 {
-    Id = "dw.gunner",
+    Id = "mymod.gunner",
     DisplayName = "Gunner",
     PrimaryStats = new[] { "D", "S" },
     ProfitSharePercent = 2,
@@ -246,7 +250,7 @@ Sponge and load!
 (dex>=4) Two minutes a broadside, Captain. Watch me.
 ```
 
-From code, `VirtualCrewApi.Crew.Say(member, "dw.gun_ready", tokens)` speaks a section of your own. It is said
+From code, `VirtualCrewApi.Crew.Say(member, "mymod.gun_ready", tokens)` speaks a section of your own. It is said
 whatever else is being said, so space yours out. A token we don't know is logged as a warning when the file loads;
 if you pass it, the line still works.
 
@@ -260,7 +264,7 @@ internal sealed class PirateSightings : ISightingSource
 {
     internal static Transform Pirate;   // whatever your mod already tracks
 
-    public string Kind => "dw.pirate";
+    public string Kind => "mymod.pirate";
     public string DisplayName => "Pirates";                                  // a row in the Lookout's policies
     public SightingImportance DefaultImportance => SightingImportance.Alarm; // rings the bell, until the player says otherwise
 
@@ -294,12 +298,12 @@ A trigger is a condition your mod reports. The player gives it sail orders in th
 var officer = VirtualCrewApi.FirstOfficer;
 officer.RegisterTrigger(new TriggerDefinition
 {
-    Id = "dw.grappled",
+    Id = "mymod.grappled",
     DisplayName = "Grappled",
-    Group = "Dangerous Waters",
+    Group = "My Mod",
 });
-officer.SetCondition("dw.grappled", true);    // when it becomes true
-officer.SetCondition("dw.grappled", false);   // and when it stops: it can't fire again before that
+officer.SetCondition("mymod.grappled", true);    // when it becomes true
+officer.SetCondition("mymod.grappled", false);   // and when it stops: it can't fire again before that
 
 // On the game's clock, while a first officer is on duty: 2, 6, 10 o'clock and so on.
 IDisposable rounds = officer.Every(new GameHours(4), new GameHours(2), () => Debug.Log("Inspect the guns"));
@@ -326,7 +330,7 @@ internal sealed class ClearForAction : CrewOperation
     protected override void OnStart()
     {
         Stage = "running out the guns";
-        _task = Submit(new ServeGunTask("dw.gun1", _keg, () => true));   // cancelled with the operation
+        _task = Submit(new ServeGunTask("mymod.gun1", _keg, () => true));   // cancelled with the operation
         if (_task == null) Fail(LastRefusal);
     }
 
@@ -343,13 +347,13 @@ internal sealed class ClearForAction : CrewOperation
 // statements
 VirtualCrewApi.FirstOfficer.RegisterOperation(new OperationDefinition
 {
-    Id = "dw.clear_for_action",
+    Id = "mymod.clear_for_action",
     DisplayName = "Clear for action",
     NeedsFirstOfficer = true,
     CanStart = c => c.HasCrew(VirtualCrewApi.Crew.IsDeckhand) ? null : "there's nobody to man the guns",
     Create = () => new ClearForAction(keg),   // a new one each time
 });
-if (VirtualCrewApi.FirstOfficer.StartOperation("dw.clear_for_action", out string why) == null)
+if (VirtualCrewApi.FirstOfficer.StartOperation("mymod.clear_for_action", out string why) == null)
     Debug.Log("Not now: " + why);
 ```
 
@@ -362,8 +366,8 @@ if (VirtualCrewApi.FirstOfficer.StartOperation("dw.clear_for_action", out string
 
 ```csharp
 // statements
-VirtualCrewApi.Alerts.Raise("dw.battle", AlertLevel.BattleStations, "Pirate closing!", "dw", RealSeconds.FromMinutes(10));
-VirtualCrewApi.Alerts.Clear("dw.battle");
+VirtualCrewApi.Alerts.Raise("mymod.battle", AlertLevel.BattleStations, "Pirate closing!", "mymod", RealSeconds.FromMinutes(10));
+VirtualCrewApi.Alerts.Clear("mymod.battle");
 ```
 
 | Level | What the crew do |
@@ -388,7 +392,7 @@ internal sealed class ShotAway
     {
         ControlKey? key = CrewControls.SailKey(sail);   // null: not a sail the crew know
         if (key != null)
-            _hold = VirtualCrewApi.Controls.Hold(key.Value, "dw.shot_away." + key.Value.Id, HoldStrength.Block, "dw", "shot away");
+            _hold = VirtualCrewApi.Controls.Hold(key.Value, "mymod.shot_away." + key.Value.Id, HoldStrength.Block, "mymod", "shot away");
     }
 
     internal void EachSecond() => _hold?.Renew();   // it lapses after a minute otherwise
@@ -441,7 +445,7 @@ used.
 // statements
 CrewStores.Register(new StockKind
 {
-    Id = "dw.shot",
+    Id = "mymod.shot",
     DisplayName = "Round shot",
     Matches = item => item.name.StartsWith("dw_shot"),   // also asked of what ports sell
     Choices = new[] { 0, 20, 40, 60 },
@@ -500,7 +504,7 @@ else
 
 ```csharp
 // statements
-IDisposable urgency = CrewUpkeep.AddUrgency("dw.battle",
+IDisposable urgency = CrewUpkeep.AddUrgency("mymod.battle",
     (work, level) => work == UpkeepWork.Bail && VirtualCrewApi.Alerts.Level >= AlertLevel.BattleStations ? 0.5 : 1);
 ```
 
@@ -547,8 +551,8 @@ IDisposable subscription = VirtualCrewApi.Events.Subscribe<CrewAlertChanged>(e =
 ```
 
 `CrewTaskCreated`, `CrewTaskAssigned`, `CrewTaskStatusChanged`, `CrewTaskFinished`, `CrewMemberHired`, `CrewMemberFired`,
-`CrewPostChanged`, `CrewAlertChanged`, `CrewControlChanged`, `CrewSightingChanged` and `CrewOperationChanged`. Handlers run
-at once, inside our update: keep them short.
+`CrewPostChanged`, `CrewAlertChanged`, `CrewControlChanged`, `CrewSightingChanged`, `CrewOperationChanged`,
+`CrewFigureChanged` and `CrewKnockDownChanged`. Handlers run at once, inside our update: keep them short.
 
 ## 16. Performance
 
@@ -560,6 +564,8 @@ Sailwind is short of CPU time. **Calls are cheap unless their XML remarks start 
 | `CrewLookout.InSight()` | Expensive: when you need an answer. For your own kinds, use `CrewSightingChanged` |
 | `CrewStations.OnBoat()`, `CrewLookout.CanSee`, `CrewControls.SailKeys()`, `CrewGalley.Order` | Not every frame |
 | `Tasks.Snapshot()`, `Crew.Aboard()` | At most once a second |
+| `CrewDeck.FindSpot` | Expensive: once when you place something |
+| `CrewDeck.Route`, `CrewFigures.Raycast`, `CrewFigures.Within` | Once per walk, shot or blast |
 
 | Your code | Is called | So |
 |---|---|---|
@@ -569,10 +575,192 @@ Sailwind is short of CPU time. **Calls are cheap unless their XML remarks start 
 | `AddUrgency`, `OperationDefinition.CanStart` | Up to once a second | Cheap |
 | `ISightingSource.Sweep` | Every 2 s, with a lookout posted | Only what you already track |
 | `GetStations`, `GalleyRecipe.WhyNot` | Rarely: a station rebuild; the conversation opening, or an order | May search the boat |
+| `WorkStage.Until`, `OperationCommand.WhyNot` | Once a second | A few field reads |
+| `LookAt`, `AimSpec.Target`, `CrewPoseDefinition.Write`, `OnEachFrame` | Every frame | Return what you have; set bones |
+| A visibility factor (`CrewLookout.AddVisibility`) | For each thing the lookout might see, each sweep | Arithmetic |
+| `StayWithAnchor` (an option, not your code) | Every frame, per man | Costs us a mesh query each: only while the gun moves |
 
-## 17. Not possible yet
+## 17. Advanced stations (e.g. cannons)
 
-- **Aiming.** A crewman can go to a place, face a point and hold an item. They can't aim an item at a moving target.
+This section is for stations that need more than one man walking up and working: a team with named places, orders the
+player gives mid-operation, and aiming. The examples man a cannon, but the same pieces fit a capstan, a pump or a
+swivel gun. Virtual Crew owns where a crewman is, which way he faces and whether he is busy; the station itself, its
+shots, hit rolls and damage stay with your mod.
+
+**A team at a station: manning a cannon.** Name the places; mark the ones a short crew may leave empty. Override `CrewNeeded` (the fewest that
+will do) and `CrewWanted` (the full team).
+
+```csharp
+// members
+private static readonly StationSlot[] GunPlaces =
+{
+    new StationSlot("captain", new Vector3(0f, -1f, -0.9f), Vector3.zero),                 // the first is the lead
+    new StationSlot("loader", new Vector3(-0.7f, -1f, 0f), Vector3.zero, optional: true),
+};
+```
+
+Give them as `StationSpec.Slots`. Then the stages:
+
+```csharp
+// members
+internal sealed class ServeGun : StationTask
+{
+    private readonly Func<bool> _runOut;
+    public ServeGun(CrewStationRef gun, Func<bool> runOut) : base(gun) { _runOut = runOut; }
+    public override string Label => "Serve the gun";
+    public override int CrewNeeded => 1;
+    public override int CrewWanted => 2;
+
+    protected override IEnumerable<WorkStage> Stages
+    {
+        get
+        {
+            // Only the loader does this; with no loader, the captain walks to the loader's place and does it.
+            yield return new WorkStage { Label = "loading", Duration = new GameSeconds(4), Pose = CrewPose.Ram, Slot = "loader" };
+            // Ends when your gun has run out (asked once a second), or gives up after 20 s.
+            yield return new WorkStage
+            {
+                Label = "running out", Until = _runOut, Timeout = new RealSeconds(20), Pose = CrewPose.Heave,
+                Team = new[] { new SlotWork("captain", CrewPose.Stand) },
+                OnTimeout = c => c.Fail("jammed"),
+            };
+            // While you turn the gun, each man keeps his place at it.
+            yield return new WorkStage { Label = "laying", Until = () => true, StayWithAnchor = true, Pose = CrewPose.Work };
+        }
+    }
+}
+```
+
+- `c.CrewAtWork` says how many are at work, so a short team can be slower. A team isn't topped up once started.
+- `KeepFacing` keeps a man facing the station while he steps back. `HandsOn` puts the hands somewhere other than the
+  anchor.
+- `StayWithAnchor` follows at a walk at most, and stops at the deck's edge: recoil can't drag a man overboard.
+
+**Orders while an operation runs.** Orders such as "Fire" or "Hold fire" show as buttons beside Stop in the First Officer
+window:
+
+```csharp
+// members
+internal sealed class Broadside : CrewOperation
+{
+    private bool _holding;
+    public override string Id => "mymod.broadside";
+    public override string Label => "Broadside";
+
+    protected override void OnStart()
+    {
+        SetCommands(
+            new OperationCommand("hold", "Hold fire", () => _holding = true, () => _holding ? "holding already" : null),
+            new OperationCommand("fire", "Fire", () => _holding = false, () => _holding ? null : "not holding"));   // run, then why not
+    }
+
+    protected override void OnTick(double dt) { }
+}
+```
+
+**Aiming** a hand weapon:
+
+```csharp
+// members
+private IEnumerable<WorkStage> Volley(GameObject musket, Func<Vector3?> target)
+{
+    yield return new WorkStage { Label = "make ready", Duration = new GameSeconds(2), Pose = CrewPose.Stand, HeldPrefab = musket };
+    yield return WorkStage.Aim("aim", target, toleranceDegrees: 3f, arcDegrees: 60f, holdSeconds: 0.6, giveUpSeconds: 10, onDone: c =>
+    {
+        if (c.Aim != AimResult.OnAim) return;
+        Transform gun = c.HeldItem(c.Crew[0]);   // your musket, +z along the aim: find your muzzle on it
+        // roll the shot with c.Crew[0]'s stats, then smoke and sound: all yours
+    });
+}
+```
+
+The target is asked every frame (lead it there); null means lost. He turns first, up to the arc either side of the
+station's facing, then presents. Without Player Model he still turns and the stage still ends.
+
+**Smoke and fog.** If your mod adds something that hides ships (gun smoke, fog banks), tell the lookout how far he can
+see through it:
+
+```csharp
+// statements
+CrewLookout.AddVisibility("mymod", (eye, target) => 0.3f);   // 0 to 1: range multiplier from eye to target, asked often
+CrewLookout.RemoveVisibility("mymod");
+```
+
+## 18. Advanced crew (e.g. posing, attaching, raycasting)
+
+This section is for mods that work with the crew's bodies: dressing them, posing them, testing whether a shot hits one,
+and simulating crew fighting. Virtual Crew owns each crewman's figure; clothing, weapons, health and other people's
+figures stay with your mod. Figures and poses need Sailwind Player Model; without it, lookups return null and stages
+show their fallback pose.
+
+**Figures.** Look one up by crew id, hang things on it, and dress it again when it changes:
+
+```csharp
+// statements
+string id = VirtualCrewApi.Crew.Aboard()[0].Id;
+Transform hand = CrewFigures.Bone(id, "Hand_R");     // null without Sailwind Player Model
+CrewAttachment hat = CrewFigures.Attach("mymod", id, "Head", myHatPrefab, new Vector3(0f, 0.2f, 0f), Quaternion.identity);
+VirtualCrewApi.Events.Subscribe<CrewFigureChanged>(e => { /* re-dress e.CrewId as you keep it */ });
+hat.Dispose();   // takes it off
+```
+
+We put an attachment back whenever his figure is rebuilt (back from shore, re-dressed), until you dispose it or a game
+is loaded. Its colliders are turned off: crew figures are children of the boat. The offset is in metres and the copy
+keeps your prefab's size; it is shown even if you keep the prefab inactive. If you parent things to a `Bone` yourself,
+note that the rig's bones are scaled 0.01.
+
+**Poses.** Register one by id and name it in a stage (`PoseId`). Its `Write` runs **every frame**, after the body has
+animated the parts you didn't take; we put the bones back afterwards. `Crouch`, `Ram` and the two aims are built this
+way.
+
+```csharp
+// statements
+CrewFigures.RegisterPose(new CrewPoseDefinition("mymod.swivel", CrewBodyParts.Arms, f =>
+{
+    Transform grip = f.HandsOn;                         // the stage's hands target
+    f.PutHand(true, grip.position, grip.position + f.Root.right * 0.4f - f.Root.up * 0.4f);
+    f.PutHand(false, grip.position + grip.forward * 0.3f, grip.position - f.Root.right * 0.4f - f.Root.up * 0.4f);
+}) { Crouch = 0.4f, FixedToShip = true });
+```
+
+Leave the legs out of `Parts` and he can still walk. Without Player Model the stage shows `Fallback`. A stage's
+`LookAt` turns his head toward a point.
+
+**Crew being hit.** No colliders and no health on our side: test, then decide.
+
+```csharp
+// statements
+Vector3 muzzle = Vector3.zero, dir = Vector3.forward;
+CrewHit? hit = CrewFigures.Raycast(muzzle, dir, 60f);            // the first crewman on the line, or null
+if (hit.HasValue && hit.Value.Part == "head")
+    CrewFigures.KnockDown(hit.Value.CrewId, 8, "musket ball");   // his task ends Abandoned; he falls, then gets up
+foreach (CrewHit h in CrewFigures.Within(muzzle, 2.5f)) { }      // splinters
+```
+
+Test the ship yourself (a `Physics.Raycast`) and compare distances: crew are tested on their own. When one man of a
+team goes down, the team's task ends: submit it again.
+
+**Simulating crew fighting.** Virtual Crew has no combat model and doesn't chase. Put a marker where a fight happens, submit a one-man task there that outranks work
+(priority 90 and up, or `PreemptsAtAnyPriority`), and play it in rounds of 2 or 3 seconds: one against one, spots about
+2 m apart, `BattleStations` raised first. If he loses, `KnockDown`.
+
+**Deck spots.** For anything your mod stands on deck: passengers, prisoners, boarders:
+
+```csharp
+// statements
+Vector3? spot = CrewDeck.FindSpot(Vector3.zero);                 // level, clear, with headroom; costly
+if (spot.HasValue)
+{
+    DeckReservation keep = CrewDeck.Reserve("mymod", spot.Value, 0.6f);   // crew won't rest or idle there
+    IReadOnlyList<Vector3> path = CrewDeck.Route(spot.Value, Vector3.zero);   // corners over the deck, or null
+    keep.Dispose();
+}
+```
+
+Crew may still walk through a reserved spot; they don't avoid people. Reservations go on a load.
+
+## 19. Not possible yet
+
 - Sending the pilot to a sighting (`CanBeMarked` has no effect yet), and instruments for the navigator.
 - Keeping data on a crewman in our save. Keep it in yours, by `CrewMemberInfo.Id`.
 - **Hot reload** of Virtual Crew, a developer feature: your mod stays bound to the copy it first met. Restart the game.

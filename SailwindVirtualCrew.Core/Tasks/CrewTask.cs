@@ -111,6 +111,12 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Crew needed at once (2 for square trims and heavy halyards).</summary>
         public virtual int CrewNeeded => 1;
 
+        /// <summary>
+        /// The full team: the board takes up to this many when they are free, and starts with no fewer than
+        /// <see cref="CrewNeeded"/>. Defaults to <see cref="CrewNeeded"/>. A team isn't topped up once it has started.
+        /// </summary>
+        public virtual int CrewWanted => CrewNeeded;
+
         /// <summary>Whether this crewman could do the task (role, stamina, location). The board checks freedom itself.</summary>
         /// <remarks>Called once a second for each free crewman while the task waits for crew: keep it cheap, with no
         /// physics, path or scene searches (cache what those find when the task is made).</remarks>

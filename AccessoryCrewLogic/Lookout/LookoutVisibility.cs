@@ -139,7 +139,9 @@ namespace SailwindVirtualCrew
 
             float visibleHeight = peakAboveRoot - currentDrop;
             float angleDeg = Mathf.Atan2(visibleHeight, distance) * Mathf.Rad2Deg;
-            float threshold = GetEffectiveVisibilityThreshold(lookout, spyglassZoom);
+            // Smoke and fog that mods report make the angle he needs larger (docs/CrewApi.md, Smoke and fog).
+            float threshold = Core.SightFactors.Threshold(GetEffectiveVisibilityThreshold(lookout, spyglassZoom),
+                Api.CrewLookout.VisibilityBetween(observerWorld, peakWorld));
 
             result.Distance = distance;
             result.CurrentDrop = currentDrop;

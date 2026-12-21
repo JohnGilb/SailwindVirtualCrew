@@ -291,10 +291,12 @@ namespace SailwindVirtualCrew.Core
                     continue;
 
                 var crew = new List<ICrewMember> { option.Crew };
-                if (task.CrewNeeded > 1)
+                int wanted = Math.Max(task.CrewNeeded, task.CrewWanted);
+                if (wanted > 1)
                 {
                     // The rest of the team, place by place: the cheapest other free crew who can take each one.
-                    for (int slot = 1; slot < task.CrewNeeded; slot++)
+                    // Places past CrewNeeded are optional: the task starts without them.
+                    for (int slot = 1; slot < wanted; slot++)
                     {
                         int s = slot;
                         var next = free

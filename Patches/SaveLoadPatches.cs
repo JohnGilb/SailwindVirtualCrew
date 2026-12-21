@@ -44,6 +44,8 @@ namespace SailwindVirtualCrew
             FlotillaService.Reset();
             DispatchOffice.Restore(null);
             CrewRuntime.Current?.Core.Operations.Discard();   // kedging and mods' operations: not saved
+            Api.CrewDeck.ClearReservations();   // mods' reserved deck spots: not saved either
+            Api.CrewFigures.ClearAttachments();   // mods' hats and blades on crew figures: not saved either
             // Before the early return, so a save without mod data doesn't keep the previous game's painted areas.
             CargoAreaPainter.OnGameLoaded();
             CargoLoadPlanner.Clear();

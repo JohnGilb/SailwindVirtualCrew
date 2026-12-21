@@ -49,6 +49,23 @@ namespace SailwindVirtualCrew.Core
         public override string ToString() => Post + ": " + (Name ?? "vacant");
     }
 
+    /// <summary>A crewman's figure was built, remade, re-dressed or removed (docs/CrewApi.md, Figures).</summary>
+    public sealed class FigureChanged : ICrewEvent
+    {
+        public string CrewId;
+        public string How;      // built, remade, redressed, removed
+        public override string ToString() => CrewId + " figure " + How;
+    }
+
+    /// <summary>A crewman was knocked down, or got up again (docs/CrewApi.md, Crew being hit).</summary>
+    public sealed class KnockDownChanged : ICrewEvent
+    {
+        public string CrewId;
+        public bool Down;
+        public string Reason;   // the mod's, when he went down
+        public override string ToString() => CrewId + (Down ? " knocked down" : " up again") + (Reason != null ? " (" + Reason + ")" : "");
+    }
+
     /// <summary>The ship's alert level changed (docs/CrewApi.md, Alerts): raised, cleared, expired or stood down.</summary>
     public sealed class AlertChanged : ICrewEvent
     {

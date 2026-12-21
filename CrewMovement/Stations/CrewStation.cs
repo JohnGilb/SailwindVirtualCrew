@@ -21,6 +21,11 @@ namespace SailwindVirtualCrew
         internal Transform Anchor { get; set; }
         internal Vector3[] StandOffsets { get; set; }
         internal Vector3 FaceTowardLocal { get; set; }
+        /// <summary>A mod station's named team places (null: places are numbered stand offsets).</summary>
+        internal string[] PlaceNames { get; set; }
+        internal bool[] PlaceOptional { get; set; }
+        /// <summary>Anchor-local face point per place; null: <see cref="FaceTowardLocal"/> for all.</summary>
+        internal Vector3[] PlaceFaces { get; set; }
         /// <summary>Where the anchor was (boat-local) when the stand point was projected: it is projected again once it moves.</summary>
         internal Vector3 AnchorLocalAtProject { get; set; }
         internal bool HadAnchor { get; set; }

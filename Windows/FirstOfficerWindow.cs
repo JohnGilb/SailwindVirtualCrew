@@ -20,6 +20,9 @@ namespace SailwindVirtualCrew
         // Operations (docs/CrewApi.md, First officer: operations): those running, with Stop; those mods offer, with Start.
         private readonly List<KitLabel> _runningLabels = new List<KitLabel>();
         private readonly List<KitButton> _offered = new List<KitButton>();
+        // A running operation's orders: (operation index, order index, button).
+        private readonly List<KeyValuePair<int, KeyValuePair<int, KitButton>>> _orders = new List<KeyValuePair<int, KeyValuePair<int, KitButton>>>();
+        private readonly Dictionary<KitButton, string> _orderWhy = new Dictionary<KitButton, string>();
         private KitLabel _operationsNote;
         private string _operationsNoteText;
         private float _nextWhyCheck;
@@ -76,6 +79,8 @@ namespace SailwindVirtualCrew
         {
             _runningLabels.Clear();
             _offered.Clear();
+            _orders.Clear();
+            _orderWhy.Clear();
             _operationsNote = null;
             if (runner == null || runner.Definitions.Count == 0 && runner.Running.Count == 0)
                 return;
@@ -86,6 +91,13 @@ namespace SailwindVirtualCrew
                 int index = i;
                 var row = body.Row();
                 _runningLabels.Add(row.Label(""));
+                var commands = runner.Running[i].Commands;
+                for (int c = 0; c < commands.Count; c++)
+                {
+                    int order = c;
+                    var button = row.Button(commands[c].Label, () => GiveOrder(index, order));
+                    _orders.Add(new KeyValuePair<int, KeyValuePair<int, KitButton>>(index, new KeyValuePair<int, KitButton>(order, button)));
+                }
                 row.Button("Stop", () =>
                 {
                     var running = Manager.Operations?.Running;
@@ -99,6 +111,19 @@ namespace SailwindVirtualCrew
                 _offered.Add(body.Button(definition.DisplayName, () => StartOperation(id)));
             }
             _operationsNote = body.Label("");
+        }
+
+        private void GiveOrder(int operation, int order)
+        {
+            var runner = Manager.Operations;
+            if (runner == null || operation >= runner.Running.Count)
+                return;
+            var op = runner.Running[operation];
+            if (order >= op.Commands.Count)
+                return;
+            string why = runner.Give(op, op.Commands[order].Id, CommandSource.Player("first officer window"));
+            _operationsNoteText = why == null ? null : op.Commands[order].Label + ": " + why;
+            _nextWhyCheck = 0f;
         }
 
         private void StartOperation(string id)
@@ -128,6 +153,23 @@ namespace SailwindVirtualCrew
                 _whyNot.Clear();
                 foreach (var d in runner.Definitions)
                     _whyNot[d.Id] = runner.WhyNot(d.Id, CommandSource.Player("first officer window"));
+                _orderWhy.Clear();
+                foreach (var entry in _orders)
+                {
+                    if (entry.Key >= runner.Running.Count) continue;
+                    var op = runner.Running[entry.Key];
+                    if (entry.Value.Key >= op.Commands.Count) continue;
+                    _orderWhy[entry.Value.Value] = runner.WhyNotCommand(op, op.Commands[entry.Value.Key]);
+                }
+            }
+            foreach (var entry in _orders)
+            {
+                if (entry.Key >= runner.Running.Count) continue;
+                var commands = runner.Running[entry.Key].Commands;
+                if (entry.Value.Key >= commands.Count) continue;
+                _orderWhy.TryGetValue(entry.Value.Value, out string orderWhy);
+                entry.Value.Value.Interactable = orderWhy == null;
+                entry.Value.Value.Set(commands[entry.Value.Key].Label + (orderWhy != null ? "  (" + orderWhy + ")" : ""));
             }
             for (int i = 0; i < _offered.Count && i < runner.Definitions.Count; i++)
             {

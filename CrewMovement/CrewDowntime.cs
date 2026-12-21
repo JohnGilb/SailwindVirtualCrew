@@ -552,6 +552,8 @@ namespace SailwindVirtualCrew
                         continue;
 
                     Vector3 local = _navMeshProvider.WorldToProxyLocal(world);
+                    if (Api.CrewDeck.IsReservedLocal(local, 0.4f))
+                        continue;   // a mod keeps it clear
                     if (LocalHorizontalDistance(local, _restStandLocalPosition) <= radius + 0.25f)
                     {
                         spot = local;

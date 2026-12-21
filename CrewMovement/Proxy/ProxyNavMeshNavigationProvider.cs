@@ -348,6 +348,29 @@ namespace SailwindVirtualCrew
             return found;
         }
 
+        /// <summary>
+        /// A path over the deck between two boat-local points, as boat-local corners. <paramref name="complete"/> is false
+        /// when it stops short (another deck with no way there).
+        /// </summary>
+        internal bool TryCalculatePathLocal(Vector3 fromLocal, Vector3 toLocal, float snap, List<Vector3> cornersLocal, out bool complete)
+        {
+            complete = false;
+            cornersLocal.Clear();
+            if (_proxy == null || !_proxy.IsValid)
+                return false;
+            Transform root = _proxy.Root.transform;
+            if (!NavMesh.SamplePosition(root.TransformPoint(fromLocal), out var fromHit, snap, NavMesh.AllAreas)
+                || !NavMesh.SamplePosition(root.TransformPoint(toLocal), out var toHit, snap, NavMesh.AllAreas))
+                return false;
+            var path = new NavMeshPath();
+            if (!NavMesh.CalculatePath(fromHit.position, toHit.position, NavMesh.AllAreas, path) || path.status == NavMeshPathStatus.PathInvalid)
+                return false;
+            complete = path.status == NavMeshPathStatus.PathComplete;
+            foreach (var corner in path.corners)
+                cornersLocal.Add(root.InverseTransformPoint(corner));
+            return cornersLocal.Count > 0;
+        }
+
         internal bool CalculateTestPath(Vector3 fromLocal, Vector3 toLocal)
         {
             if (_proxy == null || !_proxy.IsValid)

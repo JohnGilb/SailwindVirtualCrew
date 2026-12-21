@@ -61,6 +61,61 @@ namespace SailwindVirtualCrew.Tests
             return null;
         }
 
+        private sealed class Battery : CrewOperation
+        {
+            public bool Loaded, ThrowOnFire;
+            public int Fired;
+            public override string Id => "dw.battery";
+            public override string Label => "Battery";
+            protected override void OnStart() => SetCommands(
+                new OperationCommand("fire", "Fire larboard", () => { if (ThrowOnFire) throw new InvalidOperationException("misfire"); Fired++; Loaded = false; }, () => Loaded ? null : "not loaded"),
+                new OperationCommand("hold", "Hold fire", () => Stage = "holding"));
+            public void Rearm(params OperationCommand[] commands) => SetCommands(commands);
+        }
+
+        [Test]
+        public void OrdersAreGivenOnlyWhenTheyCanBe()
+        {
+            var op = new Battery();
+            Assert.That(_runner.Run(op, CommandSource.Player(), out string why), Is.True, why);
+            Assert.That(op.Commands.Select(c => c.Label), Is.EqualTo(new[] { "Fire larboard", "Hold fire" }));
+            Assert.That(_runner.WhyNotCommand(op, op.Commands[0]), Is.EqualTo("not loaded"));
+            Assert.That(op.Give("fire"), Is.EqualTo("not loaded"));
+            Assert.That(op.Fired, Is.EqualTo(0));
+            op.Loaded = true;
+            Assert.That(_runner.Give(op, "fire", CommandSource.Player()), Is.Null);
+            Assert.That(op.Fired, Is.EqualTo(1));
+            Assert.That(_events, Does.Contain("order:fire"));
+            Assert.That(op.Give("nothing"), Is.EqualTo("no such order"));
+            Assert.That(op.Give("hold"), Is.Null);
+            Assert.That(op.Stage, Is.EqualTo("holding"));
+        }
+
+        [Test]
+        public void ChangingOrdersChangesTheShapeAndBadOrdersAreRefused()
+        {
+            var op = new Battery();
+            _runner.Run(op, CommandSource.Player(), out _);
+            int shape = _runner.Shape;
+            op.Rearm(new OperationCommand("hold", "Hold fire", () => { }));
+            Assert.That(_runner.Shape, Is.Not.EqualTo(shape), "the window rebuilds its buttons");
+            Assert.Throws<ArgumentException>(() => op.Rearm(new OperationCommand("x", "X", null)));
+            Assert.Throws<ArgumentException>(() => op.Rearm(new OperationCommand("x", "X", () => { }), new OperationCommand("x", "Y", () => { })));
+        }
+
+        [Test]
+        public void AThrowingOrderFailsTheOperationAndOrdersEndWithIt()
+        {
+            var failed = new List<string>();
+            _runner.Failed = (who, ex) => failed.Add(who + ":" + ex.Message);
+            var op = new Battery { Loaded = true, ThrowOnFire = true };
+            _runner.Run(op, CommandSource.Player(), out _);
+            Assert.That(op.Give("fire"), Does.Contain("misfire"));
+            Assert.That(op.Status, Is.EqualTo(OperationStatus.Failed));
+            Assert.That(failed, Is.EqualTo(new[] { "dw:misfire" }));
+            Assert.That(op.Give("hold"), Does.Contain("isn't under way"));
+        }
+
         [Test]
         public void RegistrationIsChecked()
         {

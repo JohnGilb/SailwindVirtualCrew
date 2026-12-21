@@ -19,9 +19,9 @@ namespace SailwindVirtualCrew.Api
         Crank = 3,
         /// <summary>Carrying the held item, no other pose.</summary>
         Carry = 4,
-        /// <summary>Working low down: a swivel, a hatch. Shown as Work for now.</summary>
+        /// <summary>Working low down: a swivel, a hatch. Hands as Work, crouched (with Player Model).</summary>
         Crouch = 5,
-        /// <summary>A two-handed push along the face direction: sponge and rammer. Shown as Work for now.</summary>
+        /// <summary>A two-handed push along his facing, in and out: sponge and rammer (with Player Model; Work without).</summary>
         Ram = 6,
     }
 
@@ -100,6 +100,86 @@ namespace SailwindVirtualCrew.Api
                 case "S": case "D": case "Co": case "I": case "W": case "Ch": return;
                 default: throw new ArgumentException("unknown stat '" + stat + "' (S, D, Co, I, W, Ch)", nameof(stat));
             }
+        }
+    }
+}
+
+namespace SailwindVirtualCrew.Api
+{
+    /// <summary>How an aiming stage ended for one man (<see cref="WorkStage"/> Aim).</summary>
+    public enum AimResult
+    {
+        /// <summary>He held his aim on the target for the hold time: fire.</summary>
+        OnAim,
+        /// <summary>The give-up time passed with the target in view but never held (out of his arc, moving too fast).</summary>
+        GaveUp,
+        /// <summary>The give-up time passed with the target lost (the mod's target gave null at the end).</summary>
+        Lost,
+    }
+}
+
+namespace SailwindVirtualCrew.Core
+{
+    using SailwindVirtualCrew.Api;
+
+    /// <summary>
+    /// One man's aim during an aiming stage (docs/CrewApi.md, Aiming): his body turns toward the target, within an arc
+    /// either side of the station's facing, at a limited rate; once the arms have had time to come up, he is on aim
+    /// while the turn is within the tolerance of the target, and the aim ends when he has held it for the hold time or
+    /// the give-up time passes. Angles are degrees about the up axis, from the station's facing.
+    /// </summary>
+    public sealed class AimTracker
+    {
+        /// <summary>Time to bring the weapon up before an aim can count.</summary>
+        public const double PresentSeconds = 0.5;
+        public const float TurnRateDegrees = 150f;
+
+        private readonly double _hold, _giveUp;
+        private readonly float _tolerance, _arc;
+        private double _held;
+
+        public AimTracker(double holdSeconds, double giveUpSeconds, float toleranceDegrees, float arcDegrees)
+        {
+            _hold = Math.Max(0, holdSeconds);
+            _giveUp = Math.Max(0, giveUpSeconds);
+            _tolerance = Math.Max(0.1f, toleranceDegrees);
+            _arc = Math.Max(0f, arcDegrees);
+        }
+
+        /// <summary>His turn from the station's facing now.</summary>
+        public float Yaw { get; private set; }
+        public double Elapsed { get; private set; }
+        /// <summary>On aim this tick.</summary>
+        public bool OnAim { get; private set; }
+        /// <summary>Set once the aim has ended.</summary>
+        public AimResult? Result { get; private set; }
+        /// <summary>0 to 1: how far through the give-up time.</summary>
+        public double Progress => _giveUp <= 0 ? 1 : Math.Min(1, Elapsed / _giveUp);
+
+        /// <summary>
+        /// One step. <paramref name="targetYaw"/> is the target's bearing from the station's facing, null when it is lost.
+        /// Returns the result on the step the aim ends, and keeps returning it after.
+        /// </summary>
+        public AimResult? Tick(double dt, float? targetYaw)
+        {
+            if (Result.HasValue)
+                return Result;
+            dt = Math.Max(0, dt);
+            Elapsed += dt;
+            if (targetYaw.HasValue && !float.IsNaN(targetYaw.Value))
+            {
+                float want = Math.Max(-_arc, Math.Min(_arc, targetYaw.Value));
+                Yaw = TurnToward.Ease(Yaw, want, TurnRateDegrees, (float)dt);
+                OnAim = Elapsed >= PresentSeconds && Math.Abs(Yaw - targetYaw.Value) <= _tolerance;
+            }
+            else
+                OnAim = false;
+            _held = OnAim ? _held + dt : 0;
+            if (OnAim && _held >= _hold)
+                Result = AimResult.OnAim;
+            else if (Elapsed >= _giveUp)
+                Result = targetYaw.HasValue ? AimResult.GaveUp : AimResult.Lost;
+            return Result;
         }
     }
 }

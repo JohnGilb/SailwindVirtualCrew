@@ -75,21 +75,27 @@ namespace SailwindVirtualCrew
                 + ", syncError=" + Vector3.Distance(proxyLocal, visualLocal).ToString("0.0000"));
         }
 
-        internal void SetRotationOverride(Quaternion localRotation)
+        internal void SetRotationOverride(Quaternion localRotation, bool quiet = false)
         {
             _rotationOverride = localRotation;
             _hasRotationOverride = true;
-            CrewDebugLog.Debug(Phase, "Applied visual rotation override.");
+            if (!quiet)
+                CrewDebugLog.Debug(Phase, "Applied visual rotation override.");
         }
 
-        internal void SetPoseOverride(Vector3 localPosition, Quaternion localRotation)
+        /// <param name="quiet">Set every frame (a crewman keeping his place at a moving gun): no log line.</param>
+        internal void SetPoseOverride(Vector3 localPosition, Quaternion localRotation, bool quiet = false)
         {
             _positionOverride = localPosition;
             _rotationOverride = localRotation;
             _hasPoseOverride = true;
             _hasRotationOverride = true;
-            CrewDebugLog.Debug(Phase, "Applied visual pose override.");
+            if (!quiet)
+                CrewDebugLog.Debug(Phase, "Applied visual pose override.");
         }
+
+        internal bool HasPoseOverride => _hasPoseOverride;
+        internal Vector3 PositionOverride => _positionOverride;
 
         internal void ClearPoseOverride()
         {

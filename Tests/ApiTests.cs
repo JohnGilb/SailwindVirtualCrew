@@ -278,6 +278,31 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void FigureEventsCarryTheCrewIdAndHowItChanged()
+        {
+            Attach();
+            var figures = new List<CrewFigureChanged>();
+            VirtualCrewApi.Events.Subscribe<CrewFigureChanged>(figures.Add);
+            _core.Events.Publish(new FigureChanged { CrewId = "c1", How = "built" });
+            _core.Events.Publish(new FigureChanged { CrewId = "c1", How = "redressed" });
+            _core.Events.Publish(new FigureChanged { CrewId = "c2", How = "removed" });
+
+            Assert.That(figures.Select(f => f.CrewId + " " + f.How), Is.EqualTo(new[] { "c1 Built", "c1 Redressed", "c2 Removed" }));
+        }
+
+        [Test]
+        public void KnockDownEventsSayDownAndUp()
+        {
+            Attach();
+            var seen = new List<CrewKnockDownChanged>();
+            VirtualCrewApi.Events.Subscribe<CrewKnockDownChanged>(seen.Add);
+            _core.Events.Publish(new KnockDownChanged { CrewId = "c1", Down = true, Reason = "splinters" });
+            _core.Events.Publish(new KnockDownChanged { CrewId = "c1", Down = false, Reason = "splinters" });
+
+            Assert.That(seen.Select(e => e.CrewId + " " + e.Down + " " + e.Reason), Is.EqualTo(new[] { "c1 True splinters", "c1 False splinters" }));
+        }
+
+        [Test]
         public void AThrowingEventHandlerIsReportedAndOthersStillRun()
         {
             Attach();

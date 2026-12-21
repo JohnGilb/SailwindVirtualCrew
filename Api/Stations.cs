@@ -34,12 +34,56 @@ namespace SailwindVirtualCrew.Api
         public string DisplayName;
         /// <summary>The object worked at. The stand point follows it; destroying it ends the tasks on it.</summary>
         public Transform Anchor;
-        /// <summary>Anchor-local stand points, one per team slot (slot 0 first). At least one.</summary>
+        /// <summary>Anchor-local stand points, one per team slot (slot 0 first). At least one, unless <see cref="Slots"/> is given.</summary>
         public Vector3[] StandOffsets;
+        /// <summary>
+        /// Named team places, in place of <see cref="StandOffsets"/> (which are then ignored): a gun's captain, loader
+        /// and tackle men. The first is the lead's and can't be optional. Stages name them in
+        /// <see cref="WorkStage.Slot"/> and <see cref="SlotWork.Slot"/>.
+        /// </summary>
+        public StationSlot[] Slots;
         /// <summary>Anchor-local point the crew face (the breech).</summary>
         public Vector3 FaceTowardLocal;
         /// <summary>Optional: the role that usually works here ("dw.gunner"). Informational for now.</summary>
         public string RoleHint;
+    }
+
+    /// <summary>
+    /// One named place in a station's team (docs/CrewApi.md, Teams and moving guns). The team fills required places
+    /// first, in order, then optional ones in order; the lead does the stages of a place nobody took, standing there.
+    /// </summary>
+    public sealed class StationSlot
+    {
+        /// <summary>Unique within the station: "captain", "loader", "tackle-larboard".</summary>
+        public string Name;
+        /// <summary>Anchor-local stand point.</summary>
+        public Vector3 Offset;
+        /// <summary>Anchor-local point this place faces.</summary>
+        public Vector3 FaceTowardLocal;
+        /// <summary>The team can start without anyone here (never the first place).</summary>
+        public bool Optional;
+
+        public StationSlot() { }
+
+        public StationSlot(string name, Vector3 offset, Vector3 faceTowardLocal, bool optional = false)
+        {
+            Name = name;
+            Offset = offset;
+            FaceTowardLocal = faceTowardLocal;
+            Optional = optional;
+        }
+
+        public override string ToString() => Name + (Optional ? " (optional)" : "");
+
+        /// <summary>Why these places are refused, or null.</summary>
+        internal static string Check(StationSlot[] slots)
+        {
+            if (slots == null || slots.Length == 0)
+                return "give at least one place";
+            if (slots.Any(s => s == null))
+                return "a place is null";
+            return TeamPlaces.Check(slots.Select(s => s.Name).ToArray(), slots.Select(s => s.Optional).ToArray());
+        }
     }
 
     /// <summary>A station on the crew's boat, built-in or a mod's, as a read-only snapshot.</summary>
@@ -174,9 +218,16 @@ namespace SailwindVirtualCrew.Api
                 {
                     if (!Catalog.Accept(modId, spec.Key))
                         continue;
-                    if (!spec.Anchor || spec.StandOffsets == null || spec.StandOffsets.Length == 0)
+                    bool named = spec.Slots != null;
+                    if (!spec.Anchor || (!named && (spec.StandOffsets == null || spec.StandOffsets.Length == 0)))
                     {
-                        CrewDebugLog.WarnKeyed("Api", "station-incomplete:" + spec.Key, modId + ": station '" + spec.Key + "' needs an Anchor and a stand offset.");
+                        CrewDebugLog.WarnKeyed("Api", "station-incomplete:" + spec.Key, modId + ": station '" + spec.Key + "' needs an Anchor and a stand offset or slots.");
+                        continue;
+                    }
+                    string slotProblem = named ? StationSlot.Check(spec.Slots) : null;
+                    if (slotProblem != null)
+                    {
+                        CrewDebugLog.WarnKeyed("Api", "station-slots:" + spec.Key, modId + ": station '" + spec.Key + "': " + slotProblem + ".");
                         continue;
                     }
                     var station = new CrewStation
@@ -189,8 +240,11 @@ namespace SailwindVirtualCrew.Api
                         RoleHint = spec.RoleHint,
                         Anchor = spec.Anchor,
                         HadAnchor = true,
-                        StandOffsets = spec.StandOffsets.ToArray(),
-                        FaceTowardLocal = spec.FaceTowardLocal,
+                        StandOffsets = named ? spec.Slots.Select(s => s.Offset).ToArray() : spec.StandOffsets.ToArray(),
+                        FaceTowardLocal = named ? spec.Slots[0].FaceTowardLocal : spec.FaceTowardLocal,
+                        PlaceNames = named ? spec.Slots.Select(s => s.Name).ToArray() : null,
+                        PlaceOptional = named ? spec.Slots.Select(s => s.Optional).ToArray() : null,
+                        PlaceFaces = named ? spec.Slots.Select(s => s.FaceTowardLocal).ToArray() : null,
                     };
                     Project(station, context, nav);
                     if (VirtualCrewManager.Instance != null
@@ -241,10 +295,12 @@ namespace SailwindVirtualCrew.Api
                 return station.Projected;
             }
 
-            Vector3 requested = boat.InverseTransformPoint(station.Anchor.TransformPoint(station.StandOffsets[slot % station.StandOffsets.Length]));
+            int place = slot % station.StandOffsets.Length;
+            Vector3 requested = boat.InverseTransformPoint(station.Anchor.TransformPoint(station.StandOffsets[place]));
             if (!TryProject(requested, nav, out standLocal))
                 return false;
-            rotationLocal = Facing(standLocal, boat.InverseTransformPoint(station.Anchor.TransformPoint(station.FaceTowardLocal)));
+            Vector3 face = station.PlaceFaces != null ? station.PlaceFaces[place] : station.FaceTowardLocal;
+            rotationLocal = Facing(standLocal, boat.InverseTransformPoint(station.Anchor.TransformPoint(face)));
             return true;
         }
 

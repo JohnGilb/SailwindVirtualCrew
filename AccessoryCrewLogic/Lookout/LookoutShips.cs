@@ -132,7 +132,8 @@ namespace SailwindVirtualCrew
                 {
                     Id = hull.Id,
                     Distance = to.magnitude,
-                    Range = ShipSightings.VisibleRange(hull.MastHeight, threshold, eye.y - sea),
+                    Range = ShipSightings.VisibleRange(hull.MastHeight, threshold, eye.y - sea)
+                        * Api.CrewLookout.VisibilityBetween(eye, new Vector3(root.position.x, sea + hull.MastHeight, root.position.z)),
                     Sailing = IsFrozenUnderSail(hull, player),
                 };
                 // The floating origin moves everything under the shifting world: her place in it is what she sails over.

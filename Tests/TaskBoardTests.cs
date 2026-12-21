@@ -58,6 +58,8 @@ namespace SailwindVirtualCrew.Tests
         public override string Label => _label;
         public override int Priority => P;
         public override int CrewNeeded => N;
+        public int? Wanted;
+        public override int CrewWanted => Wanted ?? N;
         public override IEnumerable<object> Claims => Claim == null ? Array.Empty<object>() : new[] { Claim };
         public override bool CanBeDoneBy(ICrewMember m) => m.Role == RoleNeeded;
         public override double EstimateCost(ICrewMember m) => CostOf?.Invoke(m) ?? 0;
@@ -151,6 +153,30 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(t.Assigned, Is.EquivalentTo(new[] { a, b }));
             Assert.That(a.Busy, Is.SameAs(t));
             Assert.That(b.Busy, Is.SameAs(t));
+        }
+
+        [Test]
+        public void TeamTasksTakeTheWantedCrewWhenFreeAndStartWithTheFewest()
+        {
+            var a = _roster.Add("a");
+            var b = _roster.Add("b");
+            var c = _roster.Add("c");
+            var gun = _board.Submit(new FakeTask("Serve the gun", crew: 2) { Wanted = 4 });
+            _board.Assign();
+            Assert.That(gun.Assigned, Is.EqualTo(new[] { a, b, c }), "three of four: everyone free");
+            var d = _roster.Add("d");
+            _board.Assign();
+            Assert.That(gun.Assigned.Count, Is.EqualTo(3), "a team isn't topped up once it has started");
+            Assert.That(d.Busy, Is.Null);
+        }
+
+        [Test]
+        public void TeamTasksBelowTheFewestStillWait()
+        {
+            _roster.Add("a");
+            var gun = _board.Submit(new FakeTask("Serve the gun", crew: 2) { Wanted = 4 });
+            _board.Assign();
+            Assert.That(gun.Status, Is.EqualTo(CrewTaskStatus.Open));
         }
 
         [Test]

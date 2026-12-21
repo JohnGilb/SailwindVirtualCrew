@@ -659,7 +659,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("api.sightings", "at_sea_crewed", Tags = "api,lookout", Dirties = true)]
     public sealed class ApiSightingScenario : Scenario
     {
-        public override string Description => "Crew API step G: a mod's sighting source: a raft sighted, made out and lost with lines and events; a flare seen instantly far off; an Ignore policy; the policies rows.";
+        public override string Description => "Crew API step G: a mod's sighting source: a raft sighted, made out and lost with lines and events; a flare seen instantly far off, even through a mod's smoke (step M7) that hides a raft; an Ignore policy; the policies rows.";
         public override float TimeoutSec => 240f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -733,6 +733,17 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return SpeechKit.Expect(s, "bark.lookout.sight.lost", () => raft.Items.Clear(), null, timeout: 6f, by: lookout.Name);
                 s.Check(events.Any(e => e.How == "lost" && e.Kind == raft.Kind), "a lost event");
 
+                // Step M7: a mod's smoke cuts the lookout's range to a tenth; a flare still shows through it.
+                s.Step("smoke");
+                CrewLookout.AddVisibility("vc_scenario", (eye, target) => 0.1f);
+                int beforeSmoke = events.Count;
+                raft.Items.Add(Raft(0.5f));
+                yield return s.Seconds(5f);
+                s.Check(!events.Skip(beforeSmoke).Any(e => e.How == "sighted" && e.Kind == raft.Kind), "a raft at half range is hidden by the smoke");
+                s.Check(!CrewLookout.CanSee(At(raft.Last, dir, range * 0.5f), height), "CanSee: no, through smoke");
+                s.Check(CrewLookout.CanSee(At(raft.Last, dir, range * 0.05f), height), "CanSee: yes, close by");
+                raft.Items.Clear();
+
                 s.Step("a flare, seen instantly 20 km off");
                 yield return SpeechKit.Expect(s, "bark.lookout.sight", () => flare.Items.Add(new SightingCandidate
                 {
@@ -742,8 +753,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 {
                     if (line != null) s.Check(((string)line["text"]).Contains("a distress flare"), "made out at once");
                 }, timeout: 20f, by: lookout.Name);
-                s.Check(events.Any(e => e.Kind == flare.Kind && e.How == "sighted" && e.Identified), "a sighted event, made out");
+                s.Check(events.Any(e => e.Kind == flare.Kind && e.How == "sighted" && e.Identified), "a sighted event, made out (through the smoke)");
                 flare.Items.Clear();
+                s.Check(CrewLookout.RemoveVisibility("vc_scenario"), "the smoke clears");
                 yield return s.Seconds(2.5f);
 
                 s.Step("ignored");
@@ -770,6 +782,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             finally
             {
                 sub.Dispose();
+                CrewLookout.RemoveVisibility("vc_scenario");
                 CrewLookout.Unregister(raft);
                 CrewLookout.Unregister(flare);
                 TaskKit.Internal("ChatterSystem", "SetAlwaysBark", false);
@@ -888,7 +901,14 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         public int Length = 4;
         public override string Label => "Gun drill";
         public override IEnumerable<ControlKey> Holds => new[] { ControlKey.Helm };
-        protected override void OnStart() => Stage = "running out the guns";
+        public bool Loaded;
+        public int Fired;
+        protected override void OnStart()
+        {
+            Stage = "running out the guns";
+            // Step M2: an order beside Stop in the First Officer window.
+            SetCommands(new OperationCommand("fire", "Fire a round", () => { Fired++; Loaded = false; }, () => Loaded ? null : "not loaded"));
+        }
         protected override void OnTick(double dt)
         {
             if (++Ticks == 2) Stage = "firing a round";
@@ -951,6 +971,15 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Require(second != null, "started again (" + why + ")");
                 ((ScenarioDrill)second).Length = 1000;
                 yield return s.Seconds(1.5f);
+
+                s.Step("an order while it runs (M2)");
+                var drill = (ScenarioDrill)second;
+                s.Equal("not loaded", mgr.Operations.Give(second, "fire", CommandSource.Player("first officer window")), "greyed while not loaded");
+                drill.Loaded = true;
+                s.Equal(null, mgr.Operations.Give(second, "fire", CommandSource.Player("first officer window")), "given once loaded");
+                s.Equal(1, drill.Fired, "fired once");
+                s.Check(events.Any(e => e.How == "order:fire"), "an order event");
+                s.Equal("not loaded", second.Give("fire"), "not again until loaded");
                 second.Stop("the Captain called it off");
                 s.Equal(OperationStatus.Stopped, second.Status, "stopped");
                 s.Check(second.StartedBy.Kind == CommandSourceKind.Mod, "started by the mod");

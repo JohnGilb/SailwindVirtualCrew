@@ -47,6 +47,36 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
+    /// An order the Captain (or a mod) can give a running operation: "Fire larboard", "Hold fire" (docs/CrewApi.md,
+    /// Orders during an operation). Shown as a button beside Stop in the First Officer window, greyed with the reason
+    /// while it can't be given.
+    /// </summary>
+    public sealed class OperationCommand
+    {
+        /// <summary>Unique within the operation: "fire_larboard".</summary>
+        public string Id;
+        /// <summary>The button: "Fire larboard".</summary>
+        public string Label;
+        /// <summary>Null when it can be given now, else why not ("not loaded"). Optional.</summary>
+        /// <remarks>Cost: called once a second while the First Officer window is open, and on each order: keep it cheap.</remarks>
+        public Func<string> WhyNot;
+        /// <summary>What the order does. Runs on the main thread; throwing fails the operation, as its other code does.</summary>
+        public Action Run;
+
+        public OperationCommand() { }
+
+        public OperationCommand(string id, string label, Action run, Func<string> whyNot = null)
+        {
+            Id = id;
+            Label = label;
+            Run = run;
+            WhyNot = whyNot;
+        }
+
+        public override string ToString() => Id;
+    }
+
+    /// <summary>
     /// Something the crew do in stages under the first officer: clearing for action, trawling, kedging (docs/CrewApi.md,
     /// First officer: operations). It may hold ship controls for as long as it runs, puts tasks on the board, and ends
     /// once: finished, failed or stopped. Main thread only. Not saved: a loaded game starts with none running.
@@ -55,6 +85,7 @@ namespace SailwindVirtualCrew.Api
     {
         private string _id, _stage;
         private readonly List<CrewTask> _tasks = new List<CrewTask>();
+        private OperationCommand[] _commands = new OperationCommand[0];
 
         internal OperationRunner Runner;
 
@@ -76,6 +107,34 @@ namespace SailwindVirtualCrew.Api
                 Runner?.StageChanged(this);
             }
         }
+
+        /// <summary>The orders it takes while it runs (<see cref="SetCommands"/>), in button order.</summary>
+        public IReadOnlyList<OperationCommand> Commands => _commands;
+
+        /// <summary>
+        /// Sets the orders it takes, replacing any before (none: no buttons). Call it in <see cref="OnStart"/>, or later
+        /// when the choice really changes; for an order that is only unavailable for now, use its WhyNot.
+        /// </summary>
+        protected void SetCommands(params OperationCommand[] commands)
+        {
+            var list = (commands ?? new OperationCommand[0]).Where(c => c != null).ToArray();
+            foreach (var c in list)
+            {
+                if (string.IsNullOrEmpty(c.Id) || string.IsNullOrEmpty(c.Label) || c.Run == null)
+                    throw new ArgumentException("An operation's order needs an Id, a Label and Run.", nameof(commands));
+                if (list.Count(x => x.Id == c.Id) > 1)
+                    throw new ArgumentException("The order \"" + c.Id + "\" is given twice.", nameof(commands));
+            }
+            _commands = list;
+            Runner?.CommandsChanged();
+        }
+
+        /// <summary>
+        /// Gives the order <paramref name="commandId"/> as the mod (a hotkey, a trigger). Null when it was given, else why
+        /// not. The window gives them as the Captain.
+        /// </summary>
+        public string Give(string commandId) =>
+            Runner == null ? Label + " isn't under way" : Runner.Give(this, commandId, CommandSource.Mod(OperationRunner.ModOf(Id)));
 
         /// <summary>0 to 1 when the operation can tell, for the window.</summary>
         public virtual double? Progress => null;
@@ -197,7 +256,7 @@ namespace SailwindVirtualCrew.Api
         public string Stage { get; }
         public OperationStatus Status { get; }
         public string Outcome { get; }
-        /// <summary>started, stage, finished, failed or stopped.</summary>
+        /// <summary>started, stage, finished, failed or stopped; "order:&lt;id&gt;" when one of its orders is given.</summary>
         public string How { get; }
     }
 }
@@ -245,8 +304,45 @@ namespace SailwindVirtualCrew.Core
 
         public IReadOnlyList<OperationDefinition> Definitions => _definitions;
         public IReadOnlyList<CrewOperation> Running => _running;
-        /// <summary>How many are registered or running (cheap: for a window's shape).</summary>
-        public int Shape => _definitions.Count * 1000 + _running.Count;
+        /// <summary>How many are registered or running, and their orders (cheap: for a window's shape).</summary>
+        public int Shape => unchecked(_definitions.Count * 1000 + _running.Count + _commandsVersion * 7919);
+
+        private int _commandsVersion;
+
+        internal void CommandsChanged()
+        {
+            _commandsVersion++;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Null when <paramref name="command"/> of <paramref name="op"/> can be given now, else why not.</summary>
+        public string WhyNotCommand(CrewOperation op, OperationCommand command)
+        {
+            if (op == null || !op.IsRunning) return (op?.Label ?? "it") + " isn't under way";
+            if (command == null) return "no such order";
+            if (command.WhyNot == null) return null;
+            try
+            {
+                return command.WhyNot();
+            }
+            catch (Exception ex)
+            {
+                Failed?.Invoke(ModOf(op.Id), ex);
+                return "it can't be given (an error)";
+            }
+        }
+
+        /// <summary>Gives a running operation's order. Null when given, else why not.</summary>
+        public string Give(CrewOperation op, string commandId, CommandSource source)
+        {
+            var command = op?.Commands.FirstOrDefault(c => c.Id == commandId);
+            string why = WhyNotCommand(op, command);
+            if (why != null) return why;
+            Log?.Invoke(op.Id + ": " + command.Id + " ordered by " + source + ".");
+            Publish(op, "order:" + command.Id);
+            Guard(op, command.Run);
+            return op.Status == OperationStatus.Failed ? op.Outcome : null;
+        }
 
         public static string HolderIdOf(CrewOperation op) => "op:" + op.Id;
         public static string ModOf(string id) => id != null && id.IndexOf('.') > 0 ? id.Substring(0, id.IndexOf('.')) : id;

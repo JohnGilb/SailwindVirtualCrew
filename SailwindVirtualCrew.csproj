@@ -485,6 +485,8 @@
     <Compile Include="Requests\LanternRefillTask.cs" />
     <Compile Include="Requests\LanternTask.cs" />
     <Compile Include="Api\CrewControls.cs" />
+    <Compile Include="Api\CrewDeck.cs" />
+    <Compile Include="Api\CrewFigures.cs" />
     <Compile Include="Api\CrewGalley.cs" />
     <Compile Include="Api\CrewHiring.cs" />
     <Compile Include="Api\CrewStores.cs" />
