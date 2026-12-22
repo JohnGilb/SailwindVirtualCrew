@@ -68,18 +68,12 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> CommandWheelKey;
         internal static ConfigEntry<CrewRosterSortOrder> CrewRosterSort;
 
+        // Conversations with whoever the Captain looks at, by slot (see CrewKeys): what each slot opens depends on who it is.
+        internal static ConfigEntry<KeyboardShortcut> CrewPrimaryKey;
+        internal static ConfigEntry<KeyboardShortcut> CrewSecondaryKey;
+        internal static ConfigEntry<KeyboardShortcut> CrewTertiaryKey;
+
         // Navigator maps (docs/NavigatorMaps.md)
-        internal static ConfigEntry<KeyboardShortcut> NavigatorMapKey;
-        internal static ConfigEntry<KeyboardShortcut> FirstOfficerDestinationKey;
-        internal static ConfigEntry<KeyboardShortcut> FirstOfficerPoliciesKey;
-        internal static ConfigEntry<KeyboardShortcut> NavigatorPoliciesKey;
-        internal static ConfigEntry<KeyboardShortcut> StewardOrderKey;
-        internal static ConfigEntry<KeyboardShortcut> QuartermasterSupplyKey;
-        internal static ConfigEntry<KeyboardShortcut> SupercargoTradeKey;
-        internal static ConfigEntry<KeyboardShortcut> DispatchKey;
-        internal static ConfigEntry<KeyboardShortcut> IslandLogKey;
-        internal static ConfigEntry<KeyboardShortcut> NameIslandKey;
-        internal static ConfigEntry<KeyboardShortcut> ScrollCaseKey;
         internal static ConfigEntry<KeyboardShortcut> RenameScrollCaseKey;
         internal static ConfigEntry<string> NavigatorMajorPorts;
         internal static ConfigEntry<bool> ShowNavigatorMapWindow;
@@ -350,31 +344,18 @@ namespace SailwindVirtualCrew
             CargoSolverClaimKey = Config.Bind("CrewHotkeys", "CargoSolverClaimSpot", new KeyboardShortcut(KeyCode.RightBracket),
                 "Developer mode only: claim that the looked-at item's current spot works, and log how the packing solver judges it.");
 
-            NavigatorMapKey = Config.Bind("CrewHotkeys", "NavigatorMap", new KeyboardShortcut(KeyCode.J),
-                "Looking at a navigator: ask for a chart (they need a charting kit aboard to make one), or hand back the chart you hold. "
-                + "Looking at a navigator's chart set out aboard: ask for it to be redrawn.");
-            FirstOfficerDestinationKey = Config.Bind("CrewHotkeys", "FirstOfficerDestination", new KeyboardShortcut(KeyCode.J),
-                "Looking at the First Officer: set a destination from the islands the navigator has charted.");
-            FirstOfficerPoliciesKey = Config.Bind("CrewHotkeys", "FirstOfficerPolicies", new KeyboardShortcut(KeyCode.L),
-                "Looking at the First Officer: set their standing policies (Destination Navigation: how close to the wind the pilot steers for a destination).");
-            StewardOrderKey = Config.Bind("CrewHotkeys", "StewardOrder", new KeyboardShortcut(KeyCode.J),
-                "Looking at a steward: order refreshments (coffee or tea, brewed in the galley and brought to you in a mug).");
-            QuartermasterSupplyKey = Config.Bind("CrewHotkeys", "QuartermasterResupply", new KeyboardShortcut(KeyCode.J),
-                "Looking at a quartermaster, with the ship moored or anchored near a trader: ask what a resupply would cost.");
-            SupercargoTradeKey = Config.Bind("CrewHotkeys", "SupercargoTrade", new KeyboardShortcut(KeyCode.J),
-                "Looking at a supercargo: talk over the cargo. Plan what to buy and where to sell it or, held at a port that buys what is aboard, sell some of it.");
-            DispatchKey = Config.Bind("CrewHotkeys", "SendDispatch", new KeyboardShortcut(KeyCode.J),
-                "Looking at a port's trader, with your ship lying there: send a dispatch to another of your ships, out of sight.");
-            IslandLogKey = Config.Bind("CrewHotkeys", "IslandLog", new KeyboardShortcut(KeyCode.L),
-                "Looking at a navigator: the Island Log. Ask about an island (where they put it; in port, their best guess "
-                + "from there), and strike out sights you don't trust. Needs no charting kit.");
-            NavigatorPoliciesKey = Config.Bind("CrewHotkeys", "NavigatorPolicies", new KeyboardShortcut(KeyCode.O),
-                "Looking at a navigator: set their standing policies (Allowed Instruments: which ones they use when the First Officer asks for a reading).");
-            NameIslandKey = Config.Bind("CrewHotkeys", "NameIsland", new KeyboardShortcut(KeyCode.U),
-                "Looking at a navigator while land you have set foot on is still uncharted (Terra Incognita): "
-                + "name it. The name is used on charts, by the lookout and by the crew from then on.");
-            ScrollCaseKey = Config.Bind("CrewHotkeys", "ScrollCase", new KeyboardShortcut(KeyCode.V),
-                "Looking at a navigator with your hands empty: ask for a scroll case, which holds 8 of their charts, the closest first.");
+            CrewPrimaryKey = Config.Bind("CrewHotkeys", CrewKeys.PrimaryName, new KeyboardShortcut(KeyCode.J),
+                "Looking at someone: the first conversation they offer, as the hint over them shows. "
+                + "Navigator: Charts (a navigation or depth chart, or a scroll case for your charts; hand back a chart you hold). "
+                + "First Officer: a destination. Steward: refreshments. Quartermaster: a resupply. Supercargo: the cargo. "
+                + "A port's trader: send a dispatch to another of your ships. A navigator's chart set out aboard: have it redrawn.");
+            CrewSecondaryKey = Config.Bind("CrewHotkeys", CrewKeys.SecondaryName, new KeyboardShortcut(KeyCode.K),
+                "Looking at someone: the second conversation they offer. Navigator: My Records (naming land you have set foot "
+                + "on, when any awaits a name, then the Island Log). First Officer, Pilot, Lookout, Steward, Quartermaster, "
+                + "Supercargo: their standing policies.");
+            CrewTertiaryKey = Config.Bind("CrewHotkeys", CrewKeys.TertiaryName, new KeyboardShortcut(KeyCode.L),
+                "Looking at someone: the third conversation they offer. Navigator: their standing policies.");
+            CrewKeys.MigrateOldKeys(Config);
             RenameScrollCaseKey = Config.Bind("CrewHotkeys", "RenameScrollCase", new KeyboardShortcut(KeyCode.U),
                 "Looking at a scroll case with your hands empty: give it a name of your own.");
             ScrambledSeasCharting.BindConfig(Config);

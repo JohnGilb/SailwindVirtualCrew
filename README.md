@@ -46,6 +46,7 @@ TLDR:
   - Hub ports have 5 crew. (Regional capitols, some larger "outside the archipelago" maps)
   - Crew for hire stand around the Port Trader while you're nearby. Look at one to see their name, role and how good they claim to be, and they'll tell you about themselves; press H (`CrewHotkeys.HireRecruit`) to hire them on the spot.
   - Crew fired at a port (with you or your boat near its trader) walk off the boat to the trader and wait there to be hired again.
+- Look at a crewman to see the keys they answer to: J (`CrewHotkeys.Crew - Primary`), K (`Crew - Secondary`) and L (`Crew - Tertiary`) open what each role offers. With empty hands you can also roll the mouse wheel to highlight one and left-click to choose it.
 - Crew have statistics, but they often try to "sell themselves", so their true stats may be a little different than advertised.
   - You'll need to evaluate them yourself to see if they live up to their bluster.
 - Stats range from 1 to 5 and use the classic:
@@ -115,8 +116,9 @@ TLDR:
 - Can collaborate with a lookout under certain conditions to get some more hints as to where islands are in relation to each other.
 - Can create depth charts of islands, showing hazards. Integrates with Simple Tides if you have it.
 - Charts can be named when they are made.
-- Can give you a scroll case (V): it holds 8 of their charts, sorted by how close they are to where the navigator thinks you are. Click it with a chart in hand to put the chart in. Nail it down, and clicking it takes out the closest chart. Look at it and press U to rename it.
-- Look at a navigator and press O for their policies. Allowed Instruments sets which of the instruments you have they'll use when the First Officer asks for a reading. They'll still use any of them when you order it yourself in the Navigator window.
+- Look at a navigator and press J (`CrewHotkeys.Crew - Primary`) for Charts: a navigation chart, a depth chart of one island, or a scroll case. Press K (`Crew - Secondary`) for My Records: land you've set foot on that still needs a name comes first, then the Island Log.
+- Can give you a scroll case (ask in Charts): it holds 8 of their charts, sorted by how close they are to where the navigator thinks you are. Click it with a chart in hand to put the chart in. Nail it down, and clicking it takes out the closest chart. Look at it and press U to rename it.
+- Look at a navigator and press L (`Crew - Tertiary`) for their policies. Allowed Instruments sets which of the instruments you have they'll use when the First Officer asks for a reading. They'll still use any of them when you order it yourself in the Navigator window.
 
 Tools:
 - Quadrant: Can only be used between 20:00-04:00 local time. Gets latitude.
@@ -174,7 +176,7 @@ Tools:
   - Tell them where to sell, where to buy, how much weight you can take and how much of the free cargo area they may use; they propose what to buy and where to sell it, within the coin you carry. With Scrambled Seas, island groups stand in for regions.
   - "Note that down" keeps the plan in the Supercargo window, with what is still to buy; goods come off the list as they are bought.
   - Moored where the plan has goods to buy, they can buy them and have them loaded: press J on them and choose "Plan", or use "Buy by the Plan" in their window. They skip crates that have become too dear, that you can't pay for, or that won't fit. With Economy Overhaul, the goods are set out on the dock in its tidy blocks.
-  - Their "Buying by the Plan" policy (press L, off by default) has them do it without asking, shortly after you moor.
+  - Their "Buying by the Plan" policy (press K, off by default) has them do it without asking, shortly after you moor.
 - With Economy Overhaul, crates go into the slots of pallets nailed down in the cargo area first.
 - Can hire dockhands ("Hire dockhands" in the Supercargo window, off by default): once every deckhand is busy, townsfolk carrying crates nearby put them down and load or unload your cargo instead.
   - You pay per item delivered, in the port's coin: what the port's cargo service would charge for it at 3 charisma, 50% / 25% more at 1 / 2, 25% / 50% / 75% less at 4 / 5 / 6, and a single coin at 7.

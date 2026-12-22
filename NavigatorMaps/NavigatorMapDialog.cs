@@ -10,17 +10,16 @@ using UnityEngine.EventSystems;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Asking a navigator for a chart, in person (docs/NavigatorMaps.md 2.2-2.4). Looking at a navigator
-    /// offers the map key ("ask for a chart"); with no charting kit aboard they say they need one. Holding a navigator
-    /// map offers "return the chart" instead.
+    /// The Charts conversation with a navigator, in person (docs/NavigatorMaps.md 2.2-2.4). Looking at a navigator
+    /// offers the Crew - Primary key ("charts"); holding a navigator map offers "return the chart" instead.
     /// The conversation pauses the Captain (cursor freed the way the game's menus do it): the navigator asks each
     /// question aloud and the answers are listed under it (wheel or arrows pick, click or Enter answers, Backspace
-    /// goes back). Then the Captain frames the chart on a live preview (drag to move, wheel to zoom) and the
-    /// navigator hands it over. After the paper the Captain picks the kind: a Single Island Depth Chart (section 12)
-    /// asks for the island (region, then island), tide and wind instead; the island's survey is taken first when the
-    /// vessel lies there and none is kept, and the Captain frames it the same way (the whole island, or closer, down to
-    /// a harbour) before it's drawn. Last, the Captain may name the chart. The scroll case key asks for a case to keep
-    /// charts in (section 13).
+    /// goes back). The first is what the Captain wants: a navigation chart, a depth chart of one island, or a scroll
+    /// case to keep charts in (section 13), handed over at once. A chart needs a charting kit aboard (without one the
+    /// navigator says so). After the paper, a navigation chart's questions follow, and the Captain frames it on a live
+    /// preview (drag to move, wheel to zoom); a depth chart (section 12) asks for the island (region, then island),
+    /// tide and wind instead, its survey is taken first when the vessel lies there and none is kept, and the Captain
+    /// frames it the same way (the whole island, or closer, down to a harbour). Last, the Captain may name the chart.
     /// </summary>
     internal sealed class NavigatorMapDialog : MonoBehaviour, IConversationView
     {
@@ -39,14 +38,17 @@ namespace SailwindVirtualCrew
             public Action<NavigatorMapSettings, int> Set;
         }
 
+        /// <summary>The kind question's last option: no chart, a scroll case to keep charts in (docs/NavigatorMaps.md 13).</summary>
+        private const int ScrollCaseOption = 2;
+
         private static readonly Question[] Questions =
         {
+            // What the Captain wants (docs/NavigatorMaps.md 12): a depth chart's questions follow, else the navigation
+            // ones (DepthChartRules.Asks decides which kind each question belongs to); or a scroll case, and no chart.
+            new Question { Id = "kind", Text = "What can I do for you, Captain?", Options = new[] { "A navigation chart", "A depth chart of one island", "A scroll case to keep my charts in" },
+                Applies = s => true, Get = s => (int)s.kind, Set = (s, i) => s.kind = (NavigatorMapKind)i },
             new Question { Id = "paper", Text = "How much paper should I use?", Options = new[] { "Typical size", "Larger size", "Huge size" },
                 Applies = s => true, Get = s => (int)s.paper, Set = (s, i) => s.paper = (NavigatorMapPaper)i },
-            // Which kind of chart (docs/NavigatorMaps.md 12): the depth chart's questions follow, else the navigation ones.
-            // DepthChartRules.Asks decides which kind each question belongs to.
-            new Question { Id = "kind", Text = "What kind of chart shall I draw you?", Options = new[] { "Navigation", "Single Island Depth Chart" },
-                Applies = s => true, Get = s => (int)s.kind, Set = (s, i) => s.kind = (NavigatorMapKind)i },
             // The island: a region, then an island in it (its options are the dialog's own, see OptionsOf).
             new Question { Id = "island", Text = "Which island shall I sound?", Options = new string[0],
                 Applies = s => true, Get = s => 0, Set = (s, i) => { } },
@@ -119,8 +121,8 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.NavigatorMapKey != null ? Plugin.NavigatorMapKey.Value : new KeyboardShortcut(KeyCode.J);
-        internal static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
+        private static KeyboardShortcut Key => CrewKeys.Primary;
+        internal static string KeyName => CrewKeys.Name(Key);
 
         // ------------------------------------------------------------------ look and key
 
@@ -168,39 +170,38 @@ namespace SailwindVirtualCrew
             if (c == null || c.Role != ShipRole.Navigator || (c.CurrentTask?.IsRest ?? false))
                 return;
             var held = NavigatorMapService.HeldMap();
-            // Offered without a charting kit too: the navigator then says what they need.
-            _hint = KeyName + (held != null ? " return the chart" : " ask for a chart");
-            CrewLookHint.Show(c, KeyName, _hint.Substring(KeyName.Length + 1));
-            var caseKey = Plugin.ScrollCaseKey.Value;
-            CrewLookHint.Show(c, caseKey.MainKey == KeyCode.None ? "?" : caseKey.MainKey.ToString(), "Scroll Case");
-            if (caseKey.MainKey != KeyCode.None && caseKey.IsDown())
-            {
-                GiveScrollCase(c);
-                return;
-            }
-            if (Key.MainKey == KeyCode.None || !Key.IsDown())
-                return;
+            // Opened without a charting kit too: a scroll case needs none, and asked for a chart the navigator says what they need.
+            _hint = KeyName + (held != null ? " return the chart" : " charts");
+            CrewLookHint.Show(c, KeyName, _hint.Substring(KeyName.Length + 1), () => Asked(c));
+            if (CrewKeys.Down(Key))
+                Asked(c);
+        }
+
+        /// <summary>The key (or a click on the hint): a chart in hand goes back to the navigator, else the conversation opens.</summary>
+        private void Asked(Crewman c)
+        {
+            var held = NavigatorMapService.HeldMap();
             if (held != null)
             {
                 if (NavigatorMapService.Instance.ReturnMap(held))
                     Say(c, "nav.map.return");
             }
-            else if (NavigatorMapService.HasChartingKitAboard())
-                Open(c);
             else
-                // Loud: the answer to the key must reach the Captain, even where the deck test puts them on another deck.
-                Say(c, "nav.map.nokit", CrewChats.Situation(), loud: true);
+                Open(c);
         }
 
-        private static void GiveScrollCase(Crewman navigator)
+        /// <summary>The scroll case asked for: put in the Captain's hands, if they're free. The conversation ends either way.</summary>
+        private void GiveScrollCase()
         {
+            var nav = _navigator;
+            Close(false);
             var pointer = NavigatorMapService.PlayerPointer();
             if (pointer == null)
                 return;
             if (pointer.GetHeldItem() != null)
-                Say(navigator, "nav.case.handsfull");
+                Say(nav, "nav.case.handsfull");
             else if (NavigatorMapService.Instance.Cases.GiveToPlayer() != null)
-                Say(navigator, "nav.case.give");
+                Say(nav, "nav.case.give");
         }
 
         // ------------------------------------------------------------------ open and close
@@ -306,6 +307,22 @@ namespace SailwindVirtualCrew
 
         private void Answer(int choice)
         {
+            if (Current.Id == "kind")
+            {
+                if (choice == ScrollCaseOption)
+                {
+                    GiveScrollCase();
+                    return;
+                }
+                if (!NavigatorMapService.HasChartingKitAboard())
+                {
+                    var nav = _navigator;
+                    Close(false);
+                    // Loud: the answer must reach the Captain, even where the deck test puts them on another deck.
+                    Say(nav, "nav.map.nokit", CrewChats.Situation(), loud: true);
+                    return;
+                }
+            }
             if (Current.Id == "island" && !AnswerIsland(choice))
                 return;
             Current.Set(_draft.settings, choice);
@@ -872,7 +889,7 @@ namespace SailwindVirtualCrew
         private static float PreviewSize => Mathf.Floor(Mathf.Min(Screen.height * 0.7f, Screen.width * 0.6f / NavigatorMapRules.Aspect));
         private static float PreviewWidth => Mathf.Floor(PreviewSize * NavigatorMapRules.Aspect);
 
-        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "Chart");
+        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "Charts");
         int IConversationView.Shape => _shape;
         float IConversationView.Width => _stage == Stage.Framing ? PreviewWidth + SideGap + SideWidth + 16f : 520f;
         bool IConversationView.Centered => _stage == Stage.Framing;
@@ -1016,7 +1033,7 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ harness
 
-        /// <summary>Harness: where the dialog is ("closed", "asking paper (choice 0)", "framing").</summary>
+        /// <summary>Harness: where the dialog is ("closed", "asking kind (choice 0)", "framing").</summary>
         internal static string State() =>
             _instance == null ? "no dialog" :
             _instance._stage == Stage.Closed ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :

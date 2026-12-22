@@ -131,16 +131,18 @@ By my reckoning {destination} lies {distance} miles {direction}, Captain.
 From where I reckon we are, {destination} bears {direction}, {distance} miles.
 
 ## ---------------------------------------------------------------- maps
+[nav.map.ask.kind]
+# The Charts conversation opens with this. A chart goes on to nav.map.ask.paper, then navigation to
+# nav.map.ask.islands, a depth chart of one island (docs/NavigatorMaps.md 12) to the island, tide and wind below;
+# a scroll case is handed over at once (nav.case.give).
+@cooldown 0s
+Charts, Captain? One to navigate by, the soundings round a single island, or a case to keep yours in?
+What'll it be, Captain? A chart to steer by, the depths about one island, or a case for your charts?
+
 [nav.map.ask.paper]
 @cooldown 0s
-A chart, Captain? How much paper should I use?
-
-[nav.map.ask.kind]
-# Navigation goes on to nav.map.ask.islands; a Single Island Depth Chart (docs/NavigatorMaps.md 12) to the island,
-# tide and wind below.
-@cooldown 0s
-What kind of chart shall I draw you? One to navigate by, or the soundings round a single island?
-A chart to steer by, Captain, or the depths about one island?
+How much paper should I use?
+How large shall I draw it?
 
 [nav.map.ask.island]
 # Depth chart: which region first ({region} is given once one is picked, in nav.map.ask.island.pick).
@@ -254,7 +256,7 @@ Do you want to name this chart?
 What shall I call it, Captain?
 
 [nav.case.give]
-# The scroll case key (V): a case for 8 charts, put in the Captain's hands.
+# Asked for in the Charts conversation: a case for 8 charts, put in the Captain's hands.
 @cooldown 0s
 Here, Captain. Keep your charts in this, closest first.
 A case for your charts, Captain. Room for eight.
@@ -305,7 +307,7 @@ Fresh chart coming up.
 
 ## ---------------------------------------------------------------- policies (the Policies conversation)
 [nav.policy.ask]
-# Looking at a navigator and pressing their policies key (O). Allowed Instruments: which instruments they use when the
+# Looking at a navigator and pressing their policies key (Crew - Tertiary, L). Allowed Instruments: which instruments they use when the
 # First Officer asks for a reading; the Captain's own orders use any. .tools.ask: instruments are aboard; .tools.none:
 # none are; .set: the conversation ends with something changed; .cancel: with nothing changed.
 @cooldown 0s
@@ -335,7 +337,7 @@ Very good, Captain. Anything else, I'll wait for your word.
 (cha<=2) Fine. I'll remember.
 
 ## ---------------------------------------------------------------- island log
-# THE ISLAND LOG (docs/ScrambledSeasCharting.md 9). Looking at a navigator, the log key (L): which waters, which
+# THE ISLAND LOG (docs/ScrambledSeasCharting.md 9). Looking at a navigator, My Records (Crew - Secondary, K): which waters, which
 # island, then a report and the island's sights, which the Captain may strike out.
 #   {island}     the island asked about        {region}  the waters ("Al'Ankh")      {here}  the port we lie at
 #   {count}      sights, in words ("six")       {sights}  "sight" or "sights"         {day}   the latest sight's day
@@ -465,8 +467,8 @@ Aye, Captain.
 Back to it, then.
 
 ## ---------------------------------------------------------------- naming uncharted land
-# Looking at a navigator while land the Captain has set foot on is still unnamed (Terra Incognita), the Name Island
-# key asks what to record it as. {island}: what it goes by now ("Atoll"); {type}: its kind.
+# Looking at a navigator while land the Captain has set foot on is still unnamed (Terra Incognita), My Records
+# (Crew - Secondary) first asks what to record it as, then goes on to the Island Log. {island}: what it goes by now ("Atoll"); {type}: its kind.
 [nav.name.ask.island]
 @cooldown 0s
 Which island are we naming, Captain?

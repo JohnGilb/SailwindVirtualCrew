@@ -109,6 +109,20 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void PuttingToSeaResumesStoodDownStandingOrders()
+        {
+            var f = new FirstOfficerSettings();
+            Assert.That(f.ResumeStoodDown(), Is.False, "nothing stood down");
+            Assert.That(f.StandingOrdersEnabled, Is.False, "so the Captain's choice stands");
+
+            f.SetStandingOrders(true);
+            f.StandDownStandingOrders();
+            Assert.That(f.ResumeStoodDown(), Is.True);
+            Assert.That((f.StandingOrdersEnabled, f.StandingOrdersStoodDown), Is.EqualTo((true, false)));
+            Assert.That(f.TickStoodDown(false, 1000f), Is.False, "already on");
+        }
+
+        [Test]
         public void StoodDownStandingOrdersSurviveALoadAtTheBerth()
         {
             var f = new FirstOfficerSettings();

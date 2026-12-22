@@ -9,10 +9,11 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Naming uncharted land. While an island the Captain has set foot on has no name yet (Terra Incognita's islands go
-    /// by their type, "Atoll", until named), looking at a navigator offers the Name Island key (U). The navigator asks
-    /// which island when there are several, then what to record; the answer, prefilled with what it goes by now, may
-    /// be anything the Captain types. From then on the charts, the lookout and the crew's lines use it.
+    /// Naming uncharted land, the first part of the navigator's My Records conversation (<see cref="IslandLogDialog"/>).
+    /// While an island the Captain has set foot on has no name yet (Terra Incognita's islands go by their type,
+    /// "Atoll", until named), My Records opens here, and the Island Log follows only once a name is recorded. The
+    /// navigator asks which island when there are several, then what to record; the answer, prefilled with what it
+    /// goes by now, may be anything the Captain types. From then on the charts, the lookout and the crew's lines use it.
     /// </summary>
     internal sealed class NameIslandDialog : MonoBehaviour, IConversationView
     {
@@ -36,7 +37,6 @@ namespace SailwindVirtualCrew
         private int _shape;
         private List<KitButton> _buttons;
         private KitField _field;
-        private string _hint;
 
         private void Awake()
         {
@@ -50,19 +50,15 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.NameIslandKey != null ? Plugin.NameIslandKey.Value : new KeyboardShortcut(KeyCode.U);
-        private static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
+        // What follows a recorded name (the Island Log, in My Records), given the navigator.
+        private Action<Crewman> _then;
 
-        // ------------------------------------------------------------------ look and key
+        // ------------------------------------------------------------------ the conversation
 
         private void Update()
         {
-            _hint = null;
             if (_stage == Stage.Closed)
-            {
-                TickLook();
                 return;
-            }
             if (ConversationRules.MustEnd || _navigator == null || !VirtualCrewManager.Instance.Crew.Contains(_navigator))
             {
                 Close();
@@ -79,27 +75,16 @@ namespace SailwindVirtualCrew
                 TickNaming();
         }
 
-        private void TickLook()
-        {
-            var mgr = VirtualCrewManager.Instance;
-            if (!ConversationRules.CanOffer(mgr))
-                return;
-            var c = CrewChats.LookedAt(mgr);
-            if (c == null || c.Role != ShipRole.Navigator || (c.CurrentTask?.IsRest ?? false))
-                return;
-            if (IslandNaming.AwaitingNames().Count == 0)
-                return;
-            _hint = KeyName + " name island";
-            CrewLookHint.Show(c, KeyName, "name island");
-            if (Key.MainKey != KeyCode.None && Key.IsDown())
-                Open(c);
-        }
-
         // ------------------------------------------------------------------ open and close
 
-        internal static string OpenFor(Crewman navigator) => _instance == null ? "no dialog" : _instance.Open(navigator);
+        /// <summary>
+        /// Opens the naming; <paramref name="then"/>, if given, runs with the navigator once a name is recorded (not when
+        /// the Captain leaves it for now).
+        /// </summary>
+        internal static string OpenFor(Crewman navigator, Action<Crewman> then = null) =>
+            _instance == null ? "no dialog" : _instance.Open(navigator, then);
 
-        private string Open(Crewman navigator)
+        private string Open(Crewman navigator, Action<Crewman> then)
         {
             if (navigator == null || _stage != Stage.Closed || !ConversationRules.CanBegin)
                 return "busy";
@@ -107,6 +92,7 @@ namespace SailwindVirtualCrew
             if (_islands.Count == 0)
                 return "nothing to name";
             _navigator = navigator;
+            _then = then;
             _controls.Take();
             TextInputHotkeySuppressor.SetActive(InputContext, true);
             if (_islands.Count == 1)
@@ -148,7 +134,10 @@ namespace SailwindVirtualCrew
             string name = IslandNaming.DisplayName(island);
             CrewDebugLog.Info(Phase, "The Captain named " + LookoutVisibility.GetIslandKey(island) + " \"" + name + "\".");
             Say("nav.name.done", Ctx(island));
+            var navigator = _navigator;
+            var then = _then;
             Close();
+            then?.Invoke(navigator);
         }
 
         private void Cancel()
@@ -164,6 +153,7 @@ namespace SailwindVirtualCrew
             TextInputHotkeySuppressor.SetTyping(InputContext, false);
             _stage = Stage.Closed;
             _navigator = null;
+            _then = null;
             _island = null;
             _islands = new List<IslandHorizon>();
             _buttons = null;
@@ -263,7 +253,7 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ the window
 
-        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "Name Island");
+        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "My Records · Name Island");
         int IConversationView.Shape => _shape;
         float IConversationView.Width => 540f;
         bool IConversationView.Centered => false;
@@ -325,7 +315,7 @@ namespace SailwindVirtualCrew
         {
             if (_instance == null) return "no dialog";
             var d = _instance;
-            if (d._stage == Stage.Closed) return "closed" + (d._hint != null ? " (hint: " + d._hint + ")" : "");
+            if (d._stage == Stage.Closed) return "closed";
             if (d._stage == Stage.Island) return "island (choice " + d._choice + "): " + string.Join(", ", d._islands.Select(Describe).ToArray());
             return "name for " + (d._island != null ? LookoutVisibility.GetIslandKey(d._island) : "?") + ": \"" + d._typed + "\"";
         }

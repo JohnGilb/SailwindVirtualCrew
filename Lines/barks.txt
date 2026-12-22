@@ -641,7 +641,7 @@ As you were, Captain.
 Another time, then.
 
 ## ---------------------------------------------------------------- pilot: policies (the Policies conversation)
-# Looking at a pilot and pressing the policies key (L). Wind Response: when the wind heads a heading the Captain
+# Looking at a pilot and pressing the policies key (Crew - Secondary, K). Wind Response: when the wind heads a heading the Captain
 # ordered, how far off the wind the pilot keeps her, or ignore it and hold the heading.
 #   {points}       the answer ("3 points")     closeness: off (ignore the wind), tight (1-2 points), close (3-4), free (5-8)
 #   changed        yes, or no when the Captain kept the standing value
@@ -672,7 +672,7 @@ Say the wind heads us on your course, Captain. Hold it, or bear off?
 (changed=yes, closeness=off, cha<=2) Hold the heading. Fine.
 
 ## ---------------------------------------------------------------- lookout: policies (the Policies conversation)
-# Looking at a lookout and pressing the policies key (L). Ship Bell: whether they ring the bell, and wake the Captain,
+# Looking at a lookout and pressing the policies key (Crew - Secondary, K). Ship Bell: whether they ring the bell, and wake the Captain,
 # for a new ship as they do for land.
 #   ship_bell      the answer, yes or no     changed: yes, or no when the Captain kept the standing one
 [lookout.policy.ask]
@@ -1256,7 +1256,7 @@ Captain has the helm!
 She's yours, Captain! Mind the shore!
 
 ## ---------------------------------------------------------------- policies
-# Looking at the First Officer and pressing the policies key (L): they ask which policy, then put its question.
+# Looking at the First Officer and pressing the policies key (Crew - Secondary, K): they ask which policy, then put its question.
 # Destination Navigation: how close to the wind the pilot steers when the destination lies upwind.
 # Changing Tack: whether the pilot tacks through the wind or wears round the long way.
 #   {points}       the answer ("3 points")     closeness: tight (1-2 points), close (3-4), free (5-8)

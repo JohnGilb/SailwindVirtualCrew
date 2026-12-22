@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.FirstOfficerPoliciesKey != null ? Plugin.FirstOfficerPoliciesKey.Value : new KeyboardShortcut(KeyCode.L);
+        private static KeyboardShortcut Key => CrewKeys.Secondary;
         private static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
 
         // ------------------------------------------------------------------ look and key
@@ -86,7 +86,7 @@ namespace SailwindVirtualCrew
             var c = CrewChats.LookedAt(mgr);
             if (c == null || c.Role != ShipRole.Pilot || (c.CurrentTask?.IsRest ?? false))
                 return;
-            CrewLookHint.Show(c, KeyName, "policies");
+            CrewLookHint.Show(c, KeyName, "policies", () => Ask(c));
             if (Key.MainKey != KeyCode.None && Key.IsDown())
                 Ask(c);
         }

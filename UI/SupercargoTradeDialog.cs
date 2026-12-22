@@ -73,7 +73,7 @@ namespace SailwindVirtualCrew
         private CrewBoatContextResolver.Working ForTheirShip(Crewman supercargo = null) =>
             CrewBoatContextResolver.For(RemoteCrew.BoatOf(supercargo ?? _supercargo));
 
-        private static KeyboardShortcut Key => Plugin.SupercargoTradeKey != null ? Plugin.SupercargoTradeKey.Value : new KeyboardShortcut(KeyCode.J);
+        private static KeyboardShortcut Key => CrewKeys.Primary;
         private static SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
 
         // ------------------------------------------------------------------ look and key
@@ -119,7 +119,7 @@ namespace SailwindVirtualCrew
             var c = CrewChats.LookedAt(mgr);
             if (c == null || c.Role != ShipRole.Supercargo || (c.CurrentTask?.IsRest ?? false))
                 return;
-            CrewLookHint.Show(c, Key.MainKey.ToString(), "cargo");
+            CrewLookHint.Show(c, Key.MainKey.ToString(), "cargo", () => Ask(c, cargo: true));
             if (Key.IsDown())
                 Ask(c, cargo: true);
         }

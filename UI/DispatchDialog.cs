@@ -42,7 +42,7 @@ namespace SailwindVirtualCrew
         private int _shape;
         private List<KitButton> _buttons;
 
-        private static KeyboardShortcut Key => Plugin.DispatchKey != null ? Plugin.DispatchKey.Value : new KeyboardShortcut(KeyCode.J);
+        private static KeyboardShortcut Key => CrewKeys.Primary;
 
         private void Awake()
         {
@@ -84,7 +84,7 @@ namespace SailwindVirtualCrew
             if (!trader || Key.MainKey == KeyCode.None || !ConversationRules.CanOffer(mgr) || !LooksAt(trader.position)
                 || CrewChats.LookedAt(mgr) != null || !VesselIdentity.OwnedVessels().Any(v => VesselIdentity.KeyFor(v) != mgr.CurrentVesselKey))
                 return;
-            CrewLookHint.Show(trader.position, Key.MainKey.ToString(), "send a dispatch");
+            CrewLookHint.Show(trader.position, Key.MainKey.ToString(), "send a dispatch", () => Ask(null));
             if (Key.IsDown())
                 Ask(null);
         }

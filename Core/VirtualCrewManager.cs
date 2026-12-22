@@ -2239,6 +2239,16 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info("StandingOrders", "Docked: standing orders are off until she casts off.");
         }
 
+        /// <summary>
+        /// The crew are taking her off the berth (<see cref="PutToSeaOrder"/>): standing orders stood down by an earlier docking
+        /// are on again, without waiting for the cast-off watch. Their wind orders still wait until she has got under way.
+        /// </summary>
+        internal void ResumeStandingOrdersStoodDown(string why)
+        {
+            if (Settings.FirstOfficer.ResumeStoodDown())
+                CrewDebugLog.Info("StandingOrders", "Standing orders are on again: " + why + ".");
+        }
+
         private void TickStandingOrdersStoodDown()
         {
             if (!Settings.FirstOfficer.StandingOrdersStoodDown || GameState.currentlyLoading || GameState.justStarted)
@@ -4692,11 +4702,16 @@ namespace SailwindVirtualCrew
         {
             if (!MaintenanceLanternAutoEnabled
                 || Sun.sun == null
-                || !Crew.Any(c => c.Role == ShipRole.Quartermaster)
-                || Time.realtimeSinceStartup < _nextLanternAutoScanRealtime)
+                || !Crew.Any(c => c.Role == ShipRole.Quartermaster))
                 return;
 
             bool wantedLit = MaintenanceRules.LanternsWanted(Sun.sun.localTime, Settings.Maintenance);
+            // While the Captain sleeps, hours pass in seconds: the lanterns are set at once (checked every tick), so
+            // a Captain woken in the night finds them already lit, and at dawn already out.
+            if (GameState.sleeping && SetLanternsWhileCaptainSleeps(wantedLit))
+                return;
+            if (Time.realtimeSinceStartup < _nextLanternAutoScanRealtime)
+                return;
             _nextLanternAutoScanRealtime = Time.realtimeSinceStartup + MaintenanceRules.LanternScanIntervalSeconds;
             _lastLanternWantedLit = wantedLit;
             var lanternTasks = NewLanternTasks(wantedLit);
@@ -4705,6 +4720,36 @@ namespace SailwindVirtualCrew
             using (CrewRuntime.BeginCommand(Core.CommandSource.Crew("quartermaster"),
                 wantedLit ? "lanterns.light" : "lanterns.extinguish", lanternTasks.Count + " lantern(s)"))
                 AddLanternTasks(lanternTasks);
+        }
+
+        /// <summary>
+        /// The Captain is asleep: every lantern aboard goes straight to the wanted state, with no walk to it, and
+        /// queued lantern work that would undo it is dropped. False (normal automation goes on) with no deckhand aboard
+        /// to have done it.
+        /// </summary>
+        private bool SetLanternsWhileCaptainSleeps(bool wantedLit)
+        {
+            if (!Crew.Any(IsDeckhandCapable))
+                return false;
+
+            _lastLanternWantedLit = wantedLit;
+            _nextLanternAutoScanRealtime = 0f;
+            if (Tasks != null)
+                foreach (var task in Tasks.OfType<LanternTask>().Where(t => t.LightState != wantedLit).ToList())
+                    Tasks.Cancel(task, wantedLit ? "lighting time" : "extinguishing time");
+
+            int changed = 0;
+            foreach (var lantern in CrewLanternService.FindCurrentVesselLanterns().ToList())
+            {
+                if (CrewLanternService.IsLanternLit(lantern) == wantedLit || (wantedLit && lantern.health <= 0f))
+                    continue;
+                CrewLanternService.SetLight(lantern, wantedLit);
+                changed++;
+            }
+            if (changed > 0)
+                CrewDebugLog.Debug("Lanterns", (wantedLit ? "Lit " : "Put out ") + changed
+                    + " lantern(s) at once while the Captain slept.");
+            return true;
         }
 
         private void TickLanternRefillScan()

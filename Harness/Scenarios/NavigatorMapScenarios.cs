@@ -32,11 +32,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
             s.Step("commission a chart");
             string state = NavigatorMapsHarness.OpenDialog();
-            s.Check(state.StartsWith("asking paper"), "the navigator asks about paper first (" + state + ")");
+            s.Check(state.StartsWith("asking kind"), "the navigator asks what the Captain wants first (" + state + ")");
             yield return s.Seconds(1f);
-            // Larger paper, a navigation chart, islands yes, coastlines, all ports, track yes, all time, no reckoning,
+            // A navigation chart, larger paper, islands yes, coastlines, all ports, track yes, all time, no reckoning,
             // keep current, every degree (and no pencil, when that's asked).
-            foreach (int answer in new[] { 1, 0, 0, 0, 1, 0, 3, 0, 0, 1, 1 })
+            foreach (int answer in new[] { 0, 1, 0, 0, 1, 0, 3, 0, 0, 1, 1 })
             {
                 if (state.StartsWith("framing")) break;
                 state = NavigatorMapsHarness.Answer(answer);
@@ -97,8 +97,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("a scroll case");
             s.Check(NavigatorMapsHarness.GiveScrollCase() == 0, "none while a chart is in hand");
             NavigatorMapsHarness.PlaceHeldMap(1.2f, 0.4f);
-            int box = NavigatorMapsHarness.GiveScrollCase();
-            s.Require(box != 0, "a scroll case in hand");
+            int box = NavigatorMapsHarness.AskForScrollCase();
+            s.Require(box != 0, "a scroll case in hand, asked for in the Charts conversation");
+            s.Check(NavigatorMapsHarness.DialogState().StartsWith("closed"), "the conversation ended with the case (" + NavigatorMapsHarness.DialogState() + ")");
             yield return s.Seconds(1f);
             yield return s.Screenshot("scroll_case");
             NavigatorMapsHarness.DropHeld();

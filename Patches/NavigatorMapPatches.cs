@@ -59,7 +59,7 @@ namespace SailwindVirtualCrew
         }
     }
 
-    /// <summary>The map key on a pointed-at navigator map asks a navigator to redraw it.</summary>
+    /// <summary>The Crew - Primary key on a pointed-at navigator map asks a navigator to redraw it.</summary>
     [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
     internal static class NavigatorMapRedrawInputPatch
     {
@@ -67,8 +67,7 @@ namespace SailwindVirtualCrew
         {
             if (__instance == null || __instance.type != GoPointer.PointerType.crosshairMouse || __instance.GetHeldItem() != null)
                 return;
-            var key = Plugin.NavigatorMapKey;
-            if (key == null || key.Value.MainKey == KeyCode.None || !key.Value.IsDown()
+            if (!CrewKeys.Down(CrewKeys.Primary)
                 || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys || ConversationRules.AnyOpen)
                 return;
             var item = __instance.GetPointedAtItem();

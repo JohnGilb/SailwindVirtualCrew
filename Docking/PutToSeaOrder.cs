@@ -272,6 +272,7 @@ namespace SailwindVirtualCrew
                 return;
             }
             Steer(ap, plan.Route.Opening[0].Heading);
+            VirtualCrewManager.Instance.ResumeStandingOrdersStoodDown("putting to sea");
             Sail(plan);
         }
 
@@ -454,6 +455,8 @@ namespace SailwindVirtualCrew
             // Somebody may still be walking back from the last line: that is no reason to wait.
             foreach (var task in VirtualCrewManager.Instance.MooringTasks.ToList()) VirtualCrewManager.Instance.Tasks?.Cancel(task, "every line is off");
             RecordPlace("lines off after " + F(InStage, "0") + " s");
+            // Stood down when the crew docked her: she is leaving the berth now.
+            VirtualCrewManager.Instance.ResumeStandingOrdersStoodDown("putting to sea");
             if (ap.steeringWheel == null) ap.FindHelmComponents();
             Steer(ap, _route.Opening[0].Heading);
             if (_quay != null && _route.Start.Off > 0f && !ShoveOff.TryStart(_quay.Value, _route, out string why))

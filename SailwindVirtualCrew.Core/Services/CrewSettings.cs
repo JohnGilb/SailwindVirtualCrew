@@ -63,6 +63,14 @@ namespace SailwindVirtualCrew.Core
             return true;
         }
 
+        /// <summary>She has been ordered off the berth (Put to Sea): stood-down orders are on again now. False when none were.</summary>
+        public bool ResumeStoodDown()
+        {
+            if (!StandingOrdersStoodDown) return false;
+            SetStandingOrders(true);
+            return true;
+        }
+
         /// <summary>Watches her lines while stood down. True when she has cast off and standing orders are on again.</summary>
         public bool TickStoodDown(bool lineFast, float seconds)
         {

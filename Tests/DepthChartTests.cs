@@ -149,18 +149,18 @@ namespace SailwindVirtualCrew.Tests
         // ------------------------------------------------------------------ questions
 
         private static readonly string[] AllQuestions =
-            { "paper", "kind", "island", "tide", "wind", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" };
+            { "kind", "paper", "island", "tide", "wind", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" };
 
         [Test]
         public void KindDecidesWhichQuestionsFollow()
         {
             var nav = new NavigatorMapSettings();
             Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(nav, q, tidesInstalled: true)),
-                Is.EqualTo(new[] { "paper", "kind", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" }),
+                Is.EqualTo(new[] { "kind", "paper", "islands", "coast", "names", "track", "history", "reckoning", "current", "grid", "pencil" }),
                 "a navigation chart asks what it always did, after the kind");
             var depth = new NavigatorMapSettings { kind = NavigatorMapKind.IslandDepth };
-            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: true)), Is.EqualTo(new[] { "paper", "kind", "island", "tide", "wind" }));
-            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: false)), Is.EqualTo(new[] { "paper", "kind", "island", "wind" }),
+            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: true)), Is.EqualTo(new[] { "kind", "paper", "island", "tide", "wind" }));
+            Assert.That(AllQuestions.Where(q => DepthChartRules.Asks(depth, q, tidesInstalled: false)), Is.EqualTo(new[] { "kind", "paper", "island", "wind" }),
                 "no tide without Simple Tides");
             Assert.That((depth.tide, depth.wind), Is.EqualTo((DepthChartTide.Low, DepthChartWind.Moderate)), "the defaults offered");
             Assert.That(new NavigatorMapSettings().kind, Is.EqualTo(NavigatorMapKind.Navigation), "older maps are navigation charts");

@@ -61,7 +61,7 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.StewardOrderKey != null ? Plugin.StewardOrderKey.Value : new KeyboardShortcut(KeyCode.J);
+        private static KeyboardShortcut Key => CrewKeys.Primary;
         private static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
 
         private void Update()
@@ -99,9 +99,9 @@ namespace SailwindVirtualCrew
                 return;
             string policies = StewardPoliciesDialog.KeyName;
             _hint = KeyName + " refreshments" + (policies != null ? "   " + policies + " policies" : "");
-            CrewLookHint.Show(c, KeyName, "refreshments");
+            CrewLookHint.Show(c, KeyName, "refreshments", () => Ask(c));
             if (policies != null)
-                CrewLookHint.Show(c, policies, "policies");
+                CrewLookHint.Show(c, policies, "policies", () => StewardPoliciesDialog.AskFor(c));
             if (Key.MainKey != KeyCode.None && Key.IsDown())
                 Ask(c);
         }

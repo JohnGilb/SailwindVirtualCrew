@@ -9,8 +9,9 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// The Island Log (docs/ScrambledSeasCharting.md 9): looking at a navigator, the log key (L) opens a conversation
-    /// that needs no charting kit. The navigator asks which waters, then which island, and reports on it: at sea, from
+    /// The Island Log (docs/ScrambledSeasCharting.md 9), the navigator's My Records conversation: looking at a navigator,
+    /// the Crew - Secondary key (K) opens it, and it needs no charting kit. While land the Captain set foot on awaits a
+    /// name, that comes first (<see cref="NameIslandDialog"/>) and the log follows once it is recorded. The navigator asks which waters, then which island, and reports on it: at sea, from
     /// the sights in the log and our last fix; moored at a port, their best guess from that port (from the two
     /// islands' sights, or the Scrambled Seas boards when <see cref="PortGuess"/> knows more). Then they read back the
     /// island's sights, newest first, and the Captain may strike out the ones not worth keeping.
@@ -69,8 +70,12 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.IslandLogKey != null ? Plugin.IslandLogKey.Value : new KeyboardShortcut(KeyCode.L);
-        private static string KeyName => Key.MainKey == KeyCode.None ? "?" : Key.MainKey.ToString();
+        private static KeyboardShortcut Key => CrewKeys.Secondary;
+        private static string KeyName => CrewKeys.Name(Key);
+
+        // The log, to open once naming is done (the frame after, so the key that recorded the name answers nothing here).
+        private Crewman _after;
+        private int _afterFrame;
 
         // ------------------------------------------------------------------ look and key
 
@@ -79,6 +84,14 @@ namespace SailwindVirtualCrew
             _hint = null;
             if (_stage == Stage.Closed)
             {
+                if (_after != null && Time.frameCount > _afterFrame)
+                {
+                    var navigator = _after;
+                    _after = null;
+                    if (VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.Crew.Contains(navigator))
+                        Open(navigator, quietIfEmpty: true);
+                    return;
+                }
                 TickLook();
                 return;
             }
@@ -103,24 +116,40 @@ namespace SailwindVirtualCrew
             var c = CrewChats.LookedAt(mgr);
             if (c == null || c.Role != ShipRole.Navigator || (c.CurrentTask?.IsRest ?? false))
                 return;
-            _hint = KeyName + " island log";
-            CrewLookHint.Show(c, KeyName, "island log");
-            if (Key.MainKey != KeyCode.None && Key.IsDown())
-                Open(c);
+            _hint = KeyName + " my records";
+            CrewLookHint.Show(c, KeyName, "my records", () => Records(c));
+            if (CrewKeys.Down(Key))
+                Records(c);
         }
 
         // ------------------------------------------------------------------ open and close
 
         internal static string OpenFor(Crewman navigator) => _instance == null ? "no dialog" : _instance.Open(navigator);
 
-        private string Open(Crewman navigator)
+        /// <summary>
+        /// The My Records conversation: land awaiting a name is named first (<see cref="NameIslandDialog"/>), and only
+        /// once it is recorded does the Island Log follow; with none awaiting, straight to the log.
+        /// </summary>
+        internal static string RecordsFor(Crewman navigator) => _instance == null ? "no dialog" : _instance.Records(navigator);
+
+        private string Records(Crewman navigator)
+        {
+            if (navigator == null || _stage != Stage.Closed || !ConversationRules.CanBegin)
+                return "busy";
+            if (IslandNaming.AwaitingNames().Count > 0)
+                return NameIslandDialog.OpenFor(navigator, named => { _after = named; _afterFrame = Time.frameCount; });
+            return Open(navigator);
+        }
+
+        private string Open(Crewman navigator, bool quietIfEmpty = false)
         {
             if (navigator == null || _stage != Stage.Closed || !ConversationRules.CanBegin)
                 return "busy";
             FindHere();
             _entries = Known();
+            // Just after naming, an empty log goes unmentioned: the navigator has said their piece.
             if (_entries.Count == 0)
-                return Say(navigator, _hereKey != null ? "nav.log.empty.port" : "nav.log.empty", Ctx());
+                return quietIfEmpty ? "nothing logged" : Say(navigator, _hereKey != null ? "nav.log.empty.port" : "nav.log.empty", Ctx());
             _regions = ChartRegions.Present(_entries, e => e.Region);
             _navigator = navigator;
             _choice = 0;
@@ -443,7 +472,7 @@ namespace SailwindVirtualCrew
         private List<KitButton> _buttons;
         private List<SightRow> _sightRows;
 
-        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "Island Log");
+        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "My Records · Island Log");
         int IConversationView.Shape => _shape;
         float IConversationView.Width => _stage == Stage.Report ? 700f : 520f;
         bool IConversationView.Centered => false;
@@ -548,6 +577,9 @@ namespace SailwindVirtualCrew
         }
 
         internal static string HarnessOpen() => OpenFor(VirtualCrewManager.Instance?.Navigator);
+
+        /// <summary>Harness: the My Records conversation, as the key opens it (naming first when land awaits a name).</summary>
+        internal static string HarnessRecords() => RecordsFor(VirtualCrewManager.Instance?.Navigator);
 
         internal static string HarnessAnswer(int choice)
         {

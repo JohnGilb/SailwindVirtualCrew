@@ -64,6 +64,18 @@ namespace SailwindVirtualCrew
             return box ? box.InstanceId : 0;
         }
 
+        /// <summary>Asks for a scroll case in the Charts conversation, as the Captain would: the held case's instance id, or 0.</summary>
+        public static int AskForScrollCase()
+        {
+            if (!NavigatorMapDialog.OpenFor(VirtualCrewManager.Instance.Navigator))
+                return 0;
+            NavigatorMapDialog.HarnessAnswer(2);
+            var pointer = NavigatorMapService.PlayerPointer();
+            var held = pointer ? pointer.GetHeldItem() : null;
+            var box = held ? held.GetComponent<ScrollCaseItem>() : null;
+            return box ? box.InstanceId : 0;
+        }
+
         /// <summary>Lets go of whatever is in hand.</summary>
         public static void DropHeld()
         {

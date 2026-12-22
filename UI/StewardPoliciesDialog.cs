@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.FirstOfficerPoliciesKey != null ? Plugin.FirstOfficerPoliciesKey.Value : new KeyboardShortcut(KeyCode.L);
+        private static KeyboardShortcut Key => CrewKeys.Secondary;
         internal static string KeyName => Key.MainKey == KeyCode.None ? null : Key.MainKey.ToString();
 
         private static StewardSettings Settings => VirtualCrewManager.Instance.Settings.Steward;

@@ -45,7 +45,7 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.QuartermasterSupplyKey != null ? Plugin.QuartermasterSupplyKey.Value : new KeyboardShortcut(KeyCode.J);
+        private static KeyboardShortcut Key => CrewKeys.Primary;
 
         private bool CanBuy => _quote != null && _quote.HasAnything && _quote.CanPay;
 
@@ -83,7 +83,7 @@ namespace SailwindVirtualCrew
             var c = CrewChats.LookedAt(mgr);
             if (c == null || c.Role != ShipRole.Quartermaster || (c.CurrentTask?.IsRest ?? false) || !Eligible())
                 return;
-            CrewLookHint.Show(c, Key.MainKey.ToString(), "resupply");
+            CrewLookHint.Show(c, Key.MainKey.ToString(), "resupply", () => CrewCommands.Resupply(CommandSource.Player("Quartermaster"), c));
             if (Key.IsDown())
                 CrewCommands.Resupply(CommandSource.Player("Quartermaster"), c);
         }
