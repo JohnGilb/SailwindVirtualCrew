@@ -90,6 +90,10 @@ namespace SailwindVirtualCrew.Core.Docking
                     float swing = SwingClear(harbour, x, z, near, far, q.WindFrom);
                     if (swing < Swings[Swings.Length - 1])
                         continue;
+                    // She has to stop there to let go, bow over the anchor, before she falls back on it.
+                    float r = q.WindFrom * Rad;
+                    if (harbour.HullClearance(x - (float)Math.Sin(r) * ship.Bow, z - (float)Math.Cos(r) * ship.Bow, r) < LeastClearance)
+                        continue;
                     found.Add(new AnchorSpot
                     {
                         X = x, Z = z, Depth = depth, Swing = Swings.First(s => s <= swing), LiesOff = far, ToTrader = toTrader,

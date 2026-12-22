@@ -152,6 +152,35 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void EveryPlaceOfferedCanBeStoppedAtToLetGo()
+        {
+            var harbour = new DockingHarbour(Harbour(40f), Ship);
+            foreach (var s in TradingAnchorage.Find(harbour, Ship, Question(), most: 1000))
+            {
+                var drop = s.Drop(Ship, Wind);
+                Assert.That(harbour.HullClearance(drop.X, drop.Z, drop.Heading * (float)Math.PI / 180f), Is.GreaterThanOrEqualTo(TradingAnchorage.LeastClearance), s.X + ", " + s.Z);
+            }
+        }
+
+        [Test]
+        public void SheCanCreepOffWithHerBowOverAShoal()
+        {
+            // At anchor where she happened to lie, her bow is over the strip's inner edge: tighter than the creep's margin.
+            var harbour = new DockingHarbour(Harbour(40f), Ship);
+            var from = new CreepPoint { X = -60f, Z = 12f, Heading = 180f };
+            float lies = harbour.HullClearance(from.X, from.Z, (float)Math.PI);
+            Assert.That(lies, Is.LessThan(CreepPlanner.Margin), "she lies tight: " + lies);
+            var drop = TradingAnchorage.Find(harbour, Ship, Question())[0].Drop(Ship, Wind);
+            var way = new CreepPlanner(harbour).FindTo(from, drop);
+            Assert.That(way, Is.Not.Null);
+            // She backs straight off the shoal first (north, astern of her), rather than turning with her bow on it.
+            Assert.That(way[1].Heading, Is.EqualTo(from.Heading));
+            Assert.That(way[1].X, Is.EqualTo(from.X).Within(0.01f));
+            Assert.That(way[1].Z, Is.GreaterThan(from.Z));
+            Assert.That(harbour.HullClearance(way[1].X, way[1].Z, (float)Math.PI), Is.GreaterThanOrEqualTo(CreepPlanner.Margin));
+        }
+
+        [Test]
         public void SheCanCreepInToLetGo()
         {
             var harbour = new DockingHarbour(Harbour(40f), Ship);

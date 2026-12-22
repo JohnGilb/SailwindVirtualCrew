@@ -44,7 +44,7 @@ namespace SailwindVirtualCrew.Core.Docking
         private readonly List<Node> _nodes = new List<Node>();
         private readonly NodeQueue _queue = new NodeQueue();
         private readonly Dictionary<long, float> _best = new Dictionary<long, float>();
-        private float _first, _quayX, _quayZ, _open = OpenWater, _atQuay = MarginAtQuay;
+        private float _first, _quayX, _quayZ, _open = OpenWater, _atQuay = MarginAtQuay, _startX, _startZ, _atStart = Margin;
 
         public CreepPlanner(DockingHarbour harbour) => _harbour = harbour;
 
@@ -172,12 +172,28 @@ namespace SailwindVirtualCrew.Core.Docking
 
         private List<CreepPoint> Search(CreepPoint from, float gridHeading, float quayX, float quayZ, CreepPoint? goal, int most)
         {
+            // Lying tighter than the margin (at anchor with her bow on a shoal), she first backs off it along her own line, or
+            // sidles, the least way that clears; turning there would only grind her bow round on the ground.
+            if (goal.HasValue && Clear(from.X, from.Z, from.Heading) < Margin && BackOff(from) is CreepPoint off)
+            {
+                var rest = Search(off, gridHeading, quayX, quayZ, goal, most);
+                if (rest != null)
+                {
+                    rest.Insert(0, from);
+                    return rest;
+                }
+            }
             _nodes.Clear();
             _queue.Clear();
             _best.Clear();
             _first = gridHeading; // her heading alongside is one of the 24, so she ends exactly parallel
             _quayX = quayX;
             _quayZ = quayZ;
+            // Lying tighter than the margin (at anchor with her bow over a shoal), no first move would be clear enough: near where
+            // she starts she need only get no closer to anything than she lies.
+            _startX = from.X;
+            _startZ = from.Z;
+            _atStart = Math.Min(Margin, Clear(from.X, from.Z, from.Heading) - StartSlack);
             if (goal.HasValue && !Flood(goal.Value, from)) return null;
             int h = (int)Math.Round((from.Heading - _first) / TurnStep);
             Add(new Node { X = from.X, Z = from.Z, Heading = Wrap(h), From = -1 }, goal);
@@ -197,6 +213,34 @@ namespace SailwindVirtualCrew.Core.Docking
                 Move(n, index, 180f, AsternCost, goal);
             }
             return null;
+        }
+
+        /// <summary>The most she backs off or sidles in a straight line to get clear before her way begins.</summary>
+        public const float MostBackOff = 30f;
+
+        /// <summary>
+        /// The nearest pose, on her own heading and straight astern, abeam or ahead of her, with the margin clear round her; null
+        /// when none is within <see cref="MostBackOff"/>. Astern and abeam cost more, as she creeps slower that way.
+        /// </summary>
+        public CreepPoint? BackOff(CreepPoint from)
+        {
+            CreepPoint? best = null;
+            float least = float.MaxValue;
+            float[] ways = { 180f, 90f, -90f, 0f }, costs = { AsternCost, SidewaysCost, SidewaysCost, 1f };
+            for (int k = 0; k < ways.Length; k++)
+            {
+                float relative = ways[k], dearer = costs[k];
+                float course = (from.Heading + relative) * Rad, dx = (float)Math.Sin(course), dz = (float)Math.Cos(course);
+                for (float d = 1f; d <= MostBackOff && d * dearer < least; d += 1f)
+                {
+                    float x = from.X + dx * d, z = from.Z + dz * d;
+                    if (Clear(x, z, from.Heading) < Margin) continue;
+                    least = d * dearer;
+                    best = new CreepPoint { X = x, Z = z, Heading = from.Heading };
+                    break;
+                }
+            }
+            return best;
         }
 
         // ---- how far it is by water, whichever way she heads: it leads the search round moles and shoals
@@ -305,7 +349,8 @@ namespace SailwindVirtualCrew.Core.Docking
         private static bool Bends(CreepPoint a, CreepPoint b, CreepPoint c) =>
             Math.Abs((b.X - a.X) * (c.Z - b.Z) - (b.Z - a.Z) * (c.X - b.X)) > 0.1f || (b.X - a.X) * (c.X - b.X) + (b.Z - a.Z) * (c.Z - b.Z) < -0.1f;
 
-        private float Need(float x, float z) => Length(x - _quayX, z - _quayZ) <= WorkingClose ? _atQuay : Margin;
+        private float Need(float x, float z) => Length(x - _quayX, z - _quayZ) <= WorkingClose ? _atQuay
+            : Length(x - _startX, z - _startZ) <= WorkingClose ? _atStart : Margin;
         private float Clear(float x, float z, float degrees) => _harbour.HullClearance(x, z, degrees * Rad);
         private float Degrees(int heading) => _first + heading * TurnStep;
         private static int Wrap(int h) => ((h % Headings) + Headings) % Headings;
