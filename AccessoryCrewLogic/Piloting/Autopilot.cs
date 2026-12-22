@@ -299,6 +299,7 @@ namespace SailwindVirtualCrew
         private string _publishedManoeuvre;
         private double _publishedValue;
         private string _publishedDestination;
+        private string _publishedDestinationKey;
         private bool _publishedEngaged;
 
         internal string OrderMode => holdDestination ? "destination" : SteeredOut ? "departure" : holdWindAngle ? "wind" : hasPlayerSelection ? "heading" : "none";
@@ -311,19 +312,22 @@ namespace SailwindVirtualCrew
             // Headings as compass bearings (the controller's convention is 90 degrees off; see GetCompassHeading).
             double value = mode == "wind" ? playerSelectedWindAngle : mode == "heading" ? PilotController.Normalize(playerSelectedHeading + 90f) : 0;
             string destination = mode == "destination" ? destinationName : null;
+            string destinationKeyNow = mode == "destination" ? destinationKey : null;
             // The end of a manoeuvre is no news; the start of one is, though the order's value may be the same.
             string manoeuvre = _manoeuvre == HeadingManoeuvre.None ? null : _manoeuvre.ToString().ToLowerInvariant();
             if ((manoeuvre == null || manoeuvre == _publishedManoeuvre) && mode == _publishedMode && System.Math.Abs(value - _publishedValue) < 0.05 && destination == _publishedDestination
+                && destinationKeyNow == _publishedDestinationKey
                 && autopilotEngaged == _publishedEngaged)
                 return;
             _publishedMode = mode;
             _publishedManoeuvre = manoeuvre;
             _publishedValue = value;
             _publishedDestination = destination;
+            _publishedDestinationKey = destinationKeyNow;
             _publishedEngaged = autopilotEngaged;
             string cause = autopilotEngaged ? null : _disengageCause;
             _disengageCause = null;
-            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, Engaged = autopilotEngaged, Manoeuvre = manoeuvre, Cause = cause });
+            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, DestinationKey = destination != null ? destinationKey : null, Engaged = autopilotEngaged, Manoeuvre = manoeuvre, Cause = cause });
         }
 
         // Why the autopilot let go, for the next AutopilotOrderChanged: "player_wheel" when the Captain took the wheel,
@@ -1009,6 +1013,16 @@ namespace SailwindVirtualCrew
         public bool HasDestination => holdDestination;
         public string DestinationName => destinationName;
 
+        /// <summary>
+        /// The compass course the order comes to now (the Crew API's PilotOrder.CourseDegrees): the heading ordered, the
+        /// one the wind angle or the destination works out to, the wind response's bear-away, or the docking rules'
+        /// heading. Without the pilot's own steering error, which stays hidden. Null with no order.
+        /// </summary>
+        internal float? IntendedCourse =>
+            _dockingHeading.HasValue && (holdDestination || SteeredOut) ? PilotController.Normalize(_dockingHeading.Value)
+            : !hasPlayerSelection ? (float?)null
+            : PilotController.Normalize((windResponseActive && !holdDestination && !holdWindAngle ? _windResponseHeading : playerSelectedHeading) + 90f);
+
         // Orders the active pilot to steer for a plotted island and engages the autopilot.
         public bool SetDestination(string key, string name, float latitude, float longitude)
         {
@@ -1265,6 +1279,7 @@ namespace SailwindVirtualCrew
                 AnnounceReroute(new AutopilotRerouted
                 {
                     Destination = destinationName,
+                    DestinationKey = destinationKey,
                     From = System.Math.Round(PilotController.Normalize(playerSelectedHeading + 90f), 1),
                     To = System.Math.Round(PilotController.Normalize(heading + 90f), 1),
                     Reason = destinationWearing ? "wear" : changingTack ? "tack" : avoiding ? "land" : destinationBeating ? "wind" : "course",
@@ -1372,7 +1387,7 @@ namespace SailwindVirtualCrew
         private void Arrive(string how)
         {
             CrewDebugLog.Debug("Piloting", "Arrived near destination '" + destinationName + "' (" + how + ").");
-            var arrived = new AutopilotArrived { Destination = destinationName, LookoutMark = destinationIsMark };
+            var arrived = new AutopilotArrived { Destination = destinationName, DestinationKey = destinationKey, LookoutMark = destinationIsMark };
             ClearDestination();
             CrewRuntime.Publish(arrived);
         }

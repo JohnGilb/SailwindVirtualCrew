@@ -74,6 +74,17 @@ namespace SailwindVirtualCrew.Core
         public int[] TotalSharePaidByCurrency { get; private set; } = new int[CurrencyCount];
         public IReadOnlyDictionary<int, CargoPayRecord> Records => _records;
 
+        /// <summary>
+        /// Paydays in a row the purse couldn't cover every crewman's salary (docs/CrewPay.md); 0 once a day is paid in full.
+        /// </summary>
+        public int UnpaidDays { get; private set; }
+
+        /// <summary>The game day the crew last had a share of a profit paid to them; -1 when never.</summary>
+        public int LastShareDay { get; private set; } = -1;
+
+        /// <summary>Whole days since the crew's last profit share on <paramref name="today"/>; null when they have never had one.</summary>
+        public int? DaysSinceShare(int today) => LastShareDay < 0 ? (int?)null : Math.Max(0, today - LastShareDay);
+
         public static bool IsSupportedCurrency(int currency) => currency >= 0 && currency < CurrencyCount;
 
         /// <summary>A crewman's daily salary in <paramref name="currency"/>; 0 if the crew won't take it.</summary>
@@ -107,7 +118,8 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>
         /// A new day: each crewman's salary in <see cref="SalaryCurrency"/>, as far as the player's purse goes.
-        /// Returns what was paid, in that currency.
+        /// Returns what was paid, in that currency. A day paid short adds to <see cref="UnpaidDays"/>; a day paid in
+        /// full (or with nobody to pay) clears it.
         /// </summary>
         public int PayDailySalaries(int crewCount)
         {
@@ -123,6 +135,7 @@ namespace SailwindVirtualCrew.Core
                 _purse.Take(currency, salary);
                 paid += salary;
             }
+            UnpaidDays = crewCount > 0 && paid < crewCount * perCrew ? UnpaidDays + 1 : 0;
             if (paid <= 0)
                 return 0;
             TotalSalaryPaidByCurrency[currency] += paid;
@@ -170,6 +183,7 @@ namespace SailwindVirtualCrew.Core
                     _purse.Take(saleCurrency, sharePaid);
                     TotalSharePaidByCurrency[saleCurrency] += sharePaid;
                     _purse.Record(-sharePaid, saleCurrency);
+                    LastShareDay = Math.Max(LastShareDay, day);
                 }
             }
 
@@ -201,8 +215,11 @@ namespace SailwindVirtualCrew.Core
 
         /// <param name="totalSalaryPaidByCurrency">Salary paid in each currency; null in saves from before salaries
         /// could be paid in other coins, when <paramref name="legacyTotalSalaryPaid"/> (all Al'Ankh Lions) is used.</param>
+        /// <param name="unpaidDays">Saved <see cref="UnpaidDays"/>; 0 in older saves.</param>
+        /// <param name="lastShareDay">Saved <see cref="LastShareDay"/>; null in older saves, when the latest sale record
+        /// that paid a share stands in for it.</param>
         public void Restore(int legacyTotalSalaryPaid, int[] totalSalaryPaidByCurrency, int[] totalSharePaidByCurrency,
-            IEnumerable<CargoPayRecord> records)
+            IEnumerable<CargoPayRecord> records, int unpaidDays = 0, int? lastShareDay = null)
         {
             TotalSalaryPaidByCurrency = ClampedPerCurrency(totalSalaryPaidByCurrency);
             if (totalSalaryPaidByCurrency == null)
@@ -213,6 +230,10 @@ namespace SailwindVirtualCrew.Core
                 foreach (var r in records)
                     if (r != null && r.InstanceId > 0)
                         _records[r.InstanceId] = r;
+            UnpaidDays = Math.Max(0, unpaidDays);
+            LastShareDay = lastShareDay ?? _records.Values.Where(r => r.Sold && r.SharePaid > 0).Select(r => r.SaleDay).DefaultIfEmpty(-1).Max();
+            if (LastShareDay < 0)
+                LastShareDay = -1;
         }
 
         private static int[] ClampedPerCurrency(int[] amounts)

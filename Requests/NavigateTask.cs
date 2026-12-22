@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
             if (navigator == null || navigator.IsOccupied || !RequireTimeWindow || mgr.IsNavigationMethodInTimeWindow(Method))
                 return;
             mgr.AddNavigationMessage(VirtualCrewManager.GetNavigationToolLabel(Method) + " missed its time window.");
-            CrewRuntime.Publish(new NavigationReading { CrewId = navigator.Id, Method = Method.ToString(), Failed = true, Reason = "time" });
+            CrewRuntime.Publish(new NavigationReading { CrewId = navigator.Id, Method = Method.ToString(), Failed = true, Reason = "time", Hours = CrewReactions.GameHoursNow });
             Fail("missed its time window");
         }
 

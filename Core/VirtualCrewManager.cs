@@ -186,11 +186,16 @@ namespace SailwindVirtualCrew
             PortPools = new Core.PortCrewPools(() => GameState.day, GenerateRandomCrewman, IsLegendaryCrewOnShip);
             Reset();
             Sun.OnNewDay += OnNewDay;
+            // For the Crew API's CrewNavigatorRecordsChanged.
+            NavigatorLog.IslandChanged += (key, sighted) =>
+                CrewRuntime.Publish(new NavigatorRecordsChanged { What = sighted ? "island_sighted" : "island_changed", IslandKey = key });
         }
 
         private void OnNewDay()
         {
+            int unpaidBefore = Payroll.UnpaidDays;
             Payroll.PayDailySalaries(Roster.All.Count);
+            PayWatch.OnPayday(unpaidBefore, Payroll.UnpaidDays);
             if (PortPools.IsRefreshDue())
                 RefreshPortCrewPools();
         }
@@ -2455,7 +2460,7 @@ namespace SailwindVirtualCrew
         }
 
         public void RestorePayData(int legacyTotalSalaryPay, int[] totalSalaryPayByCurrency, int[] totalSharePayByCurrency,
-            Dictionary<int, CargoPaySaveData> cargoPayRecords)
+            Dictionary<int, CargoPaySaveData> cargoPayRecords, int unpaidDays = 0, int? lastShareDay = null)
         {
             Payroll.Restore(legacyTotalSalaryPay, totalSalaryPayByCurrency, totalSharePayByCurrency,
                 cargoPayRecords?.Values.Where(r => r != null).Select(r => new CargoPayRecord
@@ -2464,7 +2469,7 @@ namespace SailwindVirtualCrew
                     PurchasePrice = r.purchasePrice, PurchaseCurrency = r.purchaseCurrency, PurchaseDay = r.purchaseDay, PurchasePort = r.purchasePort,
                     SalePrice = r.salePrice, SaleCurrency = r.saleCurrency, SaleDay = r.saleDay,
                     Profit = r.profit, SharePaid = r.sharePaid, Sold = r.sold,
-                }));
+                }), unpaidDays, lastShareDay);
         }
 
         /// <summary>The payroll's cargo records in the save's shape.</summary>
@@ -2697,6 +2702,7 @@ namespace SailwindVirtualCrew
             crewman.RestoreScrutiny(d.blusterRemoved, d.scrutinyProgress);
             var dayShift = Enum.IsDefined(typeof(CrewShift), d.watchDayShift) ? (CrewShift)d.watchDayShift : d.shift;
             crewman.WatchDay.Restore(dayShift, d.watchDaySpoiled, d.watchDayOfficers);
+            crewman.SetWanderRadius(d.wanderLimited ? d.wanderRadius : Core.DowntimeRules.NoLimit);
             crewman.SetRoleId(d.roleId);
             return crewman;
         }
@@ -3438,14 +3444,14 @@ namespace SailwindVirtualCrew
             }
 
             NavigatorLog.AddFix(result);
-            string plotted = RecordNavigatorMapMeasurement(result);
+            string plotted = RecordNavigatorMapMeasurement(result, out string plottedKey);
             RecordLastNavigatorFix(result);
             NavigatorMapService.Instance?.Reckoning.OnFix(result);
-            PublishNavigationReading(result, false, null, plotted);
+            PublishNavigationReading(result, false, null, plotted, plottedKey);
         }
 
         // For the navigator's calls (Speech/RoleWatch): the reading, a failure, or the island it plotted.
-        internal void PublishNavigationReading(NavigationResult result, bool failed, string reason, string island) =>
+        internal void PublishNavigationReading(NavigationResult result, bool failed, string reason, string island, string islandKey = null) =>
             CrewRuntime.Publish(new NavigationReading
             {
                 CrewId = Navigator?.Id,
@@ -3457,6 +3463,8 @@ namespace SailwindVirtualCrew
                 HasLongitude = !failed && result.HasLongitude,
                 Longitude = result.Longitude,
                 Island = island,
+                IslandKey = island != null ? islandKey : null,
+                Hours = CrewReactions.GameHoursNow,
                 HasSpeed = !failed && result.HasSpeed,
                 Knots = result.Knots,
             });
@@ -3521,6 +3529,30 @@ namespace SailwindVirtualCrew
         public bool TryGetNavigatorPosition(out float latitude, out float longitude) =>
             TryGetNavigatorPosition(out latitude, out longitude, out _);
 
+        /// <summary>
+        /// As <see cref="TryGetNavigatorPosition(out float, out float, out bool)"/>, with when it dates from (game hours: the
+        /// fix's later coordinate, or the reckoning's last leg) and, for a reckoned one, how far it may be off (degrees).
+        /// </summary>
+        internal bool TryGetNavigatorPosition(out float latitude, out float longitude, out bool reckoned, out double hours, out float errorDegrees)
+        {
+            hours = 0;
+            errorDegrees = 0f;
+            if (!TryGetNavigatorPosition(out latitude, out longitude, out reckoned))
+                return false;
+            if (reckoned)
+            {
+                var open = NavigatorMapService.Instance?.Reckoning.Log.Open;
+                hours = DeadReckoningRules.EndHours(open);
+                errorDegrees = DeadReckoningRules.ErrorDegrees(open);
+            }
+            else
+            {
+                var fix = GetCurrentVesselData()?.lastNavigatorFix;
+                hours = fix != null ? Math.Max(fix.latitudeHours, fix.longitudeHours) : 0;
+            }
+            return true;
+        }
+
         // Gives the island's live world position only when the on-watch Lookout has it in sight
         // (full certainty) and has identified it, by the same rules the Lookout window reports with.
         public bool TryGetLookoutSightedIsland(string islandKey, out Vector3 islandWorldPosition)
@@ -3564,8 +3596,9 @@ namespace SailwindVirtualCrew
         }
 
         // Returns the island's name when the reading plotted one (moored or anchored by it), else null.
-        private string RecordNavigatorMapMeasurement(NavigationResult result)
+        private string RecordNavigatorMapMeasurement(NavigationResult result, out string islandKey)
         {
+            islandKey = null;
             if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
                 return null;
 
@@ -3585,6 +3618,7 @@ namespace SailwindVirtualCrew
             {
                 AddIslandMapMeasurement(island, result);
                 NavigatorMapService.Instance?.OnIslandCharted(island, result.Method);
+                islandKey = LookoutVisibility.GetIslandKey(island);
                 return GetNavigatorMapIslandName(island);
             }
             return null;

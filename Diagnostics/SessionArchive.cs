@@ -14,7 +14,7 @@ namespace SailwindVirtualCrew
     /// closed (a player told about the Report Issue button on Discord, after the fact). One zip per session in
     /// <c>VirtualCrewReports/Sessions</c>, named by when the game started:
     ///  - session.json: start, end (or last checkpoint), versions, the vessels sailed;
-    ///  - crew-log.txt, vessel.jsonl: the log and vessel record buffers;
+    ///  - crew-log.txt, vessel.jsonl, ship.jsonl: the log, vessel record and ship motion buffers;
     ///  - flotilla/: the records of the Captain's other ships, and their last passages in and out of port;
     ///  - blueprints/*.json.gz: the vessel blueprints kept this session (<see cref="ReportBuffers.Blueprints"/>);
     ///  - logs/Player.log, logs/LogOutput.log: the game's and BepInEx's logs, which the next launch overwrites.
@@ -69,6 +69,7 @@ namespace SailwindVirtualCrew
             public string SessionJson;
             public List<string> LogLines;
             public List<string> VesselLines;
+            public List<string> ShipLines;
             public List<KeyValuePair<string, List<string>>> Flotilla;
             public string Passages;
             public List<BlueprintRing.Entry> Blueprints;
@@ -210,6 +211,7 @@ namespace SailwindVirtualCrew
                     SessionJson = sessionJson,
                     LogLines = ReportBuffers.Log.Snapshot(),
                     VesselLines = ReportBuffers.Vessel.Snapshot(),
+                    ShipLines = ReportBuffers.Ship.Snapshot(),
                     Flotilla = RemoteLog.Files(),
                     Passages = RemoteLog.PassagesText(),
                     Blueprints = blueprints,
@@ -247,6 +249,7 @@ namespace SailwindVirtualCrew
                     CrewReport.AddText(zip, "session.json", contents.SessionJson);
                     CrewReport.AddLines(zip, "crew-log.txt", contents.LogLines, contents.Profile);
                     CrewReport.AddLines(zip, "vessel.jsonl", contents.VesselLines, contents.Profile);
+                    CrewReport.AddLines(zip, "ship.jsonl", contents.ShipLines, contents.Profile);
                     foreach (var ship in contents.Flotilla)
                         CrewReport.AddLines(zip, ship.Key, ship.Value, contents.Profile);
                     if (contents.Passages != null)

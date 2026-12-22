@@ -133,5 +133,86 @@ namespace SailwindVirtualCrew.Tests
             _pay.Restore(40, new[] { 7, 160, -1 }, null, null);
             Assert.That(_pay.TotalSalaryPaidByCurrency, Is.EqualTo(new[] { 7, 160, 0, 0 }), "the per-currency totals win");
         }
+
+        // ------------------------------------------------------------------ arrears (docs/CrewPay.md)
+
+        [Test]
+        public void ADayPaidShortCountsAsUnpaidUntilADayIsPaidInFull()
+        {
+            _purse.Coins[0] = 25;
+            _pay.PayDailySalaries(3);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(1), "25 of 30 is short");
+            _pay.PayDailySalaries(3);
+            _pay.PayDailySalaries(3);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(3), "nothing at all, two more days");
+            _purse.Coins[0] = 30;
+            _pay.PayDailySalaries(3);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(0), "paid in full clears it at once");
+            _pay.PayDailySalaries(3);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(1));
+            _pay.PayDailySalaries(0);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(0), "nobody to pay is nobody owed");
+        }
+
+        [Test]
+        public void TheLastShareDayFollowsSalesThatPaidAShare()
+        {
+            Assert.That(_pay.LastShareDay, Is.EqualTo(-1));
+            Assert.That(_pay.DaysSinceShare(10), Is.Null, "never had one");
+            _purse.Coins[0] = 1000;
+            _pay.RecordPurchase(1, 0, 100, 0, 1);
+            _pay.RecordSale(1, 90, 0, 4, new[] { 7 });
+            Assert.That(_pay.LastShareDay, Is.EqualTo(-1), "a loss pays no share");
+            _pay.RecordPurchase(2, 0, 100, 0, 1);
+            _pay.RecordSale(2, 200, 0, 6, new[] { 7 });
+            Assert.That(_pay.LastShareDay, Is.EqualTo(6));
+            Assert.That(_pay.DaysSinceShare(9), Is.EqualTo(3));
+        }
+
+        [Test]
+        public void ArrearsRestoreAndOlderSavesFindTheLastShareInTheRecords()
+        {
+            var records = new[]
+            {
+                new CargoPayRecord { InstanceId = 1, Sold = true, SharePaid = 4, SaleDay = 12 },
+                new CargoPayRecord { InstanceId = 2, Sold = true, SharePaid = 0, SaleDay = 20 },
+                new CargoPayRecord { InstanceId = 3, Sold = false, SaleDay = 30 },
+            };
+            _pay.Restore(0, null, null, records);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(0));
+            Assert.That(_pay.LastShareDay, Is.EqualTo(12), "the latest sale that paid a share");
+            _pay.Restore(0, null, null, records, unpaidDays: 6, lastShareDay: 15);
+            Assert.That((_pay.UnpaidDays, _pay.LastShareDay), Is.EqualTo((6, 15)), "saved figures win");
+            _pay.Restore(0, null, null, null, unpaidDays: -2);
+            Assert.That((_pay.UnpaidDays, _pay.LastShareDay), Is.EqualTo((0, -1)));
+        }
+
+        [TestCase(0, 0)]
+        [TestCase(1, -1)]
+        [TestCase(4, -1)]
+        [TestCase(5, -2)]
+        [TestCase(40, -2)]
+        public void ThePenaltyDeepensAfterFiveDays(int unpaid, int penalty) =>
+            Assert.That(PayArrears.StatPenalty(unpaid), Is.EqualTo(penalty));
+
+        [TestCase(null, 0, "grim")]
+        [TestCase(30, 0, "grim")]
+        [TestCase(21, 0, "uneasy")]
+        [TestCase(null, 1, "uneasy")]
+        [TestCase(8, 9, "uneasy")]
+        [TestCase(7, 0, "hopeful")]
+        [TestCase(null, 10, "hopeful")]
+        public void TheOutlookFollowsRecentSharesAndTheHold(int? daysSinceShare, int cargo, string outlook) =>
+            Assert.That(PayArrears.Outlook(daysSinceShare, cargo), Is.EqualTo(outlook));
+
+        [TestCase(0, 0, null)]
+        [TestCase(0, 1, "react.pay_missed")]
+        [TestCase(1, 2, null)]
+        [TestCase(4, 5, "react.pay_missed_long")]
+        [TestCase(5, 6, null)]
+        [TestCase(9, 10, "react.pay_missed_long")]
+        [TestCase(3, 0, "react.pay_resumed")]
+        public void BarksMarkTheFirstMissedDayEveryFifthAndTheReturnOfPay(int before, int now, string bark) =>
+            Assert.That(PayArrears.BarkAfterPayday(before, now), Is.EqualTo(bark));
     }
 }

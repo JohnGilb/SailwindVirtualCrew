@@ -74,12 +74,22 @@ namespace SailwindVirtualCrew
         internal const float LineGap = 5f;
         internal const float MinWidth = 36f;
         internal const int FontSize = 25;
+        /// <summary>Below this background opacity the words get an outline in the background's colour.</summary>
+        private const float HaloBelow = 0.98f;
+
+        /// <summary>The [Chatter] BalloonTextSize setting.</summary>
+        internal static int TextSize => Plugin.ChatterBalloonTextSize != null ? Plugin.ChatterBalloonTextSize.Value : FontSize;
+
+        /// <summary>The [Chatter] BalloonOpacity setting: how solid the box and its outline are.</summary>
+        internal static float Opacity => Plugin.ChatterBalloonOpacity != null ? Mathf.Clamp01(Plugin.ChatterBalloonOpacity.Value) : 1f;
         private const string HiddenOpen = "<color=#00000000>";
         private const string HiddenClose = "</color>";
 
         internal sealed class Line
         {
             internal Text Text;
+            /// <summary>Outline in the box's colour, on while the box is see-through, so the words read over the sea.</summary>
+            internal Outline Halo;
             internal string Plain = "";
             internal int Revealed = -1;
             internal float Alpha = 1f;
@@ -184,14 +194,17 @@ namespace SailwindVirtualCrew
             rt.pivot = new Vector2(0.5f, 0.5f);
             var t = go.AddComponent<Text>();
             t.font = BalloonLayer.Font;
-            t.fontSize = FontSize;
+            t.fontSize = TextSize;
             t.alignment = TextAnchor.MiddleCenter;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.supportRichText = true;
             t.raycastTarget = false;
             t.lineSpacing = 0.95f;
-            var line = new Line { Text = t, Plain = Sanitize(text), Ink = _palette.Text };
+            var halo = go.AddComponent<Outline>();
+            halo.effectDistance = new Vector2(1.5f, -1.5f);
+            halo.enabled = false;
+            var line = new Line { Text = t, Halo = halo, Plain = Sanitize(text), Ink = _palette.Text };
             line.SetAlpha(1f);
             line.Reveal(hidden ? 0 : line.Plain.Length);
             _lines.Add(line);
@@ -238,8 +251,10 @@ namespace SailwindVirtualCrew
         {
             float width = 0f, height = 0f;
             int shown = 0;
+            int size = TextSize;
             foreach (var l in _lines)
             {
+                if (l.Text.fontSize != size) l.Text.fontSize = size;
                 if (l.HeightScale <= 0.001f) continue;
                 width = Mathf.Max(width, l.Text.preferredWidth);
                 height += l.Text.preferredHeight * l.HeightScale + (shown > 0 ? LineGap * l.HeightScale : 0f);
@@ -256,6 +271,10 @@ namespace SailwindVirtualCrew
             Rect.anchoredPosition = new Vector2(Spot.x - Size.x / 2f, Spot.y);
             Rect.sizeDelta = Size;
             _group.alpha = Alpha;
+            float opacity = Opacity;
+            bool halo = opacity < HaloBelow;
+            var haloColor = _palette.Fill;
+            haloColor.a = Mathf.Clamp01((1f - opacity) * 1.5f);
             float y = Size.y - Padding;
             bool first = true;
             foreach (var l in _lines)
@@ -269,9 +288,11 @@ namespace SailwindVirtualCrew
                 rt.anchoredPosition = new Vector2(Size.x / 2f, l.Y);
                 // A collapsing line fades out as it shrinks, so its text never spills over its neighbours.
                 l.Text.canvasRenderer.SetAlpha(l.HeightScale < 1f ? l.HeightScale * l.HeightScale : 1f);
+                if (l.Halo.enabled != halo) l.Halo.enabled = halo;
+                if (halo && l.Halo.effectColor != haloColor) l.Halo.effectColor = haloColor;
                 y -= h;
             }
-            Graphic.Set(Size, Anchor - new Vector2(Spot.x - Size.x / 2f, Spot.y));
+            Graphic.Set(Size, Anchor - new Vector2(Spot.x - Size.x / 2f, Spot.y), opacity);
         }
 
         /// <summary>Box and tail, for the harness: "x,y w×h tail→head".</summary>
@@ -312,12 +333,14 @@ namespace SailwindVirtualCrew
         private Vector2 _head;
         private Vector2 _base, _tip;
         private bool _tail;
+        private float _opacity = 1f;
 
-        internal void Set(Vector2 size, Vector2 headLocal)
+        internal void Set(Vector2 size, Vector2 headLocal, float opacity)
         {
-            if (size == _size && headLocal == _head) return;
+            if (size == _size && headLocal == _head && opacity == _opacity) return;
             _size = size;
             _head = headLocal;
+            _opacity = opacity;
             SetVerticesDirty();
         }
 
@@ -343,12 +366,38 @@ namespace SailwindVirtualCrew
             _tail = reach > TipGap + 2f;
             _tip = _tail ? _head - toHead.normalized * TipGap : _base;
 
-            // Outline first, then the fill a border's width in; the fill's tail starts inside the box, hiding the
-            // outline where the two join.
-            AddBox(vh, Border, _palette.Edge);
-            if (_tail) AddTail(vh, inward, along, Border, _palette.Edge);
-            AddBox(vh, 0f, _palette.Fill);
-            if (_tail) AddTail(vh, inward, along, 0f, _palette.Fill);
+            // Solid, the fill is laid over a grown copy of the shape in the outline's colour. See-through, that copy
+            // would tint the box, so the pieces must not overlap: the outline is a ring round the box, open where
+            // the tail leaves it, plus the tail's two sides. The outline fades slower than the fill, so a faint
+            // box still reads as a balloon.
+            var edgeColor = _palette.Edge;
+            edgeColor.a *= Mathf.Sqrt(_opacity);
+            var fill = _palette.Fill;
+            fill.a *= _opacity;
+            if (_opacity >= 0.999f)
+            {
+                AddBox(vh, Border, edgeColor);
+                if (_tail) AddTail(vh, inward, along, Border, edgeColor);
+                AddBox(vh, 0f, fill);
+                if (_tail) AddTail(vh, inward, along, 0f, fill);
+            }
+            else
+            {
+                AddBox(vh, 0f, fill);
+                if (!_tail)
+                {
+                    AddRing(vh, edgeColor, -1, Vector2.zero, Vector2.zero);
+                    return;
+                }
+                float h = TailHalfWidth, H = TailHalfWidth + Border * 1.6f;
+                Vector2 dir = (_tip - _base).normalized;
+                Vector2 a = _base - along * h, b = _base + along * h, a2 = _base - along * H, b2 = _base + along * H;
+                Vector2 tip2 = _tip + dir * Border * 1.6f;
+                AddRing(vh, edgeColor, edge == 0 ? 2 : edge == 1 ? 0 : edge == 2 ? 1 : 3, a2, b2);
+                AddTriangle(vh, a, b, _tip, fill);
+                AddQuad(vh, a2, a, _tip, tip2, edgeColor);
+                AddQuad(vh, b, b2, tip2, _tip, edgeColor);
+            }
         }
 
         private void AddBox(VertexHelper vh, float grow, Color c)
@@ -371,6 +420,84 @@ namespace SailwindVirtualCrew
             int count = vh.currentVertCount - first;
             for (int i = 0; i < count; i++)
                 vh.AddTriangle(center, first + i, first + (i + 1) % count);
+        }
+
+        /// <summary>
+        /// The outline as a band a border wide round the box, without covering it. <paramref name="gapSide"/> (0 top,
+        /// 1 left, 2 bottom, 3 right; -1 none) leaves it open between <paramref name="gapA"/> and
+        /// <paramref name="gapB"/>, points on that side where the tail joins.
+        /// </summary>
+        private void AddRing(VertexHelper vh, Color c, int gapSide, Vector2 gapA, Vector2 gapB)
+        {
+            float r = Radius;
+            var corners = new[]
+            {
+                new Vector2(_size.x - r, _size.y - r), new Vector2(r, _size.y - r), new Vector2(r, r), new Vector2(_size.x - r, r),
+            };
+            var inner = new List<Vector2>();
+            var normal = new List<Vector2>();
+            var open = new List<bool>(); // no band from this point to the next
+            for (int k = 0; k < 4; k++)
+            {
+                for (int s = 0; s <= CornerSegments; s++)
+                {
+                    float ang = (k * 90f + s * 90f / CornerSegments) * Mathf.Deg2Rad;
+                    var n = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                    inner.Add(corners[k] + n * r);
+                    normal.Add(n);
+                    open.Add(false);
+                }
+                // The straight side from this corner to the next: k 0 top, 1 left, 2 bottom, 3 right.
+                if (k == gapSide)
+                {
+                    Vector2 start = inner[inner.Count - 1], n = normal[normal.Count - 1];
+                    // Near a corner the tail's root reaches into the curve: the gap stops where the side does.
+                    Vector2 end = corners[(k + 1) % 4] + n * r;
+                    gapA = ClampTo(gapA, start, end);
+                    gapB = ClampTo(gapB, start, end);
+                    bool aFirst = (gapA - start).sqrMagnitude <= (gapB - start).sqrMagnitude;
+                    inner.Add(aFirst ? gapA : gapB);
+                    normal.Add(n);
+                    open.Add(true);
+                    inner.Add(aFirst ? gapB : gapA);
+                    normal.Add(n);
+                    open.Add(false);
+                }
+            }
+            int count = inner.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (open[i]) continue;
+                int j = (i + 1) % count;
+                AddQuad(vh, inner[i], inner[i] + normal[i] * Border, inner[j] + normal[j] * Border, inner[j], c);
+            }
+        }
+
+        private static Vector2 ClampTo(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float len2 = ab.sqrMagnitude;
+            return len2 < 1e-6f ? a : a + ab * Mathf.Clamp01(Vector2.Dot(p - a, ab) / len2);
+        }
+
+        private static void AddTriangle(VertexHelper vh, Vector2 p0, Vector2 p1, Vector2 p2, Color c)
+        {
+            int i0 = vh.currentVertCount;
+            vh.AddVert(p0, c, Vector2.zero);
+            vh.AddVert(p1, c, Vector2.zero);
+            vh.AddVert(p2, c, Vector2.zero);
+            vh.AddTriangle(i0, i0 + 1, i0 + 2);
+        }
+
+        private static void AddQuad(VertexHelper vh, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color c)
+        {
+            int i0 = vh.currentVertCount;
+            vh.AddVert(p0, c, Vector2.zero);
+            vh.AddVert(p1, c, Vector2.zero);
+            vh.AddVert(p2, c, Vector2.zero);
+            vh.AddVert(p3, c, Vector2.zero);
+            vh.AddTriangle(i0, i0 + 1, i0 + 2);
+            vh.AddTriangle(i0, i0 + 2, i0 + 3);
         }
 
         private void AddTail(VertexHelper vh, Vector2 inward, Vector2 along, float grow, Color c)
@@ -403,9 +530,11 @@ namespace SailwindVirtualCrew
         private const string Name = "VC_SpeechBalloons";
 
         private static BalloonLayer _layer;
-        private static Font _font;
+        private static Font _font, _fallbackFont;
         private static readonly List<SpeechBalloon> _balloons = new List<SpeechBalloon>();
         private RectTransform _canvas;
+        private CanvasScaler _scaler;
+        private float _scale;
 
         internal static RectTransform Canvas => Ensure()._canvas;
 
@@ -416,13 +545,16 @@ namespace SailwindVirtualCrew
                 if (_font) return _font;
                 var look = FindObjectOfType<LookUI>();
                 var controls = look ? AccessTools.Field(typeof(LookUI), "controlsText")?.GetValue(look) as TextMesh : null;
-                _font = controls && controls.font ? controls.font : null;
-                if (!_font)
+                if (controls && controls.font)
+                    return _font = controls.font;
+                // Not cached: a bark before the game's UI is up (during load) would otherwise pin Arial for the whole
+                // session. The next bark looks for the game's font again.
+                if (!_fallbackFont)
                 {
-                    try { _font = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
-                    catch { _font = Font.CreateDynamicFontFromOSFont("Arial", SpeechBalloon.FontSize); }
+                    try { _fallbackFont = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
+                    catch { _fallbackFont = Font.CreateDynamicFontFromOSFont("Arial", SpeechBalloon.FontSize); }
                 }
-                return _font;
+                return _fallbackFont;
             }
         }
 
@@ -457,14 +589,29 @@ namespace SailwindVirtualCrew
             scaler.matchWidthOrHeight = 1f;
             _layer = go.AddComponent<BalloonLayer>();
             _layer._canvas = (RectTransform)go.transform;
+            _layer._scaler = scaler;
+            _layer.ApplyScale();
             return _layer;
         }
 
         private readonly List<SpeechBalloon> _laid = new List<SpeechBalloon>();
         private readonly List<BalloonItem> _items = new List<BalloonItem>();
 
+        /// <summary>
+        /// The [Chatter] BalloonScale setting, as the canvas's reference height: a smaller canvas shows everything on it
+        /// larger. The layout works in canvas units, so it follows.
+        /// </summary>
+        private void ApplyScale()
+        {
+            float s = Plugin.ChatterBalloonScale != null ? Mathf.Clamp(Plugin.ChatterBalloonScale.Value, 0.5f, 1.5f) : 1f;
+            if (s == _scale) return;
+            _scale = s;
+            _scaler.referenceResolution = new Vector2(1920f, 1080f) / s;
+        }
+
         private void LateUpdate()
         {
+            ApplyScale();
             var cam = Camera.main;
             float scale = _canvas.lossyScale.x > 0f ? _canvas.lossyScale.x : 1f;
             Vector2 screen = _canvas.rect.size;
@@ -562,6 +709,7 @@ namespace SailwindVirtualCrew
             if (_layer) Destroy(_layer.gameObject);
             _layer = null;
             _font = null;
+            _fallbackFont = null;
         }
     }
 }

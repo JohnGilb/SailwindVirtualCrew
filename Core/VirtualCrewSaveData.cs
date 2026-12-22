@@ -36,6 +36,10 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int watchDayShift = -1;
         [System.Runtime.Serialization.OptionalField] public bool watchDaySpoiled;
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, int> watchDayOfficers;
+        // How far downtime may take them from their rest location, metres, when limited. Missing in older saves, which
+        // must read as no limit: crew records load without their field initializers, so the flag's default is false.
+        [System.Runtime.Serialization.OptionalField] public bool wanderLimited;
+        [System.Runtime.Serialization.OptionalField] public float wanderRadius;
     }
 
     [Serializable]
@@ -298,6 +302,9 @@ namespace SailwindVirtualCrew
         public int[] totalSalaryPayByCurrency;
         public int[] totalSharePayByCurrency;
         public Dictionary<int, CargoPaySaveData> cargoPayRecords;
+        // Paydays in a row the crew went short, and the day of their last profit share (docs/CrewPay.md); 0 and null in older saves.
+        [System.Runtime.Serialization.OptionalField] public int payUnpaidDays;
+        [System.Runtime.Serialization.OptionalField] public int? payLastShareDay;
         public int lastPortCrewRefreshDay;
         public Dictionary<string, float> lookoutCertainties;
         public Dictionary<string, string> lookoutIdentifiedNames;

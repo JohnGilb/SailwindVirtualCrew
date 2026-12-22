@@ -66,6 +66,7 @@ namespace SailwindVirtualCrew
             if (!Log.AddLeg(hours, point, result.Knots, result.TakenBy ?? VirtualCrewManager.Instance?.Navigator?.Name))
                 return;
             LegAdded = true;
+            Announce("reckoning_leg", null, Log.Open.id);
             CrewDebugLog.Debug(Phase, "Leg to " + hours.ToString("0.00") + "h: " + result.Knots.ToString("0.0") + " kn on "
                 + DeadReckoningRules.PointDegrees(point).ToString("0.00") + "° (head " + heading.ToString("0.0") + "°).");
         }
@@ -80,6 +81,7 @@ namespace SailwindVirtualCrew
             if (Log.OnFix(CrewReactions.GameHoursNow, result.HasLatitude, result.Latitude, result.HasLongitude, result.Longitude, CurrentVessel(), error))
             {
                 ChainEnded = true;
+                Announce("reckoning_started", null, Log.Open.id);
                 CrewDebugLog.Debug(Phase, "Chain #" + Log.Open.id + " from a fix at " + Log.Open.anchorLatitude.ToString("0.000") + ", "
                     + Log.Open.anchorLongitude.ToString("0.000") + ".");
             }
@@ -98,9 +100,11 @@ namespace SailwindVirtualCrew
                 return;
 
             string vessel = CurrentVessel();
+            int open = Log.Open?.id ?? 0;
             if (_vessel != null && vessel != _vessel && Log.EndChain())
             {
                 ChainEnded = true;
+                Announce("reckoning_ended", null, open);
                 CrewDebugLog.Debug(Phase, "Changed vessel: the reckoning ends.");
             }
             _vessel = vessel;
@@ -124,6 +128,8 @@ namespace SailwindVirtualCrew
         {
             var ended = Log.ArriveAt(key);
             ChainEnded = true;
+            if (ended != null)
+                Announce("reckoning_ended", key, ended.id);
             CrewDebugLog.Debug(Phase, "Moored at " + IslandNaming.DisplayName(island) + ": the reckoning waits for casting off.");
             if (ended != null && ended.legs.Count > 0)
             {
@@ -139,6 +145,7 @@ namespace SailwindVirtualCrew
             Log.CastOff(CrewReactions.GameHoursNow, CurrentVessel(), charted, charted ? chart.Latitude : 0f, charted ? chart.Longitude : 0f,
                 charted ? chart.TrustDegrees : -1f);
             ChainEnded = true;
+            Announce("reckoning_started", key, Log.Open.id);
             CrewDebugLog.Debug(Phase, "Cast off from " + key + ": chain #" + Log.Open.id + (charted ? " (charted)" : " (relative to the island)") + ".");
         }
 
@@ -201,6 +208,10 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ helpers
 
         private static string CurrentVessel() => VirtualCrewManager.Instance?.CurrentVesselKey;
+
+        // For the Crew API's CrewNavigatorRecordsChanged.
+        private static void Announce(string what, string islandKey, int chainId) =>
+            CrewRuntime.Publish(new NavigatorRecordsChanged { What = what, IslandKey = islandKey, ChainId = chainId });
 
         internal static bool HasHeadingInstrument()
         {

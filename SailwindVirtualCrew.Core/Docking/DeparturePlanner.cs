@@ -355,7 +355,8 @@ namespace SailwindVirtualCrew.Core.Docking
         private void Sail(ShipModel model, ref ShipModel.State s, float order)
         {
             model.Pilot(ref s, order, Dt);
-            model.Step(ref s, Dt, _wind.From, _wind.Speed, model.Sails);
+            // As her sheets hold the sails at first: the crew trims for the new heading only after some seconds.
+            model.Step(ref s, Dt, _wind.From, _wind.Speed, model.SailsAt(s.Seconds));
         }
 
         private static bool UnderWay(in ShipModel.State s, float order) =>

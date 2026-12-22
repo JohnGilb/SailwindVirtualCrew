@@ -768,11 +768,12 @@ namespace SailwindVirtualCrew.Harness
         {
             string which = (a.Str("which", "log") ?? "log").ToLowerInvariant();
             Type buffers = ModAssembly.GetType("SailwindVirtualCrew.ReportBuffers");
-            var field = buffers?.GetField(which == "vessel" ? "Vessel" : "Log",
+            string fieldName = which == "vessel" ? "Vessel" : which == "ship" ? "Ship" : "Log";
+            var field = buffers?.GetField(fieldName,
                 System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
             object ring = which == "flotilla" ? H.CallStatic("SailwindVirtualCrew.RemoteLog", "Ring", a.Str("ship", "")) : field?.GetValue(null);
             if (ring == null && which == "flotilla") { r.Error = "no such ship has a record (none has had orders yet?)"; yield break; }
-            if (ring == null) { r.Error = "the mod has no ReportBuffers." + (which == "vessel" ? "Vessel" : "Log"); yield break; }
+            if (ring == null) { r.Error = "the mod has no ReportBuffers." + fieldName; yield break; }
 
             Type ringType = ring.GetType();
             var all = (List<string>)ringType.GetMethod("Snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Invoke(ring, null);

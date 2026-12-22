@@ -49,6 +49,17 @@ namespace SailwindVirtualCrew.Core
         public override string ToString() => Post + ": " + (Name ?? "vacant");
     }
 
+    /// <summary>A crewman began or ended a downtime activity (docs/CrewApi.md, Downtime).</summary>
+    public sealed class DowntimeChanged : ICrewEvent
+    {
+        public string CrewId;
+        public string ActivityId;
+        public string PlaceKey;  // the place taken, or null (the deck; always null when ended)
+        public string How;       // began, ended
+        public string Why;       // rolled, forced, finished, called, placelost, held, failed
+        public override string ToString() => CrewId + " " + How + " " + ActivityId + (PlaceKey != null ? " at " + PlaceKey : "") + " (" + Why + ")";
+    }
+
     /// <summary>A crewman's figure was built, remade, re-dressed or removed (docs/CrewApi.md, Figures).</summary>
     public sealed class FigureChanged : ICrewEvent
     {
@@ -131,6 +142,7 @@ namespace SailwindVirtualCrew.Core
     public sealed class AutopilotArrived : ICrewEvent
     {
         public string Destination;
+        public string DestinationKey; // its island key
         public bool LookoutMark;    // it was the land the lookout was tracking, not a plotted island
         public override string ToString() => "autopilot arrived near " + Destination + (LookoutMark ? " (the lookout's mark)" : "");
     }
@@ -142,6 +154,7 @@ namespace SailwindVirtualCrew.Core
     public sealed class AutopilotRerouted : ICrewEvent
     {
         public string Destination;
+        public string DestinationKey; // its island key, with Destination
         public double From;         // compass headings, degrees
         public double To;
         public string Reason;       // "wind" (beating: the island is upwind), "tack" (changing tack, bow through the wind),
@@ -166,6 +179,10 @@ namespace SailwindVirtualCrew.Core
         public bool HasLatitude, HasLongitude;
         public double Latitude, Longitude;
         public string Island;
+        /// <summary>The plotted island's key (LookoutVisibility.GetIslandKey), with <see cref="Island"/>.</summary>
+        public string IslandKey;
+        /// <summary>When it was taken: game hours (day * 24 + hour).</summary>
+        public double Hours;
         /// <summary>A chip log reading: the speed in knots as the navigator read it.</summary>
         public bool HasSpeed;
         public double Knots;
@@ -179,6 +196,7 @@ namespace SailwindVirtualCrew.Core
         public string Mode;         // "none", "heading", "wind", "destination", "departure" (the crew are taking her out of harbour)
         public double Value;        // compass heading, or apparent wind angle off the bow (negative: port), in degrees
         public string Destination;  // destination name in "destination" mode
+        public string DestinationKey; // its island key, with Destination
         public bool Engaged;
         public string Manoeuvre;    // "tack" or "wear" while she is being brought round to the order that way, else null
         public string Cause;        // why it let go, when not engaged: "player_wheel" (the Captain took the wheel), "shipyard" (the boat went into a shipyard), else null
@@ -187,5 +205,19 @@ namespace SailwindVirtualCrew.Core
             : Mode == "departure" ? "autopilot: leaving harbour" + (Engaged ? " (engaged)" : "")
             : Mode == "none" ? "autopilot: no order" + (Engaged ? " (engaged)" : "")
             : "autopilot " + Mode + " " + Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + (Engaged ? " (engaged)" : "");
+    }
+
+    /// <summary>
+    /// The navigator's records changed (for the API's CrewNavigatorRecordsChanged). What: "loaded" (a save loaded: read
+    /// everything again), "island_sighted" (a sight added at IslandKey), "island_changed" (a sight struck, or the island
+    /// renamed), "reckoning_leg" (a chip reading added a leg to ChainId), "reckoning_started" (ChainId began: a fix, or
+    /// casting off from IslandKey), "reckoning_ended" (ChainId ended: moored at IslandKey, or a change of vessel).
+    /// </summary>
+    public sealed class NavigatorRecordsChanged : ICrewEvent
+    {
+        public string What;
+        public string IslandKey;
+        public int ChainId;
+        public override string ToString() => "navigator records " + What + (IslandKey != null ? " " + IslandKey : "") + (ChainId != 0 ? " chain #" + ChainId : "");
     }
 }

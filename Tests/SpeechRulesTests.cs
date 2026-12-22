@@ -201,6 +201,7 @@ namespace SailwindVirtualCrew.Tests
                 "qm.supply.quote", "qm.supply.cannot_pay", "qm.supply.none_here", "qm.supply.nothing", "qm.supply.bought",
                 "bark.qm.resupply.bought", "bark.qm.resupply.cannot_pay", "bark.qm.resupply.none_here",
                 "qm.supply.declined", "qm.policy.ask", "qm.policy.cancel", "qm.policy.set",
+                "react.pay_missed", "react.pay_missed_long", "react.pay_resumed",
             };
             foreach (var key in keys)
                 Assert.That(lib.Section(key)?.Lines.Count ?? 0, Is.GreaterThan(0), "[" + key + "] has lines");

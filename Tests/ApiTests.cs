@@ -278,6 +278,58 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void NavigatorEventsCarryReadingsAndRecordChanges()
+        {
+            Attach();
+            var readings = new List<CrewNavigatorReading>();
+            var records = new List<CrewNavigatorRecordsChanged>();
+            VirtualCrewApi.Events.Subscribe<CrewNavigatorReading>(readings.Add);
+            VirtualCrewApi.Events.Subscribe<CrewNavigatorRecordsChanged>(records.Add);
+            _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "Chronocompass", Hours = 50.5, HasLatitude = true, Latitude = 31.2,
+                HasLongitude = true, Longitude = -2.5, Island = "Gold Rock", IslandKey = "port:1" });
+            _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "ChipLog", HasSpeed = true, Knots = 4.5 });
+            _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "Quadrant", Failed = true, Reason = "rain" });
+            _core.Events.Publish(new NavigatorRecordsChanged { What = "island_sighted", IslandKey = "port:1" });
+            _core.Events.Publish(new NavigatorRecordsChanged { What = "reckoning_leg", ChainId = 3 });
+            _core.Events.Publish(new NavigatorRecordsChanged { What = "loaded" });
+
+            Assert.That(readings.Select(r => r.Instrument), Is.EqualTo(new[] { NavigatorInstrument.Chronocompass, NavigatorInstrument.ChipLog, NavigatorInstrument.Quadrant }));
+            Assert.That(readings[0].At.Value, Is.EqualTo(50.5));
+            Assert.That(readings[0].IslandKey, Is.EqualTo("port:1"));
+            Assert.That(readings[1].Knots, Is.EqualTo(4.5));
+            Assert.That(readings[2].Failed && readings[2].Reason == "rain");
+            Assert.That(records.Select(r => r.Change + " " + r.IslandKey + " " + r.ChainId),
+                Is.EqualTo(new[] { "IslandSighted port:1 0", "ReckoningLeg  3", "Loaded  0" }));
+        }
+
+        [Test]
+        public void PilotEventsCarryTheOrderAndItsDestination()
+        {
+            Attach();
+            var orders = new List<CrewPilotOrderChanged>();
+            var courses = new List<CrewPilotCourseChanged>();
+            var arrivals = new List<CrewPilotArrived>();
+            VirtualCrewApi.Events.Subscribe<CrewPilotOrderChanged>(orders.Add);
+            VirtualCrewApi.Events.Subscribe<CrewPilotCourseChanged>(courses.Add);
+            VirtualCrewApi.Events.Subscribe<CrewPilotArrived>(arrivals.Add);
+            _core.Events.Publish(new AutopilotOrderChanged { Mode = "heading", Value = 270, Engaged = true });
+            _core.Events.Publish(new AutopilotOrderChanged { Mode = "wind", Value = -60, Engaged = true });
+            _core.Events.Publish(new AutopilotOrderChanged { Mode = "destination", Destination = "Gold Rock", DestinationKey = "port:1", Engaged = true });
+            _core.Events.Publish(new AutopilotOrderChanged { Mode = "none", Engaged = false, Cause = "player_wheel" });
+            _core.Events.Publish(new AutopilotRerouted { Destination = "Gold Rock", DestinationKey = "port:1", From = 10, To = 80, Reason = "tack" });
+            _core.Events.Publish(new AutopilotArrived { Destination = "Gold Rock", DestinationKey = "port:1" });
+
+            Assert.That(orders.Select(o => o.Mode), Is.EqualTo(new[] { PilotOrderMode.Heading, PilotOrderMode.WindAngle, PilotOrderMode.Destination, PilotOrderMode.None }));
+            Assert.That(orders[0].HeadingDegrees, Is.EqualTo(270));
+            Assert.That(orders[1].WindAngleDegrees, Is.EqualTo(-60));
+            Assert.That(orders[1].HeadingDegrees, Is.EqualTo(0));
+            Assert.That(orders[2].DestinationKey, Is.EqualTo("port:1"));
+            Assert.That(orders[3].Cause, Is.EqualTo("player_wheel"));
+            Assert.That(courses.Single().ToDegrees, Is.EqualTo(80));
+            Assert.That(arrivals.Single().DestinationKey, Is.EqualTo("port:1"));
+        }
+
+        [Test]
         public void FigureEventsCarryTheCrewIdAndHowItChanged()
         {
             Attach();

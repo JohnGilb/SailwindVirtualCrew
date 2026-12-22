@@ -64,6 +64,8 @@ namespace SailwindVirtualCrew
         private string _lastScannedVesselKey;
 
         private readonly GameCrewmanRules _crewmanRules = new GameCrewmanRules();
+        // The pay facts every line may test (unpaid, pay_outlook...); kept to clear only our own at teardown.
+        private readonly System.Func<LineContext> _ambientLineFacts = PayWatch.Ambient;
 
         internal CrewRuntime()
         {
@@ -76,6 +78,7 @@ namespace SailwindVirtualCrew
             Core.Tasks.PreemptFromPriority = SailWorkTask.PrioritySailWork;
             BuiltInRoles.RegisterAll(Core.Roles);
             Crewman.Rules = _crewmanRules;
+            LineContext.Ambient = _ambientLineFacts;
 
             Host = new GameObject(HostName);
             // Not hidden: hidden objects are invisible to FindObjectOfType, which tools (and other mods) use to find
@@ -161,6 +164,7 @@ namespace SailwindVirtualCrew
             Add("CrewNameTags.Tick", CrewNameTags.Tick);
             Add("CrewLookHint.Tick", CrewLookHint.Tick);
             Add("DiagnosticRecorder.Tick", DiagnosticRecorder.Tick);
+            Add("ShipRecorder.Tick", ShipRecorder.Tick);
             Add("FreeMouseMode.Tick", FreeMouseMode.Tick);
             Add("CommandWheel.Tick", UI.CommandWheelController.Tick);
             Add("Hotkeys", TickHotkeys);
@@ -480,6 +484,8 @@ namespace SailwindVirtualCrew
             // Only our own: after a hot reload the next generation may already have set its rules.
             if (ReferenceEquals(Crewman.Rules, _crewmanRules))
                 Crewman.Rules = null;
+            if (ReferenceEquals(LineContext.Ambient, _ambientLineFacts))
+                LineContext.Ambient = null;
             return report;
         }
 

@@ -116,6 +116,32 @@ namespace SailwindVirtualCrew.Api
         public CrewFigureChanged(string crewId, FigureChange how) { CrewId = crewId; How = how; }
     }
 
+    /// <summary>How a crewman's downtime changed (<see cref="CrewDowntimeChanged"/>).</summary>
+    public enum DowntimeChange
+    {
+        Began,
+        Ended,
+    }
+
+    /// <summary>
+    /// A crewman began or ended a downtime activity (CrewDowntime): rolled one, joined someone, got up from a place,
+    /// or was called away. Furniture may react: open a cabinet door while someone rummages, light a lamp at the desk.
+    /// </summary>
+    public sealed class CrewDowntimeChanged : CrewApiEvent
+    {
+        public string CrewId { get; }
+        public string ActivityId { get; }
+        /// <summary>The place taken when it began (null on the deck, and when it ended).</summary>
+        public string PlaceKey { get; }
+        public DowntimeChange How { get; }
+        /// <summary>"rolled", "forced", "finished", "called", "placelost", "held", "failed".</summary>
+        public string Why { get; }
+        public CrewDowntimeChanged(string crewId, string activityId, string placeKey, DowntimeChange how, string why)
+        {
+            CrewId = crewId; ActivityId = activityId; PlaceKey = placeKey; How = how; Why = why;
+        }
+    }
+
     /// <summary>A crewman was knocked down (CrewFigures.KnockDown), or got up again once his time was up.</summary>
     public sealed class CrewKnockDownChanged : CrewApiEvent
     {
@@ -136,6 +162,166 @@ namespace SailwindVirtualCrew.Api
         public string CrewId { get; }
         public string Name { get; }
         public CrewPostChanged(string post, string crewId, string name) { Post = post; CrewId = crewId; Name = name; }
+    }
+
+    /// <summary>
+    /// The navigator's instruments, as <see cref="CrewNavigatorReading"/> names them. All but the chip log fix a
+    /// position: latitude, longitude or both (the reading's HasLatitude and HasLongitude say which).
+    /// </summary>
+    public enum NavigatorInstrument
+    {
+        Quadrant = 0,
+        SunCompass = 1,
+        Chronometer = 2,
+        Chronocompass = 3,
+        /// <summary>The ship's speed, any hour: dead reckoning's legs.</summary>
+        ChipLog = 4,
+    }
+
+    /// <summary>
+    /// The navigator took a reading, or couldn't. Positions and speeds are as the navigator read them, errors and all:
+    /// never the ship's true position. Latitude is degrees north, longitude degrees east, as the game's instruments give
+    /// them. A fix taken moored at an island also charts it: <see cref="IslandKey"/>, and a
+    /// <see cref="CrewNavigatorRecordsChanged"/> came just before this.
+    /// </summary>
+    public sealed class CrewNavigatorReading : CrewApiEvent
+    {
+        public string CrewId { get; }
+        public NavigatorInstrument Instrument { get; }
+        /// <summary>When it was taken.</summary>
+        public GameHours At { get; }
+        /// <summary>No reading: see <see cref="Reason"/>.</summary>
+        public bool Failed { get; }
+        /// <summary>Why it failed: "rain", "storm", "weather" (the sky was hidden) or "time" (it missed its window). Else null.</summary>
+        public string Reason { get; }
+        public bool HasLatitude { get; }
+        public double Latitude { get; }
+        public bool HasLongitude { get; }
+        public double Longitude { get; }
+        /// <summary>A chip log reading: <see cref="Knots"/> holds the speed as read.</summary>
+        public bool HasSpeed { get; }
+        public double Knots { get; }
+        /// <summary>The island this fix charted (moored or anchored by it), else null. Its chart entry: <c>CrewNavigator.Island(key)</c>.</summary>
+        public string IslandKey { get; }
+        public string IslandName { get; }
+        public CrewNavigatorReading(string crewId, NavigatorInstrument instrument, GameHours at, bool failed, string reason,
+            bool hasLatitude, double latitude, bool hasLongitude, double longitude, bool hasSpeed, double knots, string islandKey, string islandName)
+        {
+            CrewId = crewId; Instrument = instrument; At = at; Failed = failed; Reason = reason;
+            HasLatitude = hasLatitude; Latitude = latitude; HasLongitude = hasLongitude; Longitude = longitude;
+            HasSpeed = hasSpeed; Knots = knots; IslandKey = islandKey; IslandName = islandName;
+        }
+    }
+
+    /// <summary>What changed in the navigator's records (<see cref="CrewNavigatorRecordsChanged"/>).</summary>
+    public enum NavigatorRecordChange
+    {
+        /// <summary>A save loaded or a new game began: read everything again.</summary>
+        Loaded = 0,
+        /// <summary>A sight was added to an island's chart entry (by an instrument, or by reckoning on arrival).</summary>
+        IslandSighted = 1,
+        /// <summary>The Captain struck a sight from the Island Log, or the island was renamed.</summary>
+        IslandChanged = 2,
+        /// <summary>A chip log reading added a leg to the open chain.</summary>
+        ReckoningLeg = 3,
+        /// <summary>A chain began: from a fix, or casting off from an island (<see cref="CrewNavigatorRecordsChanged.IslandKey"/>).</summary>
+        ReckoningStarted = 4,
+        /// <summary>A chain ended: moored or anchored at an island (<see cref="CrewNavigatorRecordsChanged.IslandKey"/>), or a change of vessel.</summary>
+        ReckoningEnded = 5,
+    }
+
+    /// <summary>
+    /// The navigator's chart or dead reckoning changed. Read what you need again from <c>CrewNavigator</c>: the island by
+    /// <see cref="IslandKey"/>, the chain by <see cref="ChainId"/>, or everything after <see cref="NavigatorRecordChange.Loaded"/>.
+    /// </summary>
+    public sealed class CrewNavigatorRecordsChanged : CrewApiEvent
+    {
+        public NavigatorRecordChange Change { get; }
+        /// <summary>The island concerned, else null.</summary>
+        public string IslandKey { get; }
+        /// <summary>The reckoning chain concerned, else 0.</summary>
+        public int ChainId { get; }
+        public CrewNavigatorRecordsChanged(NavigatorRecordChange change, string islandKey, int chainId)
+        {
+            Change = change; IslandKey = islandKey; ChainId = chainId;
+        }
+    }
+
+    /// <summary>What the pilot has been ordered to steer by.</summary>
+    public enum PilotOrderMode
+    {
+        /// <summary>No order.</summary>
+        None = 0,
+        /// <summary>A compass heading.</summary>
+        Heading = 1,
+        /// <summary>An apparent wind angle off the bow.</summary>
+        WindAngle = 2,
+        /// <summary>An island: the pilot works out the course from the navigator's position, or the lookout's mark.</summary>
+        Destination = 3,
+        /// <summary>The crew are taking her out of harbour; a destination, if any, follows.</summary>
+        Departure = 4,
+    }
+
+    /// <summary>
+    /// The pilot's order changed: a new heading, wind angle or destination, a tack or wear begun, or the autopilot let go
+    /// or took the helm again. <c>CrewPilot.Order()</c> has the rest (the course it comes to now, the destination's charted position).
+    /// </summary>
+    public sealed class CrewPilotOrderChanged : CrewApiEvent
+    {
+        public PilotOrderMode Mode { get; }
+        /// <summary>The compass heading ordered (<see cref="PilotOrderMode.Heading"/>), else 0.</summary>
+        public double HeadingDegrees { get; }
+        /// <summary>The apparent wind angle ordered (<see cref="PilotOrderMode.WindAngle"/>), negative to port, else 0.</summary>
+        public double WindAngleDegrees { get; }
+        /// <summary>The island steered for (<see cref="PilotOrderMode.Destination"/>), else null.</summary>
+        public string DestinationKey { get; }
+        public string DestinationName { get; }
+        /// <summary>A crew pilot has the helm and is steering to the order.</summary>
+        public bool Engaged { get; }
+        /// <summary>"tack" or "wear" while she is being brought round to the order that way, else null.</summary>
+        public string Manoeuvre { get; }
+        /// <summary>Why the autopilot let go, when not engaged: "player_wheel" (the Captain took the wheel), "shipyard", else null.</summary>
+        public string Cause { get; }
+        public CrewPilotOrderChanged(PilotOrderMode mode, double headingDegrees, double windAngleDegrees, string destinationKey,
+            string destinationName, bool engaged, string manoeuvre, string cause)
+        {
+            Mode = mode; HeadingDegrees = headingDegrees; WindAngleDegrees = windAngleDegrees; DestinationKey = destinationKey;
+            DestinationName = destinationName; Engaged = engaged; Manoeuvre = manoeuvre; Cause = cause;
+        }
+    }
+
+    /// <summary>
+    /// The pilot changed course by themself, 20° or more: steering for a destination (a new fix, the wind, a tack, keeping
+    /// off land) or bearing away from a heading the wind came round onto. Smaller corrections raise nothing: read
+    /// <c>CrewPilot.Order().CourseDegrees</c> if you draw the course line.
+    /// </summary>
+    public sealed class CrewPilotCourseChanged : CrewApiEvent
+    {
+        /// <summary>The island steered for, else null (a heading order's wind response).</summary>
+        public string DestinationKey { get; }
+        public string DestinationName { get; }
+        /// <summary>Compass courses, degrees.</summary>
+        public double FromDegrees { get; }
+        public double ToDegrees { get; }
+        /// <summary>"wind" (beating: the island is upwind), "tack", "wear", "course" (a new fix or sighting), "land" (keeping clear of charted land), "headed" or "freed" (the wind response).</summary>
+        public string Reason { get; }
+        public CrewPilotCourseChanged(string destinationKey, string destinationName, double fromDegrees, double toDegrees, string reason)
+        {
+            DestinationKey = destinationKey; DestinationName = destinationName; FromDegrees = fromDegrees; ToDegrees = toDegrees; Reason = reason;
+        }
+    }
+
+    /// <summary>The pilot reached the destination: the order ends and she holds her last course.</summary>
+    public sealed class CrewPilotArrived : CrewApiEvent
+    {
+        public string DestinationKey { get; }
+        public string DestinationName { get; }
+        /// <summary>It was the land the lookout was tracking, not a charted island.</summary>
+        public bool LookoutMark { get; }
+        public CrewPilotArrived(string destinationKey, string destinationName, bool lookoutMark)
+        {
+            DestinationKey = destinationKey; DestinationName = destinationName; LookoutMark = lookoutMark;
+        }
     }
 
     internal sealed class CrewEventsApi : ICrewEvents, IDisposable
@@ -164,6 +350,8 @@ namespace SailwindVirtualCrew.Api
             Bridge<PostChanged>(e => new CrewPostChanged(e.Post, e.CrewId, e.Name));
             Bridge<FigureChanged>(e => new CrewFigureChanged(e.CrewId, ParseFigureChange(e.How)));
             Bridge<KnockDownChanged>(e => new CrewKnockDownChanged(e.CrewId, e.Down, e.Reason));
+            Bridge<DowntimeChanged>(e => new CrewDowntimeChanged(e.CrewId, e.ActivityId, e.PlaceKey,
+                e.How == "ended" ? DowntimeChange.Ended : DowntimeChange.Began, e.Why));
             Bridge<AlertChanged>(e => new CrewAlertChanged(e.AlertId, e.RaisedBy, (AlertLevel)e.From, (AlertLevel)e.To, e.Reason, e.How));
             Bridge<SightingChanged>(e => new CrewSightingChanged(e.SightingKind, e.Key, e.Thing, e.Identified, e.Bearing, e.Distance, e.How));
             Bridge<OperationChanged>(e => new CrewOperationChanged(e.OperationId, e.Label, e.Stage, (OperationStatus)e.Status, e.Outcome, e.How));
@@ -172,6 +360,46 @@ namespace SailwindVirtualCrew.Api
                 : (ControlKind)e.Kind == ControlKind.AllSails ? ControlKey.AllSails
                 : (ControlKind)e.Kind == ControlKind.Anchor ? ControlKey.Anchor : ControlKey.Helm,
                 e.HolderId, e.ModId, (HoldStrength)e.Strength, e.How));
+            Bridge<NavigationReading>(e => new CrewNavigatorReading(e.CrewId, ParseEnum(e.Method, NavigatorInstrument.Quadrant),
+                new GameHours(e.Hours), e.Failed, e.Reason, e.HasLatitude, e.Latitude, e.HasLongitude, e.Longitude, e.HasSpeed, e.Knots,
+                e.IslandKey, e.Island));
+            Bridge<NavigatorRecordsChanged>(e => new CrewNavigatorRecordsChanged(ParseRecordChange(e.What), e.IslandKey, e.ChainId));
+            Bridge<AutopilotOrderChanged>(e =>
+            {
+                var mode = ParsePilotMode(e.Mode);
+                return new CrewPilotOrderChanged(mode, mode == PilotOrderMode.Heading ? e.Value : 0, mode == PilotOrderMode.WindAngle ? e.Value : 0,
+                    e.DestinationKey, e.Destination, e.Engaged, e.Manoeuvre, e.Cause);
+            });
+            Bridge<AutopilotRerouted>(e => new CrewPilotCourseChanged(e.DestinationKey, e.Destination, e.From, e.To, e.Reason));
+            Bridge<AutopilotArrived>(e => new CrewPilotArrived(e.DestinationKey, e.Destination, e.LookoutMark));
+        }
+
+        private static T ParseEnum<T>(string s, T fallback) where T : struct =>
+            Enum.TryParse(s, out T value) ? value : fallback;
+
+        private static NavigatorRecordChange ParseRecordChange(string what)
+        {
+            switch (what)
+            {
+                case "island_sighted": return NavigatorRecordChange.IslandSighted;
+                case "island_changed": return NavigatorRecordChange.IslandChanged;
+                case "reckoning_leg": return NavigatorRecordChange.ReckoningLeg;
+                case "reckoning_started": return NavigatorRecordChange.ReckoningStarted;
+                case "reckoning_ended": return NavigatorRecordChange.ReckoningEnded;
+                default: return NavigatorRecordChange.Loaded;
+            }
+        }
+
+        private static PilotOrderMode ParsePilotMode(string mode)
+        {
+            switch (mode)
+            {
+                case "heading": return PilotOrderMode.Heading;
+                case "wind": return PilotOrderMode.WindAngle;
+                case "destination": return PilotOrderMode.Destination;
+                case "departure": return PilotOrderMode.Departure;
+                default: return PilotOrderMode.None;
+            }
         }
 
         public IDisposable Subscribe<T>(Action<T> handler) where T : CrewApiEvent

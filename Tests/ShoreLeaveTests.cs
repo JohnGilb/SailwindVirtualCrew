@@ -15,6 +15,8 @@ namespace SailwindVirtualCrew.Tests
             public RoleDefinition Role(string roleId) => BuiltInRoles.Current.Get(roleId);
             public bool IsPanicBoosted(Crewman crewman) => Panic;
             public int StatModifier(Crewman crewman) => Modifier;
+            public int PayPenalty(Crewman crewman) => Penalty;
+            public int Penalty;
         }
 
         private OfficerRules _rules;
@@ -58,6 +60,21 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(ShoreLeaveRules.Replaces(1, 17, 1, 13, 10), Is.True, "same bonus, longer");
             Assert.That(ShoreLeaveRules.Replaces(1, 13, 1, 17, 10), Is.False, "same bonus, shorter");
             Assert.That(ShoreLeaveRules.Replaces(0, 99, 0, 0, 10), Is.False, "nothing earned");
+        }
+
+        [Test]
+        public void UnpaidWagesLowerEveryStatConstitutionToo()
+        {
+            var c = Make(3);
+            _rules.Penalty = PayArrears.StatPenalty(5);
+            Assert.That(new[] { c.Strength, c.Dexterity, c.Constitution, c.Intelligence, c.Wisdom, c.Charisma }, Is.All.EqualTo(1));
+            Assert.That(c.MaxStamina, Is.EqualTo(960), "max stamina keeps using base Constitution");
+            _rules.Penalty = PayArrears.StatPenalty(2);
+            Assert.That(new[] { c.Strength, c.Dexterity, c.Constitution, c.Intelligence, c.Wisdom, c.Charisma }, Is.All.EqualTo(2));
+            var weak = Make(1);
+            Assert.That(weak.Strength, Is.EqualTo(1), "never below 1");
+            _rules.Penalty = 0;
+            Assert.That(c.Charisma, Is.EqualTo(3));
         }
 
         [Test]

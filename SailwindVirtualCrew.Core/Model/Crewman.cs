@@ -14,6 +14,8 @@ namespace SailwindVirtualCrew
         RoleDefinition Role(string roleId);
         bool IsPanicBoosted(Crewman crewman);
         int StatModifier(Crewman crewman);
+        /// <summary>Added to every stat, Constitution too, while wages are owed (0 or less; <see cref="PayArrears.StatPenalty"/>).</summary>
+        int PayPenalty(Crewman crewman);
     }
 
     /// <summary>
@@ -29,6 +31,7 @@ namespace SailwindVirtualCrew
             public RoleDefinition Role(string roleId) => _roles.Get(roleId);
             public bool IsPanicBoosted(Crewman crewman) => false;
             public int StatModifier(Crewman crewman) => 0;
+            public int PayPenalty(Crewman crewman) => 0;
         }
 
         private static readonly ICrewmanRules NoRulesInstance = new NoRules();
@@ -78,7 +81,7 @@ namespace SailwindVirtualCrew
         public int Strength     => EffectiveStat(_strength);
         public int Dexterity    => EffectiveStat(_dexterity);
         public int Constitution => CapIncrease(_constitution,
-            (IsPanicBoosted ? Math.Max(_constitution, PanicStatBaseline) : _constitution) + RefreshBonus);
+            (IsPanicBoosted ? Math.Max(_constitution, PanicStatBaseline) : _constitution) + RefreshBonus + Rules.PayPenalty(this));
         public int Intelligence => EffectiveStat(_intelligence);
         public int Wisdom       => EffectiveStat(_wisdom);
         public int Charisma     => EffectiveStat(_charisma);
@@ -86,7 +89,7 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// The Intelligence this crewman claims (advertised) as it stands now: their claim, less any bluster a First
         /// Officer has seen through (<see cref="EstimatedStat"/>), with the same temporary effects the true stat takes
-        /// (1 when exhausted, the panic baseline, the First Officer's modifier).
+        /// (1 when exhausted, the panic baseline, the First Officer's modifier, unpaid wages).
         /// </summary>
         public int ClaimedIntelligence => EffectiveStat(EstimatedStat("I"));
 
@@ -233,7 +236,7 @@ namespace SailwindVirtualCrew
         {
             if (IsExhausted) return 1;
             int raised = IsPanicBoosted ? Math.Max(baseValue, PanicStatBaseline) : baseValue;
-            return CapIncrease(baseValue, raised + Rules.StatModifier(this) + RefreshBonus);
+            return CapIncrease(baseValue, raised + Rules.StatModifier(this) + RefreshBonus + Rules.PayPenalty(this));
         }
 
         /// <summary>
@@ -242,6 +245,15 @@ namespace SailwindVirtualCrew
         /// </summary>
         public static int CapIncrease(int baseValue, int value) =>
             Math.Max(1, Math.Min(value, Math.Max(baseValue, StatIncreaseCap)));
+
+        // ── Downtime ────────────────────────────────────────────────────────
+        /// <summary>
+        /// How far idle downtime may take them from their rest location, in metres; <see cref="DowntimeRules.NoLimit"/>
+        /// (the default) for anywhere aboard. Set by the player in the Crew Roster (docs/DowntimeApi.md).
+        /// </summary>
+        public float WanderRadius { get; private set; } = DowntimeRules.NoLimit;
+
+        public void SetWanderRadius(float metres) => WanderRadius = DowntimeRules.Normalize(metres);
 
         // ── Shore leave refreshment ─────────────────────────────────────────
         /// <summary>Added to every stat after a long enough shore leave (0 when none); see <see cref="ShoreLeaveRules"/>.</summary>

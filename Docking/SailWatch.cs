@@ -79,7 +79,9 @@ namespace SailwindVirtualCrew
         /// <summary>Brings a model of this vessel in line with what was seen.</summary>
         internal void Correct(Rigidbody body, ShipModel model)
         {
-            if (body == _body) _seen.Apply(model.Sails);
+            if (body != _body) return;
+            _seen.Apply(model.Sails);
+            if (model.AsSheeted != null) _seen.Apply(model.AsSheeted);
         }
     }
 }

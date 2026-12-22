@@ -383,6 +383,84 @@ I've forgotten what solid ground feels like.
 (payout_band=small, cha<=2) {payout}? Is that all?
 (payout_band=none) Nothing for me this time.
 
+## ---------------------------------------------------------------- pay
+# Wages the purse couldn't cover (docs/CrewPay.md). The crew take a share of every profit, so they speak as partners in a
+# lean spell, not as hands owed a wage: they'll work on for nothing while things look like turning round. Said when the
+# crew are next free to talk after the midnight payday. Facts, here and on every other line too: unpaid (paydays in a
+# row gone short; 0 when paid), days_since_share (days since the last profit share; absent if there has been none),
+# trade_cargo (pieces of trade cargo aboard, as the supercargo counts them) and pay_outlook: hopeful (a share within 7
+# days, or 10+ pieces of cargo aboard), uneasy (a share within 21 days, or some cargo) or grim.
+#
+# react.pay_missed: the first payday gone short.
+[react.pay_missed]
+@speaker chiefofficer, supercargo, any
+(pay_outlook=hopeful, trade_cargo>=1) Purse came up short tonight, Captain. No matter - we'll square it when this cargo sells.
+(pay_outlook=hopeful, trade_cargo>=1) No wages today. That's fine by us. A hold like this pays for a lean week.
+(pay_outlook=hopeful, days_since_share<=7) No wages tonight, Captain. We've had good shares lately - we can ride out a lean day.
+(pay_outlook=hopeful, days_since_share<=7) Short on wages, Captain? After that last share, nobody's complaining.
+(pay_outlook=uneasy) Wages came up short, Captain. We'll manage - but we should talk about where the next profit's coming from.
+(pay_outlook=uneasy) Nothing in the pay chest tonight. The crew are with you, Captain. Just want to know the plan.
+(pay_outlook=grim) No pay today, Captain. No cargo, no shares lately. What's the plan?
+(pay_outlook=grim) The purse is empty, Captain. We're partners in this, so tell us straight - how do we turn it round?
+
+[react.pay_missed.reply]
+@chance 50%
+@max 2
+@delay 1-3s
+(pay_outlook=hopeful, trade_cargo>=1) Sell this lot well and we'll all be laughing.
+(pay_outlook=hopeful, days_since_share<=7) One more trade like the last and nobody will remember this.
+(pay_outlook=hopeful) I've gone longer for less.
+(pay_outlook=hopeful, trade_cargo>=1, role=supercargo, weight=3) The hold's worth more than a week's wages. I've done the sums.
+(pay_outlook=uneasy) One bad day. Let's not make it a habit.
+(pay_outlook=uneasy) A good trade would sort this out.
+(pay_outlook=grim) We need cargo, Captain. Anything that'll sell.
+(pay_outlook=grim, cha<=2) Working for nothing. Wonderful.
+(pay_outlook=grim, wis>=4) Lean times pass. Let's make sure this one does.
+(role=deckhand) I'll keep hauling. Somebody has to.
+
+# react.pay_missed_long: the fifth payday in a row gone short, and every fifth after.
+[react.pay_missed_long]
+@speaker chiefofficer, supercargo, any
+(pay_outlook=hopeful, trade_cargo>=1) {unpaid} days without wages, Captain. The crew believe in this cargo - but let's get it sold.
+(pay_outlook=hopeful, trade_cargo>=1) We've gone {unpaid} days unpaid. We're still with you. Just don't let it sit in the hold.
+(pay_outlook=hopeful, days_since_share<=7) {unpaid} days without wages, Captain. That last share keeps us going - but we need the next one.
+(pay_outlook=uneasy) {unpaid} days without pay, Captain. The crew are tired and it shows in the work. We need a good sale.
+(pay_outlook=uneasy) It's been {unpaid} days. We're partners, Captain, but partners need to see some return.
+(pay_outlook=grim) {unpaid} days unpaid, an empty hold, no shares in a long while. The crew are worried, Captain. So am I.
+(pay_outlook=grim) We can't run on hope forever, Captain. {unpaid} days now. Let's find a trade, any trade.
+(pay_outlook=grim, unpaid>=10) {unpaid} days, Captain. The crew are still here - that ought to tell you something. Let's not waste it.
+
+[react.pay_missed_long.reply]
+@chance 50%
+@max 2
+@delay 1-3s
+(pay_outlook=hopeful, trade_cargo>=1) Sell that lot and we're square.
+(pay_outlook=hopeful, days_since_share<=7) Another good sale and we're square.
+(pay_outlook=uneasy) I'm slower on an empty purse. Can't help it.
+(pay_outlook=uneasy) Fair winds and a fair price. That's all we need.
+(pay_outlook=grim) My hands are slower than they were. So are everyone's.
+(pay_outlook=grim) I signed on for a share of the profits. There have to be profits.
+(pay_outlook=grim, cha<=2) I could've stayed in port and starved there.
+(pay_outlook=grim, wis>=4) Steady. A good run fixes everything.
+(role=supercargo, weight=3) Give me a market and some coin, Captain, and I'll find us a margin.
+
+# react.pay_resumed: a full day's wages after a spell gone short.
+[react.pay_resumed]
+@speaker chiefofficer, supercargo, any
+Wages paid in full, Captain. The crew noticed.
+Paid up again. That's more like it.
+(days_since_share<=2) A share and full wages - now that's a partnership.
+(cha>=4) Full pay tonight. Thank you, Captain. We knew you'd come through.
+
+[react.pay_resumed.reply]
+@chance 40%
+@max 2
+@delay 1-3s
+Back in business.
+About time!
+(cha>=4) Never doubted it.
+(cha<=2) Don't make us wait like that again.
+
 ## ---------------------------------------------------------------- phase 9
 [react.crew_fired.farewell]
 # The crewman let go at a port, as they walk to the trader. Bitter or warm by charisma.

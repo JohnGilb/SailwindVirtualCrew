@@ -32,7 +32,9 @@ stores and trade. This guide shows how. Your mod keeps working for players who d
 16. [Performance](#16-performance)
 17. [Advanced stations (e.g. cannons)](#17-advanced-stations-eg-cannons)
 18. [Advanced crew (e.g. posing, attaching, raycasting)](#18-advanced-crew-eg-posing-attaching-raycasting)
-19. [Not possible yet](#19-not-possible-yet)
+19. [The navigator's records and the pilot's orders](#19-the-navigators-records-and-the-pilots-orders)
+20. [Downtime: furniture and pastimes](#20-downtime-furniture-and-pastimes)
+21. [Not possible yet](#21-not-possible-yet)
 
 ## 1. Setting up
 
@@ -552,7 +554,9 @@ IDisposable subscription = VirtualCrewApi.Events.Subscribe<CrewAlertChanged>(e =
 
 `CrewTaskCreated`, `CrewTaskAssigned`, `CrewTaskStatusChanged`, `CrewTaskFinished`, `CrewMemberHired`, `CrewMemberFired`,
 `CrewPostChanged`, `CrewAlertChanged`, `CrewControlChanged`, `CrewSightingChanged`, `CrewOperationChanged`,
-`CrewFigureChanged` and `CrewKnockDownChanged`. Handlers run at once, inside our update: keep them short.
+`CrewFigureChanged`, `CrewKnockDownChanged`, and since 1.1 `CrewNavigatorReading`, `CrewNavigatorRecordsChanged`,
+`CrewPilotOrderChanged`, `CrewPilotCourseChanged`, `CrewPilotArrived` (section 19) and `CrewDowntimeChanged`
+(section 20). Handlers run at once, inside our update: keep them short.
 
 ## 16. Performance
 
@@ -566,6 +570,7 @@ Sailwind is short of CPU time. **Calls are cheap unless their XML remarks start 
 | `Tasks.Snapshot()`, `Crew.Aboard()` | At most once a second |
 | `CrewDeck.FindSpot` | Expensive: once when you place something |
 | `CrewDeck.Route`, `CrewFigures.Raycast`, `CrewFigures.Within` | Once per walk, shot or blast |
+| `CrewNavigator.Islands()`, `Reckoning()`, `Track()` | On the navigator events, not every frame |
 
 | Your code | Is called | So |
 |---|---|---|
@@ -759,9 +764,165 @@ if (spot.HasValue)
 
 Crew may still walk through a reserved spot; they don't avoid people. Reservations go on a load.
 
-## 19. Not possible yet
+## 19. The navigator's records and the pilot's orders
+
+New in API 1.1: check `VirtualCrewApi.ApiVersion >= new Version(1, 1)` before touching these. They only read; for a
+chart, a log or an overlay that shows what the crew know.
+
+**What the navigator knows is not where things are.** Every position here is the navigators' work, errors and all:
+a careless navigator's fix is off, a reckoned position drifts with every mile, and an island charted from bad sights
+sits in the wrong place. That is the point of them. Latitude is degrees north and longitude degrees east, as the game's
+instruments read them; a degree is the same length on both axes. Times are `GameHours` (day × 24 + hour).
+
+```csharp
+// members
+private IDisposable _readings, _records, _orders;
+
+private void Subscribe()
+{
+    _readings = VirtualCrewApi.Events.Subscribe<CrewNavigatorReading>(e =>
+    {
+        if (!e.Failed && e.HasLatitude && e.HasLongitude) PlotFix(e.Latitude, e.Longitude, e.At);
+    });
+    _records = VirtualCrewApi.Events.Subscribe<CrewNavigatorRecordsChanged>(e => _chartDirty = true); // redraw in your Update
+    _orders = VirtualCrewApi.Events.Subscribe<CrewPilotOrderChanged>(e => _courseDirty = true);
+}
+
+private void Redraw()
+{
+    NavigatorPosition here = CrewNavigator.Position();               // null until they have a fix or a reckoning
+    foreach (NavigatorIsland island in CrewNavigator.Islands())
+        if (island.HasPosition) DrawIsland(island.Key, island.Name, island.Latitude, island.Longitude, island.TrustDegrees);
+    foreach (NavigatorReckoningChain chain in CrewNavigator.Reckoning())
+        if (chain.HasStartPosition)
+            foreach (NavigatorReckoningLeg leg in chain.Legs) DrawLegEnd(leg.EndLatitude, leg.EndLongitude);
+
+    PilotOrder order = CrewPilot.Order();
+    if (here != null && order?.CourseDegrees != null) DrawCourseLine(here, order.CourseDegrees.Value);
+    if (order?.HasDestinationPosition == true) DrawDestination(order.DestinationLatitude, order.DestinationLongitude);
+}
+```
+
+- **Readings.** `CrewNavigatorReading` comes for every reading, a failed one too (rain, storm, a missed noon). The
+  chip log gives `Knots` and no position. A fix taken moored at an island charts it and names it in `IslandKey`.
+- **The chart.** `CrewNavigator.Islands()` is every island with a sight, by name; `Island(key)` one of them. Its
+  position averages its sights, the newest counting most; `Sights` lists them, `TrustDegrees` says how far it may be off,
+  and `SightsDisagree` that some navigator is worse than they claim. Island keys are stable and are what every event
+  and order names islands by. `Name` is the Island Log's: "Island #5" until the Captain sets foot on a portless island.
+- **The voyage track.** `CrewNavigator.Track()`: each day's fixes at sea, averaged.
+- **Dead reckoning.** `CrewNavigator.Reckoning()`: chains of chip log legs, each run from a fix or from the island the
+  ship cast off from, for the last 30 days. A chain from an uncharted island has no latitude and longitude: use the
+  legs' `EndEastDegrees` and `EndNorthDegrees` from wherever you put that island. `BlindSince` on the open chain says
+  the chip log was read with no compass aboard, so the track is lost.
+- **Changes.** `CrewNavigatorRecordsChanged` says what changed: an island sighted or struck, a leg added, a chain
+  started or ended, or `Loaded` (a save loaded: read everything again).
+- **The pilot.** `CrewPilot.Order()` has the mode (heading, wind angle, destination, departure), whether a crew pilot
+  is steering it, the destination, and `CourseDegrees`: the compass course the order comes to now, whatever the mode.
+  It moves without an event while she beats to windward; `CrewPilotCourseChanged` comes for changes of 20° or more, and
+  `CrewPilotArrived` when she reaches the destination. Read `CourseDegrees` at most once a second if you follow it.
+
+## 20. Downtime: furniture and pastimes
+
+New in API 1.1: check `VirtualCrewApi.ApiVersion >= new Version(1, 1)` first.
+
+Crew with nothing to do pass the time. After a few idle minutes each one rolls an **activity** by weight: Relax 75,
+Join 25 (another idle crewman, at whatever they are doing), Browse 15 (look a desk or a cabinet over), and any your mod
+adds. Relax takes a **place** that serves it when one is in reach, and only sits or lies on the bare deck when there is
+none: a crewman never sits on the floor next to a free chair. The player can keep each crewman within 0, 2, 5 or 10 m of
+their rest location (Crew Roster, "Wander"); places beyond it don't exist for them.
+
+**Furniture.** Mark the prefab once, where you set it up. Every copy the player buys and places is then a downtime item;
+you never track where they are. Positions are in the object's own axes, so describe a Z-up model as it was built. The
+helpers in `DowntimePlaces` work the places out from a collider:
+
+```csharp
+// statements, once per prefab (only when Virtual Crew is loaded: put this in a class of its own)
+var seat = chairPrefab.GetComponent<BoxCollider>();
+CrewDowntime.Mark(chairPrefab, new DowntimeItemSpec
+{
+    Key = "kemy.chair", DisplayName = "Chair", Appeal = 1.3f,
+    Up = Vector3.forward,                                                   // this model is Z-up
+    Places = new[] { DowntimePlaces.Seat(seat, up: Vector3.forward, front: Vector3.up) },
+});
+
+var rug = carpetPrefab.GetComponent<BoxCollider>();
+CrewDowntime.Mark(carpetPrefab, new DowntimeItemSpec
+{
+    Key = "kemy.carpet", DisplayName = "Carpet", Up = Vector3.forward, EitherFaceUp = true,
+    // two sitting, or one lying along the middle: places that overlap are never held at once
+    Places = DowntimePlaces.Over(rug, Vector3.forward, 0.9f, DowntimePosture.SitFloor, DowntimePosture.SitFloor, DowntimePosture.Lie),
+});
+
+var top = deskPrefab.transform.Find("Collider top").GetComponent<BoxCollider>();
+CrewDowntime.Mark(deskPrefab, new DowntimeItemSpec
+{
+    Key = "kemy.navdesk", DisplayName = "Navigator's desk", Appeal = 1.2f,
+    Activities = new[] { CrewDowntime.Browse },                            // a place to look over, not to rest
+    Places = DowntimePlaces.AlongEdge(top, Vector3.up, Vector3.forward, 1.0f, DowntimePosture.Stand, 0.3f, deskPrefab.transform),
+});
+```
+
+| Helper | Gives |
+|---|---|
+| `Seat(collider, up, front)` | one seat on the top face, approached from the front; `SitEdge` (legs hanging) when it's over 0.6 m high |
+| `AlongEdge(collider, up, front, spacing, posture)` | places along the front edge: standing at a desk, sitting on a bench |
+| `Over(collider, up, spacing, postures...)` | floor places on the top face; a `Lie` in the list adds one lying along the middle (1.8 m long or more) |
+| `InFront(collider, up, front)` | one standing place before the front face, looking at it: a cabinet, a shelf |
+
+Each takes an optional `anchor` when the collider is on a child (the desk above). Or build `DowntimePlace`s by hand:
+`Approach` is where they stand before the last step (on the walkable deck), `Body` the surface under the hips (seated),
+the head (lying) or the feet (standing), `FaceToward` what they face (or where the feet point).
+
+- **Usable** means: placed aboard (not in a hand or a pocket, not on the dock), within `MaxTilt` (25°) of upright (either
+  face with `EitherFaceUp`), its approach on the deck, not reserved (`CrewDeck.Reserve`), free, no one else's body in the
+  way, and room overhead for a seat. Checked twice a second while used: pick up a chair and its sitter stands at once.
+- **Together.** Places on one item are company, and so are items within 1.2 m of each other (`GroupWithNearby`): a chair
+  set by a desk talks with whoever is at the desk. `Group` links items nearness can't.
+- **Choosing.** Within an activity, places are drawn by `Appeal / (1 + distance / 5 m)`. Appeal only ranks places against
+  each other, never against the deck.
+- **Objects you track yourself**, or that need logic: an `IDowntimeProvider` (`CrewDowntime.Register`), asked when the
+  boat changes, after `CrewDowntime.Invalidate()`, and otherwise at most every 10 s while someone chooses. Keys are your
+  mod id, a dot, and a name; a marked item's key also gets "@" and where it stands.
+
+**A pastime of your own.** Subclass `DowntimeActivity` and register it. A plan is data and we carry it out (the walk, the
+wander radius, claims, getting up); your callbacks only add to it:
+
+```csharp
+// members
+private sealed class Shanty : DowntimeActivity
+{
+    public override string Id => "shanty.sing";
+    public override string Label => "singing a shanty";
+    public override double Weight(DowntimeContext ctx) => ctx.HourOfDay > 18 && ctx.HourOfDay < 22 ? 20 : 5;
+    public override bool CanStart(DowntimeContext ctx) => ctx.IdleCrew.Count > 0;      // nobody to sing to
+    public override DowntimePlan Plan(DowntimeContext ctx) => DowntimePlan.Here(DowntimePosture.Stand, 60f);
+    protected override void OnBegin(IDowntimeCrew crew) => PlaySong(crew.Figure);
+    protected override void OnEnd(IDowntimeCrew crew, DowntimeEnd why) => StopSong(crew.Figure);
+}
+
+// statements, once
+CrewDowntime.RegisterActivity(new Shanty());
+```
+
+- `Plan` returns `DowntimePlan.AtPlace(place)` (the default picks one of `ctx.Places`, the usable places serving your
+  activity), `Here(posture)` or `Near(point, posture, faceToward)`; null means not now.
+- Others join through Join: `PlanJoin` says how (the default takes a free place in the same group, else stands facing
+  them). Return false from `Joinable` for something done alone.
+- `Weight` and `CanStart` are asked once per choice per crewman, `Plan` once; `OnFrame` runs every frame while they're at
+  it, so keep it cheap. A callback that throws is logged once; one thrown from `OnFrame` ends the activity.
+
+**Holding it off.** `using (CrewDowntime.Hold("dw", "battle stations")) { ... }`, or keep the `IDisposable`: while any
+hold is on, idle crew stand at their rest locations and anyone seated gets up. `CrewDowntime.ReleaseAll("dw")` lets go of
+all yours. Holds aren't saved.
+
+**Reading.** `CrewDowntime.OnBoat()` (items, places, who holds each), `Occupant(placeKey)`, `ActivityOf(crewId)`,
+`Activities()`, and the event `CrewDowntimeChanged` (began or ended, with the place). Beds aren't downtime: crew sleep
+in `ShipItemBed`s as before, and a lying place is a nap with no rest in it.
+
+## 21. Not possible yet
 
 - Sending the pilot to a sighting (`CanBeMarked` has no effect yet), and instruments for the navigator.
+- Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read.
 - Keeping data on a crewman in our save. Keep it in yours, by `CrewMemberInfo.Id`.
 - **Hot reload** of Virtual Crew, a developer feature: your mod stays bound to the copy it first met. Restart the game.
 

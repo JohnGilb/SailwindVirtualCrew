@@ -236,6 +236,18 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(RestingTrim.Solve(10000f, new[] { 0f, -0.8f, 0f }, Floats, 10f).Depth(0f, -2f, 0f), Is.EqualTo(2.5f).Within(1e-3f));
         }
 
+        [Test]
+        public void RightingStiffnessOfABox()
+        {
+            // Small heel: g x (mass x sum of k x^2 + mass x (points' height - centre's)): k = 10,000 x weight share / 9,000,
+            // so sum k x^2 = 10,000 x (4/6) x 4 / 9,000 = 2.963 m, and the centre lies 0.3 m under the points.
+            float k = RestingTrim.RightingStiffness(9000f, new[] { 0f, -0.8f, 0f }, Floats, 10f, 3f);
+            Assert.That(k, Is.EqualTo(9000f * 9.81f * (2.963f + 0.3f)).Within(0.01f * k));
+            // Weight up high makes her tender. At 12 degrees the springs' arm shrinks by the cosine: 2.963 cos 12 - 2.0.
+            Assert.That(RestingTrim.RightingStiffness(9000f, new[] { 0f, 1.5f, 0f }, Floats, 10f),
+                Is.EqualTo(9000f * 9.81f * (2.963f * (float)Math.Cos(12 * Math.PI / 180) - 2.0f)).Within(0.01f * 9000f * 9.81f));
+        }
+
         [TestCase(0.4f, -0.8f, -1.2f, 9000f)]
         [TestCase(0.1f, 0.6f, 2.5f, 4000f)] // light and trimmed by the bow: the stern points come out of the water
         public void RestingBalancesLiftAndMoments(float cx, float cy, float cz, float mass)

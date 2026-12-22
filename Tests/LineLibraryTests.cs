@@ -217,6 +217,28 @@ Fine line.
             Assert.That(ctx.Get("island"), Is.EqualTo("Gold Rock"));
         }
 
+        [Test]
+        public void AmbientFactsReachEverySpeakerButTheSituationWins()
+        {
+            var previous = LineContext.Ambient;
+            try
+            {
+                LineContext.Ambient = () => new LineContext().Set("unpaid", 3).Set("pay_outlook", "grim");
+                var c = new Crewman("Mireille", ShipRole.Navigator, 2, 3, 4, 5, 1, 4, 2, 3, 4, 5, 1, 4, id: "m-1");
+                var ctx = new LineContext().Set("pay_outlook", "hopeful").WithSpeaker(c, female: true);
+                Assert.That(ctx.Get("unpaid"), Is.EqualTo("3"));
+                Assert.That(ctx.Get("pay_outlook"), Is.EqualTo("hopeful"), "the situation's own value wins");
+                var lib = LineLibrary.Parse("[x]\n(unpaid>=3) Owed {unpaid} days.\n(unpaid=0) Paid.");
+                Assert.That(lib.Warnings, Is.Empty, lib.Summary());
+                var picker = new LinePicker(lib, new SystemRandom(1), null);
+                Assert.That(picker.Pick("x", new LineContext().WithSpeaker(c, true))?.Text, Is.EqualTo("Owed 3 days."));
+            }
+            finally
+            {
+                LineContext.Ambient = previous;
+            }
+        }
+
         // ------------------------------------------------------------------ picking
 
         [Test]

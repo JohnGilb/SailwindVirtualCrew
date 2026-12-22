@@ -147,6 +147,9 @@ namespace SailwindVirtualCrew.Core
             // A port's citizens on the player (Lines/citizens.txt; docs/Citizens.md): their ship (here at the port; damage
             // and water in the hull, percent; small, medium or large), purse, standing in the region, and state.
             "ship_here", "ship_damage", "ship_water", "ship_size", "purse", "reputation", "drunk", "weary", "crew_size",
+            // Crew pay (docs/CrewPay.md), on every line: paydays in a row gone short, days since the last profit share (absent
+            // when there has been none), pieces of trade cargo aboard, and the crew's outlook: hopeful, uneasy or grim.
+            "unpaid", "days_since_share", "trade_cargo", "pay_outlook",
         };
 
         /// <summary>Tokens the lines may use. Code that supplies a new token adds it here.</summary>
@@ -187,6 +190,8 @@ namespace SailwindVirtualCrew.Core
             "currency",
             // A measured oblivion (steward.brew.set): the hours of sleep the drink is poured for.
             "hours",
+            // Crew pay (docs/CrewPay.md): paydays in a row gone short, and days since the last profit share.
+            "unpaid", "days_since_share",
         };
 
         private readonly Dictionary<string, LineSection> _sections = new Dictionary<string, LineSection>(StringComparer.OrdinalIgnoreCase);

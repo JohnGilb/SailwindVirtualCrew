@@ -27,6 +27,67 @@ namespace SailwindVirtualCrew.Tests
             return m;
         }
 
+        // The large dhow with her sails' push 6 m (sideways) and 8 m (ahead) over her centre of mass, stiff enough to heel
+        // about 15 degrees with the wind abeam at 10 m/s.
+        private static ShipModel Heeling()
+        {
+            var m = LargeDhow();
+            for (int i = 0; i < SailPush.Count; i++)
+            {
+                m.Sails.Heel[i] = m.Sails.Side[i] * 6f;
+                m.Sails.Lean[i] = m.Sails.Forward[i] * 8f;
+            }
+            m.HeelStiffness = 550f * 10f * 6f / (float)Math.Sin(15 * Math.PI / 180);
+            return m;
+        }
+
+        [Test]
+        public void HeeledSheTurnsUpIntoTheWind()
+        {
+            var m = Heeling();
+            // Wind from starboard: she heels to port, and the drive out to port turns her bow to starboard, into the wind.
+            float heel = m.Heeled(m.Sails, 90f, 10f, out float moment);
+            Assert.That(heel, Is.EqualTo(-15f).Within(0.5f));
+            Assert.That(moment, Is.EqualTo(m.Sails.Lean[18] * 10f * (float)Math.Sin(15 * Math.PI / 180)).Within(1f));
+            m.HeelStiffness = 0f;
+            Assert.That(m.Heeled(m.Sails, 90f, 10f, out moment), Is.EqualTo(0f));
+            Assert.That(moment, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void HeelSlowsABearAway()
+        {
+            // Wind on her starboard beam, bearing away to port from little way: heeled, she comes round more slowly.
+            float Turned(ShipModel m)
+            {
+                var s = new ShipModel.State { Ahead = 1.5f };
+                for (float t = 0; t < 8f; t += 0.1f)
+                {
+                    m.Pilot(ref s, 300f, 0.1f);
+                    m.Step(ref s, 0.1f, 90f, 10f, m.Sails);
+                }
+                return DockingHelm.Delta(s.Heading, 0f);
+            }
+            var upright = LargeDhow();
+            var heeled = Heeling();
+            Assert.That(Turned(upright), Is.GreaterThan(10f));
+            Assert.That(Turned(heeled), Is.LessThan(Turned(upright) * 0.95f), "upright " + Turned(upright) + ", heeled " + Turned(heeled));
+        }
+
+        [Test]
+        public void SailsAsSheetedUntilTheCrewTrims()
+        {
+            var m = LargeDhow();
+            Assert.That(m.SailsAt(0f), Is.SameAs(m.Sails), "nothing read as sheeted");
+            m.AsSheeted = new SailPush();
+            for (int i = 0; i < SailPush.Count; i++) m.AsSheeted.Forward[i] = 100f;
+            Assert.That(m.SailsAt(0f), Is.SameAs(m.AsSheeted));
+            Assert.That(m.SailsAt(m.TrimLag - 0.1f), Is.SameAs(m.AsSheeted));
+            float mid = m.SailsAt(m.TrimLag + m.TrimOver / 2f).Forward[18];
+            Assert.That(mid, Is.GreaterThan(100f).And.LessThan(m.Sails.Forward[18]));
+            Assert.That(m.SailsAt(m.TrimLag + m.TrimOver), Is.SameAs(m.Sails));
+        }
+
         [Test]
         public void CoastsAsTheLargeDhowDid()
         {

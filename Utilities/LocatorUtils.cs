@@ -244,6 +244,16 @@ namespace SailwindVirtualCrew
             return IsTransformOnCurrentVessel(bed.transform);
         }
 
+        // Downtime items: a ship item placed aboard (not held, not in the inventory, not on the dock), or anything
+        // else under the crew's boat.
+        internal static bool IsPlacedAboard(Transform transform)
+        {
+            if (!transform)
+                return false;
+            var item = transform.GetComponentInParent<ShipItem>();
+            return item ? IsPlacedOnCurrentVessel(item) : IsTransformOnCurrentVessel(transform);
+        }
+
         private static bool IsPlacedOnCurrentVessel(ShipItem item)
         {
             if (!item)

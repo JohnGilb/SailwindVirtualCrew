@@ -60,6 +60,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<bool> VerboseLogging;
         internal static ConfigEntry<int> ReportLogBufferMb;
         internal static ConfigEntry<int> ReportVesselBufferMb;
+        internal static ConfigEntry<int> ReportShipBufferMb;
         internal static ConfigEntry<int> ReportBlueprintBufferMb;
         internal static ConfigEntry<int> ReportSessionsKept;
 
@@ -88,6 +89,9 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<float> ChatterVolume;
         internal static ConfigEntry<bool> ChatterTextOnly;
         internal static ConfigEntry<DarkBalloonMode> ChatterDarkBalloons;
+        internal static ConfigEntry<float> ChatterBalloonScale;
+        internal static ConfigEntry<int> ChatterBalloonTextSize;
+        internal static ConfigEntry<float> ChatterBalloonOpacity;
         internal static ConfigEntry<float> ChatterChattiness;
         internal static ConfigEntry<bool> ChatterActionBarks;
         internal static ConfigEntry<int> ChatterMaxSpeakers;
@@ -238,6 +242,14 @@ namespace SailwindVirtualCrew
                     + "Each of your other ships under orders gets a record of her own, of up to half this size. "
                     + "The oldest records are dropped first. 0 keeps none, and the recorder then runs only while the diagnostic log is on.",
                     new AcceptableValueRange<int>(0, 100)));
+            ReportShipBufferMb = Config.Bind(
+                "Report",
+                "ShipBufferMB",
+                5,
+                new ConfigDescription(
+                    "How much of the recent ship motion record (place, heading, speed, heel, rudder and sails twice a second; about 2 MB an hour under way) "
+                    + "to keep in memory for the Report Issue button. The oldest records are dropped first. 0 keeps none and stops the recording.",
+                    new AcceptableValueRange<int>(0, 100)));
             ReportBlueprintBufferMb = Config.Bind(
                 "Report",
                 "BlueprintBufferMB",
@@ -258,6 +270,7 @@ namespace SailwindVirtualCrew
                     new AcceptableValueRange<int>(0, 10)));
             ReportLogBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportVesselBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
+            ReportShipBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBlueprintBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBuffers.ApplyConfig();
             TrimTraderSails = Config.Bind(
@@ -284,7 +297,7 @@ namespace SailwindVirtualCrew
                     new AcceptableValueRange<float>(0f, 1f)));
 
             CitizensEnabled = Config.Bind("Citizens", "Enabled", true,
-                "Ports have people about: they stroll, look over the stalls, carry crates, sit, drink, talk to each other and remark on you. Scenery only: they don't block you, and nothing about them is saved.");
+                "Ports have people about: they stroll, look over the stalls, carry crates, sit, drink, talk to each other and remark on you. Scenery only: they don't block you, and nothing about them is saved. Turn this off if ports run slowly on your machine: no citizens are made at all, which saves the frame rate they cost. To keep some, lower the densities below instead.");
             CitizensHubDensity = Config.Bind("Citizens", "Citizen Density for Hubs", 5f,
                 new ConfigDescription("How crowded the big trading hubs are: 1 is about 14 citizens by day, 5 about 70, 0 none. No port has more than it has room for, and fewer are about at night. A large crowd costs some frame rate.",
                     new AcceptableValueRange<float>(0f, 20f)));
@@ -303,6 +316,15 @@ namespace SailwindVirtualCrew
                 "Show what the crew say without playing their voices.");
             ChatterDarkBalloons = Config.Bind("Chatter", "DarkBalloons", DarkBalloonMode.AtNight,
                 "When speech balloons are dark with muted text, easier on the eyes at night: AtNight (follows the sun), Never or Always. A balloon already showing keeps its colours.");
+            ChatterBalloonScale = Config.Bind("Chatter", "BalloonScale", 1f,
+                new ConfigDescription("Size of the speech balloons on screen, text and frame together (1 = normal, 0.6 = a little over half).",
+                    new AcceptableValueRange<float>(0.5f, 1.5f)));
+            ChatterBalloonTextSize = Config.Bind("Chatter", "BalloonTextSize", 25,
+                new ConfigDescription("Size of the words inside a speech balloon; the balloon fits around them. Multiplied by BalloonScale on screen.",
+                    new AcceptableValueRange<int>(12, 40)));
+            ChatterBalloonOpacity = Config.Bind("Chatter", "BalloonOpacity", 1f,
+                new ConfigDescription("How solid a speech balloon's background is (1 = solid, 0 = words only). Below solid, the words get a thin outline in the background's colour so they stay readable.",
+                    new AcceptableValueRange<float>(0f, 1f)));
             ChatterChattiness = Config.Bind("Chatter", "Chattiness", 1f,
                 new ConfigDescription("How often the crew speak: multiplies every line's chance (0 = never, 2 = twice as often).",
                     new AcceptableValueRange<float>(0f, 2f)));

@@ -24,8 +24,13 @@ namespace SailwindVirtualCrew
         CrossLegged,
         KneeUp,
         KneesHugged,
-        // On a chair or stool: feet on the floor in front. Kept last: callers pick a floor pose at random from the first four.
+        // On a chair or stool: feet on the floor in front. Kept after the floor poses: callers pick one of those at
+        // random from the first four.
         FeetDown,
+        // On a rail or a high crate: legs hanging over the drop.
+        Dangle,
+        // A leg down each side: a spar, a barrel on its side.
+        Straddle,
     }
 
     /// <summary>
@@ -707,6 +712,8 @@ namespace SailwindVirtualCrew
                 case CrewSeatPose.KneeUp: return SeatPose.FloorKneeUp;
                 case CrewSeatPose.KneesHugged: return SeatPose.FloorKneesHugged;
                 case CrewSeatPose.FeetDown: return SeatPose.FeetDown;
+                case CrewSeatPose.Dangle: return SeatPose.Dangle;
+                case CrewSeatPose.Straddle: return SeatPose.Straddle;
                 default: return SeatPose.FloorLegsOut;
             }
         }

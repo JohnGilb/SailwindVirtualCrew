@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
             },
             { "roster", new[] { "shipCrew", "panicRemainingSeconds" } },
             { "ports", new[] { "portCrewPools", "lastPortCrewRefreshDay" } },
-            { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords" } },
+            { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords", "payUnpaidDays", "payLastShareDay" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
@@ -208,6 +208,8 @@ namespace SailwindVirtualCrew
                     ? mgr.TotalSharePayByCurrency.ToArray()
                     : new int[4],
                 cargoPayRecords = mgr.GetCargoPayRecordsSnapshot(),
+                payUnpaidDays = mgr.Payroll.UnpaidDays,
+                payLastShareDay = mgr.Payroll.LastShareDay,
                 lastPortCrewRefreshDay = mgr.LastPortCrewRefreshDay,
                 lookoutCertainties = mgr.GetLookoutCertaintySnapshot(),
                 lookoutIdentifiedNames = mgr.GetLookoutIdentifiedNamesSnapshot(),
@@ -243,7 +245,8 @@ namespace SailwindVirtualCrew
             runtime?.Core.Triggers.ClearConditions();
             VirtualCrewManager.Instance.RestorePortPools(data.portCrewPools);
             VirtualCrewManager.Instance.RestorePortCrewRefreshDay(data.lastPortCrewRefreshDay);
-            VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords);
+            VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords,
+                data.payUnpaidDays, data.payLastShareDay);
             VirtualCrewManager.Instance.RestoreFirstOfficerSettings(
                 data.firstOfficerSettingsVersion,
                 data.firstOfficerAutoTrimEnabled,

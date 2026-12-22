@@ -363,23 +363,47 @@ namespace SailwindVirtualCrew.Core.Docking
                         if (within != null && !within.Holds(_ship, mx + nx * _ship.HalfBeam, mz + nz * _ship.HalfBeam, along / Rad)
                             && !within.Holds(_ship, mx + nx * _ship.HalfBeam, mz + nz * _ship.HalfBeam, along / Rad + 180f)) continue;
                         if (!QuayBehind(mx, mz, ux, uz, nx, nz, span)) { noQuay++; continue; }
+                        var spot = new Spot { X = mx, Z = mz, Ux = ux, Uz = uz, Nx = nx, Nz = nz, Along = along };
+                        bool blocked = false, deep = false, dryBetween = false;
+                        // Each way she may lie this far off, moved along the quay clear of a vessel moored there, if need be.
+                        bool Lie(float off, bool hereClear)
+                        {
+                            float x = mx + nx * (_ship.HalfBeam + off), z = mz + nz * (_ship.HalfBeam + off);
+                            bool found = false;
+                            for (int end = 0; end < 2; end++)
+                            {
+                                float slide = Slide(x, z, ux, uz, nx, nz, off, span, end, along, hereClear);
+                                if (float.IsNaN(slide)) { blocked = true; continue; }
+                                float sx = x + ux * slide, sz = z + uz * slide;
+                                found |= AddArrivals(sx, sz, along, nx, nz, off, span, Length(sx - goalX, sz - goalZ), within, end);
+                            }
+                            return found;
+                        }
+
+                        // As near the quay as she floats off the middle of the pair.
                         float gap = 0f;
                         while (gap <= MostGap && _harbour.HullClearance(mx + nx * (_ship.HalfBeam + gap), mz + nz * (_ship.HalfBeam + gap), along) < 0.3f)
                             gap += 0.5f;
-                        var spot = new Spot { X = mx, Z = mz, Ux = ux, Uz = uz, Nx = nx, Nz = nz, Along = along };
-                        if (gap > MostGap) { shallow++; _spots.Add(spot); continue; }
-                        if (DryBetween(spot, gap, span)) { noQuay++; continue; }
-                        float x = mx + nx * (_ship.HalfBeam + gap), z = mz + nz * (_ship.HalfBeam + gap);
-                        // Each way she may lie, moved along the quay clear of a vessel moored there, if need be.
-                        bool any = false, blocked = false;
-                        for (int end = 0; end < 2; end++)
+                        if (gap <= MostGap)
                         {
-                            float slide = Slide(x, z, ux, uz, nx, nz, gap, span, end, along);
-                            if (float.IsNaN(slide)) { blocked = true; continue; }
-                            float sx = x + ux * slide, sz = z + uz * slide;
-                            any |= AddArrivals(sx, sz, along, nx, nz, gap, span, Length(sx - goalX, sz - goalZ), within, end);
+                            if (DryBetween(spot, gap, span)) { noQuay++; continue; }
+                            deep = true;
+                            if (Lie(gap, true)) continue;
                         }
-                        if (!any) { if (blocked) taken++; else noRoom++; _spots.Add(spot); }
+                        // Else as near as she floats anywhere along it: a vessel across the middle hides the water either side of it
+                        // (Siren Song), and so would a hump in the seabed there.
+                        bool any = false;
+                        for (float off = 0f; off <= MostGap && !any; off += 0.5f)
+                        {
+                            if (!DeepAlong(mx + nx * (_ship.HalfBeam + off), mz + nz * (_ship.HalfBeam + off), ux, uz, span, along)) continue;
+                            if (DryBetween(spot, off, span)) { dryBetween = true; break; }
+                            deep = true;
+                            any = Lie(off, false);
+                        }
+                        if (any) continue;
+                        // Why not: the water (other vessels aside), land between, other vessels in the way, or no way to come in.
+                        if (!deep) { if (dryBetween) noQuay++; else { shallow++; _spots.Add(spot); } }
+                        else { if (blocked) taken++; else noRoom++; _spots.Add(spot); }
                     }
                 }
             if (Berths.Count > 0 && !float.IsInfinity(extraWalk))
@@ -456,7 +480,8 @@ namespace SailwindVirtualCrew.Core.Docking
         /// the other; the end that faces each vessel is the one measured. The least move that will do, no further than the
         /// bollards, with the hull clear there; NaN when none will.
         /// </summary>
-        internal float Slide(float x, float z, float ux, float uz, float nx, float nz, float gap, float span, int end, float along)
+        /// <param name="hereClear">The caller found the hull clear at x, z itself.</param>
+        internal float Slide(float x, float z, float ux, float uz, float nx, float nz, float gap, float span, int end, float along, bool hereClear = false)
         {
             float bow = end == 0 ? 1f : -1f, lie = end == 0 ? along : along + (float)Math.PI;
             for (float step = 0f; step <= span / 2 + 0.01f; step += SlideStep)
@@ -465,10 +490,21 @@ namespace SailwindVirtualCrew.Core.Docking
                     float slide = way * step;
                     if (step == 0f && way < 0) continue;
                     if (Clear(x + ux * slide, z + uz * slide, ux, uz, nx, nz, gap, bow)
-                        && (step == 0f || _harbour.HullClearance(x + ux * slide, z + uz * slide, lie) >= 0.3f))
+                        && (step == 0f && hereClear || _harbour.HullClearance(x + ux * slide, z + uz * slide, lie) >= 0.3f))
                         return slide;
                 }
             return float.NaN;
+        }
+
+        /// <summary>
+        /// Water enough for her somewhere she could lie from x, z along the quay, as <see cref="Slide"/> moves her, other vessels
+        /// aside: whether it is the water or the vessels that keep her off.
+        /// </summary>
+        private bool DeepAlong(float x, float z, float ux, float uz, float span, float along)
+        {
+            for (float slide = -span / 2; slide <= span / 2 + 0.01f; slide += SlideStep)
+                if (_harbour.SeaNeeded(x + ux * slide, z + uz * slide, along, 0.3f, out _) <= _harbour.SeaLevel) return true;
+            return false;
         }
 
         // No vessel moored within EndRoom of her ends, lying here with her bow toward bow × (ux, uz).

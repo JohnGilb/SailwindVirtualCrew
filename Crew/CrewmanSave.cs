@@ -24,7 +24,9 @@ namespace SailwindVirtualCrew
             scrutinyProgress = ScrutinyProgress(c),
             watchDayShift = (int)c.WatchDay.StartShift,
             watchDaySpoiled = c.WatchDay.Spoiled,
-            watchDayOfficers = c.WatchDay.Officers.Count > 0 ? new System.Collections.Generic.Dictionary<string, int>(c.WatchDay.Officers) : null
+            watchDayOfficers = c.WatchDay.Officers.Count > 0 ? new System.Collections.Generic.Dictionary<string, int>(c.WatchDay.Officers) : null,
+            wanderLimited = Core.DowntimeRules.IsLimited(c.WanderRadius),
+            wanderRadius = Core.DowntimeRules.IsLimited(c.WanderRadius) ? c.WanderRadius : 0f
         };
 
         // Null when no level has any progress, to keep untouched crew's records short.

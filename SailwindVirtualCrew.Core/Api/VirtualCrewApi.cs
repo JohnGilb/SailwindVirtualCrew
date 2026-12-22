@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew.Api
         public const string PluginGuid = "com.zorkinian.virtualcrew";
 
         /// <summary>Major changes may break callers; minor ones only add. Check the major version you were built for.</summary>
-        public static readonly Version ApiVersion = new Version(1, 0);
+        public static readonly Version ApiVersion = new Version(1, 1);
 
         private static Action _ready;
 

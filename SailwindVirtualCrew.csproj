@@ -229,6 +229,9 @@
     <Compile Include="CrewMovement\CrewBoatContext.cs" />
     <Compile Include="CrewMovement\CrewBoatContextResolver.cs" />
     <Compile Include="CrewMovement\CrewDowntime.cs" />
+    <Compile Include="CrewMovement\CrewDowntimeActivities.cs" />
+    <Compile Include="CrewMovement\CrewDowntimePlaces.cs" />
+    <Compile Include="CrewMovement\DowntimeItems.cs" />
     <Compile Include="CrewMovement\Shore\ColliderStandInBuilder.cs" />
     <Compile Include="CrewMovement\Shore\ShoreNavMesh.cs" />
     <Compile Include="CrewMovement\Shore\ShoreRoute.cs" />
@@ -266,6 +269,7 @@
     <Compile Include="Diagnostics\DiagnosticLog.cs" />
     <Compile Include="Diagnostics\CrewReport.cs" />
     <Compile Include="Diagnostics\DiagnosticRecorder.cs" />
+    <Compile Include="Diagnostics\ShipRecorder.cs" />
     <Compile Include="Diagnostics\LogRing.cs" />
     <Compile Include="Diagnostics\BlueprintGeometry.cs" />
     <Compile Include="Diagnostics\VesselBlueprint.cs" />
@@ -322,6 +326,7 @@
     <Compile Include="Speech\ChatterSystem.cs" />
     <Compile Include="Speech\CrewReactions.cs" />
     <Compile Include="Speech\ShipWatch.cs" />
+    <Compile Include="Speech\PayWatch.cs" />
     <Compile Include="Speech\CrewChats.cs" />
     <Compile Include="Speech\CrewLookTargeting.cs" />
     <Compile Include="Speech\NavigatorReports.cs" />
@@ -488,6 +493,7 @@
     <Compile Include="Requests\LanternTask.cs" />
     <Compile Include="Api\CrewControls.cs" />
     <Compile Include="Api\CrewDeck.cs" />
+    <Compile Include="Api\Downtime.cs" />
     <Compile Include="Api\CrewFigures.cs" />
     <Compile Include="Api\CrewGalley.cs" />
     <Compile Include="Api\CrewHiring.cs" />
@@ -495,6 +501,8 @@
     <Compile Include="Api\CrewTrade.cs" />
     <Compile Include="Api\CrewUpkeep.cs" />
     <Compile Include="Api\Lookout.cs" />
+    <Compile Include="Api\CrewNavigator.cs" />
+    <Compile Include="Api\CrewPilot.cs" />
     <Compile Include="Operations\OperationLines.cs" />
     <Compile Include="Api\StationTask.cs" />
     <Compile Include="Api\Stations.cs" />

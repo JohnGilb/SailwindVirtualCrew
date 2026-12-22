@@ -93,6 +93,39 @@ namespace SailwindVirtualCrew.Core
             return null;
         }
 
+        /// <summary>
+        /// How hard the hull stands up to heel: the righting moment, N·m, over the sine of the heel, taken at
+        /// <paramref name="degrees"/> to either side and averaged, the waterline settling at each. Trim is held level. 0 when nothing floats it.
+        /// </summary>
+        public static float RightingStiffness(float mass, float[] centreOfMass, IEnumerable<float[]> points, float forceMultiplier, float degrees = 12f)
+        {
+            if (points == null || centreOfMass == null || centreOfMass.Length < 3 || !(mass > 0f) || !(forceMultiplier > 0f))
+                return 0f;
+            var p = points.Where(q => q != null && q.Length >= 4 && q[3] > 0f).Select(q => q.Select(v => (double)v).ToArray()).ToList();
+            double total = p.Sum(q => q[3]);
+            if (p.Count == 0 || !(total > 0.0))
+                return 0f;
+            var k = p.Select(q => WaterDensity * forceMultiplier * q[3] / total / mass).ToArray();
+            var c = centreOfMass.Select(v => (double)v).ToArray();
+
+            // Energy over the weight with the sky this far over to the hull's starboard, at the waterline that floats her.
+            double Heeled(double angle)
+            {
+                double sx = Math.Sin(angle), up = Math.Cos(angle), lo = -100.0, hi = 100.0;
+                for (int i = 0; i < 100; i++)
+                {
+                    double mid = (lo + hi) / 2, lift = 0;
+                    for (int j = 0; j < p.Count; j++) lift += k[j] * Math.Max(0.0, mid - (sx * p[j][0] + up * p[j][1]));
+                    if (lift < 1.0) lo = mid; else hi = mid;
+                }
+                return Energy(p, k, c, new[] { sx, 0.0, (lo + hi) / 2 });
+            }
+            double a = degrees * Math.PI / 180.0, h = 1e-3;
+            double plus = (Heeled(a + h) - Heeled(a - h)) / (2 * h), minus = (Heeled(-a + h) - Heeled(-a - h)) / (2 * h);
+            const double G = 9.81;
+            return (float)Math.Max(0.0, mass * G * (plus - minus) / (2 * Math.Sin(a)));
+        }
+
         // On an even keel: the lift grows with the water's height, so the height that carries the weight is found by halving.
         private static double LevelWaterline(List<double[]> p, double[] k)
         {

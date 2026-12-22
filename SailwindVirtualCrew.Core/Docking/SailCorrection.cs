@@ -48,9 +48,12 @@ namespace SailwindVirtualCrew.Core.Docking
                 float k = Math.Max(0f, Math.Min(1f, at - low));
                 int a = Nearest(low), b = Nearest(high);
                 float aside = _aside[a] + (_aside[b] - _aside[a]) * k;
-                push.Forward[i] *= _ahead[a] + (_ahead[b] - _ahead[a]) * k;
+                float ahead = _ahead[a] + (_ahead[b] - _ahead[a]) * k;
+                push.Forward[i] *= ahead;
+                push.Lean[i] *= ahead;
                 push.Side[i] *= aside;
                 push.Turn[i] *= aside;
+                push.Heel[i] *= aside;
             }
         }
 

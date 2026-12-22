@@ -76,6 +76,21 @@ namespace SailwindVirtualCrew
 
         private static DeparturePlan NoDeparture(string note) => new DeparturePlan { Refusal = DepartureRefusal.NoRoute, Note = note };
 
+        /// <summary>
+        /// For the log: how far the model heels her in this wind as she lies, against the heel now, and what that costs her helm,
+        /// with the sails as sheeted and as trimmed their best.
+        /// </summary>
+        private static string Heeling(ShipModel model, DockingWind wind, float heading)
+        {
+            float off = wind.From - heading;
+            float sheeted = model.Heeled(model.AsSheeted ?? model.Sails, off, wind.Speed, out float sheetedHelm);
+            float best = model.Heeled(model.Sails, off, wind.Speed, out float bestHelm);
+            string now = WindAngleUtils.TryGetHeelAngle(out float heel) ? heel.ToString("0") : "?";
+            return "Stiffness " + (model.HeelStiffness / 1000f).ToString("0") + " kN m: heels her " + sheeted.ToString("0") + " deg as sheeted ("
+                + (sheetedHelm / 1000f).ToString("0.0") + " kN m to " + (sheetedHelm < 0 ? "port" : "starboard") + "), " + best.ToString("0") + " deg trimmed ("
+                + (bestHelm / 1000f).ToString("0.0") + " kN m); heeled " + now + " deg now.";
+        }
+
         private static Task<DeparturePlan> PlanDeparture(string islandKey, IslandSurvey reading, MooringSide? quay, bool underWay, ICollection<Sail> planned, float bearing)
         {
             HarbourInput input;
@@ -115,7 +130,7 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, "Planning the way out of " + islandKey + " from " + lying.X.ToString("0") + ", " + lying.Z.ToString("0") + " heading " + lying.Heading.ToString("0")
                 + (underWay ? ", making " + lying.Ahead.ToString("0.0") + " m/s" : quay == null ? ", no quay beside her" : ", quay to " + quay)
                 + ": sea " + input.SeaLevel.ToString("0.00") + " m (" + higher.ToString("0.00") + " higher while by the docks), " + input.Vessels.Count + " other vessels; wind from " + wind.From.ToString("0") + " at " + wind.Speed.ToString("0.0")
-                + " m/s, no closer than " + wind.Limit.ToString("0") + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + ".");
+                + " m/s, no closer than " + wind.Limit.ToString("0") + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + ". " + Heeling(model, wind, lying.Heading));
             return Task.Run(() =>
             {
                 try

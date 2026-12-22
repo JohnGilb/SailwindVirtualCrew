@@ -350,8 +350,11 @@ namespace SailwindVirtualCrew.Core
             if (string.IsNullOrEmpty(islandKey) || name == null)
                 return false;
             _givenNames[islandKey] = name;
-            if (_islands.TryGetValue(islandKey, out var charted))
+            if (_islands.TryGetValue(islandKey, out var charted) && charted.Name != name)
+            {
                 charted.Name = name;
+                IslandChanged?.Invoke(islandKey, false);
+            }
             return true;
         }
 
@@ -364,8 +367,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Renames the island's chart entry, if it has one (its name changed: landed on, or named).</summary>
         public void RenameIsland(string islandKey, string name)
         {
-            if (!string.IsNullOrEmpty(islandKey) && !string.IsNullOrEmpty(name) && _islands.TryGetValue(islandKey, out var charted))
+            if (!string.IsNullOrEmpty(islandKey) && !string.IsNullOrEmpty(name) && _islands.TryGetValue(islandKey, out var charted) && charted.Name != name)
+            {
                 charted.Name = name;
+                IslandChanged?.Invoke(islandKey, false);
+            }
         }
 
         public Dictionary<string, bool> LandedIslandsSnapshot() => _landed.ToDictionary(k => k, k => true);
@@ -392,6 +398,12 @@ namespace SailwindVirtualCrew.Core
 
         public IReadOnlyDictionary<string, ChartIsland> Islands => _islands;
 
+        /// <summary>
+        /// An island's chart entry changed: (key, true) when a sight was added, (key, false) when one was struck or the
+        /// island renamed. Not raised by a restore or <see cref="ClearIslands"/>: a load says so itself.
+        /// </summary>
+        public event Action<string, bool> IslandChanged;
+
         /// <summary>Islands with both coordinates measured, by name.</summary>
         public List<ChartIsland> PlottedIslands() =>
             _islands.Values.Where(i => i.HasPosition).OrderBy(i => i.DisplayName).ToList();
@@ -413,6 +425,7 @@ namespace SailwindVirtualCrew.Core
                 _islands[key] = island = new ChartIsland(key);
             island.Name = name;
             island.Add(sight);
+            IslandChanged?.Invoke(key, true);
             return island;
         }
 
@@ -446,8 +459,13 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>The Captain strikes a sight out of the Island Log (newest first). An island left with none stays known by name.</summary>
-        public bool StrikeSight(string key, int index) =>
-            !string.IsNullOrEmpty(key) && _islands.TryGetValue(key, out var island) && island.Strike(index);
+        public bool StrikeSight(string key, int index)
+        {
+            if (string.IsNullOrEmpty(key) || !_islands.TryGetValue(key, out var island) || !island.Strike(index))
+                return false;
+            IslandChanged?.Invoke(key, false);
+            return true;
+        }
 
         public void ClearIslands() => _islands.Clear();
 

@@ -37,16 +37,28 @@ namespace SailwindVirtualCrew.Core
             return c;
         }
 
+        /// <summary>
+        /// Facts true of the whole crew wherever they speak (the wages owed, <c>unpaid</c>; docs/CrewPay.md), set by the
+        /// running mod and added by <see cref="WithSpeaker"/> under anything the situation says itself. Keep it cheap: it
+        /// runs for every speaker considered.
+        /// </summary>
+        public static Func<LineContext> Ambient { get; set; }
+
         /// <summary>Who speaks (set by <see cref="WithSpeaker"/>): the picker reads and records their one-off lines.</summary>
         public Crewman Speaker { get; private set; }
 
         /// <summary>
-        /// The situation plus the speaker's own facts: name, role (lowercase registry id), sex, true base stats
-        /// (str dex con int wis cha) and whether they are exhausted.
+        /// The situation plus the <see cref="Ambient"/> facts and the speaker's own: name, role (lowercase registry id),
+        /// sex, true base stats (str dex con int wis cha) and whether they are exhausted.
         /// </summary>
         public LineContext WithSpeaker(Crewman c, bool female)
         {
             var ctx = Clone();
+            var ambient = Ambient?.Invoke();
+            if (ambient != null)
+                foreach (var kv in ambient._values)
+                    if (!ctx._values.ContainsKey(kv.Key))
+                        ctx._values[kv.Key] = kv.Value;
             if (c == null) return ctx;
             ctx.Speaker = c;
             ctx.Set("name", c.Name)

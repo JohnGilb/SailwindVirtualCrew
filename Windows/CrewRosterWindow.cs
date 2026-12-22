@@ -186,7 +186,15 @@ namespace SailwindVirtualCrew
             if (crew.Role == ShipRole.Pilot)
                 _pilot = body.Button("Start Piloting", () =>
                     CrewCommands.PostPilot(SailwindVirtualCrew.Core.CommandSource.Player("Crew Roster"), crew));
-            body.Button("Set Rest Location", () => SetRestLocation(Manager, crew));
+            var rest = body.Row();
+            rest.Button("Set Rest Location", () => SetRestLocation(Manager, crew)).Short("Rest Location", "Rest");
+            // How far idle downtime may take them from it (docs/DowntimeApi.md); steps through 0/2/5/10 m and No Limit.
+            rest.Button("Wander: " + SailwindVirtualCrew.Core.DowntimeRules.WanderLabel(crew.WanderRadius), () =>
+            {
+                crew.SetWanderRadius(SailwindVirtualCrew.Core.DowntimeRules.NextWanderRadius(crew.WanderRadius));
+                CrewNavigationCoordinator.Instance?.OnWanderRadiusChanged(crew);
+                _shape = ComputeShape(Manager);
+            }).Short(SailwindVirtualCrew.Core.DowntimeRules.WanderLabel(crew.WanderRadius)).Prefer(150f);
 
             _fire = body.Button("Fire " + crew.Name, () =>
             {
@@ -260,7 +268,10 @@ namespace SailwindVirtualCrew
             _capacity.Set(offShip > 0
                 ? $"{bedLabel}  |  Crew: {mgr.Crew.Count} aboard, {offShip} off this ship"
                 : $"{bedLabel}  |  Crew: {mgr.Crew.Count}");
-            _salary.Set($"Pay - salary: {mgr.DailySalaryPay} {PlayerGold.GetCurrencyName(mgr.SalaryCurrency)} (Daily)");
+            // Days owed, not what they cost: the crew's stats stay hidden (the penalty shows only in their work).
+            int unpaid = mgr.Payroll.UnpaidDays;
+            _salary.Set($"Pay - salary: {mgr.DailySalaryPay} {PlayerGold.GetCurrencyName(mgr.SalaryCurrency)} (Daily)"
+                + (unpaid > 0 ? $"  |  Owed for {unpaid} {(unpaid == 1 ? "day" : "days")}" : ""));
             _shares.Set($"Pay - shares: {mgr.CrewProfitSharePercent}% of profits, to those with you");
 
             // ── On Ship ─────────────────────────────────────────────────────
@@ -483,6 +494,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < avail.Count; i++)
                 hash = hash * 31 + RuntimeHelpers.GetHashCode(avail[i]);
             hash = hash * 31 + (selectedShipCrew == null ? 0 : RuntimeHelpers.GetHashCode(selectedShipCrew) ^ (int)selectedShipCrew.Role);
+            hash = hash * 31 + (selectedShipCrew == null ? 0 : selectedShipCrew.WanderRadius.GetHashCode());
             hash = hash * 31 + (selectedAvailable == null ? 0 : RuntimeHelpers.GetHashCode(selectedAvailable));
             hash = hash * 31 + (_renamingShipCrew ? 1 : 0);
             return hash;

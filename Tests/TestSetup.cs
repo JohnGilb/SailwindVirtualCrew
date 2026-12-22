@@ -15,6 +15,7 @@ namespace SailwindVirtualCrew.Tests
             public RoleDefinition Role(string roleId) => BuiltInRoles.Current.Get(roleId);
             public bool IsPanicBoosted(Crewman crewman) => false;
             public int StatModifier(Crewman crewman) => 0;
+            public int PayPenalty(Crewman crewman) => 0;
         }
 
         [OneTimeSetUp]

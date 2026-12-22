@@ -129,6 +129,8 @@ namespace SailwindVirtualCrew
             _displayed.Clear();
             _restoredAt = Time.realtimeSinceStartup;
             _pruned = false;
+            // For the Crew API's CrewNavigatorRecordsChanged: the island log and reckoning are restored by now.
+            CrewRuntime.Publish(new NavigatorRecordsChanged { What = "loaded" });
         }
 
         /// <summary>A game loading: forget the previous game's track, port and maps (its save restores its own).</summary>
