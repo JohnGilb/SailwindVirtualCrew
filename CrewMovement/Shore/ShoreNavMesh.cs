@@ -306,6 +306,37 @@ namespace SailwindVirtualCrew
         internal static bool TryFindGroundNear(Vector3 boatWorld, float maxDistance, out Vector3 ground) =>
             TryFindLanding(boatWorld, null, maxDistance, out ground);
 
+        /// <summary>
+        /// Every landing within <paramref name="radius"/> of <paramref name="centreWorld"/> as <see cref="TryFindLanding(Vector3, Vector3, float, out Vector3)"/>
+        /// finds them (walkable just above the water, with a complete path to <paramref name="targetWorld"/>), probed only where
+        /// <paramref name="probeHere"/> says: for a trading anchorage (docs/flotilla/trading-anchorage.md). Empty when the
+        /// NavMesh isn't ready.
+        /// </summary>
+        internal static List<Vector3> LandingsNear(Vector3 centreWorld, float radius, Vector3 targetWorld, System.Func<Vector3, bool> probeHere)
+        {
+            var found = new List<Vector3>();
+            if (!IsReady || !TryNearest(targetWorld, EndSampleRadius, out var targetHit))
+                return found;
+            var path = new NavMeshPath();
+            var tried = new HashSet<long>();
+            for (float dz = -radius; dz <= radius; dz += LandingProbeRadius)
+                for (float dx = -radius; dx <= radius; dx += LandingProbeRadius)
+                {
+                    if (dx * dx + dz * dz > radius * radius)
+                        continue;
+                    var probe = new Vector3(centreWorld.x + dx, WaterlineY + 1f, centreWorld.z + dz);
+                    if (!probeHere(probe) || !NavMesh.SamplePosition(probe, out var hit, LandingProbeRadius, NavMesh.AllAreas))
+                        continue;
+                    // Probes 6 m apart find the same spot over and over: its path is worked out once.
+                    long key = ((long)Mathf.RoundToInt(hit.position.x / 2f) << 32) ^ (uint)Mathf.RoundToInt(hit.position.z / 2f);
+                    if (!tried.Add(key))
+                        continue;
+                    if (NavMesh.CalculatePath(hit.position, targetHit.position, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete)
+                        found.Add(hit.position);
+                }
+            return found;
+        }
+
         private static bool TryFindLanding(Vector3 boatWorld, Vector3? target, float maxDistance, out Vector3 landing)
         {
             landing = Vector3.zero;

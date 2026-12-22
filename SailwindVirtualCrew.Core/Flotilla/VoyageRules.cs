@@ -20,9 +20,14 @@ namespace SailwindVirtualCrew.Core
         public static bool Fits(float height, float ropeLength) => height > 0f && Rope(height, ropeLength) >= 2.1f * height;
 
         /// <summary>From over the anchor to the bow, lying back on it.</summary>
-        public static float Run(float height, float ropeLength)
+        public static float Run(float height, float ropeLength) => RunOn(Rope(height, ropeLength), height);
+
+        /// <summary>
+        /// The same with so much rope out whatever the height: rope let out for high water lies further out as the tide falls.
+        /// </summary>
+        public static float RunOn(float paidOut, float height)
         {
-            float rope = Rope(height, ropeLength) * Lies;
+            float rope = paidOut * Lies;
             return (float)Math.Sqrt(Math.Max(0f, rope * rope - height * height));
         }
     }

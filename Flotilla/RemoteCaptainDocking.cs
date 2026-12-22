@@ -44,6 +44,13 @@ namespace SailwindVirtualCrew
             internal string Log;
             /// <summary>The harbour, for the docking chart; null: as last drawn.</summary>
             internal HarbourPicture Picture;
+            /// <summary>Not a berth but a trading anchorage: she creeps to it and lets go (docs/flotilla/trading-anchorage.md).</summary>
+            internal AnchorSpot? Anchor;
+            internal float AnchorWind;
+            /// <summary>The harbour it was found in, to watch her swing by once she lies there.</summary>
+            internal DockingHarbour Harbour;
+            /// <summary>Quay berths found free, none of which she could get to: she had rather not anchor over them.</summary>
+            internal List<DockingBerth> Free;
         }
 
         private DockStage _dock;
@@ -306,6 +313,7 @@ namespace SailwindVirtualCrew
             look.From = new CreepPoint { X = at.x, Z = at.y, Heading = Top.eulerAngles.y };
             input.TroughAtDocks = 0.4f;
             AskForSail(look);
+            look.Anchorage = AskForAnchorage(input, origin);
             _sailCheck = null;
             _dock = DockStage.Planning;
             _dockPlanning = Task.Run(() =>
@@ -318,6 +326,12 @@ namespace SailwindVirtualCrew
                 {
                     way = FindWay(harbour, look);
                     way.Log = (refused == null ? "" : refused + "; ") + way.Log;
+                }
+                if (way.Path == null && look.Anchorage != null)
+                {
+                    var anchorage = FindAnchorage(harbour, look, way.Free);
+                    anchorage.Log = way.Log + "; " + anchorage.Log;
+                    way = anchorage;
                 }
                 if (way.Path != null)
                     way.Picture = harbour.Picture();
@@ -369,7 +383,87 @@ namespace SailwindVirtualCrew
                             + " m, worked out in " + clock.ElapsedMilliseconds + " ms; " + planner.BerthNote,
                     };
             }
-            return new DockPlan { Log = "no berth she can get to, of " + tried.Count + " tried (no room to slide in " + creep.NoRoom + ", no way there " + creep.NoWay + "; she is " + (harbour.HalfBeam * 2f).ToString("F1") + " m wide, " + (ship.Bow + ship.Stern).ToString("F1") + " long); " + planner.BerthNote + "; " + clock.ElapsedMilliseconds + " ms." };
+            return new DockPlan
+            {
+                Free = planner.Berths.ToList(),
+                Log = "no berth she can get to, of " + tried.Count + " tried (no room to slide in " + creep.NoRoom + ", no way there " + creep.NoWay + "; she is " + (harbour.HalfBeam * 2f).ToString("F1") + " m wide, " + (ship.Bow + ship.Stern).ToString("F1") + " long); " + planner.BerthNote + "; " + clock.ElapsedMilliseconds + " ms.",
+            };
+        }
+
+        // ------------------------------------------------------------------ a trading anchorage (docs/flotilla/trading-anchorage.md)
+
+        private const long MostAnchorageMilliseconds = 6000;
+
+        // No berth she can get to: where she can anchor and still trade, the nearest she can creep to of the best few.
+        private static DockPlan FindAnchorage(DockingHarbour harbour, DockQuestion look, List<DockingBerth> free)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var q = look.Anchorage;
+            if (free != null)
+                q.FreeBerths.AddRange(free);
+            var spots = TradingAnchorage.Find(harbour, look.Ship, q);
+            if (spots.Count == 0)
+                return new DockPlan { Log = "no anchorage she could trade from either (" + q.Landings.Count + " landings), " + clock.ElapsedMilliseconds + " ms" };
+            var creep = new CreepPlanner(harbour);
+            int tried = 0;
+            foreach (var spot in spots)
+            {
+                if (clock.ElapsedMilliseconds > MostAnchorageMilliseconds)
+                    break;
+                tried++;
+                var drop = spot.Drop(look.Ship, q.WindFrom);
+                var way = creep.FindTo(look.From, drop);
+                if (way == null)
+                    continue;
+                return new DockPlan
+                {
+                    Path = way, Ship = look.Ship, Anchor = spot, AnchorWind = q.WindFrom, Harbour = harbour,
+                    // For the others to keep clear of where she lets go.
+                    Berth = new DockingBerth { LieX = drop.X, LieZ = drop.Z, LieHeading = drop.Heading, ArriveX = drop.X, ArriveZ = drop.Z, ArriveHeading = drop.Heading },
+                    Log = "to anchor in " + spot.Depth.ToString("F1") + " m " + spot.ToTrader.ToString("F0") + " m from the trader, clear as the wind goes "
+                        + spot.Swing.ToString("F0") + " degrees round either way" + (spot.Blocks > 0 ? ", over " + spot.Blocks + " free berth(s)" : "") + ", by " + way.Count
+                        + " corners, " + CreepPlanner.Length(way).ToString("F0") + " m, worked out in " + clock.ElapsedMilliseconds + " ms",
+                };
+            }
+            return new DockPlan { Log = "no way to any of " + tried + " anchorages she could trade from (" + spots.Count + " found), " + clock.ElapsedMilliseconds + " ms" };
+        }
+
+        // On the main thread: what the search needs from the game. Null: she isn't to look (no trader, no NavMesh over the town).
+        private AnchorageQuestion AskForAnchorage(HarbourInput input, Vector3 origin)
+        {
+            if (!Berths || _dockOut || _approach || !FlotillaSea.FlagshipMoored || !IslandNaming.TryGetPort(_dockAt, out var port) || !port)
+                return null;
+            var dude = port.GetDude();
+            if (!dude || !ShoreNavMesh.IsReady)
+                return null;
+            var rope = _ropes ? _ropes.GetAnchorController() : null;
+            if (!rope)
+                return null;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Vector3 trader = dude.transform.position;
+            var q = new AnchorageQuestion
+            {
+                TraderX = trader.x - origin.x, TraderZ = trader.z - origin.z, WindFrom = WindNow, RopeLength = rope.maxLength,
+                BowHeight = Mathf.Clamp(rope.transform.position.y - DockingSurvey.SeaNow(), 0.5f, 10f),
+            };
+            // Landings are looked for only near water an anchor could lie in: the town behind is no use to her.
+            var survey = input.Survey;
+            float shore = input.SeaLevel + input.GroundLowered;
+            bool Wet(float x, float z) => survey.Sample(x, z) < shore && survey.TownAt(x, z) == 0;
+            float reach = TradingAnchorage.LandReach, step = 6f;
+            bool NearWater(Vector3 world)
+            {
+                float x = world.x - origin.x, z = world.z - origin.z;
+                for (float dz = -reach; dz <= reach; dz += step)
+                    for (float dx = -reach; dx <= reach; dx += step)
+                        if (dx * dx + dz * dz <= reach * reach && Wet(x + dx, z + dz))
+                            return true;
+                return false;
+            }
+            foreach (var l in ShoreNavMesh.LandingsNear(trader, TradingAnchorage.TradeReach + reach, trader, NearWater))
+                q.Landings.Add(new[] { l.x - origin.x, l.z - origin.z });
+            CrewDebugLog.Debug("Flotilla", Key + ": " + q.Landings.Count + " landings near " + port.GetPortName() + "'s trader, found in " + clock.ElapsedMilliseconds + " ms.");
+            return q;
         }
 
         private void WaitForWay()
@@ -493,8 +587,28 @@ namespace SailwindVirtualCrew
                 _station = null;
                 return;
             }
+            if (_dockPlan.Anchor.HasValue)
+            {
+                LetGoHere();
+                return;
+            }
             CrewDebugLog.Debug("Flotilla", Key + " is off her berth after " + (_clock - _dockSince).ToString("F0") + " s.");
             StartSliding();
+        }
+
+        // At her trading anchorage, bow over the spot: the anchor goes down here (LettingGo), and she lies where she is meanwhile.
+        private void LetGoHere()
+        {
+            var spot = _dockPlan.Anchor.Value;
+            Vector3 origin = _dockAt.transform.position;
+            Vector2 anchor = FlotillaSea.Place(origin + new Vector3(spot.X, 0f, spot.Z));
+            _berth = new Berth { At = new SeaPoint(anchor.x, anchor.y), Depth = spot.Depth, Anchors = true };
+            _trading = new TradingAnchorageWatch { Spot = spot, Harbour = _dockPlan.Harbour, Island = _dockAt, Wind = _dockPlan.AnchorWind };
+            CrewDebugLog.Info("Flotilla", Key + " is over her anchorage after " + (_clock - _dockSince).ToString("F0") + " s, and lets go.");
+            RemoteLog.Event(Key, "over her anchorage");
+            ForgetDocking();
+            Lie(FlotillaSea.Place(Top.position));
+            _anchorHere = true;
         }
 
         private void StartSliding()

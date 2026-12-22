@@ -296,7 +296,7 @@ namespace SailwindVirtualCrew
             if (!CrewBoatContextResolver.TryResolveBoatTransforms(out var topBoat, out var worldBoat) || Port.ports == null)
                 return false;
 
-            Vector3 boatPosition = topBoat ? topBoat.position : worldBoat.position;
+            Vector3 boatPosition = ShoreRoute.HeldAt(topBoat ? topBoat.position : worldBoat.position);
             float bestDistance = float.MaxValue;
             foreach (var port in Port.ports)
             {

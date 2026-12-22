@@ -88,6 +88,18 @@ namespace SailwindVirtualCrew
             return MooringLocator.IsCurrentBoatMooredFast() || MooringLocator.IsCurrentBoatAnchoredFast();
         }
 
+        /// <summary>
+        /// Where trade reaches from (docs/flotilla/trading-anchorage.md): at anchor, the anchor, which stays put however she
+        /// swings; otherwise <paramref name="boatWorld"/>. Every ship, the player's too.
+        /// </summary>
+        internal static Vector3 HeldAt(Vector3 boatWorld)
+        {
+            if (MooringLocator.IsCurrentBoatMooredFast() || !MooringLocator.TryGetCurrentAnchor(out var anchor))
+                return boatWorld;
+            Vector3 at = anchor.transform.position;
+            return new Vector3(at.x, boatWorld.y, at.z);
+        }
+
         // The problem as the banner says it, or null; <paramref name="why"/> for the crew's line: no_trader, surveying,
         // too_far, no_exit.
         private static string TryFindAnchored(out ShoreRoute route, out string why, bool forLeave)
@@ -109,11 +121,13 @@ namespace SailwindVirtualCrew
             }
 
             // On leave, any ground will do: the trader's landing if there is one, else the nearest ground.
+            // Reached from the anchor, not the hull, so the landing doesn't come and go as she swings.
             Transform boat = context.WorldBoat;
+            Vector3 from = HeldAt(boat.position);
             Vector3 landing = Vector3.zero;
-            bool landed = dude && ShoreNavMesh.TryFindLanding(boat.position, dude.transform.position, MaxLandingDistance, out landing);
+            bool landed = dude && ShoreNavMesh.TryFindLanding(from, dude.transform.position, MaxLandingDistance, out landing);
             if (!landed && forLeave)
-                landed = ShoreNavMesh.TryFindGroundNear(boat.position, MaxLandingDistance, out landing);
+                landed = ShoreNavMesh.TryFindGroundNear(from, MaxLandingDistance, out landing);
             if (!landed)
             {
                 why = "too_far";

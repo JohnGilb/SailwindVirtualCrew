@@ -308,6 +308,9 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>Land, or the town, at the sea level it was drawn for.</summary>
         public bool Dry(float x, float z) => Survey.TownAt(x, z) != 0 || Ground(x, z) > _shore;
 
+        /// <summary>Metres of water at the sea level it was drawn for; 0 or less on land and in the town.</summary>
+        public float Depth(float x, float z) => Survey.TownAt(x, z) != 0 ? 0f : _shore - Ground(x, z);
+
         private float Ground(float x, float z)
         {
             float height = Survey.Sample(x, z);

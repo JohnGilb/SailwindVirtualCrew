@@ -47,6 +47,8 @@ namespace SailwindVirtualCrew
             internal int WindPoints, ResponsePoints;
             internal bool Wear;
             internal bool? QuayToStarboard;
+            /// <summary>With no berth she can get to, a trading anchorage to look for; null: none.</summary>
+            internal AnchorageQuestion Anchorage;
         }
 
         private DockingHelm _passage;

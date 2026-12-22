@@ -54,8 +54,11 @@ namespace SailwindVirtualCrew
         /// <summary>The left button went down on <see cref="_selected"/>: it acts when the button comes up there.</summary>
         private static bool _clickArmed;
 
-        /// <summary>The highlight on the picked line, key and description alike.</summary>
-        private const string PickedColour = "#FFD24A";
+        /// <summary>
+        /// The highlight on the picked line, key and description alike: the teal the windows mark a selection with
+        /// (<see cref="UI.KitTheme.ButtonSelected"/>), bold (the font is dynamic), against the game's gold hint text.
+        /// </summary>
+        private static readonly string PickedColour = "#" + ColorUtility.ToHtmlStringRGB(UI.KitTheme.ButtonSelected);
 
         /// <summary>
         /// Shows <paramref name="description"/> over <paramref name="crew"/> this frame, <paramref name="key"/> beside it.
@@ -137,7 +140,7 @@ namespace SailwindVirtualCrew
                 _keys.text = keyText;
         }
 
-        private static string Highlight(string s) => "<color=" + PickedColour + ">" + s + "</color>";
+        private static string Highlight(string s) => "<b><color=" + PickedColour + ">" + s + "</color></b>";
 
         /// <summary>Each frame: hides the hint once nobody has shown it since the last frame; the wheel and the click.</summary>
         internal static void Tick()

@@ -371,15 +371,22 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Lying at anchor: not being hauled on it (a kedge).</summary>
-        internal static bool IsCurrentBoatAnchoredFast()
+        internal static bool IsCurrentBoatAnchoredFast() => TryGetCurrentAnchor(out _);
+
+        /// <summary>The anchor the current boat lies to, set on the bottom; false when she isn't anchored (or is kedging).</summary>
+        internal static bool TryGetCurrentAnchor(out Anchor anchor)
         {
+            anchor = null;
             var context = CrewBoatContextResolver.Resolve();
             if (context == null)
                 return false;
 
             var mooringRopes = context.TopBoat.GetComponent<BoatMooringRopes>()
                 ?? context.WorldBoat.GetComponentInParent<BoatMooringRopes>();
-            return mooringRopes != null && mooringRopes.anchor && mooringRopes.anchor.IsSet() && !KedgeOperation.IsKedge(mooringRopes.anchor);
+            if (mooringRopes == null || !mooringRopes.anchor || !mooringRopes.anchor.IsSet() || KedgeOperation.IsKedge(mooringRopes.anchor))
+                return false;
+            anchor = mooringRopes.anchor;
+            return true;
         }
 
         internal static bool TryFindActiveRoute(Vector3 fromWorld, out ActiveMooringRoute route)

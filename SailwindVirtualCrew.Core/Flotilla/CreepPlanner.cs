@@ -82,6 +82,22 @@ namespace SailwindVirtualCrew.Core.Docking
             return null;
         }
 
+        /// <summary>
+        /// From where she lies to a spot in open water, ending on its heading (an anchorage: bow over the anchor, head to wind);
+        /// null when there is no way. Near the spot she may go sideways or astern, as at a quay.
+        /// </summary>
+        public List<CreepPoint> FindTo(CreepPoint from, CreepPoint goal, int most = 400000)
+        {
+            if (Clear(goal.X, goal.Z, goal.Heading) < MarginAtQuay)
+            {
+                NoRoom++;
+                return null;
+            }
+            var way = Search(from, goal.Heading, goal.X, goal.Z, goal, most);
+            NoWay += way == null ? 1 : 0;
+            return way;
+        }
+
         /// <summary>From a berth to the nearest water with so many metres clear round her.</summary>
         public List<CreepPoint> FindOut(CreepPoint from, float open = OpenWater, int most = 400000)
         {

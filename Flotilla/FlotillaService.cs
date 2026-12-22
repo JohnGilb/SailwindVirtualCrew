@@ -178,9 +178,17 @@ namespace SailwindVirtualCrew
                     yield return new SeaPoint(ship.Ship.X, ship.Ship.Z);
         }
 
+        /// <summary>
+        /// For the harness: hulls that count as lying in the harbour, in world x, z (<see cref="Core.Docking.MooredVessel"/>), so a
+        /// scenario can fill a port's berths without bringing ships in. Empty in play.
+        /// </summary>
+        internal static readonly List<SailwindVirtualCrew.Core.Docking.MooredVessel> HarnessTaken = new List<SailwindVirtualCrew.Core.Docking.MooredVessel>();
+
         /// <summary>The berths other ships of the flotilla, and the flagship, are on their way to, measured from <paramref name="origin"/>.</summary>
         internal static IEnumerable<SailwindVirtualCrew.Core.Docking.MooredVessel> DocksTaken(RemoteCaptain but, Vector3 origin)
         {
+            foreach (var v in HarnessTaken)
+                yield return new SailwindVirtualCrew.Core.Docking.MooredVessel { X = v.X - origin.x, Z = v.Z - origin.z, Heading = v.Heading, HalfLength = v.HalfLength, HalfWidth = v.HalfWidth };
             foreach (var c in Captains.Values)
                 if (c != but && c.DockTaken(origin) is SailwindVirtualCrew.Core.Docking.MooredVessel taken)
                     yield return taken;

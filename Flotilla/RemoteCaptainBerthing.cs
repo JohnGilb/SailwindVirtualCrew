@@ -28,6 +28,23 @@ namespace SailwindVirtualCrew
         private bool _comeAlongside;
         private float _nextFlagshipLook;
 
+        /// <summary>Lying at a trading anchorage (docs/flotilla/trading-anchorage.md): she watches that the wind doesn't swing her onto anything.</summary>
+        private sealed class TradingAnchorageWatch
+        {
+            internal AnchorSpot Spot;
+            internal DockingHarbour Harbour;
+            internal IslandHorizon Island;
+            /// <summary>The wind it was chosen for.</summary>
+            internal float Wind;
+            internal float NextLook;
+            internal int Foul;
+        }
+
+        private TradingAnchorageWatch _trading;
+        private const float AnchorageWatchSeconds = 60f, WindLeeway = 5f;
+        /// <summary>Found foul this many times running, she shifts: a gust that backs the wind for a minute is no reason to.</summary>
+        private const int FoulTimes = 2;
+
         private bool Berths => FlotillaOrderRules.BerthsWithFlagship(_under);
 
         /// <summary>She has cast off to follow the flagship out, or is about to, and isn't clear of the port yet.</summary>
@@ -39,6 +56,7 @@ namespace SailwindVirtualCrew
             if (_under == null || _under.kind != FlotillaOrderKind.Follow || !ReferenceEquals(_under, Order) || !now && Time.unscaledTime < _nextFlagshipLook)
                 return;
             _nextFlagshipLook = Time.unscaledTime + 1f;
+            WatchAnchorage();
             var flagship = FlotillaService.FlagshipBerth;
             if (_under.berths && flagship.Left)
                 FollowOut();
@@ -78,6 +96,7 @@ namespace SailwindVirtualCrew
             _under.placeKey = null;
             _anchorHere = false;
             _comeAlongside = false;
+            _trading = null;
             StopDropping();
             ForgetBerthing();
             ForgetDocking();
@@ -122,6 +141,7 @@ namespace SailwindVirtualCrew
             _under.arrived = _under.atPort = false;
             _anchorHere = false;
             _comeAlongside = true;
+            _trading = null;
             _dockTries = _sailTries = 0;
             _dockNext = _clock;
             RemoteLog.Event(Key, "told to come alongside");
@@ -171,6 +191,7 @@ namespace SailwindVirtualCrew
 
         private void AnchorHere()
         {
+            _trading = null;
             Lie(null);
             var rope = _ropes ? _ropes.GetAnchorController() : null;
             float depth = SeaBed.Depth(Here.x, Here.z);
@@ -191,7 +212,39 @@ namespace SailwindVirtualCrew
             _anchorHere = false;
             StopDropping();
             _under.arrived = true;
-            FlotillaService.Tell(Key, "there is no berth for her here, so she " + (Anchored ? "lies at anchor" : "lies to: it is too deep to anchor"));
+            FlotillaService.Tell(Key, "there is no berth for her here, so she " + (Anchored ? _trading != null ? "lies at anchor where her crew can get ashore to trade" : "lies at anchor" : "lies to: it is too deep to anchor"));
+        }
+
+        // Once a minute at her trading anchorage: were the wind to go a little further round, would she lie clear? If not, twice
+        // running, she looks again from where she is, for a berth or another anchorage (as told to come alongside).
+        private void WatchAnchorage()
+        {
+            var w = _trading;
+            if (w == null || _mode != RemoteMode.Live || !Anchored || Moored(_ropes) || _dock != DockStage.None || Time.unscaledTime < w.NextLook)
+                return;
+            w.NextLook = Time.unscaledTime + AnchorageWatchSeconds;
+            if (!w.Island || w.Harbour == null || !_ropes || !_ropes.anchor)
+                return;
+            Vector3 at = _ropes.anchor.transform.position - w.Island.transform.position;
+            float wind = WindNow, far = w.Spot.LiesOff;
+            bool clear = TradingAnchorage.LiesClear(w.Harbour, at.x, at.z, far, far, wind)
+                && TradingAnchorage.LiesClear(w.Harbour, at.x, at.z, far, far, wind + WindLeeway)
+                && TradingAnchorage.LiesClear(w.Harbour, at.x, at.z, far, far, wind - WindLeeway);
+            if (clear)
+            {
+                w.Foul = 0;
+                return;
+            }
+            if (++w.Foul < FoulTimes)
+                return;
+            string told = "the wind has gone " + Mathf.Abs(RemoteCourse.Delta(wind, w.Wind)).ToString("F0") + " degrees round, and she shifts her anchorage";
+            RemoteLog.Event(Key, told);
+            CrewDebugLog.Info("Flotilla", Key + ": " + told + ".");
+            _trading = null;
+            _under.arrived = _under.atPort = false;
+            _comeAlongside = true;
+            _dockTries = _sailTries = 0;
+            _dockNext = _clock;
         }
 
         /// <summary>The flagship is being sailed to the berth she is making for.</summary>
