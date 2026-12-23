@@ -28,7 +28,8 @@ so there's room to set sail.
 
 Moored at an island you have a [sounding](Charts.md#depth-charts) of, **Put to Sea** has the crew take her out:
 
-1. Set every sail and raise the anchor.
+1. Raise the anchor and set the sails that help her out. Sails you have already set stay set, and the rest go up only if she can't
+   get out without them.
 2. Cast off, shove her off (swinging the bow out if that helps), and sail her out to open water.
 3. Then the Pilot makes for your destination, or holds the heading until you give one.
 
