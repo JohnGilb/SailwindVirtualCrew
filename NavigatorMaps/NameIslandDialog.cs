@@ -268,7 +268,7 @@ namespace SailwindVirtualCrew
             _field = null;
             if (_stage == Stage.Island)
             {
-                window.Question(body, "Which island are we naming, Captain?");
+                window.Question(body, "Which island are we naming, " + CrewSpeech.Title + "?");
                 _buttons = window.Options(body, _islands.Select(Describe).ToList(), i =>
                 {
                     _choice = i;
@@ -279,7 +279,7 @@ namespace SailwindVirtualCrew
             if (_stage != Stage.Name)
                 return;
             window.Subject(body, _island != null ? Describe(_island) : "");
-            window.Question(body, "What shall I record it as, Captain?");
+            window.Question(body, "What shall I record it as, " + CrewSpeech.Title + "?");
             _field = window.TextField(body, _typed ?? "", v => _typed = v);
             _field.Input.characterLimit = IslandNames.MaxGivenNameLength * 2;
             _field.Input.textComponent.fontSize = ConversationWindow.QuestionFontSize;

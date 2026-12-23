@@ -159,10 +159,23 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("tasks.trim", "at_sea_crewed", Tags = "tasks,sails")]
     public sealed class TrimScenario : Scenario
     {
-        public override string Description => "At sea, a Trim order on a sheet-trimmed sail (CrewWindow's Trim button: AddTrimRequest) is taken by a deckhand, who moves the sheet at most 20% to the length the trim solver predicts; the sail then cools down for 30 s.";
+        public override string Description => "At sea in a beam wind with the sheet hard in, a Trim order on a sheet-trimmed sail (CrewWindow's Trim button: AddTrimRequest) is taken by a deckhand, who moves the sheet at most 20% to the length the trim solver predicts; the sail then cools down for 30 s. With Breathing Lateens a lateen's trim plans the sheet, yard pitch and sheet ease and hands each move to the board as an order of its own; those are followed to their targets.";
         public override float TimeoutSec => 420f;
 
         public override IEnumerator Run(ScenarioContext s)
+        {
+            var frozen = WorldControl.FrozenWind;
+            try
+            {
+                yield return Trim(s);
+            }
+            finally
+            {
+                WorldControl.FrozenWind = frozen;
+            }
+        }
+
+        private static IEnumerator Trim(ScenarioContext s)
         {
             var mgr = s.Mgr;
             s.Step("deckhands awake");
@@ -184,49 +197,74 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var raise = new SailWorkTask(sail, "Halyard raise", halyard);
             mgr.AddWorkRequest(raise);
             if (mgr.SailWorkTasks.Contains(raise))
-                yield return s.WaitUntil(() => raise.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished || !mgr.SailWorkTasks.Contains(raise), 120f, "sail raised", timeScale: 3f);
+                yield return s.WaitUntil(() => raise.Status == CrewTaskStatus.Finished || !mgr.SailWorkTasks.Contains(raise), 120f, "sail raised", timeScale: 3f);
             s.Check(halyard.IsAtTarget(), "halyard raised (length " + halyard.Winch.rope.currentLength.ToString("F3") + ")");
             yield return TaskKit.GameSeconds(s, 6f, 20f); // let the sail fill
+
+            // A beam wind and the sheet hard in: out of trim, so the trim has a rope to move.
+            s.Step("beam wind, sheet hard in");
+            const float hardIn = 0f;
+            WorldControl.FrozenWind = Vector3.ProjectOnPlane(TaskKit.ActiveTopBoat().right, Vector3.up).normalized * 8f;
+            var spoil = new SailWorkTask(sail, "Sheet", new WinchTarget(sheet, hardIn));
+            mgr.AddWorkRequest(spoil);
+            if (mgr.SailWorkTasks.Contains(spoil))
+                yield return s.WaitUntil(() => spoil.Status == CrewTaskStatus.Finished, 120f, "sheet out of trim", timeScale: 3f);
+            s.Near(hardIn, sheet.rope.currentLength, WinchTarget.TargetTolerance, "sheet hard in");
+            yield return TaskKit.GameSeconds(s, 6f, 20f);
 
             s.Step("order a trim");
             float startLength = sheet.rope.currentLength;
             var trim = new TrimTask(sail);
             mgr.AddTrimRequest(trim);
-            TrimTask active = mgr.TrimTasks.Contains(trim)
-                ? trim
-                : mgr.TrimTasks.FirstOrDefault(r => r.Sail == sail && r.Status != SailwindVirtualCrew.Core.CrewTaskStatus.Finished);
+            // With Breathing Lateens the order becomes a LateenTrimTask of its own.
+            CrewTask active = (CrewTask)mgr.TrimTasks.FirstOrDefault(r => r.Sail == sail && r.Status != CrewTaskStatus.Finished)
+                ?? mgr.LateenTrimTasks.FirstOrDefault(r => r.Sail == sail && r.Status != CrewTaskStatus.Finished);
             s.Require(active != null, "AddTrimRequest queued a trim for " + sail.getDefaultIdentifier()
-                                      + (mgr.HasPendingRequestForWinch(sheet) ? " (another order holds the sheet)" : ""));
-            if (!ReferenceEquals(active, trim)) s.Note("trimQueuedElsewhere", "an existing trim for the sail was already queued; following it");
+                                      + (active == null && mgr.HasPendingRequestForWinch(sheet) ? " (another order holds the sheet)" : ""));
+            var lateen = active as LateenTrimTask;
+            s.Note("trimTask", active.GetType().Name);
+            if (lateen == null && !ReferenceEquals(active, trim)) s.Note("trimQueuedElsewhere", "an existing trim for the sail was already queued; following it");
 
-            yield return s.WaitUntil(() => active.AssignedCrewman != null, 30f, "trim assigned", timeScale: 3f);
-            Crewman hand = active.AssignedCrewman;
+            yield return s.WaitUntil(() => active.Assigned.Count > 0, 30f, "trim assigned", timeScale: 3f);
+            var hand = (Crewman)active.Assigned[0];
             s.Note("deckhand", hand.Name);
             s.Check(hand.Role == ShipRole.Deckhand, "trim went to a deckhand (" + hand.Role + ")");
-            s.Check(ReferenceEquals(hand.CurrentTask, active) || active.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished, "the deckhand's current task is the trim");
+            s.Check(ReferenceEquals(hand.CurrentTask, active) || active.Status == CrewTaskStatus.Finished, "the deckhand's current task is the trim");
 
-            yield return s.WaitUntil(() => active.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working || active.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished,
+            yield return s.WaitUntil(() => active.Status == CrewTaskStatus.Working || active.Status == CrewTaskStatus.Finished,
                 60f, "trim positioning finished", timeScale: 3f);
-            yield return s.WaitUntil(() => active.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished, 240f, "trim complete", timeScale: 3f);
+            yield return s.WaitUntil(() => active.Status == CrewTaskStatus.Finished, 240f, "trim complete", timeScale: 3f);
 
-            s.Step("sheet at the planned length");
-            var plan = active.Plan;
-            s.Require(plan != null, "the trim made a plan");
-            s.Note("plan", plan.ToString());
-            float length = sheet.rope.currentLength;
-            s.Note("sheetStart", startLength);
-            s.Note("sheetFinal", length);
-            if (plan.Valid)
-            {
-                s.Note("sheetPlanned", plan.Target[0]);
-                s.Check(Mathf.Abs(plan.Target[0] - plan.Current[0]) <= SailTrimSolver.MaxSheetMove + 1e-3f, "the plan moves the sheet at most 20%");
-                s.Check(plan.TargetScore >= plan.CurrentScore - 1e-3f, "the plan is no worse than where the sheet was");
-                s.Near(plan.Target[0], length, WinchTarget.TargetTolerance * 2f, "sheet length at the planned length");
-            }
+            // Read at once: a lateen's moves go to the board as its trim completes.
+            var handedOff = lateen == null ? new List<CrewTask>() : mgr.Tasks.Tasks
+                .Where(t => t.Status != CrewTaskStatus.Finished
+                            && ((t is SailWorkTask w && w.Sail == sail) || (t is LateenSetTask l && l.Sail == sail)))
+                .ToList();
+            s.Check(active.Result.HasValue && active.Result.Value.Outcome == CrewTaskOutcome.Completed, "the trim completed");
             s.Check(mgr.TrimCooldownRemaining(sail) > 0f, "the sail is cooling down");
             var again = new TrimTask(sail);
             mgr.AddTrimRequest(again);
-            s.Check(!mgr.TrimTasks.Contains(again), "a second trim during the cooldown is refused");
+            s.Check(!mgr.TrimTasks.Contains(again) && !mgr.LateenTrimTasks.Any(t => t != lateen && t.Sail == sail && t.Status != CrewTaskStatus.Finished),
+                "a second trim during the cooldown is refused");
+
+            if (lateen != null)
+                yield return FollowLateen(s, sail, lateen.Plan, handedOff);
+            else
+            {
+                s.Step("sheet at the planned length");
+                var plan = ((TrimTask)active).Plan;
+                s.Require(plan != null, "the trim made a plan");
+                s.Note("plan", plan.ToString());
+                s.Note("sheetStart", startLength);
+                s.Note("sheetFinal", sheet.rope.currentLength);
+                if (plan.Valid)
+                {
+                    s.Check(plan.HasMove, "the plan moves the sheet");
+                    s.Check(Mathf.Abs(plan.Target[0] - plan.Current[0]) <= SailTrimSolver.MaxSheetMove + 1e-3f, "the plan moves the sheet at most 20%");
+                    s.Check(plan.TargetScore >= plan.CurrentScore - 1e-3f, "the plan is no worse than where the sheet was");
+                    s.Near(plan.Target[0], sheet.rope.currentLength, WinchTarget.FinishTolerance * 2f, "sheet length at the planned length");
+                }
+            }
             yield return s.Seconds(1.5f);
             s.Check(!mgr.Tasks.Tasks.Contains(active), "finished trim pruned from the board");
             s.Check(!ReferenceEquals(hand.CurrentTask, active), "deckhand released");
@@ -238,8 +276,37 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var reef = new SailWorkTask(sail, "Halyard reef", reefTarget);
             mgr.AddWorkRequest(reef);
             if (mgr.SailWorkTasks.Contains(reef))
-                yield return TaskKit.WaitQuiet(() => reef.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished || !mgr.SailWorkTasks.Contains(reef), 120f, 3f);
+                yield return TaskKit.WaitQuiet(() => reef.Status == CrewTaskStatus.Finished || !mgr.SailWorkTasks.Contains(reef), 120f, 3f);
             s.Note("reefed", reefTarget.IsAtTarget());
+        }
+
+        // The orders a Breathing Lateens trim leaves on the board, worked to the settings it planned.
+        private static IEnumerator FollowLateen(ScenarioContext s, SimpleSail sail, LateenTrimPlan plan, List<CrewTask> orders)
+        {
+            s.Step("the lateen's settings as planned");
+            s.Require(plan != null && plan.Valid, "the trim made a valid plan (" + plan + ")");
+            s.Note("plan", plan.ToString());
+            s.Note("handedOff", orders.Select(o => o.Label).ToList());
+            int moves = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (plan.Moves(i)) moves++;
+                s.Check(Mathf.Abs(plan.Target[i] - plan.Current[i]) <= SailTrimSolver.MaxSheetMove + 1e-3f, "the plan moves the " + LateenTrimPlan.DimensionNames[i] + " at most 20%");
+            }
+            s.Check(plan.TargetScore >= plan.CurrentScore - 1e-3f, "the plan is no worse than where the sail was");
+            s.Check(plan.Moves(LateenTrimPlan.Sheet), "the plan moves the sheet");
+            s.Check(orders.Count == moves, "one order for each setting to move (" + orders.Count + " of " + moves + ")");
+
+            yield return s.WaitUntil(() => orders.All(o => o.Status == CrewTaskStatus.Finished), 180f, "the trim's orders worked", timeScale: 3f);
+            foreach (var o in orders)
+                s.Check(o.Result.HasValue && o.Result.Value.Outcome == CrewTaskOutcome.Completed, o.Label + " completed");
+
+            object trim = TaskKit.Internal("BreathingLateens", "Get", sail.getRealSail());
+            var now = new[] { sail.getSheetWinch().rope.currentLength, Convert.ToSingle(H.Get(trim, "YardPitch")), Convert.ToSingle(H.Get(trim, "SheetEase")) };
+            s.Note("settings", now);
+            for (int i = 0; i < 3; i++)
+                if (plan.Moves(i))
+                    s.Near(plan.Target[i], now[i], WinchTarget.FinishTolerance * 2f, LateenTrimPlan.DimensionNames[i] + " as planned");
         }
     }
 
@@ -296,7 +363,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
                     s.Note("longestFrameGameSeconds", longest);
                     s.Check(order.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished, "the order finishes while time is sped up");
-                    s.Near(target, sheet.rope.currentLength, WinchTarget.TargetTolerance * 2f, "sheet at its target");
+                    s.Near(target, sheet.rope.currentLength, WinchTarget.FinishTolerance * 2f, "sheet at its target");
                     s.Check(worst <= WinchTarget.TargetTolerance, "the sheet never runs away from its target (worst frame " + worst.ToString("F3") + ")");
                 }
             }

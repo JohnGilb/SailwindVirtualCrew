@@ -351,7 +351,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ choosing
 
         private string Question =>
-            _stage == Stage.Region ? "Which waters, Captain?" :
+            _stage == Stage.Region ? "Which waters, " + CrewSpeech.Title + "?" :
             _stage == Stage.Island ? ChartRegions.Name(_region) + ". Which island?" : _report;
 
         private List<Entry> Islands() => _entries.Where(e => e.Region == _region).ToList();

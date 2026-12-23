@@ -283,7 +283,7 @@ namespace SailwindVirtualCrew
             _buttons = null;
             if (_steward == null)
                 return;
-            window.Question(body, _drink != 0 ? "How long would you care to forget your worries, sir?" : "What'll it be, Captain?");
+            window.Question(body, _drink != 0 ? "How long would you care to forget your worries, sir?" : "What'll it be, " + CrewSpeech.Title + "?");
             _buttons = window.Options(body, _drink != 0 ? LengthOptions(_lengths) : OptionsFor(_items, _missing), i =>
             {
                 _choice = i;

@@ -190,7 +190,7 @@ namespace SailwindVirtualCrew
             if (_previewVoice == null)
                 _previewVoice = new SpeechVoice(gameObject, spatial: false);
             var line = CrewSpeech.Picker.Pick("voice.preview", new LineContext().WithSpeaker(_crewman, _female));
-            string text = line?.Text ?? "Aye aye, Captain! " + _crewman.Name + ", at your service.";
+            string text = line?.Text ?? "Aye aye, " + CrewSpeech.AnyTitle() + "! " + _crewman.Name + ", at your service.";
             _previewLine = CrewSpeech.Speak(text, _voice, AnimaleseScheduler.Seed(_crewman.Id, text), _previewVoice, play: true);
         }
 

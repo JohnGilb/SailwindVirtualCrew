@@ -15,8 +15,9 @@ namespace SailwindVirtualCrew.Tests
         {
             for (int i = 0; i < steps; i++)
             {
-                float input = Math.Max(-maxPower, Math.Min(maxPower, 2.5f * (length - target) * 100f));
+                float input = WinchSteps.Power(length - target, maxPower);
                 if (input > 1f) input = Math.Max(input, 9.44f);
+                input = WinchSteps.Land(input, length - target, seconds / steps, RotationSpeed, gear);
                 float turn = WinchSteps.TurnDegrees(input / steps, seconds, RotationSpeed);
                 while (turn > 180f) turn -= 360f;
                 while (turn < -180f) turn += 360f;
@@ -62,9 +63,46 @@ namespace SailwindVirtualCrew.Tests
                             float dt = 16f * frame, length = move[0];
                             for (float t = 0f; t < 240f; t += dt)
                                 length = Step(length, move[1], strength * 5f, dt, WinchSteps.For(dt, RotationSpeed), gear);
-                            Assert.That(length, Is.EqualTo(move[1]).Within(0.015f),
+                            Assert.That(length, Is.EqualTo(move[1]).Within(0.0005f),
                                 "frame " + frame + " strength " + strength + " gear " + gear + " to " + move[1]);
                         }
+        }
+
+        [Test]
+        public void RopesLandOnTheirTargetWithoutPassingIt()
+        {
+            foreach (float dt in new[] { 1f / 144f, 1f / 60f, 0.1f, 0.33f, 1.2f })
+                foreach (int strength in new[] { 1, 5, 7 })
+                    foreach (float gear in new[] { 3f, 8f, 24f })
+                        foreach (var move in new[] { new[] { 0.2f, 0.5f }, new[] { 0.5f, 0.2f }, new[] { 0.5f, 0.498f }, new[] { 0.498f, 0.5f } })
+                        {
+                            string label = "dt " + dt + " strength " + strength + " gear " + gear + " " + move[0] + " to " + move[1];
+                            float length = move[0], side = Math.Sign(move[0] - move[1]);
+                            for (float t = 0f; t < 60f; t += dt)
+                            {
+                                length = Step(length, move[1], strength * 5f, dt, WinchSteps.For(dt, RotationSpeed), gear);
+                                Assert.That((length - move[1]) * side, Is.GreaterThan(-1e-5f), "passed it: " + label);
+                            }
+                            Assert.That(length, Is.EqualTo(move[1]).Within(1e-5f), label);
+                        }
+        }
+
+        [Test]
+        public void TheLastStretchDoesNotCrawl()
+        {
+            // The heaviest gearing and the weakest hand, over the last 1.5% (which used to be left undone).
+            float length = 0.485f, t = 0f;
+            for (; Math.Abs(length - 0.5f) > 0.0005f && t < 60f; t += 1f / 60f)
+                length = Step(length, 0.5f, 5f, 1f / 60f, 1, 24f);
+            Assert.That(t, Is.LessThan(3f));
+        }
+
+        [Test]
+        public void AWinchIsNeverTurnedAwayFromItsTarget()
+        {
+            // The game's quick release (the Captain running) while a hauled rope is held.
+            Assert.That(WinchSteps.Land(-100f, 0.2f, 0.02f, RotationSpeed, 8f), Is.Zero);
+            Assert.That(WinchSteps.Land(-100f, 0f, 0.02f, RotationSpeed, 8f), Is.Zero);
         }
     }
 }

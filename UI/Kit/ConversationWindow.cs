@@ -107,6 +107,8 @@ namespace SailwindVirtualCrew.UI
         /// <summary>Shows the conversation as it is now (rebuilt).</summary>
         internal void Show()
         {
+            if (!IsVisible)
+                CrewSpeech.NewTitle();
             RequestRebuild();
             if (!IsVisible)
                 SetVisible(true);

@@ -286,12 +286,12 @@ namespace SailwindVirtualCrew.Core
             names.Count == 0 ? "" : names.Count == 1 ? names[0]
                 : string.Join(", ", names.Take(names.Count - 1).ToArray()) + " or " + names[names.Count - 1];
 
-        public static string Quote(int total, int purse, string coin, bool anythingToBuy, bool anythingWanted, IList<string> remarks)
+        public static string Quote(int total, int purse, string coin, bool anythingToBuy, bool anythingWanted, IList<string> remarks, string title = PlayerTitles.Default)
         {
-            string said = !anythingWanted ? "We want for nothing, Captain."
-                : !anythingToBuy ? "I can't get us anything here, Captain."
-                : total > purse ? "Resupply is " + total + " " + coin + ", Captain, and we've only " + purse + "."
-                : "Resupply will run us " + total + " " + coin + ", Captain.";
+            string said = !anythingWanted ? "We want for nothing, " + title + "."
+                : !anythingToBuy ? "I can't get us anything here, " + title + "."
+                : total > purse ? "Resupply is " + total + " " + coin + ", " + title + ", and we've only " + purse + "."
+                : "Resupply will run us " + total + " " + coin + ", " + title + ".";
             return WithRemarks(said, remarks);
         }
 

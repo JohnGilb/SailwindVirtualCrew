@@ -198,6 +198,9 @@ namespace SailwindVirtualCrew.Core
         private readonly List<LineWarning> _warnings = new List<LineWarning>();
         private readonly List<string> _sources = new List<string>();
 
+        /// <summary>What the speakers call the player, in place of "Captain" in the lines.</summary>
+        public PlayerTitles Titles { get; set; } = new PlayerTitles();
+
         public IReadOnlyList<LineWarning> Warnings => _warnings;
         public IEnumerable<string> Keys => _sections.Keys;
         public IEnumerable<LineSection> Sections => _sections.Values;

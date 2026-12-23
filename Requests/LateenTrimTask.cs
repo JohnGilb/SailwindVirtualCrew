@@ -285,7 +285,7 @@ namespace SailwindVirtualCrew
             {
                 case Kind.Sheet:
                 case Kind.Reef:
-                    return activeTarget == null || activeTarget.IsAtTarget()
+                    return activeTarget == null || activeTarget.IsFinished()
                         || (step.Kind == Kind.Reef && !step.Restore && Sail.getRealSail().currentUnroll <= 0.5f
                             && steps.Any(s => s.Kind == Kind.Dip));
                 case Kind.Ease:
@@ -573,7 +573,13 @@ namespace SailwindVirtualCrew
     /// </summary>
     public sealed class LateenDipTask : LateenWorkTask
     {
-        /// <summary>Who gave it, in the label: "Heel Limit " (empty for the Captain's own).</summary>
+        /// <summary>
+        /// The side of the mast to put the yard on (1 its usual side, -1 dipped across), looked at when the deckhand gets
+        /// there: a yard already on it is left alone. Null: to the other side, whichever it is on.
+        /// </summary>
+        public int? ToSide { get; set; }
+
+        /// <summary>Who gave it, in the label: "Heel Limit ", "Standing Order " (empty for the Captain's own).</summary>
         public string CommandPrefix { get; set; } = "";
         public override string CommandName => CommandPrefix + "Dip Yard";
         public override string Label => CommandName + " - " + (Sail?.getSailName() ?? "unknown");
@@ -600,7 +606,7 @@ namespace SailwindVirtualCrew
         protected override void OnArrived()
         {
             var trim = Trim;
-            if (trim == null || trim.IsDipping)
+            if (trim == null || trim.IsDipping || trim.DipSide == ToSide)
             {
                 Complete();
                 return;

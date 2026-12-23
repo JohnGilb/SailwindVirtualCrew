@@ -55,8 +55,8 @@ The trader's in a foul mood today. #trader
 (time=night) You're out late. #late
 (ship_here, ship_size=large) Seen the size of that ship in the harbour? #bigship
 (ship_here, ship_damage>=30) Seen the state of that ship in the harbour? #badship
-(reputation=famous) That captain's back in port. You know the one. #captain
-(reputation=respected) That captain's in again. Good for trade. #captain
+(reputation=famous) That Captain's back in port. You know the one. #captain
+(reputation=respected) That Captain's in again. Good for trade. #captain
 
 [citizen.talk.reply]
 (answers=grain) Don't. I nearly wept. #grain_2
@@ -200,7 +200,7 @@ First one today. Well, nearly.
 (reputation=stranger) Nobody here's heard of you yet, Captain.
 (reputation=known) That's the one who's been running cargo here.
 (reputation=known) Folk say you deliver on time. Mostly.
-(reputation=respected) That captain keeps their word. So I hear.
+(reputation=respected) That Captain keeps their word. So I hear.
 (reputation=respected) The trader speaks well of you, Captain.
 (reputation=famous) That's the Captain! The one from the stories!
 (reputation=famous) They'll name a street after you in {port}.

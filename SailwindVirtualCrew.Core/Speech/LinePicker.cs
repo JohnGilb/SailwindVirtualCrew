@@ -139,7 +139,8 @@ namespace SailwindVirtualCrew.Core
                     return own;
             }
 
-            var section = _library()?.Section(key);
+            var library = _library();
+            var section = library?.Section(key);
             if (section == null)
                 return null;
             ctx = ctx ?? new LineContext();
@@ -148,6 +149,7 @@ namespace SailwindVirtualCrew.Core
             if (speaker != null && !ctx.Has("first"))
                 ctx = ctx.Clone().Set("first", !speaker.SaidFirsts.Contains(key));
 
+            string title = null;   // one for the whole line
             double now = _clock?.GameHours ?? 0;
             double cooldown = section.CooldownHours(DefaultCooldownHours);
             var fresh = new List<KeyValuePair<LineEntry, string[]>>();
@@ -162,7 +164,7 @@ namespace SailwindVirtualCrew.Core
                 var parts = new string[line.Parts.Count];
                 bool filled = true;
                 for (int i = 0; i < parts.Length && filled; i++)
-                    filled = (parts[i] = Fill(line.Parts[i], ctx)) != null;
+                    filled = (parts[i] = Fill(Address(line.Parts[i], library.Titles, FormalOnly(key, ctx), _random, ref title), ctx)) != null;
                 if (!filled)
                     continue;
                 bool recent = _lastSaid.TryGetValue(line, out double said) && now - said < cooldown;
@@ -192,6 +194,22 @@ namespace SailwindVirtualCrew.Core
             return null;
         }
 
+        /// <summary>A title for the player, as the crew say it, for words that aren't in the lines files.</summary>
+        public string Title() => (_library()?.Titles ?? new PlayerTitles()).Pick(_random, formal: false);
+
+        // Only the crew are familiar with the player: not citizens (no speaker) nor recruits still for hire.
+        private static bool FormalOnly(string key, LineContext ctx) =>
+            ctx.Speaker == null || ("." + key).IndexOf(".recruit.", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        // Before the tokens fill, so a ship or an island with "Captain" in its name keeps it.
+        private static string Address(string text, PlayerTitles titles, bool formal, IRandom random, ref string title)
+        {
+            if (!PlayerTitles.IsIn(text))
+                return text;
+            title = title ?? titles.Pick(random, formal);
+            return PlayerTitles.Address(text, title);
+        }
+
         // A line marked "(first)": only for a speaker who hasn't said it yet.
         private static bool IsFirstLine(LineEntry line)
         {
@@ -214,6 +232,9 @@ namespace SailwindVirtualCrew.Core
             ctx = ctx ?? new LineContext();
             var pool = new List<KeyValuePair<LineEntry, string[]>>();
             double total = 0;
+            string title = null;
+            // Its own draw, so the line chosen doesn't hang on the titles.
+            var titleRandom = new XorShift32(seed ^ 0x5C1BBE2Fu);
             foreach (var line in section.Lines)
             {
                 if (line.Weight <= 0 || !Holds(line.Conditions, ctx))
@@ -221,7 +242,7 @@ namespace SailwindVirtualCrew.Core
                 var parts = new string[line.Parts.Count];
                 bool filled = true;
                 for (int i = 0; i < parts.Length && filled; i++)
-                    filled = (parts[i] = Fill(line.Parts[i], ctx)) != null;
+                    filled = (parts[i] = Fill(Address(line.Parts[i], library.Titles, FormalOnly(key, ctx), titleRandom, ref title), ctx)) != null;
                 if (!filled)
                     continue;
                 pool.Add(new KeyValuePair<LineEntry, string[]>(line, parts));

@@ -13,6 +13,8 @@
 #   + line             said right after the line above, by the same sailor, as a new bubble
 #   {token}            filled in by the game (sail side cargo tool food task name role); {token|fallback} when it might be missing. A line whose token the
 #                      game can't fill is skipped, so nobody ever says "{sail}".
+#   Captain            the player, whatever the crew call them: "Captain" with a capital becomes a title from
+#                      BepInEx/config/SailwindVirtualCrew/PlayerTitles.txt (a small "captain" stays as it is)
 #   # comment          ignored
 #
 # Mistakes don't stop the file loading: the line is skipped and a warning with its line number goes to the
@@ -169,7 +171,7 @@ Aye, belay that.
 Captain! I'm throwing you a line! Grab it!
 
 [bark.rescue.stop_ship]
-Stop the ship! Save the captain!
+Stop the ship! Save the Captain!
 
 [bark.rescue.haul]
 They've got it! Captain, I'm pulling you in, hold on!
@@ -1861,7 +1863,7 @@ Drink up, we're off!
 
 [bark.shore.stranded]
 # The boat stopped being moored or anchored with the crew ashore; they scramble aboard.
-Don't forget about us, captain!
+Don't forget about us, Captain!
 
 [bark.shore.refreshed.1]
 # After at least 8 hours of shore leave (+1 to every stat for 3 days).

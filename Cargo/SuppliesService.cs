@@ -27,7 +27,7 @@ namespace SailwindVirtualCrew
         internal bool HasAnything => Fills.Count + Deliveries.Count > 0;
         internal int Purse => PlayerGold.currency != null && Currency < PlayerGold.currency.Length ? PlayerGold.currency[Currency] : 0;
         internal bool CanPay => Purse >= Total;
-        internal string Text => SuppliesWords.Quote(Total, Purse, SuppliesService.CoinWord(Currency), HasAnything, Wanted, Remarks);
+        internal string Text => SuppliesWords.Quote(Total, Purse, SuppliesService.CoinWord(Currency), HasAnything, Wanted, Remarks, CrewSpeech.Title);
 
         /// <summary>A container to fill to the top.</summary>
         internal sealed class Fill

@@ -11,8 +11,10 @@ namespace SailwindVirtualCrew
         public float TargetLength { get; set; }  // 0.0–1.0
         public float StartLength { get; private set; }
 
+        /// <summary>Close enough that the rope isn't worth sending anyone to (a share of the rope).</summary>
         public const float TargetTolerance = 0.015f;
-        private const float Kp        = 2.5f;
+        /// <summary>How near the target a deckhand already at the winch brings the rope before leaving it.</summary>
+        public const float FinishTolerance = 0.0005f;
         public float MaxPower { get; set; } = 25f;  // set to Strength*5 when crewman is assigned
 
         public WinchTarget(GPButtonRopeWinch winch, float targetLength)
@@ -74,19 +76,24 @@ namespace SailwindVirtualCrew
             }
         }
 
-        // P controller: error is expressed as a percentage (0–100) so that Kp=2.5
-        // saturates at MaxPower when >10% away and tapers smoothly to zero near the
-        // target. Negative output lets the rope out; positive pulls it in.
-        public float GetPower()
-        {
-            float errorPct = (Winch.rope.currentLength - TargetLength) * 100f;
-            return Mathf.Clamp(Kp * errorPct, -MaxPower, MaxPower);
-        }
+        /// <summary>Rope still to haul in (positive) or let out (negative).</summary>
+        public float Error => Winch.rope.currentLength - TargetLength;
 
-        public bool IsAtTarget() =>
-            RelativeDelta.HasValue
-                ? Mathf.Abs(RelativeDelta.Value) <= TargetTolerance
-                : Mathf.Abs(Winch.rope.currentLength - TargetLength) <= TargetTolerance;
+        // Negative output lets the rope out; positive pulls it in. The winch patch cuts the last step short to land on
+        // the target (WinchSteps.Land).
+        public float GetPower() => WinchSteps.Power(Error, MaxPower);
+
+        /// <summary>Near enough that no work need be ordered. Work under way goes on until <see cref="IsFinished"/>.</summary>
+        public bool IsAtTarget() => IsWithin(TargetTolerance);
+
+        /// <summary>
+        /// The rope is where it was ordered. An anchor's rope is let off with <see cref="TargetTolerance"/>: the game can
+        /// refuse to haul it further, which would keep the deckhand there for good.
+        /// </summary>
+        public bool IsFinished() => IsWithin(Winch.rope is RopeControllerAnchor ? TargetTolerance : FinishTolerance);
+
+        private bool IsWithin(float tolerance) =>
+            Mathf.Abs(RelativeDelta ?? Error) <= tolerance;
 
         /// <summary>
         /// A sheet that cannot be hauled any shorter because the sail's other sheet is taut (<see cref="OpposedSheets"/>).
@@ -100,7 +107,7 @@ namespace SailwindVirtualCrew
         /// still easing, the sheet it holds is not done: it can be hauled as the other goes out.
         /// </summary>
         public static bool AllSettled(params WinchTarget[] targets) =>
-            targets.All(t => t.IsAtTarget() || t.IsHeldByOtherSheet());
+            targets.All(t => t.IsFinished() || t.IsHeldByOtherSheet());
 
         // 0 = rope at task-start length, 100 = rope at target length.
         public float GetProgress()

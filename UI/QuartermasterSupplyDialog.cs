@@ -192,7 +192,7 @@ namespace SailwindVirtualCrew
             _buttons = null;
             if (_quartermaster == null || _quote == null)
                 return;
-            window.Question(body, (_requoted ? "Things have changed, Captain. " : "") + _quote.Text);
+            window.Question(body, (_requoted ? "Things have changed, " + CrewSpeech.Title + ". " : "") + _quote.Text);
             _buttons = window.Options(body, Options, i =>
             {
                 _choice = i;

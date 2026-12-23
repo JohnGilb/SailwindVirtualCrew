@@ -737,7 +737,7 @@ namespace SailwindVirtualCrew
             var context = Context();
             bool bound = ap.HasDestination;
             string notice = bound ? "Clear of the harbour. The pilot is steering for " + ap.DestinationName + "."
-                : "Clear of the harbour. The pilot is holding this heading: give them a course, Captain.";
+                : "Clear of the harbour. The pilot is holding this heading: give them a course, " + CrewSpeech.AnyTitle() + ".";
             ap.EndSteerOut();
             var onceOut = OnceOut;
             DockingOrder.WakeAnd("out of harbour", () =>
@@ -763,7 +763,7 @@ namespace SailwindVirtualCrew
         {
             CrewDebugLog.Info(Phase, "Can't take her out: " + why);
             Autopilot.Instance?.EndSteerOut();
-            Say(trouble, " Take her out, Captain!");
+            Say(trouble, " Take her out, " + CrewSpeech.AnyTitle() + "!");
             End("failed, " + why);
         }
 

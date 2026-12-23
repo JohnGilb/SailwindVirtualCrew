@@ -98,7 +98,7 @@ namespace SailwindVirtualCrew
             int currency = CoinHere(market, left);
             double cost = Cost(market, left, currency);
             return TradeOrders.Offer(left.Select(l => new TradeCount(l.Left, l.goodName)).ToList(), Settings.TradeOrder.destinationName,
-                cost, PlayerGold.currency[currency], SuppliesService.CoinWord(currency), WhyNoLoading());
+                cost, PlayerGold.currency[currency], SuppliesService.CoinWord(currency), WhyNoLoading(), CrewSpeech.Title);
         }
 
         private static double Cost(IslandMarket market, List<TradeOrderLineSaveData> left, int currency) =>

@@ -167,6 +167,7 @@ namespace SailwindVirtualCrew
 
         internal static string ShippedLinesFolder => Path.Combine(PluginFolder, "Lines");
         internal static string PlayerLinesFolder => Path.Combine(Path.Combine(BepInEx.Paths.ConfigPath, "SailwindVirtualCrew"), "Lines");
+        internal static string TitlesFile => Path.Combine(Path.Combine(BepInEx.Paths.ConfigPath, "SailwindVirtualCrew"), "PlayerTitles.txt");
         internal const string OtherModLinesFolderName = "VirtualCrewLines";
 
         internal static bool Enabled => Plugin.ChatterEnabled == null || Plugin.ChatterEnabled.Value;
@@ -211,6 +212,7 @@ namespace SailwindVirtualCrew
             BalloonLayer.Shutdown();
             _lines = null;
             _picker = null;
+            _title = null;
             _started = false;
         }
 
@@ -228,6 +230,8 @@ namespace SailwindVirtualCrew
                 lib.LoadFolder(folder, Path.GetFileName(Path.GetDirectoryName(folder)) + "/" + OtherModLinesFolderName);
             EnsurePlayerFolder();
             lib.LoadFolder(PlayerLinesFolder, "config/Lines");
+            lib.Titles = LoadTitles();
+            _title = null;
 
             _lines = lib;
             _picker?.Reset();
@@ -237,6 +241,47 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Info(Phase, "Lines loaded: " + lib.Summary());
             return lib;
         }
+
+        // What people call the player: written with the usual titles the first time. Beside the Lines folder, not in it,
+        // where every .txt is read as lines.
+        private static PlayerTitles LoadTitles()
+        {
+            try
+            {
+                if (!File.Exists(TitlesFile))
+                    File.WriteAllText(TitlesFile, PlayerTitles.DefaultText.Replace("\n", Environment.NewLine));
+            }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn(Phase, "Couldn't create " + TitlesFile + ": " + e.Message);
+            }
+            try
+            {
+                var titles = PlayerTitles.Parse(File.ReadAllText(TitlesFile), Path.GetFileName(TitlesFile));
+                foreach (var w in titles.Warnings)
+                    CrewDebugLog.Warn(Phase, w.ToString());
+                CrewDebugLog.Info(Phase, "Player titles: formal " + Listed(titles.Formal) + "; informal " + Listed(titles.Informal));
+                return titles;
+            }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn(Phase, "Couldn't read " + TitlesFile + ", so the player is \"" + PlayerTitles.Default + "\": " + e.Message);
+                return new PlayerTitles();
+            }
+        }
+
+        private static string Listed(IReadOnlyList<string> titles) => titles.Count == 0 ? "none" : string.Join(", ", titles);
+
+        private static string _title;
+
+        /// <summary>What the crew call the player in the conversation open now: the same until <see cref="NewTitle"/>, however often it is drawn.</summary>
+        internal static string Title => _title ?? NewTitle();
+
+        /// <summary>A new conversation: another title at random, kept as <see cref="Title"/>.</summary>
+        internal static string NewTitle() => _title = AnyTitle();
+
+        /// <summary>A title at random, for words said once (a notice).</summary>
+        internal static string AnyTitle() => Picker.Title();
 
         private static IEnumerable<string> OtherModLineFolders()
         {

@@ -291,7 +291,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             ((UnityEngine.Events.UnityEvent)H.Get(window, "_resupply.Button.onClick")).Invoke();
             yield return s.Seconds(0.5f);
             string said = (string)TaskKit.Internal("QuartermasterSupplyDialog", "State");
-            s.Check(said.Contains("lions, Captain"), "the conversation opens and stays open: " + said);
+            s.Check(said.Contains("Resupply will run us"), "the conversation opens and stays open: " + said);
             yield return s.Screenshot("conversation_from_button", new { ui = true });
             TaskKit.Internal("QuartermasterSupplyDialog", "HarnessAnswer", 1);
             yield return s.Seconds(0.5f);
@@ -310,7 +310,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             ((UnityEngine.Events.UnityEvent)H.Get(window, "_resupply.Button.onClick")).Invoke();
             yield return s.Seconds(0.5f);
             said = (string)TaskKit.Internal("QuartermasterSupplyDialog", "State");
-            s.Check(said.Contains("lions, Captain"), "the conversation opens: " + said);
+            s.Check(said.Contains("Resupply will run us"), "the conversation opens: " + said);
             s.Check(!InventoryOpen(), "the inventory closes");
             s.Check(!((string)H.Get(window, "_resupply._value")).Contains("menu"), "the button doesn't take the conversation for a game menu: " + H.Get(window, "_resupply._value"));
             yield return s.Screenshot("conversation_from_inventory", new { ui = true });

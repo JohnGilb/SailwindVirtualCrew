@@ -137,6 +137,35 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void APresentSettingSavesAsTheStepTheCrewWereSentTo()
+        {
+            Assert.That(StandingOrderTargets.FromPresent(0.988f), Is.EqualTo(1f));
+            Assert.That(StandingOrderTargets.FromPresent(0.49f), Is.EqualTo(0.5f));
+            Assert.That(StandingOrderTargets.FromPresent(0.31f), Is.EqualTo(0.31f), "between steps: as it is");
+            Assert.That(StandingOrderTargets.FromPresent(-0.2f), Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void ADippedYardIsSavedSharedAndMirroredToTheOtherSideOfTheMast()
+        {
+            var order = new StandingOrderTargets { HasDipSide = true, DipSide = -1 };
+            Assert.That(order.HasAny, Is.True);
+            _book.Save(StandingOrderWindState.PortClose, "lateen", order);
+            Assert.That(_book.TryGet(StandingOrderWindState.PortClose, "lateen", out var saved) && saved.HasDipSide, Is.True);
+            Assert.That(saved.DipSide, Is.EqualTo(-1));
+
+            _book.MirrorPortToStarboard(_ => false);
+            Assert.That(_book.TryGet(StandingOrderWindState.StbdClose, "lateen", out var mirrored), Is.True);
+            Assert.That((mirrored.HasDipSide, mirrored.DipSide), Is.EqualTo((true, 1)));
+
+            Assert.That(saved.SharedWith(mirrored).HasDipSide, Is.False, "different sides");
+            Assert.That(saved.Except(order).HasAny, Is.False);
+            var added = new StandingOrderTargets();
+            added.Add(saved);
+            Assert.That((added.HasDipSide, added.DipSide), Is.EqualTo((true, -1)));
+        }
+
+        [Test]
         public void NoVesselMeansNoOrders()
         {
             var none = new StandingOrderBook(() => null);

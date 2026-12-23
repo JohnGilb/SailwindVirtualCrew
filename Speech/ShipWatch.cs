@@ -215,7 +215,7 @@ namespace SailwindVirtualCrew
         }
 
         internal const string MarkArrivedKey = "bark.fo.mark_arrived";
-        private const string MarkArrivedNotice = "We've arrived where the lookout was pointing us, Captain!";
+        private static string MarkArrivedNotice => "We've arrived where the lookout was pointing us, " + CrewSpeech.AnyTitle() + "!";
 
         /// <summary>
         /// She is close to the land the lookout pointed out: the Captain is woken (or their wait ended) and the First

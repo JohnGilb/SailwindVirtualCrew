@@ -525,6 +525,7 @@ namespace SailwindVirtualCrew
                     if (t.HasTrim) json.Bool("trim", true);
                     if (t.HasPitch) json.Num("pitch", t.Pitch * 100f, 0);
                     if (t.HasEase) json.Num("ease", t.Ease * 100f, 0);
+                    if (t.HasDipSide) json.Num("dip", t.DipSide, 0);
                     if (entries.Length > 0) entries.Append(',');
                     DiagJson.AppendString(entries, i.ToString());
                     entries.Append(':').Append(json.ToString());

@@ -53,7 +53,7 @@ namespace SailwindVirtualCrew
             var navCoord = CrewNavigationCoordinator.Instance;
             if (Status == CrewTaskStatus.Working)
             {
-                if (activeTarget == null || activeTarget.IsAtTarget())
+                if (activeTarget == null || activeTarget.IsFinished())
                     Complete();
             }
             else if (navCoord.IsPositioningComplete(this) || IsPositioningComplete())

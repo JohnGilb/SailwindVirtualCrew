@@ -186,9 +186,9 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private string Question => _region == null ? (_regions.Count > 0 ? "Which region, Captain?" : "Where to, Captain?")
+        private string Question => _region == null ? (_regions.Count > 0 ? "Which region, " + CrewSpeech.Title + "?" : "Where to, " + CrewSpeech.Title + "?")
             : _island == null ? "Which island?"
-            : "When shall we return command to you, Captain?";
+            : "When shall we return command to you, " + CrewSpeech.Title + "?";
 
         private List<string> Options => _region == null
             ? _regions.Select(ChartRegions.Name)

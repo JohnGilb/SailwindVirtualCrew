@@ -175,11 +175,11 @@ namespace SailwindVirtualCrew
         private static string Points(int points) => points + (points == 1 ? " point" : " points");
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy == Policy.ChangingTack ? "When we change tack for a destination, how should we come round?"
             : _policy == Policy.AutomaticTrim ? "When I'm adjusting the sails, what should we consider?"
             : _policy == Policy.Formation ? "When the others follow us, how should they keep company?"
-            : _policy == Policy.FlagshipStance ? "Our stance as flagship, Captain? Which part?"
+            : _policy == Policy.FlagshipStance ? "Our stance as flagship, " + CrewSpeech.Title + "? Which part?"
             : _policy == Policy.Followers ? "Should I moderate our speed to keep the Flotilla together when trimming the sails?"
             : "How close should we approach the wind?";
 

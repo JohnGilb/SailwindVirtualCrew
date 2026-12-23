@@ -138,7 +138,7 @@ namespace SailwindVirtualCrew
         private static string PolicyName(Policy policy) => "Wind Response";
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : "If the wind comes round onto the heading you've given me, what should I do?";
 
         private static string Points(int points) => points + (points == 1 ? " point" : " points");

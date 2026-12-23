@@ -173,7 +173,7 @@ namespace SailwindVirtualCrew
 
         private string Question =>
             _askingStore != null ? "How many " + _askingStore.DisplayName.ToLowerInvariant() + " shall I keep?"
-            : _asking == null ? "What shall I keep us stocked with, Captain?"
+            : _asking == null ? "What shall I keep us stocked with, " + CrewSpeech.Title + "?"
             : _asking == SupplyAmount.Food ? "How many days of your food shall I keep?"
             : "How many " + (_asking == SupplyAmount.Hooks ? "fishing hooks" : "pieces of firewood") + " shall I keep?";
 

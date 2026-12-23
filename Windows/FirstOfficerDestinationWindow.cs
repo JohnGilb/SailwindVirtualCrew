@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew
             else if (_picked != null)
             {
                 var island = _picked;
-                body.Label(island.DisplayName + ": when shall we return command to you, Captain?");
+                body.Label(island.DisplayName + ": when shall we return command to you, " + CrewSpeech.Title + "?");
                 foreach (var goal in DockingSurvey.HandBacks(island.Key))
                 {
                     var dock = goal;

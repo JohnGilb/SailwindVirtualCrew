@@ -145,7 +145,7 @@ namespace SailwindVirtualCrew
         private static string PolicyName(Policy policy) => policy == Policy.Meals ? "Meals" : "Dining Style";
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy == Policy.Meals ? "When you're hungry, a soup or something to eat?"
             : "How shall I serve things? Set before you, or offered for you to take?";
 

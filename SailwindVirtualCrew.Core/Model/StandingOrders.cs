@@ -51,6 +51,9 @@ namespace SailwindVirtualCrew
         [OptionalField] public float pitch;
         [OptionalField] public bool hasEase;
         [OptionalField] public float ease;
+        // Breathing Lateens: the side of the mast the yard is on (1 its usual side, -1 dipped across).
+        [OptionalField] public bool hasDipSide;
+        [OptionalField] public int dipSide;
     }
 
     [Serializable]
@@ -84,9 +87,23 @@ namespace SailwindVirtualCrew
         /// <summary>Breathing Lateens sheet ease: 0 flat, 1 scooped.</summary>
         public bool HasEase;
         public float Ease;
+        /// <summary>Breathing Lateens: the side of the mast the yard is on, 1 its usual side, -1 dipped across.</summary>
+        public bool HasDipSide;
+        public int DipSide;
 
         public bool HasAny =>
-            HasHalyard || HasSimpleSheet || HasPortSheet || HasStarboardSheet || HasTrim || HasPitch || HasEase;
+            HasHalyard || HasSimpleSheet || HasPortSheet || HasStarboardSheet || HasTrim || HasPitch || HasEase || HasDipSide;
+
+        /// <summary>
+        /// A rope's present setting (0-1) as an order for it. The crew stop within 0.015 of a target, so one that near an
+        /// eighth was most likely sent there, and is saved as that: a full sail reads "Full", not "99%".
+        /// </summary>
+        public static float FromPresent(float setting)
+        {
+            float value = Clamp01(setting);
+            float eighth = (float)Math.Round(value * 8f) / 8f;
+            return Math.Abs(value - eighth) <= 0.0151f ? eighth : value;
+        }
 
         /// <summary>A sail set less than this (0-1) is reefed: there is nothing out to trim.</summary>
         public const float ReefedBelow = 0.05f;
@@ -116,7 +133,9 @@ namespace SailwindVirtualCrew
                 HasPitch = data.hasPitch,
                 Pitch = Clamp01(data.pitch),
                 HasEase = data.hasEase,
-                Ease = Clamp01(data.ease)
+                Ease = Clamp01(data.ease),
+                HasDipSide = data.hasDipSide,
+                DipSide = data.dipSide < 0 ? -1 : 1
             };
         }
 
@@ -134,6 +153,8 @@ namespace SailwindVirtualCrew
             data.pitch = Clamp01(Pitch);
             data.hasEase = HasEase;
             data.ease = Clamp01(Ease);
+            data.hasDipSide = HasDipSide;
+            data.dipSide = DipSide;
         }
 
         public StandingOrderTargets Clone()
@@ -152,7 +173,9 @@ namespace SailwindVirtualCrew
                 HasPitch = HasPitch,
                 Pitch = Pitch,
                 HasEase = HasEase,
-                Ease = Ease
+                Ease = Ease,
+                HasDipSide = HasDipSide,
+                DipSide = DipSide
             };
         }
 
@@ -169,6 +192,7 @@ namespace SailwindVirtualCrew
             copy.HasTrim &= !taken.HasTrim;
             copy.HasPitch &= !taken.HasPitch;
             copy.HasEase &= !taken.HasEase;
+            copy.HasDipSide &= !taken.HasDipSide;
             return copy;
         }
 
@@ -189,6 +213,7 @@ namespace SailwindVirtualCrew
             copy.HasTrim &= other.HasTrim;
             copy.HasPitch &= other.HasPitch && Same(Pitch, other.Pitch);
             copy.HasEase &= other.HasEase && Same(Ease, other.Ease);
+            copy.HasDipSide &= other.HasDipSide && DipSide == other.DipSide;
             return copy;
         }
 
@@ -206,12 +231,17 @@ namespace SailwindVirtualCrew
             if (other.HasTrim) HasTrim = true;
             if (other.HasPitch) { HasPitch = true; Pitch = other.Pitch; }
             if (other.HasEase) { HasEase = true; Ease = other.Ease; }
+            if (other.HasDipSide) { HasDipSide = true; DipSide = other.DipSide; }
         }
 
-        /// <summary>A copy for the other tack: port and starboard sheets swap on a two-sheet sail.</summary>
+        /// <summary>
+        /// A copy for the other tack: port and starboard sheets swap on a two-sheet sail, and a lateen's yard goes to the
+        /// other side of its mast.
+        /// </summary>
         public StandingOrderTargets Mirrored(bool twoSheets)
         {
             var copy = Clone();
+            copy.DipSide = -copy.DipSide;
             if (twoSheets)
             {
                 bool hasPort = copy.HasPortSheet;

@@ -42,6 +42,7 @@ namespace SailwindVirtualCrew
         private readonly List<KeyValuePair<SailGroup, KitButton>> _groupButtons = new List<KeyValuePair<SailGroup, KitButton>>();
         private KitLabel _editing;
         private KitButton _clear;
+        private KitButton _asNow;
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
@@ -54,6 +55,7 @@ namespace SailwindVirtualCrew
             _groupButtons.Clear();
             _editing = null;
             _clear = null;
+            _asNow = null;
 
             KitPanel detail = body;
             bool split = WidthTier > 1 && _selectedGroup != null;
@@ -164,6 +166,8 @@ namespace SailwindVirtualCrew
             }
 
             _editing = detail.Label("");
+            _asNow = detail.Button("As Now", () => Manager.SetStandingOrdersAsNow(_selectedState, _selectedGroup));
+            _asNow.Tip = "Save how these sails are set now, each sail its own";
             KitSailCommandPalette.Build(
                 detail,
                 manager,
@@ -256,6 +260,8 @@ namespace SailwindVirtualCrew
 
             if (_editing != null && _selectedGroup != null)
                 _editing.Set("Editing: " + WindAngleUtils.GetStateLabel(_selectedState) + " / " + _selectedGroup.Name);
+            if (_asNow != null && _selectedGroup != null)
+                _asNow.Interactable = _selectedGroup.GetMembers(manager.AllSails).Any(s => s.getRealSail());
             if (_clear != null)
                 _clear.Set(WindAngleUtils.IsSpecialTrigger(_selectedState)
                     ? "Clear saved orders for this group / trigger"
@@ -291,31 +297,35 @@ namespace SailwindVirtualCrew
             if (!string.IsNullOrEmpty(sheet))
                 parts.Add("[S:" + sheet + "]");
 
-            string pitch = GetAggregateLateenLabel(manager, members, LateenSetTask.Control.Pitch);
+            string pitch = GetAggregateLateenLabel(manager, members,
+                t => t.HasPitch ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, t.Pitch) : null);
             if (!string.IsNullOrEmpty(pitch))
                 parts.Add("[P:" + pitch + "]");
-            string ease = GetAggregateLateenLabel(manager, members, LateenSetTask.Control.Ease);
+            string ease = GetAggregateLateenLabel(manager, members,
+                t => t.HasEase ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, t.Ease) : null);
             if (!string.IsNullOrEmpty(ease))
                 parts.Add("[E:" + ease + "]");
+            string dip = GetAggregateLateenLabel(manager, members, t => !t.HasDipSide ? null : t.DipSide < 0 ? "Dipped" : "Undipped");
+            if (!string.IsNullOrEmpty(dip))
+                parts.Add("[Yard:" + dip + "]");
 
             return parts.Count == 0 ? "" : " " + string.Join(" ", parts.ToArray());
         }
 
-        /// <summary>The group's Breathing Lateens pitch or ease order: one setting, "Mixed", or null when none.</summary>
-        private string GetAggregateLateenLabel(VirtualCrewManager manager, List<ICommonSailActions> members, LateenSetTask.Control what)
+        /// <summary>The group's order for one Breathing Lateens setting: one value, "Mixed", or null when none.</summary>
+        private string GetAggregateLateenLabel(VirtualCrewManager manager, List<ICommonSailActions> members,
+                                               System.Func<StandingOrderTargets, string> labelOf)
         {
             int configured = 0;
             string label = null;
             bool mixed = false;
             foreach (var member in members)
             {
-                if (!manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets))
-                    continue;
-                bool has = what == LateenSetTask.Control.Pitch ? targets.HasPitch : targets.HasEase;
-                if (!has)
+                string current = manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets)
+                    ? labelOf(targets) : null;
+                if (current == null)
                     continue;
                 configured++;
-                string current = KitSailCommandPalette.FormatLateen(what, what == LateenSetTask.Control.Pitch ? targets.Pitch : targets.Ease);
                 if (label == null)
                     label = current;
                 else if (label != current)

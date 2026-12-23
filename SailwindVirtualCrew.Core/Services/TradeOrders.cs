@@ -102,8 +102,8 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>What the Supercargo says of buying here, before they do.</summary>
         /// <param name="trouble">Why it can't be loaded, or null.</param>
-        public static string Offer(IList<TradeCount> left, string destination, double coins, int purse, string coin, string trouble) =>
-            "There's our plan for " + destination + ", Captain. Still to buy here: " + List(left) + ". About "
+        public static string Offer(IList<TradeCount> left, string destination, double coins, int purse, string coin, string trouble, string title = PlayerTitles.Default) =>
+            "There's our plan for " + destination + ", " + title + ". Still to buy here: " + List(left) + ". About "
             + TradeWords.Number(coins) + " " + coin + ", and we have " + TradeWords.Number(purse) + "."
             + (trouble == null ? "" : "\n" + LeftOnDock(trouble));
 

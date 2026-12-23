@@ -531,7 +531,7 @@ namespace SailwindVirtualCrew
         private void Done()
         {
             var context = new LineContext().Set("destination", _name).Set("goal", Goal.ToString().ToLowerInvariant());
-            string notice = "Docked at " + _name + ". You have command, Captain.", key = "fo.dock.done";
+            string notice = "Docked at " + _name + ". You have command, " + CrewSpeech.AnyTitle() + ".", key = "fo.dock.done";
             var at = _ship && _island ? _ship.position - _island.position : new Vector3(_route.Berth.LieX, 0f, _route.Berth.LieZ);
             double? afloat = DockingSurvey.HoursAfloat(_key, _route, at.x, at.z, _ship ? _ship.eulerAngles.y : _route.Berth.LieHeading);
             if (_heave != null && _heave.TouchedBottom)
@@ -561,7 +561,7 @@ namespace SailwindVirtualCrew
         {
             CrewDebugLog.Info(Phase, "Can't dock at " + _name + ": " + why);
             WakeAndCall("can't dock", DockingDiagnosis.LineKey(trouble), new LineContext().Set("destination", _name),
-                DockingDiagnosis.Notice(trouble) + " Guide them in, Captain!", ShipRole.ChiefOfficer, ShipRole.Pilot);
+                DockingDiagnosis.Notice(trouble) + " Guide them in, " + CrewSpeech.AnyTitle() + "!", ShipRole.ChiefOfficer, ShipRole.Pilot);
             Autopilot.Instance?.ClearDestination();
             End("failed, " + why);
         }

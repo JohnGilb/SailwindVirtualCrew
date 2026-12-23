@@ -230,7 +230,7 @@ namespace SailwindVirtualCrew
             if (first != null && !_strandBarked)
             {
                 _strandBarked = true;
-                Say(first, "bark.shore.stranded", "Don't forget about us, captain!", 0.3f, loud: true);
+                Say(first, "bark.shore.stranded", "Don't forget about us, " + CrewSpeech.AnyTitle() + "!", 0.3f, loud: true);
             }
         }
 

@@ -145,7 +145,7 @@ namespace SailwindVirtualCrew
         private static string PolicyName(Policy policy) => policy == Policy.BuyByPlan ? "Buying by the Plan" : "Cargo Load Direction";
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy == Policy.BuyByPlan ? "When we moor where our plan has goods to buy, shall I wait for you?"
             : "Which end of the hold shall we stow from first?";
 

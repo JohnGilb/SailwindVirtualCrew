@@ -256,6 +256,9 @@ From code, `VirtualCrewApi.Crew.Say(member, "mymod.gun_ready", tokens)` speaks a
 whatever else is being said, so space yours out. A token we don't know is logged as a warning when the file loads;
 if you pass it, the line still works.
 
+Write "Captain", with a capital, for the player: it becomes one of the titles in the player's `PlayerTitles.txt` when the
+line is said. A small "captain" is left as it is, so use that for anyone else's.
+
 ## 7. Sightings for the lookout
 
 Tell the lookout what exists. They work out whether they can see it: height, light, weather, Wisdom, spyglass, and land

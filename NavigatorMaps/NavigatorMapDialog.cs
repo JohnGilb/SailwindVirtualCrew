@@ -45,7 +45,7 @@ namespace SailwindVirtualCrew
         {
             // What the Captain wants (docs/NavigatorMaps.md 12): a depth chart's questions follow, else the navigation
             // ones (DepthChartRules.Asks decides which kind each question belongs to); or a scroll case, and no chart.
-            new Question { Id = "kind", Text = "What can I do for you, Captain?", Options = new[] { "A navigation chart", "A depth chart of one island", "A scroll case to keep my charts in" },
+            new Question { Id = "kind", Text = "What can I do for you, " + PlayerTitles.Default + "?", Options = new[] { "A navigation chart", "A depth chart of one island", "A scroll case to keep my charts in" },
                 Applies = s => true, Get = s => (int)s.kind, Set = (s, i) => s.kind = (NavigatorMapKind)i },
             new Question { Id = "paper", Text = "How much paper should I use?", Options = new[] { "Typical size", "Larger size", "Huge size" },
                 Applies = s => true, Get = s => (int)s.paper, Set = (s, i) => s.paper = (NavigatorMapPaper)i },
@@ -271,7 +271,7 @@ namespace SailwindVirtualCrew
 
         private string[] OptionsOf(Question q) => q.Id == "island" ? IslandOptions() : q.Options;
 
-        private string TextOf(Question q) => q.Id == "island" && _depthRegion == null ? "Which waters is the island in, Captain?" : q.Text;
+        private string TextOf(Question q) => q.Id == "island" && _depthRegion == null ? "Which waters is the island in, " + CrewSpeech.Title + "?" : q.Text.Replace(PlayerTitles.Default, CrewSpeech.Title);
 
         private int ChoiceOf(Question q)
         {
@@ -918,7 +918,7 @@ namespace SailwindVirtualCrew
             }
             if (_stage == Stage.Naming)
             {
-                window.Question(body, "What shall I call it, Captain?");
+                window.Question(body, "What shall I call it, " + CrewSpeech.Title + "?");
                 _field = window.TextField(body, _typed ?? "", v => _typed = v);
                 _field.Input.characterLimit = IslandNames.MaxGivenNameLength;
                 _field.Input.textComponent.fontSize = ConversationWindow.QuestionFontSize;
@@ -941,7 +941,7 @@ namespace SailwindVirtualCrew
             }
             if (_stage == Stage.Sounding)
             {
-                window.Question(body, "Give me a little while to take the soundings, Captain.");
+                window.Question(body, "Give me a little while to take the soundings, " + CrewSpeech.Title + ".");
                 window.Option(body, "Never mind", Cancel);
                 return;
             }
@@ -958,7 +958,7 @@ namespace SailwindVirtualCrew
 
             var side = row.Column(6f);
             side.Size(width: SideWidth);
-            window.Question(side, "Show me where you want it, Captain.");
+            window.Question(side, "Show me where you want it, " + CrewSpeech.Title + ".");
             side.Space(6f);
             _centre = side.Label("", KitTextStyle.Plain);
             _across = side.Label("", KitTextStyle.Plain);

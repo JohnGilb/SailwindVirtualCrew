@@ -1043,6 +1043,28 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// Saves how each of the group's sails is set now as its orders: every setting that can be read, each sail its own.
+        /// A sail that isn't there (stowed) keeps the orders it had. Returns how many sails were read.
+        /// </summary>
+        public int SetStandingOrdersAsNow(StandingOrderWindState state, SailGroup group)
+        {
+            int read = 0;
+            foreach (var sail in GetEditableStandingOrderMembers(group))
+            {
+                var now = PresentSettings.Read(sail);
+                if (!now.HasAny)
+                    continue;
+                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
+                targets.Add(now);
+                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
+                CrewDebugLog.Debug("StandingOrders", "Saved '" + sail.getSailName() + "' as now for "
+                    + WindAngleUtils.GetStateLabel(state) + ": " + FormatStandingOrderTargets(now));
+                read++;
+            }
+            return read;
+        }
+
         public void ClearStandingOrdersForGroup(StandingOrderWindState state, SailGroup group)
         {
             foreach (var sail in GetEditableStandingOrderMembers(group))
@@ -3110,10 +3132,11 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// A standing order or favorite on a Breathing Lateens lateen: one order per setting given (sheet length, sheet
-        /// ease, reef, yard pitch, in that order so each winch works them so), each replacing an older order on its
-        /// setting (docs/SailOrderDimensions.md).
+        /// ease, dip, reef, yard pitch, in that order so each winch works them so), each replacing an older order on its
+        /// setting (docs/SailOrderDimensions.md). <paramref name="dipSide"/>: the side of the mast for the yard (1 or -1).
         /// </summary>
-        public void AddLateenOrder(SimpleSail sail, string commandName, float? reef, float? sheet, float? pitch, float? ease)
+        public void AddLateenOrder(SimpleSail sail, string commandName, float? reef, float? sheet, float? pitch, float? ease,
+                                   int? dipSide = null)
         {
             if (sail == null || !BreathingLateens.Handles(sail) || !CanQueueLiveSailWork(sail) || Tasks == null)
                 return;
@@ -3124,11 +3147,33 @@ namespace SailwindVirtualCrew
             if (ease.HasValue && sheetWinch != null)
                 AddLateenSetRequest(new LateenSetTask(sail, LateenSetTask.Control.Ease, ease.Value,
                     global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, ease.Value)) { CommandPrefix = commandName + " " });
+            // A dip needs the sail at half or less, and puts the reef back after: so before setting more, after setting less.
+            bool dipAfterReef = reef.HasValue && reef.Value <= LateenWorkTask.DipReef;
+            if (dipSide.HasValue && !dipAfterReef)
+                OrderLateenDipTo(sail, commandName, dipSide.Value);
             if (reef.HasValue && reefWinch != null && reefWinch.rope != null)
                 AddWorkRequest(new SailWorkTask(sail, commandName + " Halyard", new WinchTarget(reefWinch, reef.Value)));
+            if (dipSide.HasValue && dipAfterReef)
+                OrderLateenDipTo(sail, commandName, dipSide.Value);
             if (pitch.HasValue && reefWinch != null)
                 AddLateenSetRequest(new LateenSetTask(sail, LateenSetTask.Control.Pitch, pitch.Value,
                     global::SailwindVirtualCrew.UI.KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, pitch.Value)) { CommandPrefix = commandName + " " });
+        }
+
+        // The yard to this side of the mast, unless it is there and nothing on the board would move it, or it is already ordered.
+        private void OrderLateenDipTo(SimpleSail sail, string commandName, int side)
+        {
+            var trim = BreathingLateens.Get(sail.getRealSail());
+            if (trim == null)
+                return;
+            var order = new LateenDipTask(sail) { ToSide = side, CommandPrefix = commandName + " " };
+            if (trim.DipSide == side && !HasPendingOrderFor(order.Dimensions))
+                return;
+            var newest = Tasks.Tasks.OfType<LateenDipTask>().LastOrDefault(t => t.Status != Core.CrewTaskStatus.Finished
+                && !t.Cancelling && t.Sail.getRealSail() == sail.getRealSail());
+            if (newest != null && newest.ToSide == side)
+                return;
+            SubmitLateenDip(order, IssuerFor(IsStandingOrderWork(order), null));
         }
 
         /// <summary>
@@ -3314,6 +3359,8 @@ namespace SailwindVirtualCrew
                 parts.Add("pitch=" + FormatPercent(targets.Pitch));
             if (targets.HasEase)
                 parts.Add("ease=" + FormatPercent(targets.Ease));
+            if (targets.HasDipSide)
+                parts.Add("yard=" + (targets.DipSide < 0 ? "dipped" : "usual side"));
 
             return parts.Count == 0 ? "none" : string.Join(", ", parts.ToArray());
         }
@@ -5028,6 +5075,8 @@ namespace SailwindVirtualCrew
 
         private static bool IsStandingOrderWork(CrewTask task) =>
             task is SailWorkTask work ? IsStandingOrderRequest(work)
+            : task is LateenDipTask dip ? dip.CommandPrefix != null
+                && dip.CommandPrefix.StartsWith("Standing Order", StringComparison.Ordinal)
             : task is LateenSetTask set && set.CommandPrefix != null
                 && set.CommandPrefix.StartsWith("Standing Order", StringComparison.Ordinal);
 
@@ -5303,15 +5352,16 @@ namespace SailwindVirtualCrew
             if (sail == null || targets == null)
                 return;
 
-            // Breathing Lateens: pitch and ease share the reef and sheet winches, so the whole order is one task.
-            if ((targets.HasPitch || targets.HasEase) && sail is SimpleSail lateen && BreathingLateens.Handles(lateen))
+            // Breathing Lateens: pitch, ease and dip share the reef and sheet winches, so they are ordered together.
+            if ((targets.HasPitch || targets.HasEase || targets.HasDipSide) && sail is SimpleSail lateen && BreathingLateens.Handles(lateen))
             {
                 if (CanQueueLiveSailWork(lateen))
                     AddLateenOrder(lateen, "Standing Order",
                         targets.HasHalyard ? targets.Halyard : (float?)null,
                         targets.HasSimpleSheet ? targets.SimpleSheet : (float?)null,
                         targets.HasPitch ? targets.Pitch : (float?)null,
-                        targets.HasEase ? targets.Ease : (float?)null);
+                        targets.HasEase ? targets.Ease : (float?)null,
+                        targets.HasDipSide ? targets.DipSide : (int?)null);
                 return;
             }
 

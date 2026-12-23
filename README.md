@@ -39,6 +39,7 @@ TLDR:
 - Hold right-click to bring up a shortcut wheel; it behaves differently if you look at a sail, or nothing in particular. Items will appear if they are relevant (e.g. only showing mooring if you are near a port). Crew reports are on a wheel of their own: hold the cursor on "Reports" until it fills.
 - Sail orders are shown as small pictures of the sail. If you prefer words, turn off `UI.SailPictures` for the windows, `UI.CommandWheelPictures` for the shortcut wheel, or both.
 - Single-right click to chat with crew. Some jobs have multiple lines in succession.
+- What people call you is up to you: edit `BepInEx/config/SailwindVirtualCrew/PlayerTitles.txt` (written the first time you start the game with the mod, and read when the game starts). Your crew use its formal and informal titles, everyone else only the formal ones. With no titles left in it you're "Captain".
 
 ### Crew Management
 
@@ -204,6 +205,7 @@ Tools:
 - They instruct the Navigator (if available/awake) to take their measurements at the proper times.
 - Can be configured to periodically call for the sails to be trimmed.
 - Can set "Standing Orders" for each main point of sail
+  - "As Now" saves how the selected group's sails are set at the moment, each sail its own: halyard, sheets and, with Breathing Lateens, yard pitch, sheet ease and which side of the mast the yard is on.
   - A reefed sail is left alone unless its standing order also sets the sail. When a sail starts to deploy, it is given the orders for the current heading.
   - Special triggers fire once when the boat heels past 20°, 30° or 40°, or takes on more than 30% water (e.g. reef sails to reduce heeling).
   - "Wake Captain" has a checkbox for each heel trigger: past that heel, the ship's bell rings and wakes you if you're asleep. It needs a First Officer on duty with "Enforce Standing Orders" on, and is saved per vessel.

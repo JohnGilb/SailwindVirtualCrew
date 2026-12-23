@@ -227,20 +227,20 @@ namespace SailwindVirtualCrew
             {
                 switch (_stage)
                 {
-                    case Stage.Cargo: return "What about the cargo, Captain?";
+                    case Stage.Cargo: return "What about the cargo, " + CrewSpeech.Title + "?";
                     case Stage.SellWhat: return CargoSelling.Question(_sellable);
                     case Stage.SellHowMuch: return "How much should we sell at this port? (" + (_kind != null ? Capital(_kind) : "of each type") + ")";
                     case Stage.Order: return _offer;
-                    case Stage.SellGroup: return "Where are we selling, Captain?";
+                    case Stage.SellGroup: return "Where are we selling, " + CrewSpeech.Title + "?";
                     case Stage.SellPort: return "Which port? (" + _sell.Name + ")";
                     case Stage.BuyGroup: return "And where do we buy?";
                     case Stage.BuyPort: return "Which port? (" + _buy.Name + ")";
                     case Stage.Weight:
-                        return "How much more weight can she take, Captain?" + (_aboard > 0.5 ? " We carry " + TradeWords.Number(_aboard) + " pounds of goods now." : "");
+                        return "How much more weight can she take, " + CrewSpeech.Title + "?" + (_aboard > 0.5 ? " We carry " + TradeWords.Number(_aboard) + " pounds of goods now." : "");
                     case Stage.Space: return "How much of the room left in the hold may I use?";
-                    case Stage.Working: return "Let me work the figures, Captain...";
+                    case Stage.Working: return "Let me work the figures, " + CrewSpeech.Title + "...";
                     default:
-                        return Current == null ? (_job != null && _job.NoCoin ? "We've no coin they'd take there, Captain." : "I see nothing worth our while there, Captain.")
+                        return Current == null ? (_job != null && _job.NoCoin ? "We've no coin they'd take there, " + CrewSpeech.Title + "." : "I see nothing worth our while there, " + CrewSpeech.Title + ".")
                             : TradeWords.Plan(Current, SuppliesService.CoinWord) + (TradeDesk.HasHold ? "" : "\nYou've marked no cargo area, so I can't speak for the room.");
                 }
             }

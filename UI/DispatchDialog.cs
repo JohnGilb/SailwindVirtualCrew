@@ -175,7 +175,7 @@ namespace SailwindVirtualCrew
         {
             switch (_stage)
             {
-                case Stage.Ship: return _ships.Count == 0 ? "You've no other ship to write to, Captain." : "Who is it for, Captain?";
+                case Stage.Ship: return _ships.Count == 0 ? "You've no other ship to write to, " + CrewSpeech.Title + "." : "Who is it for, " + CrewSpeech.Title + "?";
                 case Stage.Order: return "What is the " + Name + " to do?";
                 case Stage.Heading: return "Which heading is she to hold?";
                 case Stage.Region: return "Where is she to go?";

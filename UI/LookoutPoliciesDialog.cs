@@ -147,7 +147,7 @@ namespace SailwindVirtualCrew
         private static string PolicyName(Policy policy) => policy.Name;
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy.Source == null ? "Shall I ring the bell when I sight another ship?"
             : "What shall I do when I sight " + _policy.Name + "?";
 

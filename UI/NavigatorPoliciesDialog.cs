@@ -152,8 +152,8 @@ namespace SailwindVirtualCrew
         private static string PolicyName(Policy policy) => "Allowed Instruments";
 
         private string Question =>
-            _policy == null ? "Which policy, Captain?"
-            : _instruments.Count == 0 ? "We've no instruments aboard, Captain."
+            _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
+            : _instruments.Count == 0 ? "We've no instruments aboard, " + CrewSpeech.Title + "."
             : "Which instruments shall I use when the First Officer asks for a reading?";
 
         private List<string> Options
