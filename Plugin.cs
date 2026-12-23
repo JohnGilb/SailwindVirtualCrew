@@ -65,7 +65,10 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<int> ReportSessionsKept;
 
         internal static ConfigEntry<KeyboardShortcut> PanicAllHands;
+        internal static ConfigEntry<bool> SailPicturesEnabled;
+        internal static ConfigEntry<bool> ShipPreviewOpen;
         internal static ConfigEntry<bool> CommandWheelEnabled;
+        internal static ConfigEntry<bool> CommandWheelPicturesEnabled;
         internal static ConfigEntry<KeyboardShortcut> CommandWheelKey;
         internal static ConfigEntry<CrewRosterSortOrder> CrewRosterSort;
 
@@ -386,10 +389,18 @@ namespace SailwindVirtualCrew
             ShowNavigatorMapWindow = Config.Bind("NavigatorMaps", "ShowNavigatorMapWindow", false,
                 "Show the Navigator Map window in the launcher. Off by default: ask a navigator for a chart instead. Takes effect on restart.");
 
+            SailPicturesEnabled = Config.Bind("UI", "SailPictures", true,
+                "Show the halyard and sheet orders in the windows as pictures of the sail. Off, they are words (1/4 Port, Let Fly). "
+                + "The right-click wheel has a setting of its own: CommandWheelPictures.");
+            ShipPreviewOpen = Config.Bind("UI", "ShipPreview", true,
+                "Show the picture of the ship's sails beside the windows that give sail orders. The boat in their title bars switches it.");
             CommandWheelEnabled = Config.Bind("UI", "CommandWheel", true,
                 "Hold the command wheel key (CrewHotkeys > CommandWheel, right-click by default) for half a second to open a wheel of orders: for the sail you are looking at "
                 + "(reef or deploy, sheet positions), or, looking at nothing in particular, Take My Heading for the pilot. "
                 + "Release on an order to give it; release on the centre or press Escape to cancel.");
+            CommandWheelPicturesEnabled = Config.Bind("UI", "CommandWheelPictures", true,
+                "Show the halyard and sheet orders on the command wheel as pictures of the sail. Off, they are words (1/4 Port, Let Fly). "
+                + "The windows have a setting of their own: SailPictures.");
             CommandWheelKey = Config.Bind("CrewHotkeys", "CommandWheel", new KeyboardShortcut(KeyCode.Mouse1),
                 "Hold to open the command wheel (see UI > CommandWheel). Mouse1 (right-click) uses the game's Activate button, "
                 + "and then the wheel stays out of the way of right-click's own uses (an item in hand, a button or winch under the "

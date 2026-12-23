@@ -77,7 +77,7 @@ namespace SailwindVirtualCrew
             if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
                 return;
             // The fix is trusted as far as its taker claims (the same bound the Island Log gives a sight of theirs).
-            float error = NavigationRules.MaxErrorDegrees(Math.Max(1, Math.Min(6, result.TakerClaimedIntelligence)));
+            float error = NavigationRules.FixErrorDegrees(result);
             if (Log.OnFix(CrewReactions.GameHoursNow, result.HasLatitude, result.Latitude, result.HasLongitude, result.Longitude, CurrentVessel(), error))
             {
                 ChainEnded = true;

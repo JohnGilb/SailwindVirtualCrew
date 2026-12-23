@@ -259,8 +259,10 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// Every order for a sail of this kind, clockwise from the top, before availability is applied.
         /// <paramref name="halyardSet"/> is how far the sail is set (0 reefed, 1 fully set).
+        /// Without <paramref name="quarters"/> a square sail has no 1/4 and 3/4 positions: as pictures they look alike on
+        /// a yard that turns only a little (<see cref="SailPictures.NineSteps"/>).
         /// </summary>
-        public static List<WheelOption> SailOptions(WheelSailKind kind, float halyardSet)
+        public static List<WheelOption> SailOptions(WheelSailKind kind, float halyardSet, bool quarters = true)
         {
             var list = new List<WheelOption> { ReefOrDeploy(halyardSet) };
             if (kind == WheelSailKind.Lateen)
@@ -302,7 +304,8 @@ namespace SailwindVirtualCrew.Core
                     Id = "trim", Top = "TRIM", Sub = "SAIL", Order = "Trim", Short = "Trim",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.JibTrim,
                 });
-            for (int step = 4; step >= 1; step--)
+            int by = kind == WheelSailKind.Square && !quarters ? 2 : 1;
+            for (int step = 4; step >= 1; step -= by)
                 list.Add(Dual(kind, starboard: true, step));
             if (kind == WheelSailKind.Square)
                 list.Add(new WheelOption
@@ -310,7 +313,7 @@ namespace SailwindVirtualCrew.Core
                     Id = "ahead", Top = "AHEAD", Sub = "SQUARE", Order = "Square ahead", Short = "Ahead",
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.DualSheet, Target = 0.5f, StarboardTarget = 0.5f,
                 });
-            for (int step = 1; step <= 4; step++)
+            for (int step = by; step <= 4; step += by)
                 list.Add(Dual(kind, starboard: false, step));
             if (kind == WheelSailKind.Jib)
                 list.Add(new WheelOption

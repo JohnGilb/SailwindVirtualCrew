@@ -183,6 +183,8 @@ namespace SailwindVirtualCrew.Core
         public string IslandKey;
         /// <summary>When it was taken: game hours (day * 24 + hour).</summary>
         public double Hours;
+        /// <summary>A fix: how far it may be off, degrees on either axis (NavigationRules.FixErrorDegrees); else 0.</summary>
+        public double ErrorDegrees;
         /// <summary>A chip log reading: the speed in knots as the navigator read it.</summary>
         public bool HasSpeed;
         public double Knots;

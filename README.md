@@ -37,6 +37,7 @@ TLDR:
 - Crew for hire wait around the Port Trader (the guy with missions / cargo to buy & sell). Walk up to one, look at them to hear what they're good at, and press H to hire them. 
 - Press B to bring up the Crew windows. Experiment with each window & crew type, or read below for more details.
 - Hold right-click to bring up a shortcut wheel; it behaves differently if you look at a sail, or nothing in particular. Items will appear if they are relevant (e.g. only showing mooring if you are near a port). Crew reports are on a wheel of their own: hold the cursor on "Reports" until it fills.
+- Sail orders are shown as small pictures of the sail. If you prefer words, turn off `UI.SailPictures` for the windows, `UI.CommandWheelPictures` for the shortcut wheel, or both.
 - Single-right click to chat with crew. Some jobs have multiple lines in succession.
 
 ### Crew Management

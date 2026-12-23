@@ -11,6 +11,20 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "FavoriteActionsWindow";
         protected override string Title => "Favorite Actions";
         protected override Rect DefaultRect => new Rect(20, 840, 500, 560);
+
+        // Every sail as the selected favorite leaves it
+        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
+        {
+            Caption = () => _selectedAction == null ? "No Favorite Selected" : _selectedAction.DisplayName,
+            State = sail => _selectedAction != null && Manager.GetFavoriteOrders(_selectedAction).TryGetValue(sail, out var orders)
+                ? KitRigPicture.FromOrders(sail, orders, 0) : null,
+            Marked = sail => _selectedGroup != null && _selectedGroup.Contains(sail),
+            Clicked = sail =>
+            {
+                _selectedGroup = KitRigPicture.NextGroup(Manager, sail, _selectedGroup);
+                _shape = ComputeShape(Manager);
+            },
+        };
         // Wide, the favorite being edited sits beside the list.
         protected override float[] WidthBreakpoints => WideLayout;
         private static readonly float[] WideLayout = { 820f };

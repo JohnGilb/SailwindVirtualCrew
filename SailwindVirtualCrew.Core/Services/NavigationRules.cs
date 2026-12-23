@@ -99,6 +99,17 @@ namespace SailwindVirtualCrew.Core
         public static float MaxErrorDegrees(int intelligence) =>
             intelligence == 1 ? 5f : Math.Max(0f, (6 - intelligence) * 0.25f);
 
+        /// <summary>
+        /// How far (degrees, either axis) a fix may be off: as far as its taker claims, the same bound the Island Log gives
+        /// a sight of theirs: <see cref="NavigationResult.TakerClaimedIntelligence"/>, their Intelligence as the crew
+        /// believe it when it was taken (advertised, less any bluster a First Officer has seen through), never more.
+        /// </summary>
+        public static float FixErrorDegrees(NavigationResult result) =>
+            MaxErrorDegrees(Math.Max(1, Math.Min(6, result?.TakerClaimedIntelligence ?? 5)));
+
+        /// <summary>A fix's bound when its taker wasn't recorded (saves from before): an Intelligence 5 navigator's, as old sights load.</summary>
+        public static float UnknownFixErrorDegrees => MaxErrorDegrees(5);
+
         /// <summary>The noon readings, best first, that the first officer orders with whatever instruments are aboard and allowed (<see cref="NavigatorSettings"/>).</summary>
         public static readonly NavigationMethod[] NoonMethods =
             { NavigationMethod.Chronocompass, NavigationMethod.Chronometer, NavigationMethod.SunCompass };
@@ -188,17 +199,26 @@ namespace SailwindVirtualCrew.Core
             if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
                 return fix;
             fix = fix ?? new NavigatorFixSaveData();
+            float error = FixErrorDegrees(result);
+            if (!fix.errorsKnown)
+            {
+                // The coordinate kept from before errors were recorded gets the old sights' bound.
+                fix.latitudeErrorDegrees = fix.longitudeErrorDegrees = UnknownFixErrorDegrees;
+                fix.errorsKnown = true;
+            }
             if (result.HasLatitude)
             {
                 fix.hasLatitude = true;
                 fix.latitude = result.Latitude;
                 fix.latitudeHours = gameHours;
+                fix.latitudeErrorDegrees = error;
             }
             if (result.HasLongitude)
             {
                 fix.hasLongitude = true;
                 fix.longitude = result.Longitude;
                 fix.longitudeHours = gameHours;
+                fix.longitudeErrorDegrees = error;
             }
             return fix;
         }

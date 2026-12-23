@@ -361,6 +361,10 @@
     <Compile Include="UI\ConversationRules.cs" />
     <Compile Include="UI\CrewKeys.cs" />
     <Compile Include="UI\Kit\KitSailCommandPalette.cs" />
+    <Compile Include="UI\Kit\KitSailPicture.cs" />
+    <Compile Include="UI\Kit\KitRigPicture.cs" />
+    <Compile Include="UI\Kit\KitShipPreview.cs" />
+    <Compile Include="UI\Kit\SailDrawing.cs" />
     <Compile Include="UI\TextInputHotkeySuppressor.cs" />
     <Compile Include="UI\LookControlLines.cs" />
     <Compile Include="UI\WindowVisibilityUtility.cs" />
@@ -478,6 +482,7 @@
     <Compile Include="Sails\SailGroup.cs" />
     <Compile Include="Sails\SimpleSail.cs" />
     <Compile Include="Sails\SailTrimSolver.cs" />
+    <Compile Include="Sails\SquareBrace.cs" />
     <Compile Include="Sails\TraderSailTrim.cs" />
     <Compile Include="Sails\BreathingLateens.cs" />
     <Compile Include="Sails\LateenTrimSolver.cs" />

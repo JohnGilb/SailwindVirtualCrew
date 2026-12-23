@@ -15,6 +15,19 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "SailGroupsWindow";
         protected override string Title => "Sail Groups";
         protected override Rect DefaultRect => new Rect(440, 20, 440, 560);
+
+        // The sails as they are now, the selected group's marked
+        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
+        {
+            Caption = () => "Sails Now",
+            State = KitRigPicture.Now,
+            Marked = sail => Manager.SelectedGroup != null && Manager.SelectedGroup.Contains(sail),
+            Clicked = sail =>
+            {
+                var next = KitRigPicture.NextGroup(Manager, sail, Manager.SelectedGroup);
+                if (next != Manager.SelectedGroup) SelectOrDeselect(next);
+            },
+        };
         // Wide, the group list and the selected group's orders sit side by side.
         protected override float[] WidthBreakpoints => WideLayout;
         private static readonly float[] WideLayout = { 700f };
@@ -26,6 +39,7 @@ namespace SailwindVirtualCrew
 
         // Sampled in Refresh (GetCommonCapabilities walks the members), so StructureVersion stays cheap.
         private SailCapability _caps;
+        private int _rows;
 
         private KitButton _membersButton;
         private readonly List<KitButton> _groupButtons = new List<KitButton>();
@@ -158,9 +172,11 @@ namespace SailwindVirtualCrew
 
             var sails = manager.AllSails;
             var caps = selectedGroup.GetCommonCapabilities(sails);
-            if (caps != _caps)
+            int rows = KitSailCommandPalette.RowsKey(selectedGroup.GetMembers(sails));
+            if (caps != _caps || rows != _rows)
             {
                 _caps = caps;
+                _rows = rows;
                 RequestRebuild();
             }
 
@@ -205,58 +221,27 @@ namespace SailwindVirtualCrew
             if (caps.HasFlag(SailCapability.Halyard))
             {
                 body.Label("Halyard:", KitTextStyle.Plain);
-                var row = body.Row();
-                HalyardButton(row, "Reef", group, 0.00f);
-                HalyardButton(row, "1/4",  group, 0.25f);
-                HalyardButton(row, "1/2",  group, 0.50f);
-                HalyardButton(row, "3/4",  group, 0.75f);
-                HalyardButton(row, "Full", group, 1.00f);
+                KitSailCommandPalette.HalyardRow(body, () => group.GetMembers(Manager.AllSails),
+                    (label, target) => OrderHalyard(label, group, target), showCurrent: true);
             }
 
-            if (caps.HasFlag(SailCapability.SimpleSheet))
+            if ((caps & (SailCapability.SimpleSheet | SailCapability.SquareSheet | SailCapability.JibSheet)) != 0)
             {
                 body.Label("Sheet:", KitTextStyle.Plain);
-                var row = body.Row();
-                SimpleSheetButton(row, "Hard",    group, 0.00f);
-                SimpleSheetButton(row, "1/4",     group, 0.25f);
-                SimpleSheetButton(row, "1/2",     group, 0.50f);
-                SimpleSheetButton(row, "3/4",     group, 0.75f);
-                SimpleSheetButton(row, "Let Fly", group, 1.00f);
-                var adjust = body.Row();
-                RelativeSheetButton(adjust, "Harden Up", group, -0.10f);
-                RelativeSheetButton(adjust, "Ease Out",  group,  0.10f);
-                TrimButton(adjust, group);
+                var trimRow = KitSailCommandPalette.SheetRows(body, caps, () => group.GetMembers(Manager.AllSails),
+                    (label, target) => OrderSimpleSheet(label, group, target),
+                    (label, subtype, port, starboard) => OrderDualSheet(label, group, subtype, port, starboard), showCurrent: true)
+                    ?? body.Row();
+                if (caps.HasFlag(SailCapability.SimpleSheet))
+                {
+                    RelativeSheetButton(trimRow, "Harden Up", group, -0.10f);
+                    RelativeSheetButton(trimRow, "Ease Out",  group,  0.10f);
+                }
+                TrimButton(trimRow, group);
 
                 // Breathing Lateens, when every sail in the group is one of its lateens.
                 if (caps.HasFlag(SailCapability.Lateen))
                     BuildLateenCommands(body, group);
-            }
-            else if (caps.HasFlag(SailCapability.SquareSheet))
-            {
-                body.Label("Sheet:", KitTextStyle.Plain);
-                var row = body.Row();
-                DualSheetButton(row, "Full Port", group, DualSheetSail.DualSheetSailSubtype.Square, 0.00f, 1.00f);
-                DualSheetButton(row, "1/2 Port",  group, DualSheetSail.DualSheetSailSubtype.Square, 0.25f, 0.75f);
-                DualSheetButton(row, "Ahead",     group, DualSheetSail.DualSheetSailSubtype.Square, 0.50f, 0.50f);
-                DualSheetButton(row, "1/2 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Square, 0.75f, 0.25f);
-                DualSheetButton(row, "Full Stbd", group, DualSheetSail.DualSheetSailSubtype.Square, 1.00f, 0.00f);
-                TrimButton(body.Row(), group);
-            }
-            else if (caps.HasFlag(SailCapability.JibSheet))
-            {
-                body.Label("Sheet:", KitTextStyle.Plain);
-                var port = body.Row();
-                DualSheetButton(port, "Full Port", group, DualSheetSail.DualSheetSailSubtype.Jib, 0.00f, 1.00f);
-                DualSheetButton(port, "3/4 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.25f, 1.00f);
-                DualSheetButton(port, "1/2 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.50f, 1.00f);
-                DualSheetButton(port, "1/4 Port",  group, DualSheetSail.DualSheetSailSubtype.Jib, 0.75f, 1.00f);
-                DualSheetButton(body.Row(), "Let Fly", group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 1.00f);
-                var stbd = body.Row();
-                DualSheetButton(stbd, "Full Stbd", group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.00f);
-                DualSheetButton(stbd, "3/4 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.25f);
-                DualSheetButton(stbd, "1/2 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.50f);
-                DualSheetButton(stbd, "1/4 Stbd",  group, DualSheetSail.DualSheetSailSubtype.Jib, 1.00f, 0.75f);
-                TrimButton(body.Row(), group);
             }
             else if (caps.HasFlag(SailCapability.Trim))
             {
@@ -294,34 +279,28 @@ namespace SailwindVirtualCrew
             _lockerRow.Visible = false;
         }
 
-        private static void HalyardButton(KitPanel row, string label, SailGroup group, float target)
+        private static void OrderHalyard(string label, SailGroup group, float target)
         {
-            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
+            var manager = Manager;
+            foreach (var sail in group.GetMembers(manager.AllSails))
             {
-                var manager = Manager;
-                foreach (var sail in group.GetMembers(manager.AllSails))
-                {
-                    if (sail.getRealSail() == null || sail.getHalyardWinch() == null)
-                        continue;
-                    manager.AddWorkRequest(new SailWorkTask(sail, "Halyard " + label,
-                        new WinchTarget(sail.getHalyardWinch(), target)));
-                }
-            }));
+                if (sail.getRealSail() == null || sail.getHalyardWinch() == null)
+                    continue;
+                manager.AddWorkRequest(new SailWorkTask(sail, "Halyard " + label,
+                    new WinchTarget(sail.getHalyardWinch(), target)));
+            }
         }
 
-        private static void SimpleSheetButton(KitPanel row, string label, SailGroup group, float target)
+        private static void OrderSimpleSheet(string label, SailGroup group, float target)
         {
-            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
+            var manager = Manager;
+            foreach (var sail in group.GetMembers(manager.AllSails).OfType<SimpleSail>())
             {
-                var manager = Manager;
-                foreach (var sail in group.GetMembers(manager.AllSails).OfType<SimpleSail>())
-                {
-                    if (sail.getRealSail() == null || sail.getSheetWinch() == null)
-                        continue;
-                    manager.AddWorkRequest(new SailWorkTask(sail, "Sheet " + label,
-                        new WinchTarget(sail.getSheetWinch(), target)));
-                }
-            }));
+                if (sail.getRealSail() == null || sail.getSheetWinch() == null)
+                    continue;
+                manager.AddWorkRequest(new SailWorkTask(sail, "Sheet " + label,
+                    new WinchTarget(sail.getSheetWinch(), target)));
+            }
         }
 
         private static void RelativeSheetButton(KitPanel row, string label, SailGroup group, float delta)
@@ -381,37 +360,32 @@ namespace SailwindVirtualCrew
             group.GetMembers(manager.AllSails).OfType<SimpleSail>()
                  .Where(s => s.getRealSail() != null && BreathingLateens.Handles(s));
 
-        private static void DualSheetButton(KitPanel row, string label, SailGroup group,
-                                            DualSheetSail.DualSheetSailSubtype subtype,
-                                            float portTarget, float starboardTarget)
+        private static void OrderDualSheet(string label, SailGroup group, DualSheetSail.DualSheetSailSubtype subtype,
+                                           float portTarget, float starboardTarget)
         {
-            KitSailCommandPalette.Abbreviate(row.Button(label, () =>
+            var manager = Manager;
+            foreach (var sail in group.GetMembers(manager.AllSails).OfType<DualSheetSail>()
+                                      .Where(s => s.getSubtype() == subtype))
             {
-                var manager = Manager;
-                foreach (var sail in group.GetMembers(manager.AllSails).OfType<DualSheetSail>()
-                                          .Where(s => s.getSubtype() == subtype))
+                if (sail.getRealSail() == null)
+                    continue;
+                if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
                 {
-                    if (sail.getRealSail() == null)
-                        continue;
-                    if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
-                    {
-                        if (sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
-                            manager.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + label,
-                                new WinchTarget(sail.getPortSheetWinch(), portTarget),
-                                new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget))
-                            {
-                                RequiresTwoDeckhands = true
-                            });
-                        continue;
-                    }
-                    if (sail.getPortSheetWinch() != null)
-                        manager.AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + label,
-                        new WinchTarget(sail.getPortSheetWinch(), portTarget)));
-                    if (sail.getStarboardSheetWinch() != null)
-                        manager.AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + label,
-                        new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget)));
+                    if (sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
+                        manager.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + label,
+                            SquareBrace.Targets(sail, portTarget, starboardTarget))
+                        {
+                            RequiresTwoDeckhands = true
+                        });
+                    continue;
                 }
-            }));
+                if (sail.getPortSheetWinch() != null)
+                    manager.AddWorkRequest(new SailWorkTask(sail, "Port Sheet " + label,
+                    new WinchTarget(sail.getPortSheetWinch(), portTarget)));
+                if (sail.getStarboardSheetWinch() != null)
+                    manager.AddWorkRequest(new SailWorkTask(sail, "Starboard Sheet " + label,
+                    new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget)));
+            }
         }
 
         private static void TrimButton(KitPanel row, SailGroup group)

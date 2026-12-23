@@ -27,6 +27,14 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ASquareWheelWithoutQuartersKeepsTheSidesMirrored()
+        {
+            Assert.That(Ids(CommandWheel.SailOptions(WheelSailKind.Square, 1f, quarters: false)),
+                Is.EqualTo(new[] { "reef", "s4", "s2", "ahead", "p2", "p4" }));
+            Assert.That(CommandWheel.SailOptions(WheelSailKind.Jib, 1f, quarters: false).Count, Is.EqualTo(11));
+        }
+
+        [Test]
         public void SingleSheetWheelRunsHardToLetFlyClockwiseWithAGreyRim()
         {
             var options = CommandWheel.SailOptions(WheelSailKind.SingleSheet, 1f);

@@ -633,6 +633,60 @@ namespace SailwindVirtualCrew
             return targets.HasAny;
         }
 
+        /// <summary>
+        /// What a favorite does to each sail once all its groups' orders are given: for a sail in several groups, the later
+        /// group's order replaces the earlier one's on the same ropes.
+        /// </summary>
+        internal Dictionary<ICommonSailActions, StandingOrderTargets> GetFavoriteOrders(FavoriteAction action)
+        {
+            var orders = new Dictionary<ICommonSailActions, StandingOrderTargets>();
+            if (action == null)
+                return orders;
+            if (action.IsCustom)
+            {
+                foreach (var command in action.commands ?? new List<FavoriteActionGroupCommand>())
+                    Give(GetFavoriteActionGroup(command.groupId, command.groupName), FavoriteCommandToTargets(command), null);
+                return orders;
+            }
+
+            var targets = new StandingOrderTargets();
+            DualSheetSail.DualSheetSailSubtype? rig = null;
+            switch (action.kind)
+            {
+                case FavoriteActionKind.Halyard: targets.HasHalyard = true; targets.Halyard = action.target; break;
+                case FavoriteActionKind.SimpleSheet: targets.HasSimpleSheet = true; targets.SimpleSheet = action.target; break;
+                case FavoriteActionKind.Trim: targets.HasTrim = true; break;
+                case FavoriteActionKind.DualSheet:
+                    targets.HasPortSheet = targets.HasStarboardSheet = true;
+                    targets.PortSheet = action.portTarget;
+                    targets.StarboardSheet = action.starboardTarget;
+                    rig = action.dualSheetSubtype;
+                    break;
+            }
+            Give(GetFavoriteActionGroup(action), targets, rig);
+            return orders;
+
+            void Give(SailGroup group, StandingOrderTargets given, DualSheetSail.DualSheetSailSubtype? only)
+            {
+                if (group == null)
+                    return;
+                foreach (var sail in group.GetMembers(AllSails))
+                {
+                    var dual = sail as DualSheetSail;
+                    if (only.HasValue && dual?.getSubtype() != only)
+                        continue;
+                    var own = given.Clone();
+                    own.HasSimpleSheet &= sail is SimpleSail;
+                    own.HasPortSheet &= dual != null;
+                    own.HasStarboardSheet &= dual != null;
+                    if (!own.HasAny)
+                        continue;
+                    if (orders.TryGetValue(sail, out var standing)) Core.RigPicture.Supersede(standing, own);
+                    else { orders[sail] = new StandingOrderTargets(); Core.RigPicture.Supersede(orders[sail], own); }
+                }
+            }
+        }
+
         private FavoriteActionGroupCommand GetOrCreateFavoriteActionCommand(FavoriteAction action, SailGroup group)
         {
             if (action == null || group == null)
@@ -748,8 +802,7 @@ namespace SailwindVirtualCrew
                     {
                         AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + FormatFavoriteTarget(command.portSheet)
                             + "/" + FormatFavoriteTarget(command.starboardSheet),
-                            new WinchTarget(sail.getPortSheetWinch(), command.portSheet),
-                            new WinchTarget(sail.getStarboardSheetWinch(), command.starboardSheet))
+                            SquareBrace.Targets(sail, command.portSheet, command.starboardSheet))
                         {
                             RequiresTwoDeckhands = true
                         });
@@ -859,8 +912,7 @@ namespace SailwindVirtualCrew
                             && sail.getPortSheetWinch() != null && sail.getStarboardSheetWinch() != null)
                         {
                             AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + action.label,
-                                new WinchTarget(sail.getPortSheetWinch(), action.portTarget),
-                                new WinchTarget(sail.getStarboardSheetWinch(), action.starboardTarget))
+                                SquareBrace.Targets(sail, action.portTarget, action.starboardTarget))
                             {
                                 RequiresTwoDeckhands = true
                             });
@@ -3464,6 +3516,7 @@ namespace SailwindVirtualCrew
                 Longitude = result.Longitude,
                 Island = island,
                 IslandKey = island != null ? islandKey : null,
+                ErrorDegrees = !failed && (result.HasLatitude || result.HasLongitude) ? NavigationRules.FixErrorDegrees(result) : 0,
                 Hours = CrewReactions.GameHoursNow,
                 HasSpeed = !failed && result.HasSpeed,
                 Knots = result.Knots,
@@ -3549,6 +3602,7 @@ namespace SailwindVirtualCrew
             {
                 var fix = GetCurrentVesselData()?.lastNavigatorFix;
                 hours = fix != null ? Math.Max(fix.latitudeHours, fix.longitudeHours) : 0;
+                errorDegrees = fix != null && fix.errorsKnown ? Math.Max(fix.latitudeErrorDegrees, fix.longitudeErrorDegrees) : NavigationRules.UnknownFixErrorDegrees;
             }
             return true;
         }
@@ -5297,11 +5351,12 @@ namespace SailwindVirtualCrew
             if (sail == null || targets == null || (!targets.HasPortSheet && !targets.HasStarboardSheet))
                 return;
 
+            SquareBrace.Fit(sail, targets.PortSheet, targets.StarboardSheet, out float port, out float starboard);
             var requestTargets = new List<WinchTarget>();
             AddStandingOrderTarget(requestTargets, sail, "Standing Order Square Port Sheet",
-                sail.getPortSheetWinch(), targets.HasPortSheet, targets.PortSheet);
+                sail.getPortSheetWinch(), targets.HasPortSheet, port);
             AddStandingOrderTarget(requestTargets, sail, "Standing Order Square Starboard Sheet",
-                sail.getStarboardSheetWinch(), targets.HasStarboardSheet, targets.StarboardSheet);
+                sail.getStarboardSheetWinch(), targets.HasStarboardSheet, starboard);
 
             if (requestTargets.Count == 0)
                 return;

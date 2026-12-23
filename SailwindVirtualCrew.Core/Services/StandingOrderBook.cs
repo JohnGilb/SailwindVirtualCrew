@@ -175,7 +175,7 @@ namespace SailwindVirtualCrew.Core
             return shared ?? new StandingOrderTargets();
         }
 
-        /// <summary>Copies each port state's orders to its starboard state, swapping two-sheet sails' sheets.</summary>
+        /// <summary>Copies each port state's orders to its mirror image (a whole tack to the opposite tack), swapping two-sheet sails' sheets.</summary>
         /// <param name="twoSheets">Whether the sail with this identifier has port and starboard sheets.</param>
         public void MirrorPortToStarboard(Func<string, bool> twoSheets)
         {

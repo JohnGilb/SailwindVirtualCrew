@@ -24,7 +24,10 @@ namespace SailwindVirtualCrew.Api
         public bool Reckoned { get; }
         /// <summary>When it dates from: the reckoning's last leg, or the fix.</summary>
         public GameHours At { get; }
-        /// <summary>How far a reckoned position may be off, degrees on either axis; 0 for a fix.</summary>
+        /// <summary>
+        /// How far it may be off, degrees on either axis: a reckoned position's from its start and the miles run; a fix's
+        /// by its takers' word (the worse of its two coordinates).
+        /// </summary>
         public double ErrorDegrees { get; }
     }
 

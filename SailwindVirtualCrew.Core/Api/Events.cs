@@ -204,12 +204,19 @@ namespace SailwindVirtualCrew.Api
         /// <summary>The island this fix charted (moored or anchored by it), else null. Its chart entry: <c>CrewNavigator.Island(key)</c>.</summary>
         public string IslandKey { get; }
         public string IslandName { get; }
+        /// <summary>
+        /// A fix: how far it may be off, degrees on either axis, by its taker's word (the same bound an island sight of
+        /// theirs gets: their Intelligence as the crew believe it then, less any bluster a First Officer has seen through).
+        /// Draw the fix as the square ± this around it. 0 for a chip log reading or a failure.
+        /// </summary>
+        public double ErrorDegrees { get; }
         public CrewNavigatorReading(string crewId, NavigatorInstrument instrument, GameHours at, bool failed, string reason,
-            bool hasLatitude, double latitude, bool hasLongitude, double longitude, bool hasSpeed, double knots, string islandKey, string islandName)
+            bool hasLatitude, double latitude, bool hasLongitude, double longitude, bool hasSpeed, double knots, string islandKey, string islandName,
+            double errorDegrees)
         {
             CrewId = crewId; Instrument = instrument; At = at; Failed = failed; Reason = reason;
             HasLatitude = hasLatitude; Latitude = latitude; HasLongitude = hasLongitude; Longitude = longitude;
-            HasSpeed = hasSpeed; Knots = knots; IslandKey = islandKey; IslandName = islandName;
+            HasSpeed = hasSpeed; Knots = knots; IslandKey = islandKey; IslandName = islandName; ErrorDegrees = errorDegrees;
         }
     }
 
@@ -362,7 +369,7 @@ namespace SailwindVirtualCrew.Api
                 e.HolderId, e.ModId, (HoldStrength)e.Strength, e.How));
             Bridge<NavigationReading>(e => new CrewNavigatorReading(e.CrewId, ParseEnum(e.Method, NavigatorInstrument.Quadrant),
                 new GameHours(e.Hours), e.Failed, e.Reason, e.HasLatitude, e.Latitude, e.HasLongitude, e.Longitude, e.HasSpeed, e.Knots,
-                e.IslandKey, e.Island));
+                e.IslandKey, e.Island, e.ErrorDegrees));
             Bridge<NavigatorRecordsChanged>(e => new CrewNavigatorRecordsChanged(ParseRecordChange(e.What), e.IslandKey, e.ChainId));
             Bridge<AutopilotOrderChanged>(e =>
             {

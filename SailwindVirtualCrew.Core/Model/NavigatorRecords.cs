@@ -104,5 +104,10 @@ namespace SailwindVirtualCrew
         // Game hours (day * 24 + global hour) each coordinate was read; 0 in saves from before they were kept.
         [OptionalField] public double latitudeHours;
         [OptionalField] public double longitudeHours;
+        // How far (degrees) each coordinate may be off, by its taker's claimed Intelligence (NavigationRules.FixErrorDegrees);
+        // errorsKnown is false in saves from before they were kept.
+        [OptionalField] public bool errorsKnown;
+        [OptionalField] public float latitudeErrorDegrees;
+        [OptionalField] public float longitudeErrorDegrees;
     }
 }

@@ -228,11 +228,12 @@ namespace SailwindVirtualCrew
     /// <summary>The wind states and triggers: how an apparent wind angle classifies, their labels, port to starboard.</summary>
     public static class StandingOrderStates
     {
+        /// <summary>The states the Captain gives port orders for: the wind on port, and the tack that starts there.</summary>
         public static readonly StandingOrderWindState[] PortStates =
         {
             StandingOrderWindState.PortClose, StandingOrderWindState.PortBeam,
             StandingOrderWindState.PortBroad, StandingOrderWindState.PortRun,
-            StandingOrderWindState.PortPreTack, StandingOrderWindState.PortPostTack,
+            StandingOrderWindState.PortPreTack, StandingOrderWindState.StbdPostTack,
         };
 
         /// <summary>Orders for changing tack, given by the tack sequence and never by the wind's angle.</summary>
@@ -300,10 +301,10 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.HeelAbove30: return "Heel > 30°";
                 case StandingOrderWindState.HeelAbove40: return "Heel > 40°";
                 case StandingOrderWindState.WaterAbove30: return "Water > 30%";
-                case StandingOrderWindState.PortPreTack: return "Port Pre-Tack";
-                case StandingOrderWindState.PortPostTack: return "Port Post-Tack";
-                case StandingOrderWindState.StbdPreTack: return "Stbd Pre-Tack";
-                case StandingOrderWindState.StbdPostTack: return "Stbd Post-Tack";
+                case StandingOrderWindState.PortPreTack: return "Before Port-to-Stbd Tack";
+                case StandingOrderWindState.PortPostTack: return "After Stbd-to-Port Tack";
+                case StandingOrderWindState.StbdPreTack: return "Before Stbd-to-Port Tack";
+                case StandingOrderWindState.StbdPostTack: return "After Port-to-Stbd Tack";
                 default:
                     if (SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state))
                         return SailwindVirtualCrew.Core.StandingOrderTriggers.Current?.Label(state) ?? state.ToString();
@@ -334,6 +335,10 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>
+        /// The mirror image of one of <see cref="PortStates"/>. A tack mirrors as a whole: port to starboard, before and
+        /// after, onto starboard to port, so the wind after it goes from starboard to port.
+        /// </summary>
         public static bool TryGetMirroredStarboardState(StandingOrderWindState portState, out StandingOrderWindState starboardState)
         {
             switch (portState)
@@ -343,7 +348,7 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.PortBroad: starboardState = StandingOrderWindState.StbdBroad; return true;
                 case StandingOrderWindState.PortRun: starboardState = StandingOrderWindState.StbdRun; return true;
                 case StandingOrderWindState.PortPreTack: starboardState = StandingOrderWindState.StbdPreTack; return true;
-                case StandingOrderWindState.PortPostTack: starboardState = StandingOrderWindState.StbdPostTack; return true;
+                case StandingOrderWindState.StbdPostTack: starboardState = StandingOrderWindState.PortPostTack; return true;
                 default: starboardState = StandingOrderWindState.None; return false;
             }
         }

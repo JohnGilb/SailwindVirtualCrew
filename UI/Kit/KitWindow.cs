@@ -44,6 +44,9 @@ namespace SailwindVirtualCrew.UI
         private const float HorizontalChrome = Padding * 2f + 2f + 2f;
         private const int BaseSortingOrder = 900;
         private static int _frontOrder = BaseSortingOrder;
+        private static readonly List<KitWindow> _all = new List<KitWindow>();
+        private static readonly List<RaycastResult> _hits = new List<RaycastResult>();
+        private static int _pointerFrame = -1;
         private static Texture2D _gripTexture;
 
         // Named as before (the harness and the window launcher find windows by this field and SetVisible).
@@ -66,6 +69,7 @@ namespace SailwindVirtualCrew.UI
         private KitPanel _body;
         private KitPanel _pinned;
         private KitPanel _footer;
+        private KitShipPreview _preview;
         private float _fitHeight;
         private int _builtStructure = int.MinValue;
         private int _builtTheme = -1;
@@ -140,6 +144,11 @@ namespace SailwindVirtualCrew.UI
         /// </summary>
         protected virtual float FooterHeight => 0f;
         protected virtual void BuildFooter(KitPanel footer) { }
+        /// <summary>
+        /// The ship picture docked beside the window while it is the front one, with a switch in the title bar; null for
+        /// none. Asked for once, when the window is made.
+        /// </summary>
+        internal virtual ShipPreviewSource ShipPreview => null;
 
         // ------------------------------------------------------------------ visibility
 
@@ -245,6 +254,7 @@ namespace SailwindVirtualCrew.UI
         protected virtual void Awake()
         {
             _measureName = "UI." + GetType().Name;
+            _all.Add(this);
             _rect = DefaultRect;
             _widthTier = TierFor(_rect.width, 0);
             EnsureUi();
@@ -283,6 +293,7 @@ namespace SailwindVirtualCrew.UI
 
         protected virtual void OnDestroy()
         {
+            _all.Remove(this);
             TextInputHotkeySuppressor.SetTyping(WindowKey, false);
             KitTooltip.HideAll();
             if (_root)
@@ -303,6 +314,9 @@ namespace SailwindVirtualCrew.UI
             TickCaretRestore();
             if (!active)
                 return;
+
+            RaiseUsedWindow();
+            _preview?.Tick(IsFront, _rect);
 
             KitButton.FitPending();
             // The layout of a rebuild runs at the end of its frame; its minimum width can be read on the next.
@@ -425,6 +439,13 @@ namespace SailwindVirtualCrew.UI
             var closeText = KitElement.NewText(close, 16, TextAnchor.MiddleCenter);
             closeText.text = "x";
             close.gameObject.SetActive(Closable);
+
+            var preview = ShipPreview;
+            if (preview != null)
+            {
+                _preview = new KitShipPreview(preview, _panel, header);
+                KitElement.Stretch((RectTransform)_titleText.transform, HeaderHeight * 2f, 0f, HeaderHeight * 2f, 0f);
+            }
 
             float pinnedHeight = Mathf.Max(0f, PinnedHeight);
             if (pinnedHeight > 0f)
@@ -566,6 +587,7 @@ namespace SailwindVirtualCrew.UI
             _body.ApplyTheme();
             _pinned?.ApplyTheme();
             _footer?.ApplyTheme();
+            _preview?.ApplyTheme();
         }
 
         private void UpdateVisibility()
@@ -658,6 +680,48 @@ namespace SailwindVirtualCrew.UI
         {
             if (_canvas && _canvas.sortingOrder != _frontOrder)
                 _canvas.sortingOrder = ++_frontOrder;
+        }
+
+        /// <summary>Whether this is the window the player last opened or used, of those showing. Conversations don't count.</summary>
+        private bool IsFront
+        {
+            get
+            {
+                foreach (var other in _all)
+                    if (other != this && other.OnWindowLayer && other._root && other._root.activeSelf
+                        && other._canvas.sortingOrder > _canvas.sortingOrder)
+                        return false;
+                return true;
+            }
+        }
+
+        // Pressing or scrolling anywhere in a window raises it. The frame's own handlers (FrameInput, Raise) don't see a
+        // press that a button or text box takes.
+        private static void RaiseUsedWindow()
+        {
+            if (_pointerFrame == Time.frameCount)
+                return;
+            _pointerFrame = Time.frameCount;
+            if (Cursor.lockState == CursorLockMode.Locked || EventSystem.current == null
+                || !Input.GetMouseButtonDown(0) && !Input.GetMouseButtonDown(1) && Input.mouseScrollDelta.y == 0f)
+                return;
+            RaiseAt(Input.mousePosition);
+        }
+
+        private static void RaiseAt(Vector2 screen)
+        {
+            _hits.Clear();
+            EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = screen }, _hits);
+            if (_hits.Count == 0)
+                return;
+            var hit = _hits[0].gameObject.transform;
+            _hits.Clear();
+            foreach (var window in _all)
+                if (window._root && hit.IsChildOf(window._root.transform))
+                {
+                    window.BringToFront();
+                    return;
+                }
         }
 
         // A window that fits its content: its height follows the body's (read a frame after the layout changes).

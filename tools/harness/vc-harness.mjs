@@ -24,10 +24,15 @@
 //   node tools/harness/vc-harness.mjs run [NAME... | --tag smoke] [--no-build] [--no-mod] [--keep-open]
 //       launch and run also take --plugin NAME=SOURCE (repeatable): another build of an installed plugin for this
 //       launch (SOURCE a folder, .dll or .zip; nothing after = leaves the plugin out). The installed one goes back on exit.
+//   node tools/harness/vc-harness.mjs pack REPORT.zip [--name NAME] [--exact-only]   (a bug reporter's mods as a mod pack; downloads them)
+//   node tools/harness/vc-harness.mjs pack [NAME]                                     (list the packs, or show one)
+//       launch and run take --pack NAME: that pack's mods instead of the installed ones (--plugin then changes the pack's,
+//       by folder or GUID). launch --pack NAME --report-save also loads the save from the report.
 //   node tools/harness/vc-harness.mjs test [--filter NUnitFilter] [--no-mod]      (unit tests, no game)
 //   node tools/harness/vc-harness.mjs quit
 
 import * as h from './lib.mjs';
+import * as packs from './packs.mjs';
 
 function parseFlags(argv) {
   const flags = {}; const pos = [];
@@ -56,6 +61,12 @@ function pluginFlags(flags) {
   return plugins;
 }
 
+/** --pack NAME, or null. */
+function packFlag(flags) {
+  if (flags.pack === true) throw new Error('--pack wants the name of a pack (see: pack)');
+  return flags.pack || null;
+}
+
 const print = v => process.stdout.write((typeof v === 'string' ? v : JSON.stringify(v, null, 2)) + '\n');
 
 async function main() {
@@ -79,6 +90,8 @@ async function main() {
         noWindows: !!flags['no-windows'],
         port: flags.port ? Number(flags.port) : h.DEFAULT_PORT,
         plugins: pluginFlags(flags),
+        pack: packFlag(flags),
+        reportSave: !!flags['report-save'],
       }));
     case 'play': {
       // Double-click entry point (Play-Sailwind.cmd): copy the real saves into the sandbox, then launch a
@@ -155,11 +168,17 @@ async function main() {
         names: pos, tag: typeof flags.tag === 'string' ? flags.tag : null,
         excludeTag: typeof flags['exclude-tag'] === 'string' ? flags['exclude-tag'] : null,
         buildFirst: !flags['no-build'], mod, keepOpen: !!flags['keep-open'], noWindows: !!flags['no-windows'],
-        plugins: pluginFlags(flags),
+        plugins: pluginFlags(flags), pack: packFlag(flags),
       });
       print(h.formatSummary(s));
       process.exitCode = s.failed ? 1 : 0;
       return;
+    }
+    case 'pack': {
+      const [what] = pos;
+      if (!what) return print(packs.listPacks());
+      if (!/\.zip$/i.test(what)) return print(packs.formatPack(packs.readPack(what)));
+      return print(packs.formatPack(await packs.createPack(what, { name: typeof flags.name === 'string' ? flags.name : null, exactOnly: !!flags['exact-only'] })));
     }
     case 'absent': {
       // The Crew API's sample mod with Virtual Crew left out: one launch, to the start menu.
@@ -194,7 +213,7 @@ async function main() {
     case 'quit': return print(await h.quit({}));
     case 'state': return print({ state: h.readState(), running: h.gamePids(), sandboxSlots: h.sandboxSlots() });
     default:
-      print('commands: build, deploy, launch, reload, check, checkpoint, absent, call, status, ping, help, logs, seed, fixture, scenarios, run, test, quit, state');
+      print('commands: build, deploy, launch, reload, check, checkpoint, absent, call, status, ping, help, logs, seed, fixture, scenarios, run, pack, test, quit, state');
       process.exitCode = command ? 1 : 0;
   }
 }

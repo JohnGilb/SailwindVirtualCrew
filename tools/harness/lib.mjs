@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { comparePack, installReportSave, preparePack } from './packs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(here, '..', '..');
@@ -138,15 +139,15 @@ export function buildZorkFixes() {
  * PostBuildEvent would otherwise be the only thing copying them). Safe while the game runs, which reads them only
  * on load, so a hot reload (whose new generation reads them afresh) needs this too.
  */
-export function deployData() {
+export function deployData(plugins = livePlugins()) {
   const copied = [];
   const copyTree = (src, dest) => {
     if (!fs.existsSync(src)) return;
     fs.cpSync(src, dest, { recursive: true, force: true });
     copied.push(dest + path.sep);
   };
-  copyTree(path.join(REPO, 'audio', 'Animalese'), path.join(PLUGINS, 'SailwindVirtualCrew', 'Sounds', 'Animalese'));
-  copyTree(path.join(REPO, 'Lines'), path.join(PLUGINS, 'SailwindVirtualCrew', 'Lines'));
+  copyTree(path.join(REPO, 'audio', 'Animalese'), path.join(plugins, 'SailwindVirtualCrew', 'Sounds', 'Animalese'));
+  copyTree(path.join(REPO, 'Lines'), path.join(plugins, 'SailwindVirtualCrew', 'Lines'));
   return copied;
 }
 
@@ -159,8 +160,14 @@ export function buildSample() {
   return out;
 }
 
-/** Copies staged DLLs into BepInEx/plugins. Refuses while the game is running (the DLLs are locked). */
-export function deploy({ mod = true, harness = true } = {}) {
+/** The plugins folder the running game loaded from: a mod pack's (packs.mjs), or the installed one. */
+function livePlugins() {
+  const st = readState();
+  return st?.pluginsDir && gamePids().includes(st.pid) ? st.pluginsDir : PLUGINS;
+}
+
+/** Copies staged DLLs into BepInEx/plugins, or a mod pack's. Refuses while the game is running (the DLLs are locked). */
+export function deploy({ mod = true, harness = true, plugins = PLUGINS } = {}) {
   if (gamePids().length) throw new Error('Sailwind is running; quit it before deploying (or use launch --restart).');
   const copied = [];
   const copy = (srcDir, name, destDir) => {
@@ -173,12 +180,12 @@ export function deploy({ mod = true, harness = true } = {}) {
     }
   };
   if (mod) {
-    copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew', path.join(PLUGINS, 'SailwindVirtualCrew'));
-    copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew.Core', path.join(PLUGINS, 'SailwindVirtualCrew'));
-    copied.push(...deployData());
+    copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew', path.join(plugins, 'SailwindVirtualCrew'));
+    copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew.Core', path.join(plugins, 'SailwindVirtualCrew'));
+    copied.push(...deployData(plugins));
   }
   if (harness) {
-    const dest = path.join(PLUGINS, 'SailwindVirtualCrew.Harness');
+    const dest = path.join(plugins, 'SailwindVirtualCrew.Harness');
     copy(path.join(STAGE, 'harness'), 'SailwindVirtualCrew.Harness', dest);
   }
   return copied;
@@ -356,13 +363,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 40,   // under 30 the game (1.0.3 on) puts the player off the boat as they leave a deck
   mute = true, width = 1280, height = 720,
   buildFirst = true, mod = true, restart = false, slot = null, fixture = null, waitReadySec = 120, hidden = true,
-  noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [], withoutMod = false } = {}) {
+  noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [], withoutMod = false,
+  pack = null, reportSave = false } = {}) {
   // withoutMod: leave Virtual Crew itself out. The harness's commands need it, so such a launch only reaches the start
   // menu and can't be driven; read its Player.log (see absent).
   if (withoutMod) {
     if (slot !== null || fixture || buildFirst || realSaves) throw new Error('withoutMod takes no slot, fixture, build or real saves.');
     plugins = { ...plugins, SailwindVirtualCrew: null };
   }
+  // pack: load BepInEx and the plugins of a mod pack (packs.mjs) instead of the installed ones, which stay untouched;
+  // plugins then changes the pack's plugins, for this launch. reportSave: load the save of the pack's report.
+  if (pack && (withoutMod || realSaves)) throw new Error('A mod pack takes neither withoutMod nor real saves.');
+  if (reportSave && (!pack || fixture)) throw new Error('reportSave needs a pack, and takes no fixture.');
   // gameArgs: extra engine switches, e.g. ['-force-gfx-jobs', 'legacy'] (tools/perf).
   // realSaves: play-persistent. The "sandbox" is the real save folder, so saves persist like a normal launch,
   // and settings changed in game (resolution, volume) are kept rather than restored afterwards.
@@ -380,12 +392,24 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   }
   restoreStaleRegistry();
   // Also puts back what an earlier launch's overrides left out, before deploying.
-  const pluginOverrides = applyPluginOverrides(plugins, { withoutMod });
+  const pluginOverrides = applyPluginOverrides(pack ? null : plugins, { withoutMod });
+  const packed = pack ? preparePack(pack, { overrides: plugins, install: installOverride }) : null;
+  let savedFrom = null;
+  if (reportSave) {
+    if (slot === null || slot === undefined) slot = 1;
+    savedFrom = installReportSave(pack, Number(slot));
+  }
   if (fixture) {
     if (slot === null || slot === undefined) slot = 1;
     installFixture(fixture, Number(slot));
   }
-  if (buildFirst) { build({ mod, harness: true }); deploy({ mod, harness: true }); }
+  if (packed) {
+    // The pack's plugins folder was laid out just now, so the mod and the harness always have to go in.
+    if (buildFirst) build({ mod, harness: true });
+    deploy({ plugins: packed.plugins });
+    for (const own of ['SailwindVirtualCrew', 'SailwindVirtualCrew.Harness'])
+      if (!fs.existsSync(path.join(packed.plugins, own, own + '.dll'))) throw new Error(`${own} has not been built yet; launch without no-build.`);
+  } else if (buildFirst) { build({ mod, harness: true }); deploy({ mod, harness: true }); }
   else if (!fs.existsSync(path.join(PLUGINS, 'SailwindVirtualCrew.Harness', 'SailwindVirtualCrew.Harness.dll')))
     throw new Error('Harness plugin is not deployed; run build + deploy first.');
 
@@ -415,6 +439,8 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
       '-screen-height', String(height),
     ]),
     ...gameArgs,
+    // Doorstop's own switches win over doorstop_config.ini, so another BepInEx folder needs no change to the game's.
+    ...(packed ? ['--doorstop-enabled', 'true', '--doorstop-target-assembly', packed.preloader] : []),
   ];
   const child = spawn(GAME_EXE, args, { cwd: GAME_DIR, detached: true, stdio: 'ignore', windowsHide: hidden });
   child.unref();
@@ -422,13 +448,14 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   claimPluginOverrides(pid);
   if (!realSaves) startRegistryWatcher(pid);
   else if (pluginOverrides.length) startRegistryWatcher(pid, null);
-  writeState({ pid, port, runDir, launchedAt: new Date().toISOString(), window, restoreFocus, interactive, realSaves, saveDir });
+  writeState({ pid, port, runDir, launchedAt: new Date().toISOString(), window, restoreFocus, interactive, realSaves, saveDir,
+    ...(packed ? { pack, pluginsDir: packed.plugins } : {}) });
   log(`Launched Sailwind pid=${pid} port=${port} run=${runDir}`);
 
   const deadline = Date.now() + waitReadySec * 1000;
   let ready = false;
   while (Date.now() < deadline) {
-    if (!gamePids().includes(pid)) throw new Error(`Sailwind exited during startup. See ${path.join(runDir, 'Player.log')} and BepInEx/LogOutput.log.`);
+    if (!gamePids().includes(pid)) throw new Error(`Sailwind exited during startup. See ${path.join(runDir, 'Player.log')} and ${path.join(packed ? packed.root : path.join(GAME_DIR, 'BepInEx'), 'LogOutput.log')}.`);
     try { const r = await fetch(`http://127.0.0.1:${port}/ping`); if (r.ok) { ready = true; break; } } catch { }
     await sleep(1000);
   }
@@ -437,6 +464,11 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   // /ping answers from the listener thread; also wait for the main thread to start serving.
   const ping = await call('ping', {}, { timeoutSec: Math.max(10, (deadline - Date.now()) / 1000), port });
   const result = { pid, port, runDir, ping, ...(pluginOverrides.length ? { pluginOverrides } : {}) };
+  if (packed) {
+    await sleep(2500); // BepInEx writes its log out every two seconds
+    result.pack = { name: pack, ...comparePack(pack, fs.readFileSync(path.join(packed.root, 'LogOutput.log'), 'utf8'), ping?.gameVersion) };
+    if (savedFrom) result.reportSave = savedFrom;
+  }
   if (slot !== null && slot !== undefined) result.load = await call('loadSlot', { slot: Number(slot) }, { timeoutSec: 200, port });
   if (fixture) result.setup = await runFixtureSetup(fixture, { port });
   return result;
@@ -735,9 +767,9 @@ export function selectScenarios({ names = [], tag = null, excludeTag = null } = 
  * Run scenarios. Returns { summaryPath, passed, failed, results }. Never throws for a scenario failure;
  * a crashed or hung game is recorded as an error for that scenario and the game is restarted.
  */
-export async function runScenarios({ names = [], tag = null, excludeTag = null, buildFirst = true, mod = true, keepOpen = false, port = DEFAULT_PORT, noWindows = false, label = null, plugins = null } = {}) {
+export async function runScenarios({ names = [], tag = null, excludeTag = null, buildFirst = true, mod = true, keepOpen = false, port = DEFAULT_PORT, noWindows = false, label = null, plugins = null, pack = null } = {}) {
   const plan = selectScenarios({ names, tag, excludeTag });
-  if (buildFirst) { if (gamePids().length) await quit({}); build({ mod, harness: true }); deploy({ mod, harness: true }); }
+  if (buildFirst) { if (gamePids().length) await quit({}); build({ mod, harness: true }); if (!pack) deploy({ mod, harness: true }); }
   const sampleDir = plan.some(sc => sc.sample) ? buildSample() : null;
   const suiteDir = path.join(RUNS, new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19) + '-suite');
   fs.mkdirSync(suiteDir, { recursive: true });
@@ -753,7 +785,7 @@ export async function runScenarios({ names = [], tag = null, excludeTag = null, 
       if (loaded !== launchKey(sc) || sc.fresh || !gamePids().length) {
         log(`[run] launching fixture ${launchKey(sc)} for ${sc.name}`);
         const withSample = sc.sample ? { ...plugins, [SAMPLE_MOD]: sampleDir } : plugins;
-        await launch({ fixture: sc.fixture, restart: true, buildFirst: false, port, noWindows, plugins: withSample });
+        await launch({ fixture: sc.fixture, restart: true, buildFirst: false, port, noWindows, plugins: withSample, pack });
         loaded = launchKey(sc);
         launchedFor = sc.name;
       } else {
@@ -784,6 +816,7 @@ export async function runScenarios({ names = [], tag = null, excludeTag = null, 
 
   const summary = {
     label: label || (noWindows ? 'no windows' : null),
+    pack: pack || undefined,
     pluginOverrides: plugins && Object.keys(plugins).length ? plugins : undefined,
     launches: results.filter(r => r.launched).length,
     startedAt: new Date(started).toISOString(),

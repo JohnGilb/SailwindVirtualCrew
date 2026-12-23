@@ -124,6 +124,25 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheLastFixKeepsEachCoordinatesErrorByItsTakersWord()
+        {
+            var careless = Reading(12f, lon: false, latV: 5f);
+            careless.TakerClaimedIntelligence = 2;
+            var fix = NavigationRules.RecordFix(null, careless);
+            Assert.That(fix.errorsKnown, Is.True);
+            Assert.That(fix.latitudeErrorDegrees, Is.EqualTo(NavigationRules.MaxErrorDegrees(2)));
+            var sharp = Reading(12f, lat: false, lonV: -7f);
+            sharp.TakerClaimedIntelligence = 6;
+            fix = NavigationRules.RecordFix(fix, sharp);
+            Assert.That((fix.latitudeErrorDegrees, fix.longitudeErrorDegrees), Is.EqualTo((1f, 0f)), "each coordinate keeps its own taker's bound");
+
+            // A fix from a save before errors were kept: its old coordinate gets the old sights' bound.
+            var old = new NavigatorFixSaveData { hasLatitude = true, latitude = 3f };
+            old = NavigationRules.RecordFix(old, sharp);
+            Assert.That((old.latitudeErrorDegrees, old.longitudeErrorDegrees), Is.EqualTo((NavigationRules.UnknownFixErrorDegrees, 0f)));
+        }
+
+        [Test]
         public void FailuresSayWhy()
         {
             var r = NavigationResult.Failure(NavigationMethod.SunCompass, "the storm");

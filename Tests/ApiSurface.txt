@@ -238,13 +238,14 @@ static class SailwindVirtualCrew.Api.CrewNavigator
   static System.String MooredAtIslandKey { get }
 
 sealed class SailwindVirtualCrew.Api.CrewNavigatorReading : SailwindVirtualCrew.Api.CrewApiEvent
-  .ctor(System.String crewId, SailwindVirtualCrew.Api.NavigatorInstrument instrument, SailwindVirtualCrew.Api.GameHours at, System.Boolean failed, System.String reason, System.Boolean hasLatitude, System.Double latitude, System.Boolean hasLongitude, System.Double longitude, System.Boolean hasSpeed, System.Double knots, System.String islandKey, System.String islandName)
+  .ctor(System.String crewId, SailwindVirtualCrew.Api.NavigatorInstrument instrument, SailwindVirtualCrew.Api.GameHours at, System.Boolean failed, System.String reason, System.Boolean hasLatitude, System.Double latitude, System.Boolean hasLongitude, System.Double longitude, System.Boolean hasSpeed, System.Double knots, System.String islandKey, System.String islandName, System.Double errorDegrees)
   SailwindVirtualCrew.Api.GameHours At { get }
   SailwindVirtualCrew.Api.NavigatorInstrument Instrument { get }
   System.Boolean Failed { get }
   System.Boolean HasLatitude { get }
   System.Boolean HasLongitude { get }
   System.Boolean HasSpeed { get }
+  System.Double ErrorDegrees { get }
   System.Double Knots { get }
   System.Double Latitude { get }
   System.Double Longitude { get }

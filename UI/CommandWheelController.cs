@@ -172,6 +172,9 @@ namespace SailwindVirtualCrew.UI
             GameState.playing && !GameState.currentlyLoading && !GameState.inCursorMenu && !GameState.inBed
             && !GameState.sleeping && !BoatCamera.on && Camera.main != null;
 
+        /// <summary>A sail's orders are shown as pictures of it.</summary>
+        private static bool Pictures => Plugin.CommandWheelPicturesEnabled == null || Plugin.CommandWheelPicturesEnabled.Value;
+
         private static void Open()
         {
             var mgr = VirtualCrewManager.Instance;
@@ -180,7 +183,8 @@ namespace SailwindVirtualCrew.UI
             List<WheelOption> all;
             if (_sail != null && TryKind(_sail, out var kind))
             {
-                all = CommandWheel.SailOptions(kind, HalyardSet(_sail));
+                bool quarters = !Pictures || !SquareBrace.TrySwing(_sail as DualSheetSail, out float min, out float max) || SailPictures.NineSteps(min, max);
+                all = CommandWheel.SailOptions(kind, HalyardSet(_sail), quarters);
                 title = _sail.getSailName();
             }
             else
@@ -209,7 +213,7 @@ namespace SailwindVirtualCrew.UI
             if (_overlay == null)
                 _overlay = new CommandWheelOverlay();
             _session = new CommandWheelSession(_options);
-            _overlay.Show(title, _session.Current, currentIds);
+            _overlay.Show(title, _session.Current, currentIds, Pictures ? _sail : null);
             _captioned = false;
             _phase = Phase.Open;
             CrewDebugLog.Debug("CommandWheel", "opened " + Describe());
@@ -546,6 +550,7 @@ namespace SailwindVirtualCrew.UI
             return Mathf.Clamp01(length);
         }
 
+        /// <summary>The sheets as the wheel's options give them: a square sail's as the position they hold it at.</summary>
         private static void SheetLengths(ICommonSailActions sail, out float port, out float starboard)
         {
             port = starboard = -10f; // matches nothing
@@ -555,6 +560,7 @@ namespace SailwindVirtualCrew.UI
             {
                 port = dual.getPortSheetWinch().rope.currentLength;
                 starboard = dual.getStarboardSheetWinch().rope.currentLength;
+                SquareBrace.Position(dual, ref port, ref starboard);
             }
         }
 
@@ -882,8 +888,7 @@ namespace SailwindVirtualCrew.UI
             if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
             {
                 mgr.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + option.Short,
-                    new WinchTarget(port, option.Target),
-                    new WinchTarget(starboard, option.StarboardTarget))
+                    SquareBrace.Targets(sail, option.Target, option.StarboardTarget))
                 {
                     RequiresTwoDeckhands = true
                 });

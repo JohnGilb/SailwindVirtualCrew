@@ -268,6 +268,47 @@ namespace SailwindVirtualCrew.UI
         /// <summary>True while the button shows a short caption.</summary>
         public bool Abbreviated => Text.text != _value;
 
+        /// <summary>The height of a button that shows a sail picture.</summary>
+        public const float PictureHeight = 44f;
+
+        private string _tip;
+
+        /// <summary>The sail picture shown instead of the caption, or null.</summary>
+        public SailPictureGraphic Picture { get; private set; }
+
+        /// <summary>
+        /// Shows a sail picture instead of the caption (which stays the button's name). <see cref="Tip"/> says in
+        /// words what it shows.
+        /// </summary>
+        internal SailPictureGraphic ShowPicture()
+        {
+            if (Picture)
+                return Picture;
+            Text.gameObject.SetActive(false);
+            // The picture shrinks to fit, so the caption no longer sets how narrow the button gets.
+            _short = null;
+            Text.text = _value;
+            _layout.minWidth = -1f;
+            _layout.minHeight = PictureHeight;
+            var rect = NewRect("Picture", Go.transform);
+            rect.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            Stretch(rect);
+            Picture = rect.gameObject.AddComponent<SailPictureGraphic>();
+            Picture.raycastTarget = false;
+            return Picture;
+        }
+
+        /// <summary>What a picture button's tooltip says.</summary>
+        internal string Tip
+        {
+            set
+            {
+                if (value == _tip) return;
+                _tip = value;
+                if (_hover.Hovered && Picture) KitTooltip.Show(this, _tip);
+            }
+        }
+
         private float Measure(string caption)
         {
             var settings = Text.GetGenerationSettings(Vector2.zero);
@@ -324,7 +365,8 @@ namespace SailwindVirtualCrew.UI
         private void OnHoverChanged()
         {
             ApplyTheme();
-            if (_hover.Hovered && Abbreviated) KitTooltip.Show(this, _value);
+            if (_hover.Hovered && Picture) KitTooltip.Show(this, _tip ?? _value);
+            else if (_hover.Hovered && Abbreviated) KitTooltip.Show(this, _value);
             else KitTooltip.Hide(this);
         }
 
@@ -353,6 +395,7 @@ namespace SailwindVirtualCrew.UI
                 : KitTheme.Button;
             Text.font = KitTheme.ButtonFont;
             Text.color = _textColor ?? KitTheme.Text;
+            if (Picture) Picture.SetVerticesDirty();
         }
 
         private sealed class Hover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
@@ -868,6 +911,20 @@ namespace SailwindVirtualCrew.UI
             element.flexibleWidth = 1f;
         }
 
+        // A row of pictures from port to starboard (see KitFanLayout).
+        private KitPanel(KitWindow window, Transform parent)
+        {
+            _window = window;
+            var rect = NewRect("Fan", parent);
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.sizeDelta = Vector2.zero;
+            Go = rect.gameObject;
+            Go.AddComponent<KitFanLayout>();
+            Go.AddComponent<LayoutElement>().flexibleWidth = 1f;
+        }
+
         internal Transform Content => Go.transform;
 
         public T Add<T>(T element) where T : KitElement
@@ -919,6 +976,12 @@ namespace SailwindVirtualCrew.UI
         /// <paramref name="itemMinWidth"/> (for rows of independent actions, not ladders).
         /// </summary>
         public KitPanel Flow(float itemMinWidth, float spacing = 4f) => Add(new KitPanel(_window, Content, itemMinWidth, spacing));
+
+        /// <summary>
+        /// A row of sail pictures running from port to starboard: one line while they fit, otherwise port, the middle
+        /// one centred (with an odd number), and starboard, mirrored to match port, on lines of their own.
+        /// </summary>
+        public KitPanel Fan() => Add(new KitPanel(_window, Content));
 
         /// <summary>
         /// Two columns side by side, top-aligned, sharing the width by weight (a wide window's list and detail).

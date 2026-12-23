@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -12,6 +13,15 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "CrewWindow";
         protected override string Title => "Deck Orders";
         protected override Rect DefaultRect => new Rect(20, 20, 440, 560);
+
+        // The sails as they are now, the selected one marked
+        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
+        {
+            Caption = () => "Sails Now",
+            State = KitRigPicture.Now,
+            Marked = sail => sail == selectedSail,
+            Clicked = SelectOrDeselect,
+        };
         // Wide, the sail list and the selected sail's orders sit side by side.
         protected override float[] WidthBreakpoints => WideLayout;
         private static readonly float[] WideLayout = { 720f };
@@ -71,7 +81,8 @@ namespace SailwindVirtualCrew
                 unchecked
                 {
                     int scans = Plugin.Instance != null ? Plugin.Instance.VesselScanCount : 0;
-                    return ((sails.Count * 397 + anchors) * 397 + scans) * 397 + (group != null ? RuntimeHelpers.GetHashCode(group) : 0);
+                    int rows = selectedSail != null ? KitSailCommandPalette.RowsKey(new[] { selectedSail }) : 0;
+                    return (((sails.Count * 397 + anchors) * 397 + scans) * 397 + (group != null ? RuntimeHelpers.GetHashCode(group) : 0)) * 397 + rows;
                 }
             }
         }
@@ -204,24 +215,16 @@ namespace SailwindVirtualCrew
             foreach (var sail in sails)
             {
                 var captured = sail;
-                var button = body.Button(sail.getSailName(), () =>
-                {
-                    if (selectedSail == captured)
-                    {
-                        selectedSail = null;
-                        renameBuffer = "";
-                        _renamingSail = false;
-                    }
-                    else
-                    {
-                        selectedSail = captured;
-                        renameBuffer = captured.FriendlyName ?? "";
-                        _renamingSail = false;
-                    }
-                    RequestRebuild();
-                });
-                _sailButtons.Add(new SailButtonBinding(button, sail));
+                _sailButtons.Add(new SailButtonBinding(body.Button(sail.getSailName(), () => SelectOrDeselect(captured)), sail));
             }
+        }
+
+        private void SelectOrDeselect(ICommonSailActions sail)
+        {
+            selectedSail = selectedSail == sail ? null : sail;
+            renameBuffer = selectedSail?.FriendlyName ?? "";
+            _renamingSail = false;
+            RequestRebuild();
         }
 
         private void BuildSelectedSailCommands(KitPanel body, VirtualCrewManager manager)
@@ -292,12 +295,12 @@ namespace SailwindVirtualCrew
             }
 
             body.Heading("Halyard:");
-            var halyard = body.Row();
-            WinchButton(halyard, "Reef", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Reef", new WinchTarget(sail.getHalyardWinch(), 0.00f))));
-            WinchButton(halyard, "1/4", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 1/4", new WinchTarget(sail.getHalyardWinch(), 0.25f))));
-            WinchButton(halyard, "1/2", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 1/2", new WinchTarget(sail.getHalyardWinch(), 0.50f))));
-            WinchButton(halyard, "3/4", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard 3/4", new WinchTarget(sail.getHalyardWinch(), 0.75f))));
-            WinchButton(halyard, "Full", sail.getHalyardWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard Full", new WinchTarget(sail.getHalyardWinch(), 1.00f))));
+            Func<IEnumerable<ICommonSailActions>> self = () => new[] { sail };
+            KitSailCommandPalette.HalyardRow(body, self, (label, target) =>
+            {
+                if (sail.getHalyardWinch() != null)
+                    Manager.AddWorkRequest(new SailWorkTask(sail, "Halyard " + label, new WinchTarget(sail.getHalyardWinch(), target)));
+            }, showCurrent: true);
 
             body.Heading("Sheet:");
             if (sail is SimpleSail simple)
@@ -308,14 +311,11 @@ namespace SailwindVirtualCrew
 
         private void BuildSimpleSailCommands(KitPanel body, SimpleSail sail)
         {
-            var row = body.Row();
-            WinchButton(row, "Hard", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Hard", new WinchTarget(sail.getSheetWinch(), 0.00f))));
-            WinchButton(row, "1/4", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 1/4", new WinchTarget(sail.getSheetWinch(), 0.25f))));
-            WinchButton(row, "1/2", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 1/2", new WinchTarget(sail.getSheetWinch(), 0.50f))));
-            WinchButton(row, "3/4", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet 3/4", new WinchTarget(sail.getSheetWinch(), 0.75f))));
-            WinchButton(row, "Let Fly", sail.getSheetWinch(), () => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet Let Fly", new WinchTarget(sail.getSheetWinch(), 1.00f))));
+            KitSailCommandPalette.SheetRows(body, SailCapability.SimpleSheet, () => new[] { sail },
+                (label, target) => Manager.AddWorkRequest(new SailWorkTask(sail, "Sheet " + label, new WinchTarget(sail.getSheetWinch(), target))),
+                null, showCurrent: true);
 
-            row = body.Row();
+            var row = body.Row();
             WinchButton(row, "Harden Up", sail.getSheetWinch(), () =>
             {
                 var winch = sail.getSheetWinch();
@@ -360,31 +360,14 @@ namespace SailwindVirtualCrew
 
         private void BuildDualSailCommands(KitPanel body, DualSheetSail sail)
         {
-            KitPanel row;
-            if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
+            bool square = sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square;
+            var trimRow = KitSailCommandPalette.SheetRows(body, square ? SailCapability.SquareSheet : SailCapability.JibSheet, () => new[] { sail }, null,
+                (label, subtype, port, starboard) => AddDualSheetWork(Manager, sail, label, port, starboard), showCurrent: true);
+            TrimButton(trimRow ?? body.Row(), sail, new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, () =>
             {
-                row = body.Row();
-                DualWinchButton(row, "Full Port", sail, () => AddDualSheetWork(Manager, sail, "Full Port", 0.00f, 1.00f));
-                DualWinchButton(row, "1/2 Port", sail, () => AddDualSheetWork(Manager, sail, "1/2 Port", 0.25f, 0.75f));
-                DualWinchButton(row, "Ahead", sail, () => AddDualSheetWork(Manager, sail, "Ahead", 0.50f, 0.50f));
-                DualWinchButton(row, "1/2 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/2 Stbd", 0.75f, 0.25f));
-                DualWinchButton(row, "Full Stbd", sail, () => AddDualSheetWork(Manager, sail, "Full Stbd", 1.00f, 0.00f));
-                TrimButton(body.Row(), sail, new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, () => Manager.AddSquareTrimRequest(new SquareTrimTask(sail)));
-                return;
-            }
-
-            row = body.Row();
-            DualWinchButton(row, "Full Port", sail, () => AddDualSheetWork(Manager, sail, "Full Port", 0.00f, 1.00f));
-            DualWinchButton(row, "3/4 Port", sail, () => AddDualSheetWork(Manager, sail, "3/4 Port", 0.25f, 1.00f));
-            DualWinchButton(row, "1/2 Port", sail, () => AddDualSheetWork(Manager, sail, "1/2 Port", 0.50f, 1.00f));
-            DualWinchButton(row, "1/4 Port", sail, () => AddDualSheetWork(Manager, sail, "1/4 Port", 0.75f, 1.00f));
-            DualWinchButton(body.Row(), "Let Fly", sail, () => AddDualSheetWork(Manager, sail, "Let Fly", 1.00f, 1.00f));
-            row = body.Row();
-            DualWinchButton(row, "Full Stbd", sail, () => AddDualSheetWork(Manager, sail, "Full Stbd", 1.00f, 0.00f));
-            DualWinchButton(row, "3/4 Stbd", sail, () => AddDualSheetWork(Manager, sail, "3/4 Stbd", 1.00f, 0.25f));
-            DualWinchButton(row, "1/2 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/2 Stbd", 1.00f, 0.50f));
-            DualWinchButton(row, "1/4 Stbd", sail, () => AddDualSheetWork(Manager, sail, "1/4 Stbd", 1.00f, 0.75f));
-            TrimButton(body.Row(), sail, new[] { sail.getPortSheetWinch(), sail.getStarboardSheetWinch() }, () => Manager.AddJibTrimRequest(new JibTrimTask(sail)));
+                if (square) Manager.AddSquareTrimRequest(new SquareTrimTask(sail));
+                else Manager.AddJibTrimRequest(new JibTrimTask(sail));
+            });
         }
 
         private static void AddDualSheetWork(VirtualCrewManager manager, DualSheetSail sail, string label, float portTarget, float starboardTarget)
@@ -392,8 +375,7 @@ namespace SailwindVirtualCrew
             if (sail.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square)
             {
                 manager.AddWorkRequest(new SailWorkTask(sail, "Square Sheet " + label,
-                    new WinchTarget(sail.getPortSheetWinch(), portTarget),
-                    new WinchTarget(sail.getStarboardSheetWinch(), starboardTarget))
+                    SquareBrace.Targets(sail, portTarget, starboardTarget))
                 {
                     RequiresTwoDeckhands = true
                 });
@@ -407,11 +389,6 @@ namespace SailwindVirtualCrew
         private void WinchButton(KitPanel row, string text, GPButtonRopeWinch winch, System.Action action)
         {
             _winchButtons.Add(new WinchButtonBinding(KitSailCommandPalette.Abbreviate(row.Button(text, action)), winch, null));
-        }
-
-        private void DualWinchButton(KitPanel row, string text, DualSheetSail sail, System.Action action)
-        {
-            _winchButtons.Add(new WinchButtonBinding(KitSailCommandPalette.Abbreviate(row.Button(text, action)), sail.getPortSheetWinch(), sail.getStarboardSheetWinch()));
         }
 
         // A trim is limited by the sail's cooldown as well as by its sheets being busy; the caption counts it down.

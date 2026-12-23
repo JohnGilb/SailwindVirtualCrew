@@ -10,9 +10,25 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "StandingOrdersWindow";
         protected override string Title => "Standing Orders";
         protected override Rect DefaultRect => new Rect(860, 340, 460, 620);
+
+        // Every sail under the selected state's orders
+        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
+        {
+            Caption = () => WindAngleUtils.GetStateLabel(_selectedState),
+            WindFrom = () => Core.RigPicture.WindFrom(_selectedState),
+            State = sail => KitRigPicture.FromOrders(sail,
+                Manager.TryGetStandingOrderTargets(_selectedState, sail, out var orders) ? orders : null, Core.RigPicture.LeeSide(_selectedState)),
+            Marked = sail => _selectedGroup != null && _selectedGroup.Contains(sail),
+            Clicked = sail =>
+            {
+                _selectedGroup = KitRigPicture.NextGroup(Manager, sail, _selectedGroup);
+                _shape = ComputeShape(Manager);
+            },
+        };
         // Wide, the selected group's sail positions sit beside the wind states and groups.
-        protected override float[] WidthBreakpoints => WideLayout;
-        private static readonly float[] WideLayout = { 780f };
+        protected override float[] WidthBreakpoints => Layouts;
+        // Room for a tack and its buttons on one line; for the list and the detail side by side.
+        private static readonly float[] Layouts = { 440f, 780f };
 
         private SailGroup _selectedGroup;
         private StandingOrderWindState _selectedState = StandingOrderWindState.PortClose;
@@ -40,8 +56,10 @@ namespace SailwindVirtualCrew
             _clear = null;
 
             KitPanel detail = body;
-            if (WidthTier > 0 && _selectedGroup != null)
+            bool split = WidthTier > 1 && _selectedGroup != null;
+            if (split)
                 body.Split(out body, out detail, 1f, 1f);
+            _tacksOnOneLine = WidthTier > 0 && !split;
 
             body.Space(4);
 
@@ -52,9 +70,9 @@ namespace SailwindVirtualCrew
             StateButton(port, "Port Beam", StandingOrderWindState.PortBeam, "P Beam", "P Bm");
             StateButton(port, "Port Broad", StandingOrderWindState.PortBroad, "P Broad", "P Br");
             StateButton(port, "Port Run", StandingOrderWindState.PortRun, "P Run", "P Rn");
-            var portTack = body.Row();
-            StateButton(portTack, "Port Pre-Tack", StandingOrderWindState.PortPreTack, "P Pre-Tack", "P Pre");
-            StateButton(portTack, "Port Post-Tack", StandingOrderWindState.PortPostTack, "P Post-Tack", "P Post");
+            // Each side ends with the tack that starts there: its orders with the wind still on the old side, and those once
+            // it is on the new one. The port one is above the mirror button, which copies it too.
+            TackRow(body, "Tack from Port Close to Stbd Close", StandingOrderWindState.PortPreTack, StandingOrderWindState.StbdPostTack);
 
             body.Button("Mirror All Port commands to Starboard", () => Manager.MirrorPortStandingOrdersToStarboard())
                 .Short("Mirror Port to Starboard", "Mirror Port to Stbd", "Mirror P to S");
@@ -64,9 +82,7 @@ namespace SailwindVirtualCrew
             StateButton(stbd, "Stbd Beam", StandingOrderWindState.StbdBeam, "S Beam", "S Bm");
             StateButton(stbd, "Stbd Broad", StandingOrderWindState.StbdBroad, "S Broad", "S Br");
             StateButton(stbd, "Stbd Run", StandingOrderWindState.StbdRun, "S Run", "S Rn");
-            var stbdTack = body.Row();
-            StateButton(stbdTack, "Stbd Pre-Tack", StandingOrderWindState.StbdPreTack, "S Pre-Tack", "S Pre");
-            StateButton(stbdTack, "Stbd Post-Tack", StandingOrderWindState.StbdPostTack, "S Post-Tack", "S Post");
+            TackRow(body, "Tack from Stbd Close to Port Close", StandingOrderWindState.StbdPreTack, StandingOrderWindState.PortPostTack);
 
             body.Label("Special Triggers");
             var special = body.Row();
@@ -174,10 +190,29 @@ namespace SailwindVirtualCrew
             _wakeToggles.Add(new KeyValuePair<StandingOrderWindState, KitToggle>(state,
                 row.Toggle(label, false, on => Manager.StandingOrders.SetWakesCaptain(state, on))));
 
-        private void StateButton(KitPanel row, string label, StandingOrderWindState state, params string[] shortCaptions)
+        private void TackRow(KitPanel body, string label, StandingOrderWindState before, StandingOrderWindState after)
+        {
+            if (!_tacksOnOneLine)
+            {
+                body.Label(label, KitTextStyle.Small);
+                var under = body.Row();
+                StateButton(under, "Before", before);
+                StateButton(under, "After", after);
+                return;
+            }
+            var row = body.Row();
+            row.Label(label, KitTextStyle.Small, TextAnchor.MiddleLeft);
+            StateButton(row, "Before", before).Size(width: 74f);
+            StateButton(row, "After", after).Size(width: 74f);
+        }
+
+        private bool _tacksOnOneLine;
+
+        private KitButton StateButton(KitPanel row, string label, StandingOrderWindState state, params string[] shortCaptions)
         {
             var button = row.Button(label, () => _selectedState = state).Short(shortCaptions);
             _stateButtons.Add(new KeyValuePair<StandingOrderWindState, KitButton>(state, button));
+            return button;
         }
 
         protected override void Refresh()
@@ -387,11 +422,8 @@ namespace SailwindVirtualCrew
         {
             if (subtype == DualSheetSail.DualSheetSailSubtype.Square)
             {
-                if (Approximately(portTarget, 0.00f) && Approximately(starboardTarget, 1.00f)) return "Full Port";
-                if (Approximately(portTarget, 0.25f) && Approximately(starboardTarget, 0.75f)) return "1/2 Port";
-                if (Approximately(portTarget, 0.50f) && Approximately(starboardTarget, 0.50f)) return "Ahead";
-                if (Approximately(portTarget, 0.75f) && Approximately(starboardTarget, 0.25f)) return "1/2 Stbd";
-                if (Approximately(portTarget, 1.00f) && Approximately(starboardTarget, 0.00f)) return "Full Stbd";
+                string name = SailwindVirtualCrew.Core.SailPictures.SquareLabel(portTarget, starboardTarget);
+                if (name != null) return name;
             }
             else
             {

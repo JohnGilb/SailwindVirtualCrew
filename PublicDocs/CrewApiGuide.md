@@ -805,6 +805,9 @@ private void Redraw()
 
 - **Readings.** `CrewNavigatorReading` comes for every reading, a failed one too (rain, storm, a missed noon). The
   chip log gives `Knots` and no position. A fix taken moored at an island charts it and names it in `IslandKey`.
+  A fix carries `ErrorDegrees`, how far it may be off by its taker's word (their Intelligence as the crew believe it,
+  less any bluster the First Officer has seen through), and `Position()` gives the same for a plain fix: draw the fix
+  with the square ± that around it.
 - **The chart.** `CrewNavigator.Islands()` is every island with a sight, by name; `Island(key)` one of them. Its
   position averages its sights, the newest counting most; `Sights` lists them, `TrustDegrees` says how far it may be off,
   and `SightsDisagree` that some navigator is worse than they claim. Island keys are stable and are what every event

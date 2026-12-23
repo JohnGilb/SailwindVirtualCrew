@@ -47,17 +47,19 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 mgr.CancelBoardTasks<NavigateTask>("scenario setup");
                 int day = GameState.day;
                 const float lat = 31.25f, lon = -1.5f;
-                mgr.RecordNavigationResult(new NavigationResult(NavigationMethod.Chronocompass, day, 12f, true, lat, true, lon));
+                mgr.RecordNavigationResult(new NavigationResult(NavigationMethod.Chronocompass, day, 12f, true, lat, true, lon) { TakerClaimedIntelligence = 3 });
                 var fix = readings.LastOrDefault();
                 s.Require(fix != null, "CrewNavigatorReading for the fix");
                 s.Check(fix.Instrument == NavigatorInstrument.Chronocompass && fix.HasLatitude && fix.HasLongitude
                     && Math.Abs(fix.Latitude - lat) < 1e-3 && Math.Abs(fix.Longitude - lon) < 1e-3, "the fix as read (" + fix.Latitude + ", " + fix.Longitude + ")");
                 s.Check(fix.At.Value > 0 && fix.IslandKey == null, "dated (" + fix.At + "), no island at sea");
+                s.Check(Math.Abs(fix.ErrorDegrees - 0.75) < 1e-4, "the fix is good to ±0.75° by its taker's claimed Intelligence 3 (" + fix.ErrorDegrees + ")");
                 var started = records.LastOrDefault(r => r.Change == NavigatorRecordChange.ReckoningStarted);
                 s.Check(started != null && started.ChainId != 0, "a reckoning chain started from the fix (" + string.Join(", ", records.Select(r => r.Change.ToString()).ToArray()) + ")");
                 var pos = CrewNavigator.Position();
                 s.Require(pos != null, "CrewNavigator.Position()");
                 s.Check(Math.Abs(pos.Latitude - lat) < 1e-3 && Math.Abs(pos.Longitude - lon) < 1e-3, "position at the fix (" + pos.Latitude + ", " + pos.Longitude + ", reckoned " + pos.Reckoned + ")");
+                s.Check(!pos.Reckoned && Math.Abs(pos.ErrorDegrees - 0.75) < 1e-4, "a plain fix has its error too (±" + pos.ErrorDegrees + ")");
                 s.Check(CrewNavigator.Track().Any(d => d.HasLatitude && d.HasLongitude), "the track has the day");
 
                 s.Step("a chip log reading");

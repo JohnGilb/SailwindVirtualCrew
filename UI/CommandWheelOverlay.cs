@@ -46,19 +46,19 @@ namespace SailwindVirtualCrew.UI
 
         private View Top => _views.Count > 0 ? _views[_views.Count - 1] : null;
 
-        /// <summary>The main wheel, alone.</summary>
-        internal void Show(string title, WheelLevel level, ICollection<string> currentIds)
+        /// <summary>The main wheel, alone. With <paramref name="pictured"/> the orders are for that sail, and shown as pictures of it.</summary>
+        internal void Show(string title, WheelLevel level, ICollection<string> currentIds, ICommonSailActions pictured = null)
         {
             EnsureRoot();
             Clear();
             _title.text = title ?? "";
             ((RectTransform)_title.transform).anchoredPosition = new Vector2(0f, level.OuterRadius + 34f);
             _root.SetActive(true);
-            Add(level, currentIds);
+            Add(level, currentIds, pictured);
         }
 
         /// <summary>A secondary wheel over the ones shown.</summary>
-        internal void Push(WheelLevel level) => Add(level, null);
+        internal void Push(WheelLevel level) => Add(level, null, null);
 
         /// <summary>The secondary wheel closes; the one behind it is in use again.</summary>
         internal void Pop()
@@ -71,9 +71,9 @@ namespace SailwindVirtualCrew.UI
             Animate();
         }
 
-        private void Add(WheelLevel level, ICollection<string> currentIds)
+        private void Add(WheelLevel level, ICollection<string> currentIds, ICommonSailActions pictured)
         {
-            _views.Add(new View(_root.transform, level, currentIds));
+            _views.Add(new View(_root.transform, level, currentIds, pictured));
             // The title and caption stay in front of the wheels.
             _title.transform.SetAsLastSibling();
             _caption.transform.SetAsLastSibling();
@@ -161,6 +161,8 @@ namespace SailwindVirtualCrew.UI
         private sealed class View
         {
             private const float LabelShare = 178f / 270f; // the labels' distance out, as a share of the radius
+            /// <summary>The most a sail picture takes up, and how much smaller it is over a word.</summary>
+            private const float PictureSize = 96f, CaptionedShare = 0.8f;
             private const float RimWidth = 11f;
             private const float GapDegrees = 1.4f;
             /// <summary>Gap between two groups' slices: room for both borders and a little sea between.</summary>
@@ -178,6 +180,8 @@ namespace SailwindVirtualCrew.UI
                 public WheelRingGraphic Progress;
                 public float A0, A1;
                 public Text Top, Sub;
+                /// <summary>The sail as this order leaves it, in place of the words.</summary>
+                public SailPictureGraphic Picture;
                 public Image Marker;
                 public WheelOption Option;
                 /// <summary>The group border round this slice, if any.</summary>
@@ -197,7 +201,7 @@ namespace SailwindVirtualCrew.UI
             private readonly float _shownAt;
             private int _highlight = int.MinValue, _outer = -1;
 
-            public View(Transform parent, WheelLevel level, ICollection<string> currentIds)
+            public View(Transform parent, WheelLevel level, ICollection<string> currentIds, ICommonSailActions pictured)
             {
                 Level = level;
                 var options = level.Options;
@@ -266,7 +270,11 @@ namespace SailwindVirtualCrew.UI
                     // A single option fills the ring: its label sits at the top.
                     // The game's font is wide: narrow slices (nine or ten round the wheel) shrink their words to fit.
                     float room = n <= 2 ? 300f * level.Scale : 2f * _labelRadius * Mathf.Sin(step * 0.5f * Mathf.Deg2Rad) * 0.88f;
-                    Label(slice, Polar(_labelRadius, n == 1 ? 0f : centre), room);
+                    var at = Polar(_labelRadius, n == 1 ? 0f : centre);
+                    if (pictured != null && KitSailCommandPalette.TryWheelPicture(pictured, option, out var kind, out float value))
+                        Picture(slice, at, room, kind, value);
+                    else
+                        Label(slice, at, room);
                     if (currentIds != null && currentIds.Contains(option.Id))
                         slice.Marker = NewImage("VC_WheelCurrent", Polar(OuterRadius - 26f, n == 1 ? 0f : centre), new Vector2(10f, 10f), 45f);
 
@@ -292,6 +300,27 @@ namespace SailwindVirtualCrew.UI
 
                 SetHighlight(CommandWheel.Cancel - 1, -1);
                 _shownAt = Time.unscaledTime;
+            }
+
+            // The caption names the order pointed at. Reefing and setting keep their word: a bare mast alone could as
+            // well mean that the sail is reefed now.
+            private void Picture(Slice slice, Vector2 at, float room, SailPictureKind kind, float value)
+            {
+                bool word = slice.Option.Action == WheelAction.Halyard;
+                float size = Mathf.Min(PictureSize * Level.Scale, room * 1.1f) * (word ? CaptionedShare : 1f);
+                var go = new GameObject("VC_WheelPicture", typeof(RectTransform));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(_wheel, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = at + new Vector2(0f, word ? size * 0.18f : 0f);
+                slice.Picture = go.AddComponent<SailPictureGraphic>();
+                slice.Picture.raycastTarget = false;
+                slice.Picture.Show(kind, value);
+                if (!word)
+                    return;
+                slice.Top = NewText("VC_WheelTop", slice.Option.Top, Mathf.RoundToInt(24f * Level.Scale), at - new Vector2(0f, size * 0.5f), _wheel);
+                FitWidth(slice.Top, room * 0.85f);
             }
 
             private void Label(Slice slice, Vector2 at, float room)
@@ -353,8 +382,13 @@ namespace SailwindVirtualCrew.UI
 
             private static void PaintText(Slice s, bool dark)
             {
-                s.Top.color = dark ? HighlightText : TextColor;
-                s.Sub.color = dark ? HighlightText : s.Option.EvenLines ? TextColor : SubTextColor;
+                if (s.Top != null)
+                    s.Top.color = dark ? HighlightText : TextColor;
+                if (s.Sub != null)
+                    s.Sub.color = dark ? HighlightText : s.Option.EvenLines ? TextColor : SubTextColor;
+                // The wheel is dark by day too, and the highlight light by night.
+                if (s.Picture != null)
+                    s.Picture.NightColours = !dark;
             }
 
             public void Animate(bool behind)

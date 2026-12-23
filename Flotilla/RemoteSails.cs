@@ -342,8 +342,12 @@ namespace SailwindVirtualCrew
             if (order != null)
             {
                 if (!dual && order.HasSimpleSheet) sheets[0] = order.SimpleSheet;
-                if (dual && order.HasPortSheet) sheets[0] = order.PortSheet;
-                if (dual && order.HasStarboardSheet) sheets[1] = order.StarboardSheet;
+                if (sail is DualSheetSail braced)
+                {
+                    SquareBrace.Fit(braced, order.PortSheet, order.StarboardSheet, out float port, out float starboard);
+                    if (order.HasPortSheet) sheets[0] = port;
+                    if (order.HasStarboardSheet) sheets[1] = starboard;
+                }
                 if (order.HasPitch) pitch = order.Pitch;
                 if (order.HasEase) ease = order.Ease;
             }

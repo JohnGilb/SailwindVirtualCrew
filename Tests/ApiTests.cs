@@ -286,7 +286,7 @@ namespace SailwindVirtualCrew.Tests
             VirtualCrewApi.Events.Subscribe<CrewNavigatorReading>(readings.Add);
             VirtualCrewApi.Events.Subscribe<CrewNavigatorRecordsChanged>(records.Add);
             _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "Chronocompass", Hours = 50.5, HasLatitude = true, Latitude = 31.2,
-                HasLongitude = true, Longitude = -2.5, Island = "Gold Rock", IslandKey = "port:1" });
+                HasLongitude = true, Longitude = -2.5, Island = "Gold Rock", IslandKey = "port:1", ErrorDegrees = 0.5 });
             _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "ChipLog", HasSpeed = true, Knots = 4.5 });
             _core.Events.Publish(new NavigationReading { CrewId = "n1", Method = "Quadrant", Failed = true, Reason = "rain" });
             _core.Events.Publish(new NavigatorRecordsChanged { What = "island_sighted", IslandKey = "port:1" });
@@ -296,6 +296,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(readings.Select(r => r.Instrument), Is.EqualTo(new[] { NavigatorInstrument.Chronocompass, NavigatorInstrument.ChipLog, NavigatorInstrument.Quadrant }));
             Assert.That(readings[0].At.Value, Is.EqualTo(50.5));
             Assert.That(readings[0].IslandKey, Is.EqualTo("port:1"));
+            Assert.That(readings[0].ErrorDegrees, Is.EqualTo(0.5));
             Assert.That(readings[1].Knots, Is.EqualTo(4.5));
             Assert.That(readings[2].Failed && readings[2].Reason == "rain");
             Assert.That(records.Select(r => r.Change + " " + r.IslandKey + " " + r.ChainId),
