@@ -15,6 +15,8 @@ namespace SailwindVirtualCrew
     /// loop still out of reach, the crew stop the ship (furl everything, drop the anchor). The Captain clicks the loop
     /// to hold on, the deckhand hauls in, and the last stretch is a jump over the rail onto the deck. Left click lets go.
     ///
+    /// Thrown after 6 in the evening or before 6 in the morning, the line has a lit lantern on it (<see cref="RescueLantern"/>).
+    ///
     /// The rescue's state lives here, not in the deckhand's task: a lone deckhand leaves the line belayed (its length
     /// fixed, the loop still floating) to stop the ship, then comes back to it. The rope is never moored: a mooring is
     /// a spring joint that would tow the ship by the loop. Instead the rope is parked in the shifting world and this
@@ -81,10 +83,13 @@ namespace SailwindVirtualCrew
         internal static bool LineHandedOff { get; private set; }
         internal static OverboardLineTask LineTask => _lineTask;
         internal static string LastEndReason { get; private set; }
+        /// <summary>The lit lantern on a line thrown in the dark; null by day.</summary>
+        internal static RescueLantern Lantern => _lantern;
 
         private static Transform _topBoat;
         private static RopeEffect _ropeEffect;
         private static OverboardLineTask _lineTask;
+        private static RescueLantern _lantern;
         private static readonly List<CrewTask> _stopShipTasks = new List<CrewTask>();
         private static float _swimmingSince = -1f;
         private static float _outOfWaterSince = -1f;
@@ -541,6 +546,8 @@ namespace SailwindVirtualCrew
             Vector3 targetInWorld = Refs.shiftingWorld ? Refs.shiftingWorld.InverseTransformPoint(target) : target;
 
             Throwing = true;
+            if (RescueLantern.IsDark && !_lantern)
+                _lantern = RescueLantern.TieTo(Rope);
             Say(crewman, "bark.rescue.throw");
             CrewDebugLog.Debug(Phase, (crewman != null ? crewman.Name : "?") + " throws the line "
                 + distance.ToString("0.0") + " m");
@@ -853,6 +860,9 @@ namespace SailwindVirtualCrew
 
             if (Rope && !Rope.IsAtInitialPos() && !Rope.IsMoored())
                 StowRope(animate: !stowNow);
+            if (_lantern)
+                _lantern.Remove();
+            _lantern = null;
             FinishLineTask(reason);
 
             State = RescueState.Idle;
@@ -901,7 +911,12 @@ namespace SailwindVirtualCrew
 
             // Mid-throw the throw's own coroutine still owns the colliders: put it straight back instead.
             if (animate && !Throwing && Plugin.Instance != null)
+            {
+                if (_lantern)
+                    _lantern.StowWithLine();
+                _lantern = null;
                 MooringRopeThrowAnimator.ThrowBackToVessel(rope, null, _ => { });
+            }
             else
                 rope.ResetRopePos();
         }

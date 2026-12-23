@@ -82,7 +82,7 @@ namespace SailwindVirtualCrew
             var mgr = VirtualCrewManager.Instance;
             var trader = PortRecruits.Trader();
             if (!trader || Key.MainKey == KeyCode.None || !ConversationRules.CanOffer(mgr) || !LooksAt(trader.position)
-                || CrewChats.LookedAt(mgr) != null || !VesselIdentity.OwnedVessels().Any(v => VesselIdentity.KeyFor(v) != mgr.CurrentVesselKey))
+                || PortRecruits.AnyLookedAt() || CrewChats.LookedAt(mgr) != null || !VesselIdentity.OwnedVessels().Any(v => VesselIdentity.KeyFor(v) != mgr.CurrentVesselKey))
                 return;
             CrewLookHint.Show(trader.position, Key.MainKey.ToString(), "send a dispatch", () => Ask(null));
             if (Key.IsDown())

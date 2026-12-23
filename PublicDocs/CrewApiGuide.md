@@ -113,6 +113,10 @@ internal static class CrewBridge
 | `GameHours` | The game's clock and calendar | "Every 4 hours", "at noon" |
 | `RealSeconds` | Time the player sits through; stops when paused | Time-outs |
 
+- **Beta areas may change.** Types marked `[BetaApi]` (so far only downtime, section 20) are for trying out and telling
+  us what you need. They may change or go in any minor version, and each area's `BetaVersion` goes up when it does.
+  Everything else follows `ApiVersion`: a minor version only adds, and only a major one breaks.
+
 ## 3. A task
 
 A task is one piece of work for one or more crew. `StationTask` covers most: go there, take a pose, hold something,
@@ -829,7 +833,32 @@ private void Redraw()
 
 ## 20. Downtime: furniture and pastimes
 
-New in API 1.1: check `VirtualCrewApi.ApiVersion >= new Version(1, 1)` first.
+> **Beta.** New in API 1.1, and still taking shape: anything in this section may change in a minor version while we
+> hear from the first mods that use it. Tell us what works and what doesn't (an issue on this repository).
+
+So that a change can't break your mod:
+- Check `VirtualCrewApi.ApiVersion >= new Version(1, 1)`, then `CrewDowntime.BetaVersion == 1`, the version you built
+  against. On anything else, log once and leave your furniture as plain furniture. (`BetaVersion` is a
+  `static readonly int`, so your mod reads ours when it runs, not the one it was compiled with.)
+- Keep every call in a class of its own, called inside try/catch. A changed signature then shows up as a
+  `MissingMethodException` you can log, not as your mod failing to load.
+- Nothing your mod gives us is saved, so a change never strands a save.
+
+```csharp
+// members, in a class only your bridge touches
+private const int DowntimeBuiltAgainst = 1;
+
+internal static void MarkFurniture()
+{
+    if (VirtualCrewApi.ApiVersion < new Version(1, 1) || CrewDowntime.BetaVersion != DowntimeBuiltAgainst)
+    {
+        Debug.Log("Virtual Crew downtime has changed since this build: furniture stays plain.");
+        return;
+    }
+    try { MarkChairs(); MarkCarpets(); MarkDesks(); }
+    catch (Exception e) { Debug.LogWarning("Virtual Crew downtime: " + e.Message); }
+}
+```
 
 Crew with nothing to do pass the time. After a few idle minutes each one rolls an **activity** by weight: Relax 75,
 Join 25 (another idle crewman, at whatever they are doing), Browse 15 (look a desk or a cabinet over), and any your mod
@@ -856,7 +885,7 @@ CrewDowntime.Mark(carpetPrefab, new DowntimeItemSpec
 {
     Key = "kemy.carpet", DisplayName = "Carpet", Up = Vector3.forward, EitherFaceUp = true,
     // two sitting, or one lying along the middle: places that overlap are never held at once
-    Places = DowntimePlaces.Over(rug, Vector3.forward, 0.9f, DowntimePosture.SitFloor, DowntimePosture.SitFloor, DowntimePosture.Lie),
+    Places = DowntimePlaces.Over(rug, Vector3.forward, 0.9f, DowntimePosture.SitFloor, DowntimePosture.Lie),
 });
 
 var top = deskPrefab.transform.Find("Collider top").GetComponent<BoxCollider>();

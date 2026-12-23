@@ -7,9 +7,10 @@ using UnityEngine;
 namespace SailwindVirtualCrew.Api
 {
     /// <summary>
-    /// How a crewman holds themself at a downtime place (docs/CrewApi.md, Downtime). New postures come in minor
+    /// Beta (CrewDowntime.BetaVersion). How a crewman holds themself at a downtime place (docs/CrewApi.md, Downtime). New postures come in minor
     /// versions; one this version doesn't know is taken as <see cref="Stand"/>.
     /// </summary>
+    [BetaApi("downtime")]
     public enum DowntimePosture
     {
         /// <summary>Standing at the place's Approach, facing FaceToward.</summary>
@@ -29,9 +30,10 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// One body's place on a downtime item: a seat on a bench, a patch of carpet, a spot at a desk. Positions are in
+    /// Beta (CrewDowntime.BetaVersion). One body's place on a downtime item: a seat on a bench, a patch of carpet, a spot at a desk. Positions are in
     /// the item's anchor's own axes, so a Z-up model is described as it is built.
     /// </summary>
+    [BetaApi("downtime")]
     public sealed class DowntimePlace
     {
         /// <summary>"left", "2": the place's key is the item's key, '/', and this (its index when null).</summary>
@@ -54,9 +56,10 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// An object idle crew may use (docs/CrewApi.md, Downtime): a chair, a bench, a carpet, a desk to look over.
+    /// Beta (CrewDowntime.BetaVersion). An object idle crew may use (docs/CrewApi.md, Downtime): a chair, a bench, a carpet, a desk to look over.
     /// Give it by <see cref="CrewDowntime.Mark"/> on a prefab, or from an <see cref="IDowntimeProvider"/>.
     /// </summary>
+    [BetaApi("downtime")]
     public sealed class DowntimeItemSpec
     {
         /// <summary>
@@ -102,9 +105,10 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// A mod's source of downtime items, for objects it tracks itself or that need logic a fixed spec can't express.
+    /// Beta (CrewDowntime.BetaVersion). A mod's source of downtime items, for objects it tracks itself or that need logic a fixed spec can't express.
     /// Furniture the player places is simpler marked once on its prefab (<see cref="CrewDowntime.Mark"/>).
     /// </summary>
+    [BetaApi("downtime")]
     public interface IDowntimeProvider
     {
         /// <summary>The mod's id: every key it gives starts with it and a dot.</summary>
@@ -116,7 +120,8 @@ namespace SailwindVirtualCrew.Api
         IEnumerable<DowntimeItemSpec> GetItems(Transform boat);
     }
 
-    /// <summary>Carries a prefab's downtime item into every copy made of it (added by <see cref="CrewDowntime.Mark"/>).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). Carries a prefab's downtime item into every copy made of it (added by <see cref="CrewDowntime.Mark"/>).</summary>
+    [BetaApi("downtime")]
     public sealed class CrewDowntimeMarker : MonoBehaviour
     {
         [SerializeField] private string markKey;
@@ -127,7 +132,8 @@ namespace SailwindVirtualCrew.Api
         internal void SetKey(string key) => markKey = key;
     }
 
-    /// <summary>A place as the crew see it now (<see cref="CrewDowntime.OnBoat"/>, <see cref="DowntimeContext.Places"/>).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). A place as the crew see it now (<see cref="CrewDowntime.OnBoat"/>, <see cref="DowntimeContext.Places"/>).</summary>
+    [BetaApi("downtime")]
     public sealed class DowntimePlaceInfo
     {
         /// <summary>The item's key, '/', the place's name.</summary>
@@ -155,7 +161,8 @@ namespace SailwindVirtualCrew.Api
         public override string ToString() => Key + " " + Posture + (Usable ? "" : " unusable") + (Occupant != null ? " held by " + Occupant : "");
     }
 
-    /// <summary>A downtime item aboard, with its places (<see cref="CrewDowntime.OnBoat"/>).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). A downtime item aboard, with its places (<see cref="CrewDowntime.OnBoat"/>).</summary>
+    [BetaApi("downtime")]
     public sealed class DowntimeItemInfo
     {
         public string Key { get; }
@@ -176,7 +183,8 @@ namespace SailwindVirtualCrew.Api
         public override string ToString() => Key + " (" + Places.Count + " places)";
     }
 
-    /// <summary>Another idle crewman, as one choosing sees them (<see cref="DowntimeContext.IdleCrew"/>).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). Another idle crewman, as one choosing sees them (<see cref="DowntimeContext.IdleCrew"/>).</summary>
+    [BetaApi("downtime")]
     public sealed class DowntimeCompanion
     {
         public string CrewId { get; }
@@ -197,7 +205,8 @@ namespace SailwindVirtualCrew.Api
         }
     }
 
-    /// <summary>What a crewman choosing an activity knows: given to an activity's Weight, CanStart, Plan and PlanJoin. Read-only.</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). What a crewman choosing an activity knows: given to an activity's Weight, CanStart, Plan and PlanJoin. Read-only.</summary>
+    [BetaApi("downtime")]
     public sealed class DowntimeContext
     {
         public string CrewId { get; }
@@ -236,7 +245,8 @@ namespace SailwindVirtualCrew.Api
         }
     }
 
-    /// <summary>What a crewman will do for an activity: data that Virtual Crew carries out (the walk, the claim, getting up).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). What a crewman will do for an activity: data that Virtual Crew carries out (the walk, the claim, getting up).</summary>
+    [BetaApi("downtime")]
     public sealed class DowntimePlan
     {
         internal enum PlanKind { Place, Here, Near }
@@ -269,7 +279,8 @@ namespace SailwindVirtualCrew.Api
         public override string ToString() => Kind + (PlaceKey != null ? " " + PlaceKey : "") + " " + Posture;
     }
 
-    /// <summary>Why a crewman stopped an activity (<see cref="DowntimeActivity.OnEnd"/>).</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). Why a crewman stopped an activity (<see cref="DowntimeActivity.OnEnd"/>).</summary>
+    [BetaApi("downtime")]
     public enum DowntimeEnd
     {
         /// <summary>Their time was up, or the activity called <see cref="IDowntimeCrew.Finish"/>.</summary>
@@ -284,7 +295,8 @@ namespace SailwindVirtualCrew.Api
         Failed,
     }
 
-    /// <summary>A crewman at a mod's activity, for its callbacks. Nothing here walks them: walking is the plan's.</summary>
+    /// <summary>Beta (CrewDowntime.BetaVersion). A crewman at a mod's activity, for its callbacks. Nothing here walks them: walking is the plan's.</summary>
+    [BetaApi("downtime")]
     public interface IDowntimeCrew
     {
         string CrewId { get; }
@@ -301,10 +313,11 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// A pastime of its own (docs/CrewApi.md, Downtime): sing a shanty, play at dice. Long-idle crew roll between the
+    /// Beta (CrewDowntime.BetaVersion). A pastime of its own (docs/CrewApi.md, Downtime): sing a shanty, play at dice. Long-idle crew roll between the
     /// registered activities by weight: Relax 75, Join 25, Browse 15 and the mods'. Register with
     /// <see cref="CrewDowntime.RegisterActivity"/>.
     /// </summary>
+    [BetaApi("downtime")]
     public abstract class DowntimeActivity
     {
         /// <summary>"shanty.sing": the mod id and a dot first. "vc." is Virtual Crew's.</summary>
@@ -354,11 +367,19 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// What idle crew do between tasks, for other mods (docs/CrewApi.md, Downtime): places to use (chairs, carpets,
+    /// Beta (see <see cref="BetaVersion"/>). What idle crew do between tasks, for other mods (docs/CrewApi.md, Downtime): places to use (chairs, carpets,
     /// desks), pastimes of their own, holding downtime off, and what crew are doing.
     /// </summary>
+    [BetaApi("downtime")]
     public static class CrewDowntime
     {
+        /// <summary>
+        /// Downtime is a beta area of the API: it may change in any minor version. This goes up with every change to
+        /// it. Compare it with the value you built against before using anything here, and call it from a class of
+        /// your own inside try/catch (docs: API guide, section 20).
+        /// </summary>
+        public static readonly int BetaVersion = 1;
+
         /// <summary>Rest somewhere: a place serving it, else the deck (only when no place is usable).</summary>
         public const string Relax = DowntimeRules.Relax;
         /// <summary>Join another idle crewman at what they're doing.</summary>
@@ -443,9 +464,10 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// Places for common shapes, worked out from a collider's box in the anchor's axes. Give the item's own up and
+    /// Beta (CrewDowntime.BetaVersion). Places for common shapes, worked out from a collider's box in the anchor's axes. Give the item's own up and
     /// front axes, so a Z-up model or an off-centre pivot comes out right.
     /// </summary>
+    [BetaApi("downtime")]
     public static class DowntimePlaces
     {
         /// <summary>

@@ -22,11 +22,16 @@ namespace SailwindVirtualCrew.Tests
     /// snapshot in the newest git tag (reachable from HEAD) that has one. Since that release, an addition needs a
     /// higher version, and a removal or change a higher major. Before the first release with a snapshot, and
     /// without git, there is nothing to check against.
+    ///
+    /// Beta areas ([BetaApi], e.g. downtime) are left out of that and kept in Tests/ApiSurface.Beta.txt, one section
+    /// per area headed by its BetaVersion. A beta area may change in any version, but each change needs its
+    /// BetaVersion bumped (then VC_UPDATE_API_SURFACE=1, as above), and no stable type may name a beta type.
     /// </summary>
     [TestFixture]
     public class ApiSurfaceTests
     {
         private const string SnapshotName = "ApiSurface.txt";
+        private const string BetaSnapshotName = "ApiSurface.Beta.txt";
         private const BindingFlags Declared =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
@@ -52,6 +57,108 @@ namespace SailwindVirtualCrew.Tests
             Assert.Fail(bumped
                 ? "The API surface changed and " + version + " is new: rerun with VC_UPDATE_API_SURFACE=1 to accept it.\n" + diff
                 : "The API surface changed without a version bump: bump VirtualCrewApi.ApiVersion (minor to add, major to change or remove), then rerun with VC_UPDATE_API_SURFACE=1.\n" + diff);
+        }
+
+        [Test]
+        public void TheBetaSurfaceMatchesItsSnapshot()
+        {
+            string path = SnapshotPath(BetaSnapshotName);
+            string actual = DescribeBeta();
+            string expected = File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n") : "";
+            if (expected == actual)
+                return;
+
+            string verdict = BetaVerdict(expected, actual);
+            bool update = Environment.GetEnvironmentVariable("VC_UPDATE_API_SURFACE") == "1";
+            if (update && verdict == null)
+            {
+                File.WriteAllText(path, actual);
+                Assert.Pass("beta snapshot rewritten");
+            }
+            Assert.Fail((verdict ?? "The beta surface changed and every changed area has a new BetaVersion: rerun with VC_UPDATE_API_SURFACE=1 to accept it.")
+                + "\n" + Diff(expected, actual));
+        }
+
+        [TestCase("Beta a 1\n\nT\n  m\n", "Beta a 2\n\nT\n  n\n", true, TestName = "A beta change with its BetaVersion bumped passes")]
+        [TestCase("Beta a 1\n\nT\n  m\n", "Beta a 1\n\nT\n  n\n", false, TestName = "A beta change without a bump fails")]
+        [TestCase("Beta a 1\n\nT\n  m\n", "Beta a 0\n\nT\n  n\n", false, TestName = "A lower BetaVersion fails")]
+        [TestCase("Beta a 1\n\nT\n  m\n", "", true, TestName = "An area that graduated or went passes")]
+        [TestCase("", "Beta a 1\n\nT\n  m\n", true, TestName = "A new area passes")]
+        [TestCase("Beta a 1\n\nT\n  m\nBeta b 1\n\nU\n  m\n", "Beta a 1\n\nT\n  m\nBeta b 1\n\nU\n  n\n", false, TestName = "Each area is judged on its own")]
+        public void BetaRules(string before, string after, bool ok)
+        {
+            Assert.That(BetaVerdict(before, after) == null, Is.EqualTo(ok));
+        }
+
+        // Null when every beta area that changed has a higher BetaVersion; otherwise what's wrong.
+        internal static string BetaVerdict(string before, string after)
+        {
+            var was = BetaSections(before);
+            var problems = new List<string>();
+            foreach (var area in BetaSections(after))
+            {
+                if (!was.TryGetValue(area.Key, out var old) || old.Body == area.Value.Body)
+                    continue;
+                if (area.Value.Version <= old.Version)
+                    problems.Add("beta area '" + area.Key + "' changed without a BetaVersion bump (was " + old.Version + ", now " + area.Value.Version + ")");
+            }
+            return problems.Count == 0 ? null : string.Join("\n", problems) + ": bump its BetaVersion, then rerun with VC_UPDATE_API_SURFACE=1.";
+        }
+
+        private struct BetaSection
+        {
+            internal int Version;
+            internal string Body;
+        }
+
+        // "Beta <area> <version>" lines split the snapshot into areas.
+        private static Dictionary<string, BetaSection> BetaSections(string text)
+        {
+            var sections = new Dictionary<string, BetaSection>();
+            string area = null;
+            int version = 0;
+            var body = new StringBuilder();
+            void Close() { if (area != null) sections[area] = new BetaSection { Version = version, Body = body.ToString() }; }
+            foreach (var line in text.Split('\n'))
+            {
+                if (line.StartsWith("Beta ", StringComparison.Ordinal))
+                {
+                    Close();
+                    var parts = line.Split(' ');
+                    area = parts.Length > 1 ? parts[1] : "";
+                    version = parts.Length > 2 && int.TryParse(parts[2], out int v) ? v : 0;
+                    body.Clear();
+                }
+                else
+                    body.Append(line).Append('\n');
+            }
+            Close();
+            return sections;
+        }
+
+        [Test]
+        public void EveryBetaAreaHasABetaVersion()
+        {
+            var missing = BetaAreas().Where(a => BetaVersionOf(a) == null).ToList();
+            Assert.That(missing, Is.Empty, "each beta area needs a public static readonly int BetaVersion on one of its types");
+        }
+
+        [Test]
+        public void StableTypesDoNotNameBetaTypes()
+        {
+            // A stable member that takes or returns a beta type would lock it, or break when it changes.
+            var beta = new HashSet<Type>(ContractTypes().Where(IsBeta));
+            var leaks = new List<string>();
+            foreach (var type in ContractTypes().Where(t => !IsBeta(t)))
+            {
+                if (type.BaseType != null && beta.Contains(type.BaseType) || type.GetInterfaces().Any(beta.Contains))
+                    leaks.Add(type.Name + " derives from a beta type");
+                foreach (var member in Members(type))
+                    foreach (var used in TypesUsedBy(member))
+                        if (beta.Contains(used))
+                            leaks.Add(type.Name + "." + member.Name + " uses " + used.FullName);
+            }
+            Assert.That(leaks, Is.Empty);
         }
 
         [Test]
@@ -169,17 +276,54 @@ namespace SailwindVirtualCrew.Tests
 
         private static string VersionLine() => "ApiVersion " + VirtualCrewApi.ApiVersion;
 
+        // The stable contract: everything but the beta areas.
         private static string Describe()
         {
             var sb = new StringBuilder();
             sb.Append(VersionLine()).Append('\n');
-            foreach (var type in ContractTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
+            AppendTypes(sb, ContractTypes().Where(t => !IsBeta(t)));
+            return sb.ToString();
+        }
+
+        // The beta areas, each headed by "Beta <area> <BetaVersion>".
+        private static string DescribeBeta()
+        {
+            var sb = new StringBuilder();
+            foreach (var area in BetaAreas())
+            {
+                sb.Append("Beta ").Append(area).Append(' ').Append(BetaVersionOf(area)?.ToString() ?? "?").Append('\n');
+                AppendTypes(sb, ContractTypes().Where(t => AreaOf(t) == area));
+            }
+            return sb.ToString();
+        }
+
+        private static void AppendTypes(StringBuilder sb, IEnumerable<Type> types)
+        {
+            foreach (var type in types.OrderBy(t => t.FullName, StringComparer.Ordinal))
             {
                 sb.Append('\n').Append(TypeHeader(type)).Append('\n');
                 foreach (var line in Members(type).Select(Signature).OrderBy(s => s, StringComparer.Ordinal))
                     sb.Append("  ").Append(line).Append('\n');
             }
-            return sb.ToString();
+        }
+
+        private static string AreaOf(Type t) => t.GetCustomAttribute<BetaApiAttribute>(false)?.Area;
+
+        private static bool IsBeta(Type t) => AreaOf(t) != null;
+
+        private static IEnumerable<string> BetaAreas() =>
+            ContractTypes().Select(AreaOf).Where(a => a != null).Distinct().OrderBy(a => a, StringComparer.Ordinal);
+
+        // The area's BetaVersion: a public static readonly int on one of its types.
+        private static int? BetaVersionOf(string area)
+        {
+            foreach (var type in ContractTypes().Where(t => AreaOf(t) == area))
+            {
+                var field = type.GetField("BetaVersion", BindingFlags.Public | BindingFlags.Static);
+                if (field != null && field.FieldType == typeof(int) && field.IsInitOnly)
+                    return (int)field.GetValue(null);
+            }
+            return null;
         }
 
         private static IEnumerable<Type> ContractTypes() =>
@@ -327,8 +471,8 @@ namespace SailwindVirtualCrew.Tests
 
         // ------------------------------------------------------------------ files
 
-        private static string SnapshotPath([CallerFilePath] string thisFile = null) =>
-            Path.Combine(Path.GetDirectoryName(thisFile), SnapshotName);
+        private static string SnapshotPath(string name = SnapshotName, [CallerFilePath] string thisFile = null) =>
+            Path.Combine(Path.GetDirectoryName(thisFile), name);
 
         private static string FirstLine(string s)
         {

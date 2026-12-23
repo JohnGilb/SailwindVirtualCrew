@@ -27,6 +27,10 @@ enum SailwindVirtualCrew.Api.AlertLevel : System.IComparable, System.IConvertibl
   None = 0
   Watch = 1
 
+sealed class SailwindVirtualCrew.Api.BetaApiAttribute : System.Attribute, System.Runtime.InteropServices._Attribute
+  .ctor(System.String area)
+  System.String Area { get }
+
 sealed class SailwindVirtualCrew.Api.CargoSale
   IslandMarket Market { get }
   ShipItem Item { get }
@@ -118,38 +122,6 @@ static class SailwindVirtualCrew.Api.CrewDeck
   static System.Collections.Generic.IReadOnlyList<UnityEngine.Vector3> Route(UnityEngine.Vector3 fromWorld, UnityEngine.Vector3 toWorld)
   static System.Int32 ReleaseAll(System.String owner)
   static UnityEngine.Vector3? FindSpot(UnityEngine.Vector3 nearWorld, System.Single searchRadius = 3, System.Single clearRadius = 0.4, System.Single headroom = 1.9)
-
-static class SailwindVirtualCrew.Api.CrewDowntime
-  const System.String Browse
-  const System.String Join
-  const System.String Relax
-  static System.Boolean IsHeld { get }
-  static System.Boolean Mark(UnityEngine.GameObject prefab, SailwindVirtualCrew.Api.DowntimeItemSpec spec)
-  static System.Boolean RegisterActivity(SailwindVirtualCrew.Api.DowntimeActivity activity)
-  static System.Boolean Unmark(System.String key)
-  static System.Boolean UnregisterActivity(System.String id)
-  static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.DowntimeItemInfo> OnBoat()
-  static System.Collections.Generic.IReadOnlyList<System.String> Activities()
-  static System.IDisposable Hold(System.String owner, System.String reason)
-  static System.Int32 ReleaseAll(System.String owner)
-  static System.String ActivityOf(System.String crewId)
-  static System.String GroupOf(System.String itemKey)
-  static System.String Occupant(System.String placeKey)
-  static System.Void Invalidate()
-  static System.Void Register(SailwindVirtualCrew.Api.IDowntimeProvider provider)
-  static System.Void Unregister(SailwindVirtualCrew.Api.IDowntimeProvider provider)
-
-sealed class SailwindVirtualCrew.Api.CrewDowntimeChanged : SailwindVirtualCrew.Api.CrewApiEvent
-  .ctor(System.String crewId, System.String activityId, System.String placeKey, SailwindVirtualCrew.Api.DowntimeChange how, System.String why)
-  SailwindVirtualCrew.Api.DowntimeChange How { get }
-  System.String ActivityId { get }
-  System.String CrewId { get }
-  System.String PlaceKey { get }
-  System.String Why { get }
-
-sealed class SailwindVirtualCrew.Api.CrewDowntimeMarker : UnityEngine.MonoBehaviour
-  .ctor()
-  System.String Key { get }
 
 sealed class SailwindVirtualCrew.Api.CrewFigureChanged : SailwindVirtualCrew.Api.CrewApiEvent
   .ctor(System.String crewId, SailwindVirtualCrew.Api.FigureChange how)
@@ -488,127 +460,6 @@ sealed class SailwindVirtualCrew.Api.DeckReservation : System.IDisposable
   System.Boolean IsReleased { get }
   System.Void Dispose()
 
-abstract class SailwindVirtualCrew.Api.DowntimeActivity
-  abstract System.String Id { get }
-  abstract System.String Label { get }
-  override System.String ToString()
-  protected .ctor()
-  protected virtual System.Void OnBegin(SailwindVirtualCrew.Api.IDowntimeCrew crew)
-  protected virtual System.Void OnEnd(SailwindVirtualCrew.Api.IDowntimeCrew crew, SailwindVirtualCrew.Api.DowntimeEnd why)
-  protected virtual System.Void OnFrame(SailwindVirtualCrew.Api.IDowntimeCrew crew, System.Single deltaTime)
-  virtual SailwindVirtualCrew.Api.DowntimePlan Plan(SailwindVirtualCrew.Api.DowntimeContext ctx)
-  virtual SailwindVirtualCrew.Api.DowntimePlan PlanJoin(SailwindVirtualCrew.Api.DowntimeContext ctx, SailwindVirtualCrew.Api.DowntimeCompanion who)
-  virtual System.Boolean CanStart(SailwindVirtualCrew.Api.DowntimeContext ctx)
-  virtual System.Boolean Joinable { get }
-  virtual System.Double Weight(SailwindVirtualCrew.Api.DowntimeContext ctx)
-
-enum SailwindVirtualCrew.Api.DowntimeChange : System.IComparable, System.IConvertible, System.IFormattable
-  Began = 0
-  Ended = 1
-
-sealed class SailwindVirtualCrew.Api.DowntimeCompanion
-  System.Boolean Joinable { get }
-  System.String ActivityId { get }
-  System.String CrewId { get }
-  System.String Group { get }
-  System.String PlaceKey { get }
-  UnityEngine.Vector3 Forward { get }
-  UnityEngine.Vector3 Position { get }
-
-sealed class SailwindVirtualCrew.Api.DowntimeContext
-  SailwindVirtualCrew.Api.DowntimePlaceInfo PickPlace()
-  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.DowntimeCompanion> IdleCrew { get }
-  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.DowntimePlaceInfo> Places { get }
-  System.Single HourOfDay { get }
-  System.Single WanderRadius { get }
-  System.String ActivityId { get }
-  System.String CrewId { get }
-  System.String RoleId { get }
-
-enum SailwindVirtualCrew.Api.DowntimeEnd : System.IComparable, System.IConvertible, System.IFormattable
-  Called = 1
-  Failed = 4
-  Finished = 0
-  Held = 3
-  PlaceLost = 2
-
-sealed class SailwindVirtualCrew.Api.DowntimeItemInfo
-  System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.DowntimePlaceInfo> Places { get }
-  System.Collections.Generic.IReadOnlyList<System.String> Activities { get }
-  System.String DisplayName { get }
-  System.String Group { get }
-  System.String Key { get }
-  System.String ModId { get }
-  override System.String ToString()
-
-sealed class SailwindVirtualCrew.Api.DowntimeItemSpec
-  .ctor()
-  SailwindVirtualCrew.Api.DowntimePlace[] Places
-  System.Boolean EitherFaceUp
-  System.Boolean GroupWithNearby
-  System.Func<SailwindVirtualCrew.Api.DowntimeContext, System.Boolean> Allow
-  System.Single Appeal
-  System.Single MaxTilt
-  System.String DisplayName
-  System.String Group
-  System.String Key
-  System.String[] Activities
-  UnityEngine.Transform Anchor
-  UnityEngine.Vector3 Up
-  override System.String ToString()
-
-sealed class SailwindVirtualCrew.Api.DowntimePlace
-  .ctor()
-  SailwindVirtualCrew.Api.DowntimePosture Posture
-  System.Single MaxSeconds
-  System.Single MinSeconds
-  System.String Name
-  UnityEngine.Vector3 Approach
-  UnityEngine.Vector3 Body
-  UnityEngine.Vector3 FaceToward
-  UnityEngine.Vector3? LookAt
-  override System.String ToString()
-
-sealed class SailwindVirtualCrew.Api.DowntimePlaceInfo
-  SailwindVirtualCrew.Api.DowntimePosture Posture { get }
-  System.Boolean Usable { get }
-  System.Single Appeal { get }
-  System.Single Distance { get }
-  System.String ItemKey { get }
-  System.String Key { get }
-  System.String Name { get }
-  System.String Occupant { get }
-  UnityEngine.Vector3 ApproachWorld { get }
-  UnityEngine.Vector3 BodyWorld { get }
-  override System.String ToString()
-
-static class SailwindVirtualCrew.Api.DowntimePlaces
-  static SailwindVirtualCrew.Api.DowntimePlace InFront(UnityEngine.Collider box, UnityEngine.Vector3 up, UnityEngine.Vector3 front, System.Single approachDistance = 0.5, UnityEngine.Transform anchor = null)
-  static SailwindVirtualCrew.Api.DowntimePlace Seat(UnityEngine.Collider seat, UnityEngine.Vector3 up, UnityEngine.Vector3 front, System.Single approachDistance = 0.55, UnityEngine.Transform anchor = null)
-  static SailwindVirtualCrew.Api.DowntimePlace[] AlongEdge(UnityEngine.Collider box, UnityEngine.Vector3 up, UnityEngine.Vector3 front, System.Single spacing, SailwindVirtualCrew.Api.DowntimePosture posture, System.Single approachDistance = 0.4, UnityEngine.Transform anchor = null)
-  static SailwindVirtualCrew.Api.DowntimePlace[] Over(UnityEngine.Collider flat, UnityEngine.Vector3 up, System.Single spacing, SailwindVirtualCrew.Api.DowntimePosture[] postures)
-  static SailwindVirtualCrew.Api.DowntimePlace[] Over(UnityEngine.Collider flat, UnityEngine.Vector3 up, System.Single spacing, UnityEngine.Transform anchor, SailwindVirtualCrew.Api.DowntimePosture[] postures)
-
-sealed class SailwindVirtualCrew.Api.DowntimePlan
-  SailwindVirtualCrew.Api.DowntimePosture Posture { get }
-  System.Single Seconds { get }
-  System.String PlaceKey { get }
-  UnityEngine.Vector3 Point { get }
-  UnityEngine.Vector3? FaceToward { get }
-  override System.String ToString()
-  static SailwindVirtualCrew.Api.DowntimePlan AtPlace(SailwindVirtualCrew.Api.DowntimePlaceInfo place, System.Single seconds = 0)
-  static SailwindVirtualCrew.Api.DowntimePlan Here(SailwindVirtualCrew.Api.DowntimePosture posture, System.Single seconds = 60)
-  static SailwindVirtualCrew.Api.DowntimePlan Near(UnityEngine.Vector3 worldPoint, SailwindVirtualCrew.Api.DowntimePosture posture, UnityEngine.Vector3 faceTowardWorld, System.Single seconds = 60)
-
-enum SailwindVirtualCrew.Api.DowntimePosture : System.IComparable, System.IConvertible, System.IFormattable
-  Lean = 1
-  Lie = 6
-  SitAstride = 4
-  SitEdge = 3
-  SitFloor = 5
-  SitRaised = 2
-  Stand = 0
-
 enum SailwindVirtualCrew.Api.FigureChange : System.IComparable, System.IConvertible, System.IFormattable
   Built = 0
   Redressed = 2
@@ -739,18 +590,6 @@ interface SailwindVirtualCrew.Api.ICrewTasks
   System.Void Cancel(SailwindVirtualCrew.Core.CrewTask task, System.String reason = null)
   System.Void OnFinished(SailwindVirtualCrew.Core.CrewTask task, System.Action<SailwindVirtualCrew.Core.CrewTask, SailwindVirtualCrew.Core.CrewTaskResult> callback)
   T Submit<T>(T task, System.String modId) where T : SailwindVirtualCrew.Core.CrewTask
-
-interface SailwindVirtualCrew.Api.IDowntimeCrew
-  System.String CrewId { get }
-  System.String PlaceKey { get }
-  System.Void Finish()
-  System.Void LookAt(UnityEngine.Vector3? worldPoint)
-  System.Void Nod()
-  UnityEngine.Transform Figure { get }
-
-interface SailwindVirtualCrew.Api.IDowntimeProvider
-  System.Collections.Generic.IEnumerable<SailwindVirtualCrew.Api.DowntimeItemSpec> GetItems(UnityEngine.Transform boat)
-  System.String ModId { get }
 
 interface SailwindVirtualCrew.Api.IPieceSource
   ShipItem Take(ShipItem item, out System.Object place)

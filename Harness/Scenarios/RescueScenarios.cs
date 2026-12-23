@@ -35,9 +35,13 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
             // ------------------------------------------------------------ overboard
             s.Step("Captain overboard");
+            // At night, so the whole rescue is done with the lantern on the line.
+            yield return s.Cmd("time", new { hour = 21f });
             long mark = s.TraceMark();
-            Vector3 beside = world.position + world.right * 14f;
-            foreach (var dir in new[] { world.right, -world.right, world.forward, -world.forward })
+            // Off the beam first: this dhow's length runs along its X axis, and 14 m that way is beside the bow, too near
+            // the hull for the haul (touching it takes the Captain aboard).
+            Vector3 beside = world.position + world.forward * 14f;
+            foreach (var dir in new[] { world.forward, -world.forward, world.right, -world.right })
             {
                 Vector3 p = world.position + dir * 14f;
                 bool overShip = Physics.Raycast(p + Vector3.up * 30f, Vector3.down, out var hit, 60f, ~0, QueryTriggerInteraction.Ignore)
@@ -60,6 +64,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var rope = R("Rope") as PickupableBoatMooringRope;
             if (!s.Check(rope != null, "the rescue has a rope"))
                 yield break;
+            var lantern = R("Lantern") as Component;
+            s.Check(lantern, "the line has a lantern after dark");
             Vector3 player = (Vector3)TaskKit.Internal("ManOverboardRescue", "PlayerWorld");
             float loopToPlayer = Flat(rope.transform.position - player);
             s.Note("loop to Captain (m)", loopToPlayer);
@@ -117,6 +123,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(Spoke(s, mark, "react.player_rescued").Any(), "the crew welcome the Captain back on deck");
             yield return s.Screenshot("aboard");
             yield return s.WaitUntil(() => rope.IsAtInitialPos(), 5f, "the line is back at its cleat");
+            yield return s.WaitUntil(() => !lantern, 2f, "the lantern is gone with it");
         }
 
         private static float Flat(Vector3 v) => new Vector3(v.x, 0f, v.z).magnitude;
@@ -126,5 +133,74 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
         private static Dictionary<string, object> Data(Dictionary<string, object> r) =>
             r.TryGetValue("data", out var d) ? d as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>();
+    }
+
+    /// <summary>The lit lantern on a man-overboard line (RescueLantern): there after dark, gone with the line, none by day.</summary>
+    [Scenario("rescue.night_lantern", "at_sea_crewed", Tags = "rescue", Dirties = true)]
+    public sealed class RescueLanternScenario : Scenario
+    {
+        public override string Description => "A line thrown to the Captain at 21:00 local time has a lit lantern near its loop, afloat and out of the way of the click, which is gone once the line is stowed; at noon the line has none.";
+        public override float TimeoutSec => 180f;
+
+        private const string Rescue = "SailwindVirtualCrew.ManOverboardRescue.";
+
+        private static object R(string member) => H.Get(Rescue + member);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return s.Cmd("crew", new { action = "wake", shift = "AdHoc" });
+            yield return s.Seconds(3f);
+
+            s.Step("overboard at night");
+            yield return s.Cmd("time", new { hour = 21f });
+            yield return ThrowLine(s);
+            var lantern = R("Lantern") as Component;
+            if (s.Check(lantern, "the line has a lantern after dark"))
+            {
+                var rope = (Component)R("Rope");
+                yield return s.Seconds(2f);
+                s.Note("lantern", lantern.name);
+                s.Note("lantern above the loop (m)", lantern.transform.position.y - rope.transform.position.y);
+                s.Check(lantern.GetComponentsInChildren<Light>().Any(l => l.isActiveAndEnabled && l.intensity > 0f), "it is lit");
+                s.Check(Vector3.Distance(lantern.transform.position, rope.transform.position) < 2f, "it is by the loop");
+                float toEyes = Vector3.Distance(lantern.GetComponentInChildren<Light>().transform.position, Camera.main.transform.position);
+                s.Note("lantern to the Captain's eyes (m)", toEyes);
+                s.Check(toEyes > 0.6f, "it is not in the Captain's face");
+                s.Check(lantern.GetComponentsInChildren<Collider>().All(c => !c.enabled), "it can't be clicked instead of the loop");
+                yield return s.Cmd("look", new { at = lantern.transform.position });
+                yield return s.Screenshot("night_lantern_from_water");
+                string target = lantern.name;
+                yield return s.Cmd("screenshot", new { name = "night_lantern_near", target, distance = 2f, elevation = 15f });
+                yield return s.Cmd("screenshot", new { name = "night_lantern_near_flash", target, distance = 2f, elevation = 15f, flash = 1.5f });
+
+                var pointer = Object.FindObjectsOfType<GoPointer>().FirstOrDefault(p => p.isActiveAndEnabled);
+                if (s.Check(pointer, "a pointer to take hold with"))
+                {
+                    pointer.PickUpItem((PickupableItem)rope);
+                    yield return s.WaitUntil(() => (bool)R("Grabbed"), 3f, "the Captain takes hold");
+                    yield return s.Seconds(1f);
+                    s.Check(lantern && Vector3.Distance(lantern.transform.position, rope.transform.position) < 2f, "the lantern stays by the loop in hand");
+                    yield return s.Screenshot("night_lantern_in_hand");
+                }
+            }
+            TaskKit.Internal("ManOverboardRescue", "End", "scenario", false);
+            yield return s.WaitUntil(() => !lantern, 5f, "the lantern is gone once the line is stowed");
+
+            s.Step("overboard at noon");
+            yield return s.Cmd("time", new { hour = 12f });
+            yield return ThrowLine(s);
+            s.Check(!(R("Lantern") as Component), "no lantern by day");
+            TaskKit.Internal("ManOverboardRescue", "Abort", "scenario");
+        }
+
+        private static IEnumerator ThrowLine(ScenarioContext s)
+        {
+            var world = (Transform)TaskKit.Internal("CrewBoatContextResolver", "GetActiveWorldBoat");
+            // Off the beam: this dhow's length runs along its X axis, and touching the hull puts the Captain back aboard.
+            Vector3 beside = world.position + world.forward * 14f;
+            beside.y = world.position.y;
+            yield return s.Cmd("teleport", new { position = beside });
+            yield return s.WaitUntil(() => (bool)R("LoopInWater"), 45f, "a deckhand throws the line");
+        }
     }
 }

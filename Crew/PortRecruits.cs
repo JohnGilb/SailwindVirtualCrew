@@ -7,7 +7,7 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// What the player points at to hire a crewman waiting by a port trader: the look text says who they are,
-    /// and the hire key (<see cref="Plugin.HireRecruitKey"/>) hires them. See <see cref="PortRecruits"/>.
+    /// and the Crew - Primary key (<see cref="CrewKeys.Primary"/>) hires them. See <see cref="PortRecruits"/>.
     /// </summary>
     internal sealed class RecruitPointer : GoPointerButton
     {
@@ -630,10 +630,18 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, r.Crew.Name + " reached the trader at " + _portName);
         }
 
+        /// <summary>The player points at a recruit, so Crew - Primary hires them.</summary>
+        internal static bool AnyLookedAt()
+        {
+            foreach (var r in _recruits)
+                if (r.Pointer && r.Pointer.IsLookedAt())
+                    return true;
+            return false;
+        }
+
         private static void TickHireKey()
         {
-            var key = Plugin.HireRecruitKey;
-            if (key == null || key.Value.MainKey == KeyCode.None || !key.Value.IsDown()
+            if (!CrewKeys.Down(CrewKeys.Primary) || ConversationRules.AnyOpen
                 || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
                 return;
             foreach (var r in _recruits)

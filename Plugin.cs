@@ -29,8 +29,6 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> ToggleCrewWindow;
         internal static ConfigEntry<KeyboardShortcut> ResetWindowPositions;
         internal static ConfigEntry<KeyboardShortcut> SupercargoSellAtPortKey;
-        internal static ConfigEntry<KeyboardShortcut> HireRecruitKey;
-        internal static ConfigEntry<KeyboardShortcut> SupercargoKeepCargoKey;
         internal static ConfigEntry<KeyboardShortcut> ReserveBedKey;
         internal static ConfigEntry<KeyboardShortcut> CrateOwnerKey;
         internal static ConfigEntry<KeyboardShortcut> CargoControllerGrabPortCargoKey;
@@ -78,7 +76,6 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> CrewTertiaryKey;
 
         // Navigator maps (docs/NavigatorMaps.md)
-        internal static ConfigEntry<KeyboardShortcut> RenameScrollCaseKey;
         internal static ConfigEntry<string> NavigatorMajorPorts;
         internal static ConfigEntry<bool> ShowNavigatorMapWindow;
 
@@ -348,9 +345,6 @@ namespace SailwindVirtualCrew
                 "Tap to show or hide the Virtual Crew windows. Hold to free the mouse cursor so the windows can be clicked.");
             ResetWindowPositions = Config.Bind("CrewHotkeys", "ResetWindowPositions", new KeyboardShortcut(KeyCode.Backslash));
             SupercargoSellAtPortKey = Config.Bind("CrewHotkeys", "SupercargoSellAtPort", new KeyboardShortcut(KeyCode.X));
-            HireRecruitKey = Config.Bind("CrewHotkeys", "HireRecruit", new KeyboardShortcut(KeyCode.H),
-                "Hire the crewman you are looking at among those waiting by a port trader.");
-            SupercargoKeepCargoKey = Config.Bind("CrewHotkeys", "SupercargoKeepCargo", new KeyboardShortcut(KeyCode.N));
             ReserveBedKey = Config.Bind("CrewHotkeys", "ReserveBed", new KeyboardShortcut(KeyCode.K),
                 "Looking at a bed aboard: reserve it for yourself so the crew won't sleep in it, or open it to the crew again.");
             CrateOwnerKey = Config.Bind("CrewHotkeys", "CrateOwner", new KeyboardShortcut(KeyCode.L),
@@ -373,7 +367,8 @@ namespace SailwindVirtualCrew
                 "Looking at someone: the first conversation they offer, as the hint over them shows. "
                 + "Navigator: Charts (a navigation or depth chart, or a scroll case for your charts; hand back a chart you hold). "
                 + "First Officer: a destination. Steward: refreshments. Quartermaster: a resupply. Supercargo: the cargo. "
-                + "A port's trader: send a dispatch to another of your ships. A navigator's chart set out aboard: have it redrawn.");
+                + "A port's trader: send a dispatch to another of your ships. A navigator's chart set out aboard: have it redrawn. "
+                + "A recruit waiting by a port's trader: hire them. Cargo aboard: mark it to keep, or unmark it. A scroll case: rename it.");
             CrewSecondaryKey = Config.Bind("CrewHotkeys", CrewKeys.SecondaryName, new KeyboardShortcut(KeyCode.K),
                 "Looking at someone: the second conversation they offer. Navigator: My Records (naming land you have set foot "
                 + "on, when any awaits a name, then the Island Log). First Officer, Pilot, Lookout, Steward, Quartermaster, "
@@ -381,8 +376,6 @@ namespace SailwindVirtualCrew
             CrewTertiaryKey = Config.Bind("CrewHotkeys", CrewKeys.TertiaryName, new KeyboardShortcut(KeyCode.L),
                 "Looking at someone: the third conversation they offer. Navigator: their standing policies.");
             CrewKeys.MigrateOldKeys(Config);
-            RenameScrollCaseKey = Config.Bind("CrewHotkeys", "RenameScrollCase", new KeyboardShortcut(KeyCode.U),
-                "Looking at a scroll case with your hands empty: give it a name of your own.");
             ScrambledSeasCharting.BindConfig(Config);
             NavigatorMajorPorts = Config.Bind("NavigatorMaps", "MajorPorts", "",
                 "Port names (comma separated) a navigator's chart letters under \"Major ports\". Empty: the game's regional capitals (hub ports).");

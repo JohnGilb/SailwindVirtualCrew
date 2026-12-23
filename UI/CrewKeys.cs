@@ -43,6 +43,10 @@ namespace SailwindVirtualCrew
             ("NavigatorPolicies", TertiaryName, KeyCode.O),
             ("NameIsland", null, KeyCode.U),
             ("ScrollCase", null, KeyCode.V),
+            // No slot: a key picked for one of these alone shouldn't move every conversation.
+            ("HireRecruit", null, KeyCode.H),
+            ("SupercargoKeepCargo", null, KeyCode.N),
+            ("RenameScrollCase", null, KeyCode.U),
         };
 
         /// <summary>

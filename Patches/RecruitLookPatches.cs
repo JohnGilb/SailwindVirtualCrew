@@ -23,12 +23,12 @@ namespace SailwindVirtualCrew
             if (controlsText == null)
                 return;
 
-            var key = Plugin.HireRecruitKey;
+            var key = CrewKeys.Primary;
             controlsText.text = "";
-            if (key == null || key.Value.MainKey == KeyCode.None)
+            if (key.MainKey == KeyCode.None)
                 LookControlLines.Append(__instance, controlsText, null, "hire from the Crew Roster");
             else
-                LookControlLines.Append(__instance, controlsText, key.Value.MainKey.ToString(), "hire");
+                LookControlLines.Append(__instance, controlsText, key.MainKey.ToString(), "hire");
         }
     }
 }

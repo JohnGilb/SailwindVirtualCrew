@@ -117,6 +117,7 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>How a crewman's downtime changed (<see cref="CrewDowntimeChanged"/>).</summary>
+    [BetaApi("downtime")]
     public enum DowntimeChange
     {
         Began,
@@ -124,9 +125,10 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// A crewman began or ended a downtime activity (CrewDowntime): rolled one, joined someone, got up from a place,
+    /// Beta (CrewDowntime.BetaVersion). A crewman began or ended a downtime activity (CrewDowntime): rolled one, joined someone, got up from a place,
     /// or was called away. Furniture may react: open a cabinet door while someone rummages, light a lamp at the desk.
     /// </summary>
+    [BetaApi("downtime")]
     public sealed class CrewDowntimeChanged : CrewApiEvent
     {
         public string CrewId { get; }

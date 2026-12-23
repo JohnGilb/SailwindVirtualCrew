@@ -14,6 +14,22 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
+    /// A beta part of the API (docs/CrewApi.md, Beta areas): public and documented, but it may change or go in any
+    /// minor version while we gather feedback. Each area has a static <c>BetaVersion</c> (a <c>static readonly int</c>,
+    /// so a mod reads ours at run time) that goes up with every change to it. Stable types never name a beta type, so
+    /// the stable contract can't be broken through one. Tests/ApiSurface.Beta.txt holds the beta surface; graduating an
+    /// area means removing the attribute and bumping <see cref="VirtualCrewApi.ApiVersion"/>'s minor.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum | AttributeTargets.Delegate, Inherited = false)]
+    public sealed class BetaApiAttribute : Attribute
+    {
+        /// <summary>The area: "downtime".</summary>
+        public string Area { get; }
+
+        public BetaApiAttribute(string area) { Area = area; }
+    }
+
+    /// <summary>
     /// A public member that other mods must not use: public only because VC's own plugin needs it across a hot
     /// reload (which breaks InternalsVisibleTo). Left out of the contract and free to change.
     /// </summary>

@@ -1,0 +1,50 @@
+# Pilot
+
+[Back to the README](../../README.md) · [All controls](../Controls.md)
+
+Takes the helm and holds the course you give: a compass heading, an angle to the wind, or a destination set by the
+[First Officer](FirstOfficer.md#destinations).
+
+**What makes them good:** Intelligence. A sharp pilot holds the course closely; a poor one wanders.
+
+## Getting them to steer
+
+The quickest way: look where you want to go, hold right-click, and choose **Take My Heading**. If the turn crosses the wind,
+**Tack** and **Wear** appear above it so you can choose which way round. Take My Heading on its own follows the First Officer's
+Changing Tack policy.
+
+Or use the **Piloting window** (B, then **PL**):
+
+1. **Assign freshest Pilot** sends your most rested pilot to the helm.
+2. Click the heading you want on the compass.
+
+Take the wheel yourself at any time and the pilot lets go.
+
+## The Piloting window
+
+| Control | Does |
+|---|---|
+| Compass | Click a heading to steer it. |
+| **Port / Stbd Close, Beam, Broad, Run** | Hold that angle to the wind instead of a compass heading, so she follows a wind shift. |
+| **Closer 10 / 2**, **Farther 2 / 10** | Come closer to the wind, or bear away, by that many degrees. |
+| **Port / Starboard 5, 15, 45, 90** | Turn by that many degrees. |
+| **Clear** | Drop the present order. |
+| **Engage / Disengage Autopilot** | Let the pilot steer, or not. |
+| **Wind response** | The wind policy below. |
+| HDG, AWA, Mode | Present heading, apparent wind angle, and whether she holds a heading, a wind angle or a destination. |
+
+## Policies (look at them, K)
+
+**Wind Response:** ignore the wind, or always stay 1 to 8 points off it. If the wind shifts while you're not watching, she bears
+away rather than going into irons.
+
+## Tuning
+
+The Piloting window has P, I and D sliders for the steering controller. If that means nothing to you, leave them: the defaults are
+fine. Their range is set in [Settings](../Settings.md#pilot-tuning).
+
+## Reports and staying awake
+
+- Look at the pilot at the helm, or use **Reports** on the command wheel, to hear the heading, point of sail, wind and destination.
+- A tired pilot stays at the helm, knowing the job matters. They may doze off. Right-click to wake them, or set up
+  [shifts](FirstOfficer.md#shifts) so a fresh pilot takes over.

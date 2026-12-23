@@ -25,7 +25,9 @@ namespace SailwindVirtualCrew
                     SupercargoTradeService.TryToggleSellAtPort(item);
             }
 
-            if (Plugin.SupercargoKeepCargoKey != null && Plugin.SupercargoKeepCargoKey.Value.IsDown())
+            // Crew have no colliders, so the cargo may be behind a crewman whose conversation this press just opened
+            // (their dialogs read the key in Update, before this).
+            if (CrewKeys.Down(CrewKeys.Primary) && !ConversationRules.AnyOpen)
                 SupercargoTradeService.TryToggleKeep(item);
         }
     }
@@ -66,7 +68,7 @@ namespace SailwindVirtualCrew
                     SupercargoTradeService.IsMarkedForHaulSell(item) ? "cancel port sale" : "sell at port");
 
             if (canKeep)
-                LookControlLines.Append(__instance, controlsText, GetKeepKeyName(),
+                LookControlLines.Append(__instance, controlsText, CrewKeys.Name(CrewKeys.Primary),
                     SupercargoTradeService.IsMarkedKeep(item) ? "unmark keep" : "mark keep");
         }
 
@@ -86,15 +88,6 @@ namespace SailwindVirtualCrew
                 return "X";
 
             return Plugin.SupercargoSellAtPortKey.Value.MainKey.ToString();
-        }
-
-        private static string GetKeepKeyName()
-        {
-            if (Plugin.SupercargoKeepCargoKey == null
-                || Plugin.SupercargoKeepCargoKey.Value.MainKey == KeyCode.None)
-                return "N";
-
-            return Plugin.SupercargoKeepCargoKey.Value.MainKey.ToString();
         }
     }
 

@@ -261,7 +261,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             CrewDowntime.Mark(root, new DowntimeItemSpec
             {
                 Key = "test.carpet", DisplayName = "Carpet", Up = Vector3.forward, EitherFaceUp = true,
-                Places = DowntimePlaces.Over(box, Vector3.forward, 0.9f, DowntimePosture.SitFloor, DowntimePosture.SitFloor, DowntimePosture.Lie),
+                Places = DowntimePlaces.Over(box, Vector3.forward, 0.9f, DowntimePosture.SitFloor, DowntimePosture.Lie),
             });
             return root;
         }

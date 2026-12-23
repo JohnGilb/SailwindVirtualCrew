@@ -6,7 +6,7 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Naming a scroll case (docs/NavigatorMaps.md 13.2): looking at one with empty hands offers the Rename key (U), which
+    /// Naming a scroll case (docs/NavigatorMaps.md 13.2): looking at one with empty hands offers Crew - Primary (J), which
     /// opens a text field. No crewman is needed. The look text and key are in Patches/ScrollCasePatches.cs.
     /// </summary>
     internal sealed class ScrollCaseNameDialog : MonoBehaviour, IConversationView
@@ -37,10 +37,10 @@ namespace SailwindVirtualCrew
             if (_instance == this) _instance = null;
         }
 
-        private static KeyboardShortcut Key => Plugin.RenameScrollCaseKey != null ? Plugin.RenameScrollCaseKey.Value : new KeyboardShortcut(KeyCode.U);
+        private static KeyboardShortcut Key => CrewKeys.Primary;
         /// <summary>The key to show in the hint, or null when it is unbound.</summary>
         internal static string KeyName => Key.MainKey == KeyCode.None ? null : Key.MainKey.ToString();
-        internal static bool KeyDown => Key.MainKey != KeyCode.None && Key.IsDown();
+        internal static bool KeyDown => CrewKeys.Down(Key);
 
         internal static bool OpenFor(ScrollCaseItem box) => _instance != null && _instance.Open(box);
 
