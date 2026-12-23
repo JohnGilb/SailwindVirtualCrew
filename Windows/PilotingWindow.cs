@@ -189,7 +189,7 @@ namespace SailwindVirtualCrew
                     CrewCommands.EngageAutopilot(Source);
             });
 
-            // ── Wind Response policy (also set in person: the Pilot's Policies conversation) ──
+            // ── Wind Response policy: how close to the wind she is sailed, by the First Officer too (also set in person: the Pilot's Policies conversation) ──
             _windResponse = right.Slider("Wind response", PilotSettings.WindResponseIgnore, PilotSettings.MaxWindResponsePoints,
                 VirtualCrewManager.Instance.PilotWindResponsePoints,
                 v => VirtualCrewManager.Instance.SetPilotWindResponsePoints(Mathf.RoundToInt(v)), FormatWindResponse, wholeNumbers: true);
@@ -297,7 +297,7 @@ namespace SailwindVirtualCrew
         private static string FormatWindResponse(float v)
         {
             int points = Mathf.RoundToInt(v);
-            return points <= PilotSettings.WindResponseIgnore ? "Ignore the wind"
+            return points <= PilotSettings.WindResponseIgnore ? "Ignore on headings"
                 : points + (points == 1 ? " point" : " points") + " off";
         }
 

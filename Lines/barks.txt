@@ -643,8 +643,9 @@ As you were, Captain.
 Another time, then.
 
 ## ---------------------------------------------------------------- pilot: policies (the Policies conversation)
-# Looking at a pilot and pressing the policies key (Crew - Secondary, K). Wind Response: when the wind heads a heading the Captain
-# ordered, how far off the wind the pilot keeps her, or ignore it and hold the heading.
+# Looking at a pilot and pressing the policies key (Crew - Secondary, K). Wind Response: how close to the wind she is sailed, for
+# a destination and in and out of port too. When the wind heads a heading the Captain ordered, the pilot keeps her that far off it, or
+# ignores the wind and holds the heading.
 #   {points}       the answer ("3 points")     closeness: off (ignore the wind), tight (1-2 points), close (3-4), free (5-8)
 #   changed        yes, or no when the Captain kept the standing value
 [pilot.policy.ask]
@@ -660,13 +661,13 @@ Aye, Captain. Nothing changes.
 
 [pilot.policy.wind.ask]
 @cooldown 0s
-If the wind comes round onto the heading you've given me, what do I do?
-Say the wind heads us on your course, Captain. Hold it, or bear off?
+How close to the wind should I sail her, Captain?
+When the wind's against us, Captain, how close do we point?
 
 [pilot.policy.wind.set]
 @cooldown 0s
 (changed=no) As we were, Captain.
-(changed=yes, closeness=off) I'll hold your heading, wind or no wind. If she luffs, she luffs.
+(changed=yes, closeness=off) I'll hold your headings, wind or no wind. If she luffs, she luffs.
 (changed=yes, closeness=off) Your heading it is, whatever the wind does.
 (changed=yes, closeness=tight) {points} off the wind, then. I'll pinch her up as close as she'll go.
 (changed=yes, closeness=close) {points} off the wind. If it heads us I'll keep her full and by.
@@ -872,7 +873,7 @@ Well done, {target}!
 #   {pilot} {navigator}   their names     navigator_answers: yes, or no when the navigator can't speak up (asleep)
 #   {direction}    the island's bearing, 16 points     {distance} game miles (140 to a degree) (both missing without a course)
 #   {heading}      the heading the pilot takes (fo.dest.ack): the island's bearing, or close-hauled when it's upwind
-#   beating        yes when the island lies closer to the wind than the Destination Navigation policy (3 points
+#   beating        yes when the island lies closer to the wind than the Pilot's Wind Response policy (3 points
 #                  unless changed) and the pilot must beat for it
 #   missing        navigator or pilot (fo.dest.nocrew)
 [fo.dest.ask.region]
@@ -1259,9 +1260,7 @@ She's yours, Captain! Mind the shore!
 
 ## ---------------------------------------------------------------- policies
 # Looking at the First Officer and pressing the policies key (Crew - Secondary, K): they ask which policy, then put its question.
-# Destination Navigation: how close to the wind the pilot steers when the destination lies upwind.
 # Changing Tack: whether the pilot tacks through the wind or wears round the long way.
-#   {points}       the answer ("3 points")     closeness: tight (1-2 points), close (3-4), free (5-8)
 #   how            tack or wear (fo.policy.tack.set)
 # Heeling: the most the First Officer lets her heel; auto-trim reefs and re-trims for the best drive within it.
 #   {degrees}      the answer ("15°", or "No limit")     heel: off, gentle (5-10°), moderate (15-20°), hard (25-30°)
@@ -1275,19 +1274,6 @@ She's yours, Captain! Mind the shore!
 Which policy, Captain?
 Our policies, Captain? Which one?
 (cha<=2) What about them?
-
-[fo.policy.wind.ask]
-@cooldown 0s
-How close should we approach the wind?
-When the mark's upwind, how close do we point?
-
-[fo.policy.wind.set]
-@cooldown 0s
-(changed=no) {points} it stays, Captain.
-(changed=yes, closeness=tight) {points} off the wind. She'll fight for every yard, but aye.
-(changed=yes, closeness=close) {points} off the wind it is. I'll see the pilot holds her there.
-(changed=yes, closeness=free) {points} off the wind. Slower to windward, but she'll keep her way on.
-(changed=yes, cha<=2) {points}. Fine.
 
 [fo.policy.tack.ask]
 @cooldown 0s

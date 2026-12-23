@@ -139,21 +139,38 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void DestinationWindPolicyIsInPointsAndClamps()
+        public void ThePilotsLimitServesEveryCourseTheCrewPick()
+        {
+            var p = new PilotSettings();
+            Assert.That((p.ClosestWindPoints, p.ClosestWindDegrees), Is.EqualTo((3, 33.75f)), "the wind ignored on headings only");
+            p.SetWindResponsePoints(5);
+            Assert.That((p.ClosestWindPoints, p.ClosestWindDegrees), Is.EqualTo((5, 56.25f)));
+            p.SetWindResponsePoints(0);
+            Assert.That(p.ClosestWindPoints, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void TheFirstOfficersOldLimitGoesToThePilot()
+        {
+            int After(int pilot, int firstOfficer)
+            {
+                var p = new PilotSettings();
+                p.RestorePolicies(pilot, firstOfficer);
+                return p.WindResponsePoints;
+            }
+            Assert.That(After(0, 5), Is.EqualTo(5), "the Captain's choice is kept");
+            Assert.That(After(0, 3), Is.EqualTo(0), "the default was nobody's choice, and serves anyway");
+            Assert.That(After(4, 6), Is.EqualTo(4), "the Pilot's own goes first");
+            Assert.That(After(0, 0), Is.EqualTo(0), "saves since");
+        }
+
+        [Test]
+        public void ChangingTackIsATackByDefault()
         {
             var f = new FirstOfficerSettings();
-            Assert.That(f.DestinationWindPoints, Is.EqualTo(3));
-            Assert.That(f.DestinationWindDegrees, Is.EqualTo(33.75f));
-            f.SetDestinationWindPoints(0);
-            Assert.That(f.DestinationWindPoints, Is.EqualTo(1));
-            f.SetDestinationWindPoints(12);
-            Assert.That(f.DestinationWindPoints, Is.EqualTo(8));
-            Assert.That(f.DestinationWindDegrees, Is.EqualTo(90f));
-            Assert.That(f.DestinationWear, Is.False, "tack by default");
-            f.RestorePolicies(0, false);
-            Assert.That(f.DestinationWindPoints, Is.EqualTo(3), "saves from before the policy");
-            f.RestorePolicies(5, true);
-            Assert.That((f.DestinationWindPoints, f.DestinationWear), Is.EqualTo((5, true)));
+            Assert.That(f.DestinationWear, Is.False);
+            f.RestorePolicies(true);
+            Assert.That(f.DestinationWear, Is.True);
         }
 
         [Test]

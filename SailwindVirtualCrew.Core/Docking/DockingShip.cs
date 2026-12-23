@@ -70,11 +70,16 @@ namespace SailwindVirtualCrew.Core.Docking
             return i;
         }
 
+        /// <summary>The share of her best speed she is reckoned to make at least, close to the wind where the Captain says she holds her course.</summary>
+        private const float OnTheCaptainsWord = 0.5f;
+
         /// <summary>
         /// The speed the planner reckons with, in this wind: what matters there is how one point of sailing compares with another,
         /// so the fastest always counts as much. 0 closer to the wind than <paramref name="limit"/>, or where she makes no way.
+        /// <paramref name="captainsLimit"/>: the Captain set that limit, so she sails there whatever her figures say
+        /// (<see cref="DockingWind.CaptainsLimit"/>).
         /// </summary>
-        internal float PlanningSpeed(float offWind, float limit, float windSpeed)
+        public float PlanningSpeed(float offWind, float limit, float windSpeed, bool captainsLimit)
         {
             if (offWind < limit - 0.01f) return 0f;
             if (!ReferenceEquals(Speeds, LargeDhow))
@@ -82,6 +87,7 @@ namespace SailwindVirtualCrew.Core.Docking
                 float best = 0f;
                 foreach (float a in Angles) best = Math.Max(best, SteadySpeed(a, windSpeed));
                 float share = best > 0f ? SteadySpeed(offWind, windSpeed) / best : 0f;
+                if (captainsLimit && best > 0f && offWind <= 90f) share = Math.Max(share, OnTheCaptainsWord);
                 return share < 0.15f ? 0f : 3.9f * share;
             }
             if (offWind < 90f) return 3.9f;
@@ -126,6 +132,8 @@ namespace SailwindVirtualCrew.Core.Docking
         public float From, Speed;
         /// <summary>No leg under sail lies closer to the true wind than this.</summary>
         public float Limit;
+        /// <summary>The limit is the Captain's word for how close she holds her course, not worked out from her sails.</summary>
+        public bool CaptainsLimit;
         /// <summary>May she turn through the wind? False when the Captain's policy is to wear.</summary>
         public bool MayTack;
         /// <summary>
@@ -135,21 +143,22 @@ namespace SailwindVirtualCrew.Core.Docking
         public bool Assisted;
 
         /// <summary>
-        /// The limits in force: the ship's own, the First Officer's Destination Navigation and Changing Tack policies and
-        /// the Pilot's Wind Response (0 points ignores the wind). The policies count points off the apparent wind, so the
-        /// stricter is taken as the true-wind angle of that course at her speed on it.
+        /// The limits in force: the First Officer's Changing Tack policy and the Pilot's Wind Response
+        /// (<paramref name="closestPoints"/>, <see cref="PilotSettings.ClosestWindPoints"/>). That counts points off the apparent
+        /// wind, so it is taken as the true-wind angle of that course at her speed on it. The Captain knows how close she holds
+        /// her course: it goes before the ship's own figure, closer or not. Hers counts only with 0 points.
         /// <paramref name="assisted"/>: one of the Captain's other ships, pushed round by the help (docs/Flotilla.md), which can't
         /// hang in irons: she may always tack, whatever the policy or her rig, at the speed and room her figures give a tack.
         /// </summary>
-        public static DockingWind Under(DockingShip ship, float from, float speed, int destinationPoints, int windResponsePoints, bool wear,
+        public static DockingWind Under(DockingShip ship, float from, float speed, int closestPoints, bool wear,
             bool assisted = false)
         {
-            float apparent = Math.Max(destinationPoints, windResponsePoints) * FirstOfficerSettings.DegreesPerPoint;
+            float apparent = closestPoints * FirstOfficerSettings.DegreesPerPoint;
             // Her speed depends on the angle and the angle on her speed: a few rounds settle it.
             float limit = apparent;
             for (int i = 0; i < 6; i++)
                 limit = DestinationSteering.TrueWindLimit(apparent, ship.SteadySpeed(limit, speed), speed);
-            return new DockingWind { From = from, Speed = speed, Limit = Math.Max(ship.CloseHauled, limit), MayTack = assisted || !wear && ship.CanTack, Assisted = assisted };
+            return new DockingWind { From = from, Speed = speed, Limit = apparent > 0f ? limit : ship.CloseHauled, CaptainsLimit = apparent > 0f, MayTack = assisted || !wear && ship.CanTack, Assisted = assisted };
         }
     }
 }

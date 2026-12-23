@@ -71,11 +71,12 @@ reef to stay under it. "No limit" catches all the wind you can. See also `Crew.A
 
 | Policy | Choices |
 |---|---|
-| **Destination Navigation** | How close to the wind to sail for a destination, 1 to 8 points. Also **Closest to the wind** in their window. |
 | **Changing Tack** | Tack (turn through the wind) or wear (turn the long way round). Also **Wear instead of tacking**. Take My Heading and docking follow it too. |
 | **Automatic Trim** | No limit, or keep heeling under 5° to 30°. |
 | **Formation** | When your other ships follow, in line astern or in a wedge. See [Flotilla](../Features/Flotilla.md#following). |
 | **Flagship Stance → Followers** | Whether to ease your own speed so the flotilla keeps together. |
+
+How close to the wind to sail for a destination is the Pilot's [Wind Response](Pilot.md#policies-look-at-them-k).
 
 ## Operations
 
@@ -84,5 +85,5 @@ Stop.
 
 ## The First Officer window
 
-B, then **FO**: Enable auto-trim, Max heel, Closest to the wind, Wear instead of tacking, Enforce Standing Orders, Set Destination,
+B, then **FO**: Enable auto-trim, Max heel, Wear instead of tacking, Enforce Standing Orders, Set Destination,
 Show Standing Orders, and Operations.

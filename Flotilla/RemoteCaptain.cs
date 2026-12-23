@@ -340,7 +340,7 @@ namespace SailwindVirtualCrew
                 if (Sails.Draws == false && _course.CloseHauled)
                     _bearAway += BearAwayStep;
             }
-            float apparent = VirtualCrewManager.Instance.Settings.FirstOfficer.DestinationWindDegrees + _bearAway;
+            float apparent = VirtualCrewManager.Instance.Settings.Pilot.ClosestWindDegrees + _bearAway;
             float limit = Mathf.Min(WidestLimit, DestinationSteering.TrueWindLimit(apparent, Mathf.Max(0f, _speed), wind.magnitude));
             bool wear = VirtualCrewManager.Instance.FirstOfficerDestinationWear;
             float look = Mathf.Clamp(LookSeconds * Mathf.Max(2f, _speed), LeastLook, MostLook);

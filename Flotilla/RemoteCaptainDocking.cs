@@ -364,7 +364,7 @@ namespace SailwindVirtualCrew
                 }
                 return new DockPlan { Log = "no way out from " + from.X.ToString("F0") + ", " + from.Z.ToString("F0") + " (" + harbour.HullClearance(from.X, from.Z, from.Heading * Mathf.Deg2Rad).ToString("F1") + " m clear)." };
             }
-            var planner = new DockingPlanner(harbour, ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            var planner = new DockingPlanner(harbour, ship, DockingWind.Under(ship, 0f, 8f, 3, false));
             planner.FindBerths(look.GoalX, look.GoalZ);
             var tried = new HashSet<string>();
             // The one she is off already comes first.

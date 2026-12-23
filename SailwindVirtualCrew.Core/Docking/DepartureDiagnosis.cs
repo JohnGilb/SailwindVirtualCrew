@@ -58,7 +58,7 @@ namespace SailwindVirtualCrew.Core.Docking
                         return DepartureTrouble.Shallow;
                 return DepartureTrouble.HemmedIn;
             }
-            var free = DockingWind.Under(ship, wind.From, wind.Speed, 0, 0, !ship.CanTack);
+            var free = DockingWind.Under(ship, wind.From, wind.Speed, 0, !ship.CanTack);
             if ((free.Limit < wind.Limit - 1f || free.MayTack && !wind.MayTack) && DeparturePlanner.Plan(harbour, ship, model, free, starts, out _) != null)
                 return DepartureTrouble.Policies;
             if (refusal == DepartureRefusal.HeadToWind) return DepartureTrouble.HeadToWind;

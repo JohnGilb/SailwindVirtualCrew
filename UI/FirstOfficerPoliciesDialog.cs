@@ -11,8 +11,7 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The First Officer's standing policies, set in person (the conversation of <see cref="FirstOfficerDestinationDialog"/>).
     /// Looking at a First Officer offers the key ("policies"). The First Officer asks which policy, then puts that
-    /// policy's question: Destination Navigation, how close to the wind (in compass points) the pilot steers when a
-    /// destination lies upwind (<see cref="FirstOfficerSettings.DestinationWindPoints"/>); and Changing Tack, whether
+    /// policy's question: Changing Tack, whether
     /// the pilot tacks through the wind or wears round the long way (<see cref="FirstOfficerSettings.DestinationWear"/>);
     /// and Automatic Trim, what the First Officer weighs when trimming: all the wind, or keeping her heel under a limit
     /// (<see cref="FirstOfficerSettings.MaxHeelDegrees"/>; 0 is the max-forward trim of old); and Formation, how the
@@ -24,9 +23,9 @@ namespace SailwindVirtualCrew
     {
         private const string Phase = "Policies";
 
-        private enum Policy { DestinationNavigation, ChangingTack, AutomaticTrim, Formation, FlagshipStance, Followers }
+        private enum Policy { ChangingTack, AutomaticTrim, Formation, FlagshipStance, Followers }
 
-        private static readonly Policy[] Policies = { Policy.DestinationNavigation, Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation, Policy.FlagshipStance };
+        private static readonly Policy[] Policies = { Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation, Policy.FlagshipStance };
 
         /// <summary>The policies under Flagship Stance.</summary>
         private static readonly Policy[] Stances = { Policy.Followers };
@@ -162,8 +161,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ asking
 
         private static string PolicyName(Policy policy) =>
-            policy == Policy.DestinationNavigation ? "Destination Navigation"
-            : policy == Policy.ChangingTack ? "Changing Tack"
+            policy == Policy.ChangingTack ? "Changing Tack"
             : policy == Policy.AutomaticTrim ? "Automatic Trim"
             : policy == Policy.Formation ? "Formation"
             : policy == Policy.FlagshipStance ? "Flagship Stance"
@@ -172,16 +170,13 @@ namespace SailwindVirtualCrew
 
         private static string TackName(bool wear) => wear ? "Wear (turn the long way round)" : "Tack (turn through the wind)";
 
-        private static string Points(int points) => points + (points == 1 ? " point" : " points");
-
         private string Question =>
             _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy == Policy.ChangingTack ? "When we change tack for a destination, how should we come round?"
-            : _policy == Policy.AutomaticTrim ? "When I'm adjusting the sails, what should we consider?"
             : _policy == Policy.Formation ? "When the others follow us, how should they keep company?"
             : _policy == Policy.FlagshipStance ? "Our stance as flagship, " + CrewSpeech.Title + "? Which part?"
             : _policy == Policy.Followers ? "Should I moderate our speed to keep the Flotilla together when trimming the sails?"
-            : "How close should we approach the wind?";
+            : "When I'm adjusting the sails, what should we consider?";
 
         private List<string> Options
         {
@@ -214,19 +209,11 @@ namespace SailwindVirtualCrew
                     var now = FlotillaService.Formation;
                     return FormationRules.All.Select(f => FormationAnswer(f) + (f == now ? "  (current)" : "")).ToList();
                 }
-                if (_policy == Policy.AutomaticTrim)
-                {
-                    float heel = VirtualCrewManager.Instance.FirstOfficerMaxHeelDegrees;
-                    var heels = new List<string>();
-                    for (int i = 0; i < HeelChoices; i++)
-                        heels.Add(TrimAnswer(HeelOfChoice(i)) + (Mathf.Approximately(HeelOfChoice(i), heel) ? "  (current)" : ""));
-                    return heels;
-                }
-                int current = VirtualCrewManager.Instance.FirstOfficerDestinationWindPoints;
-                var options = new List<string>();
-                for (int p = FirstOfficerSettings.MinDestinationWindPoints; p <= FirstOfficerSettings.MaxDestinationWindPoints; p++)
-                    options.Add(Points(p) + (p == current ? "  (current)" : ""));
-                return options;
+                float heel = VirtualCrewManager.Instance.FirstOfficerMaxHeelDegrees;
+                var heels = new List<string>();
+                for (int i = 0; i < HeelChoices; i++)
+                    heels.Add(TrimAnswer(HeelOfChoice(i)) + (Mathf.Approximately(HeelOfChoice(i), heel) ? "  (current)" : ""));
+                return heels;
             }
         }
 
@@ -271,16 +258,9 @@ namespace SailwindVirtualCrew
                     Say(_officer, "fo.policy.formation.ask", CrewChats.Situation());
                     return;
                 }
-                if (_policy == Policy.AutomaticTrim)
-                {
-                    _choice = Mathf.RoundToInt(mgr.FirstOfficerMaxHeelDegrees / FirstOfficerSettings.MaxHeelStep);
-                    Changed();
-                    Say(_officer, "fo.policy.heel.ask", CrewChats.Situation());
-                    return;
-                }
-                _choice = mgr.FirstOfficerDestinationWindPoints - FirstOfficerSettings.MinDestinationWindPoints;
+                _choice = Mathf.RoundToInt(mgr.FirstOfficerMaxHeelDegrees / FirstOfficerSettings.MaxHeelStep);
                 Changed();
-                Say(_officer, "fo.policy.wind.ask", CrewChats.Situation());
+                Say(_officer, "fo.policy.heel.ask", CrewChats.Situation());
                 return;
             }
 
@@ -321,20 +301,10 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            if (_policy == Policy.AutomaticTrim)
-            {
-                if (choice < 0 || choice >= HeelChoices) return;
-                var by = _officer;
-                Close();
-                SetMaxHeel(by, HeelOfChoice(choice));
-                return;
-            }
-
-            int points = FirstOfficerSettings.MinDestinationWindPoints + choice;
-            if (points > FirstOfficerSettings.MaxDestinationWindPoints) return;
+            if (choice < 0 || choice >= HeelChoices) return;
             var officer = _officer;
             Close();
-            SetWindPoints(officer, points);
+            SetMaxHeel(officer, HeelOfChoice(choice));
         }
 
         private void Back()
@@ -354,21 +324,6 @@ namespace SailwindVirtualCrew
             _choice = Math.Max(0, Array.IndexOf(Policies, _policy.Value));
             _policy = null;
             Changed();
-        }
-
-        private static string SetWindPoints(Crewman officer, int points)
-        {
-            var mgr = VirtualCrewManager.Instance;
-            int was = mgr.FirstOfficerDestinationWindPoints;
-            mgr.SetFirstOfficerDestinationWindPoints(points);
-            CrewDebugLog.Info(Phase, officer.Name + ": Destination Navigation, closest to the wind " + Points(was) + " -> " + Points(points)
-                + " (" + (points * FirstOfficerSettings.DegreesPerPoint).ToString("0.##") + " degrees).");
-
-            var ctx = CrewChats.Situation()
-                .Set("points", Points(points))
-                .Set("closeness", points <= 2 ? "tight" : points <= 4 ? "close" : "free")
-                .Set("changed", points == was ? "no" : "yes");
-            return Say(officer, "fo.policy.wind.set", ctx);
         }
 
         private static string SetWear(Crewman officer, bool wear)
@@ -456,13 +411,12 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ harness
 
-        /// <summary>Harness: where the dialog is ("closed", "policy (choice 0): Destination Navigation", "wind ...").</summary>
+        /// <summary>Harness: where the dialog is ("closed", "policy (choice 0): Changing Tack, ...", "tack ...").</summary>
         internal static string State() =>
             _instance == null ? "no dialog" :
             _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
-            (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.AutomaticTrim ? "heel"
-                : _instance._policy == Policy.Formation ? "formation" : _instance._policy == Policy.FlagshipStance ? "stance"
-                : _instance._policy == Policy.Followers ? "followers" : "wind") + " (choice " + _instance._choice + "): "
+            (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.Formation ? "formation" : _instance._policy == Policy.FlagshipStance ? "stance"
+                : _instance._policy == Policy.Followers ? "followers" : "heel") + " (choice " + _instance._choice + "): "
                 + string.Join(", ", _instance.Options.ToArray());
 
         internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FirstOfficer);

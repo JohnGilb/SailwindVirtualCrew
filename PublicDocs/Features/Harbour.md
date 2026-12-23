@@ -37,8 +37,8 @@ Moored at an island you have a [sounding](Charts.md#depth-charts) of, **Put to S
 - [Setting a destination](../Roles/FirstOfficer.md#destinations) while moored does the same, then gives the Pilot the course.
 - If there's no way out in this wind, they tell you why and stay tied up.
 - Take the wheel at any time to have her back, or choose **Belay Departure** on the wheel.
-- Your First Officer's Changing Tack and Destination Navigation policies, and the Pilot's Wind Response, limit the routes they'll
-  take: if you've said she can't tack, they won't.
+- Your First Officer's Changing Tack policy and your Pilot's Wind Response limit the routes they'll take: if you've said she can't
+  tack, they won't.
 
 ## Docking
 

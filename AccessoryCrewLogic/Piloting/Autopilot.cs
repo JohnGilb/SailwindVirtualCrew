@@ -153,11 +153,11 @@ namespace SailwindVirtualCrew
         // Matches WindAngleUtils: an apparent wind under 10 degrees off the bow is "Ahead".
         internal const float AheadWindAngleDegrees = 10f;
         // Steering for a destination, the pilot never points closer than this to the apparent wind: an island
-        // nearer the wind than this is beaten for at this angle. Closer, and the ship stalls into irons. The First
-        // Officer's Destination Navigation policy sets it, in compass points (default 3, 33.75 degrees).
+        // nearer the wind than this is beaten for at this angle. Closer, and the ship stalls into irons. The Pilot's
+        // Wind Response policy sets it, in compass points (3, 33.75 degrees, when it ignores the wind).
         internal static float DestinationMinWindAngleDegrees =>
-            VirtualCrewManager.Instance?.Settings.FirstOfficer.DestinationWindDegrees
-            ?? FirstOfficerSettings.DefaultDestinationWindPoints * FirstOfficerSettings.DegreesPerPoint;
+            VirtualCrewManager.Instance?.Settings.Pilot.ClosestWindDegrees
+            ?? PilotSettings.DefaultClosestWindPoints * FirstOfficerSettings.DegreesPerPoint;
         // Beating, the island must lie this far past the limit across the wind before the pilot changes tack for it.
         internal const float TackHysteresisDegrees = FirstOfficerSettings.DegreesPerPoint;
         // The First Officer's Changing Tack policy: wear (the long way round) rather than tack.
@@ -1633,7 +1633,7 @@ namespace SailwindVirtualCrew
                 || !TryWindAngles(playerSelectedHeading, trueWind, out _, out float goal))
                 return;
 
-            float limit = WindResponsePoints > 0 ? WindResponsePoints * FirstOfficerSettings.DegreesPerPoint : DestinationMinWindAngleDegrees;
+            float limit = DestinationMinWindAngleDegrees;
             bool tooNear = Mathf.Abs(goal) < DestinationSteering.TrueWindLimit(limit, boatSpeed, trueWind.magnitude);
             if (ordered == HeadingManoeuvre.None && tooNear)
                 return;

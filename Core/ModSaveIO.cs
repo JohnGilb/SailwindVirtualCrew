@@ -146,7 +146,6 @@ namespace SailwindVirtualCrew
                 firstOfficerAutoTrimEnabled = mgr.FirstOfficerAutoTrimEnabled,
                 firstOfficerStandingOrdersEnabled = mgr.FirstOfficerStandingOrdersEnabled,
                 firstOfficerStandingOrdersStoodDown = mgr.Settings.FirstOfficer.StandingOrdersStoodDown,
-                firstOfficerDestinationWindPoints = mgr.FirstOfficerDestinationWindPoints,
                 firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
                 firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
                 flotillaFormation = (int)mgr.Settings.Flotilla.Formation,
@@ -252,7 +251,6 @@ namespace SailwindVirtualCrew
                 data.firstOfficerAutoTrimEnabled,
                 data.firstOfficerStandingOrdersEnabled,
                 data.firstOfficerStandingOrdersStoodDown,
-                data.firstOfficerDestinationWindPoints,
                 data.firstOfficerDestinationWear);
             VirtualCrewManager.Instance.RestoreFirstOfficerMaxHeel(data.firstOfficerMaxHeelDegrees);
             VirtualCrewManager.Instance.Settings.Flotilla.Formation = FormationRules.FromSaved(data.flotillaFormation);
@@ -273,7 +271,7 @@ namespace SailwindVirtualCrew
                 data.supercargoTradeOrder, data.supercargoTradeAutomatic);
             TradeErrand.Clear();
             VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
-            VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints);
+            VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints, data.firstOfficerDestinationWindPoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Lookout.RestoreSightingPolicies(data.lookoutSightingPolicies);
             VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);

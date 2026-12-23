@@ -28,7 +28,7 @@ namespace SailwindVirtualCrew.Tests
         private static MooredVessel Vessel(float x, float z, float heading) =>
             new MooredVessel { X = x, Z = z, Heading = heading, HalfLength = 12f, HalfWidth = 3f };
 
-        private static DockingWind Wind(float from, bool wear = false) => DockingWind.Under(Ship, from, 8f, 0, 0, wear);
+        private static DockingWind Wind(float from, bool wear = false) => DockingWind.Under(Ship, from, 8f, 0, wear);
 
         private static DepartureRoute Plan(DockingHarbour harbour, DockingWind wind, out DepartureRefusal refusal, float bearing = float.NaN) =>
             DeparturePlanner.Plan(harbour, Ship, Model, wind, new[] { Shoved }, out refusal, bearing);
@@ -474,10 +474,10 @@ namespace SailwindVirtualCrew.Tests
         {
             // Bound up into the wind, with the Captain's policy to wear: she wears, unless the help turns her, and then she takes
             // the quicker way, which tacks.
-            var alone = Plan(Harbour(), DockingWind.Under(Ship, 0f, 8f, 0, 0, true), out var refusal, 0f);
+            var alone = Plan(Harbour(), DockingWind.Under(Ship, 0f, 8f, 0, true), out var refusal, 0f);
             Assert.That(alone, Is.Not.Null, refusal.ToString());
             Assert.That(alone.Tacks, Is.Zero);
-            var helped = Plan(Harbour(), DockingWind.Under(Ship, 0f, 8f, 0, 0, true, assisted: true), out refusal, 0f);
+            var helped = Plan(Harbour(), DockingWind.Under(Ship, 0f, 8f, 0, true, assisted: true), out refusal, 0f);
             Assert.That(helped, Is.Not.Null, refusal.ToString());
             Assert.That(helped.Cost, Is.LessThanOrEqualTo(alone.Cost), helped.Tacks + " tacks");
         }

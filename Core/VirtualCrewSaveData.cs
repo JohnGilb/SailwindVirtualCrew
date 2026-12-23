@@ -220,7 +220,8 @@ namespace SailwindVirtualCrew
         public bool firstOfficerStandingOrdersEnabled;
         // Standing orders were on when the crew docked her, and go on again when she casts off; false in older saves.
         [System.Runtime.Serialization.OptionalField] public bool firstOfficerStandingOrdersStoodDown;
-        // Destination Navigation policy: closest approach to the wind, in compass points (1-8); 0 in older saves.
+        // Read only, from saves before 2026-12-22: the First Officer's own closest approach to the wind, in compass points.
+        // It is the Pilot's Wind Response now (PilotSettings.RestorePolicies).
         [System.Runtime.Serialization.OptionalField] public int firstOfficerDestinationWindPoints;
         // Changing Tack policy: true to wear instead of tack; false (tack) in older saves.
         [System.Runtime.Serialization.OptionalField] public bool firstOfficerDestinationWear;

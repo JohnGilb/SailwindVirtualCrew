@@ -35,8 +35,10 @@ Take the wheel yourself at any time and the pilot lets go.
 
 ## Policies (look at them, K)
 
-**Wind Response:** ignore the wind, or always stay 1 to 8 points off it. If the wind shifts while you're not watching, she bears
-away rather than going into irons.
+**Wind Response:** how close to the wind to sail her, 1 to 8 points. Your First Officer goes by it too, for destinations, docking,
+putting to sea and your other ships. If the wind shifts onto a heading you ordered, she bears away rather than going into irons.
+
+Or have them ignore the wind and hold your headings whatever it does. Then 3 points is used wherever the crew pick the course.
 
 ## Tuning
 

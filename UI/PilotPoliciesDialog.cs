@@ -10,10 +10,11 @@ namespace SailwindVirtualCrew
 {
     /// <summary>
     /// The Pilot's standing policies, set in person (as <see cref="FirstOfficerPoliciesDialog"/> for the First Officer,
-    /// on the same key). Looking at a pilot offers the key ("policies"). Wind Response: holding a heading on the
-    /// autopilot, what the pilot does when the wind comes round onto it: ignore the wind and hold the heading, or keep
-    /// her 1 to 8 points off it (<see cref="PilotSettings.WindResponsePoints"/>). It only defends a heading that stood
-    /// clear of the limit; the Captain may still order her up into the wind.
+    /// on the same key). Looking at a pilot offers the key ("policies"). Wind Response: how close to the wind
+    /// she is sailed, 1 to 8 points (<see cref="PilotSettings.WindResponsePoints"/>), by the First Officer too: beating for a
+    /// destination, docking, putting to sea. A heading held on the autopilot is kept as far off when the wind comes round onto
+    /// it, or held whatever the wind does (0). It only defends a heading that stood clear of the limit; the Captain may still
+    /// order her up into the wind.
     /// </summary>
     internal sealed class PilotPoliciesDialog : MonoBehaviour, IConversationView
     {
@@ -139,13 +140,13 @@ namespace SailwindVirtualCrew
 
         private string Question =>
             _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
-            : "If the wind comes round onto the heading you've given me, what should I do?";
+            : "How close to the wind should I sail her?";
 
         private static string Points(int points) => points + (points == 1 ? " point" : " points");
 
         // The Captain's answer for a Wind Response, as said aloud.
         private static string WindAnswer(int points) =>
-            points <= PilotSettings.WindResponseIgnore ? "Ignore the wind - hold the heading I gave you."
+            points <= PilotSettings.WindResponseIgnore ? "Hold the headings I give you, whatever the wind. (" + Points(PilotSettings.DefaultClosestWindPoints) + " when you pick the course.)"
             : "Stay " + Points(points) + " off the wind.";
 
         /// <summary>The policy's value for logs and the window: "ignore the wind" or "3 points".</summary>

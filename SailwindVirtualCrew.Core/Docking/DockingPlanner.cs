@@ -253,24 +253,29 @@ namespace SailwindVirtualCrew.Core.Docking
                 var sailed = wind;
                 sailed.MayTack = tack;
                 // In steps of 15° from north her closest course can fall just short of the wind limit, which costs her up to 15°.
-                // With no way in like that, the steps are laid from the closest course on either tack.
+                // So the steps are also laid from the closest course on either tack, and the best way of them all counts: near her
+                // limit those few degrees are most of what she makes to windward (Firefly Grotto: 20 km of beating against 8).
                 var firsts = new List<float> { 0f, StepsFrom(wind.From + wind.Limit + spare), StepsFrom(wind.From - wind.Limit - spare) };
                 // Between piers she has to come in along them, so there the steps are laid from the quays first.
                 if (within != null) firsts.InsertRange(0, QuaySteps(harbour, ship, sailed, within));
+                DockingRoute best = null;
                 foreach (float first in firsts)
                 {
                     var planner = new DockingPlanner(harbour, ship, sailed, first, spare);
                     planner.FindBerths(goalX, goalZ, MostExtraWalk, within);
-                    var found = planner.FindRoute(fromX, fromZ, heading, mostCost);
+                    // Only a better way than the best so far is looked for, which cuts the later searches short.
+                    var found = planner.FindRoute(fromX, fromZ, heading, best?.Cost ?? mostCost);
+                    if (best != null && (found == null || found.Cost >= best.Cost)) continue;
                     // What is said about a failure is said of the plain steps.
                     if (found != null || berths == null)
                     {
                         why = planner.Refusal;
                         berths = planner.BerthNote;
                     }
-                    if (found != null || planner.Refusal == DockingRefusal.NoBerth && first == 0f && within == null) return found;
+                    if (found == null && planner.Refusal == DockingRefusal.NoBerth && first == 0f && within == null) return null;
+                    best = found;
                 }
-                return null;
+                return best;
             }
         }
 
@@ -309,7 +314,7 @@ namespace SailwindVirtualCrew.Core.Docking
             {
                 float signed = SignedOffWind(Degrees(h));
                 _offWind[h] = Math.Abs(signed);
-                _speed[h] = ship.PlanningSpeed(_offWind[h], wind.Limit, wind.Speed);
+                _speed[h] = ship.PlanningSpeed(_offWind[h], wind.Limit, wind.Speed, wind.CaptainsLimit);
                 _pinched[h] = _offWind[h] < wind.Limit + spare - 0.01f;
                 if (_speed[h] == 0 || !wind.MayTack) continue;
                 if (signed > 0 && signed < right) { right = signed; _tackRight = h; }
@@ -765,7 +770,7 @@ namespace SailwindVirtualCrew.Core.Docking
                 least = Math.Min(least, c);
             }
             // Costed as a stretch of the route is: at what she makes on this bearing, dearer for what she may sag to leeward.
-            float off = Math.Abs(SignedOffWind(bearing)), speed = _ship.PlanningSpeed(off, _wind.Limit, _wind.Speed), risk = 0f;
+            float off = Math.Abs(SignedOffWind(bearing)), speed = _ship.PlanningSpeed(off, _wind.Limit, _wind.Speed, _wind.CaptainsLimit), risk = 0f;
             if (speed <= 0f) return false;
             if (off < _wind.Limit + Free)
             {

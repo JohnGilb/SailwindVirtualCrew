@@ -44,7 +44,7 @@ namespace SailwindVirtualCrew
             // For a way under sail; no model: none is looked for.
             internal ShipModel Model;
             internal float WindFrom, WindSpeed, Bearing = float.NaN, Yaw = float.NaN;
-            internal int WindPoints, ResponsePoints;
+            internal int WindPoints;
             internal bool Wear;
             internal bool? QuayToStarboard;
             /// <summary>With no berth she can get to, a trading anchorage to look for; null: none.</summary>
@@ -97,8 +97,7 @@ namespace SailwindVirtualCrew
             var manager = VirtualCrewManager.Instance;
             look.WindFrom = WindNow;
             look.WindSpeed = _windMean;
-            look.WindPoints = manager.FirstOfficerDestinationWindPoints;
-            look.ResponsePoints = manager.PilotWindResponsePoints;
+            look.WindPoints = manager.ClosestWindPoints;
             look.Wear = manager.FirstOfficerDestinationWear;
             if (look.Leaving)
             {
@@ -136,7 +135,7 @@ namespace SailwindVirtualCrew
             var clock = System.Diagnostics.Stopwatch.StartNew();
             ShipFigures.Work(look.Model, look.WindSpeed, look.Ship);
             // The help turns her through the wind: she tacks where that is quicker, whatever the Captain's policy or her rig.
-            var wind = DockingWind.Under(look.Ship, look.WindFrom, look.WindSpeed, look.WindPoints, look.ResponsePoints, look.Wear, assisted: true);
+            var wind = DockingWind.Under(look.Ship, look.WindFrom, look.WindSpeed, look.WindPoints, look.Wear, assisted: true);
             string told = ", wind " + wind.From.ToString("F0") + " at " + wind.Speed.ToString("F1") + " m/s, no closer than " + wind.Limit.ToString("F0") + "; " + clock.ElapsedMilliseconds + " ms for her figures, ";
             List<CreepPoint> Path(List<RoutePoint> points) => points.Select(p => new CreepPoint { X = p.X, Z = p.Z, Heading = p.Heading }).ToList();
             if (look.Leaving)
@@ -328,7 +327,7 @@ namespace SailwindVirtualCrew
             var at = InHarbour;
             float yaw = Top.eulerAngles.y, from = WindNow;
             var manager = VirtualCrewManager.Instance;
-            _passage.SetWind(DockingWind.Under(_dockPlan.Ship, from, Wind.currentWind.magnitude, manager.FirstOfficerDestinationWindPoints, manager.PilotWindResponsePoints, manager.FirstOfficerDestinationWear));
+            _passage.SetWind(DockingWind.Under(_dockPlan.Ship, from, Wind.currentWind.magnitude, manager.ClosestWindPoints, manager.FirstOfficerDestinationWear));
             FollowTack(RemoteCourse.Delta(Heading, from));
 
             _asked = null;
@@ -538,7 +537,7 @@ namespace SailwindVirtualCrew
                 Goal(_berthSurvey, input, out float goalX, out float goalZ);
                 _berthing = Task.Run(() =>
                 {
-                    var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+                    var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, false));
                     planner.FindBerths(goalX, goalZ);
                     return planner.Berths.OrderBy(b => b.Walk).Take(BerthsWeighed).ToList();
                 });

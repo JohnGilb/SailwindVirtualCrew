@@ -257,7 +257,7 @@ namespace SailwindVirtualCrew.Core.Docking
             {
                 float signed = DockingHelm.Delta(wind.From, Degrees(h));
                 _offWind[h] = Math.Abs(signed);
-                _speed[h] = ship.PlanningSpeed(_offWind[h], wind.Limit + spare, wind.Speed);
+                _speed[h] = ship.PlanningSpeed(_offWind[h], wind.Limit + spare, wind.Speed, wind.CaptainsLimit);
                 if (_speed[h] == 0 || !wind.MayTack) continue;
                 if (signed > 0 && signed < right) { right = signed; _tackRight = h; }
                 if (signed < 0 && -signed < left) { left = -signed; _tackLeft = h; }
@@ -370,8 +370,9 @@ namespace SailwindVirtualCrew.Core.Docking
             return clear >= (s.Ahead > RubbingSpeed ? Math.Max(0f, margin) : margin) && s.Ahead >= Astern && !TooClose(s.Heading);
         }
 
-        /// <summary>The wind's eye is no place to be without way on.</summary>
-        private bool TooClose(float heading) => Math.Abs(DockingHelm.Delta(_wind.From, heading)) < _ship.CloseHauled - StillDraws;
+        /// <summary>The wind's eye is no place to be without way on. Where the Captain says she sails closer than her figures do, she does.</summary>
+        private bool TooClose(float heading) => Math.Abs(DockingHelm.Delta(_wind.From, heading))
+            < (_wind.CaptainsLimit ? Math.Min(_ship.CloseHauled, _wind.Limit) : _ship.CloseHauled) - StillDraws;
 
         // The model goes by her centre of mass, the harbour by her own position, which is this far ahead of it.
         private ShipModel.State Lying(DepartureStart start) => new ShipModel.State

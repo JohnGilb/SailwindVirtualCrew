@@ -13,7 +13,7 @@ namespace SailwindVirtualCrew
 
         private readonly List<KitLabel> _officers = new List<KitLabel>();
         private KitToggle _autoTrim, _standingOrders, _wear;
-        private KitSlider _windPoints, _maxHeel;
+        private KitSlider _maxHeel;
         private KitLabel _heelStatus, _heelThoughts, _autoTrimLeft, _standingOrdersStoodDown;
         private KitButton _standingOrdersButton, _destinationButton;
         private KitLabel _destination;
@@ -49,10 +49,6 @@ namespace SailwindVirtualCrew
             _standingOrders = body.Toggle("Enforce Standing Orders", false, v => Manager.SetFirstOfficerStandingOrdersEnabled(v));
             _standingOrdersStoodDown = body.Label("Off while docked; on again when you cast off.");
 
-            // Destination Navigation policy (also set in person: the Policies conversation).
-            _windPoints = body.Slider("Closest to the wind", FirstOfficerSettings.MinDestinationWindPoints,
-                FirstOfficerSettings.MaxDestinationWindPoints, Manager.FirstOfficerDestinationWindPoints,
-                v => Manager.SetFirstOfficerDestinationWindPoints(Mathf.RoundToInt(v)), FormatPoints, wholeNumbers: true);
             // Changing Tack policy: off tacks through the wind (the default), on wears round the long way.
             _wear = body.Toggle("Wear instead of tacking", false, v => Manager.SetFirstOfficerDestinationWear(v));
             // Automatic Trim policy: Max heel, in 5-degree steps; 0 is off (also set in person: the Policies conversation).
@@ -199,8 +195,6 @@ namespace SailwindVirtualCrew
             _autoTrim.Value = any && manager.FirstOfficerAutoTrimEnabled;
             _standingOrders.Value = any && manager.FirstOfficerStandingOrdersEnabled;
             _standingOrdersStoodDown.Visible = any && manager.Settings.FirstOfficer.StandingOrdersStoodDown;
-            _windPoints.Interactable = any;
-            _windPoints.Value = manager.FirstOfficerDestinationWindPoints;
             _wear.Interactable = any;
             _wear.Value = manager.FirstOfficerDestinationWear;
             _maxHeel.Interactable = any;
@@ -241,14 +235,6 @@ namespace SailwindVirtualCrew
         {
             int degrees = Mathf.RoundToInt(v) * (int)FirstOfficerSettings.MaxHeelStep;
             return degrees <= 0 ? "Off" : degrees + "°";
-        }
-
-        // "3 points (34 deg)": how close the pilot points to the wind when the destination lies upwind.
-        private static string FormatPoints(float v)
-        {
-            int points = Mathf.RoundToInt(v);
-            return points + (points == 1 ? " point" : " points") + " ("
-                + Mathf.RoundToInt(points * FirstOfficerSettings.DegreesPerPoint) + "°)";
         }
     }
 }

@@ -91,21 +91,6 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>A compass point: 32 to the circle.</summary>
         public const float DegreesPerPoint = 11.25f;
-        public const int MinDestinationWindPoints = 1;
-        public const int MaxDestinationWindPoints = 8;
-        public const int DefaultDestinationWindPoints = 3;
-
-        /// <summary>
-        /// Destination Navigation: how close to the apparent wind, in points, the pilot points when the destination
-        /// lies upwind. Closer, the ship beats for it at this angle.
-        /// </summary>
-        public int DestinationWindPoints { get; private set; } = DefaultDestinationWindPoints;
-
-        public float DestinationWindDegrees => DestinationWindPoints * DegreesPerPoint;
-
-        public void SetDestinationWindPoints(int points) =>
-            DestinationWindPoints = points < MinDestinationWindPoints ? MinDestinationWindPoints
-                : points > MaxDestinationWindPoints ? MaxDestinationWindPoints : points;
 
         /// <summary>Version 0 saves predate both settings: auto-trim on, standing orders off.</summary>
         public void Restore(int version, bool autoTrimEnabled, bool standingOrdersEnabled, bool standingOrdersStoodDown = false)
@@ -146,15 +131,8 @@ namespace SailwindVirtualCrew.Core
             MaxHeelDegrees = snapped < MinMaxHeel ? MinMaxHeel : snapped > MaxMaxHeel ? MaxMaxHeel : snapped;
         }
 
-        /// <summary>Saves from before the policies hold 0 and false: the defaults (3 points, tack).</summary>
-        public void RestorePolicies(int destinationWindPoints, bool destinationWear)
-        {
-            if (destinationWindPoints <= 0)
-                DestinationWindPoints = DefaultDestinationWindPoints;
-            else
-                SetDestinationWindPoints(destinationWindPoints);
-            DestinationWear = destinationWear;
-        }
+        /// <summary>Saves from before the policy hold false: tack.</summary>
+        public void RestorePolicies(bool destinationWear) => DestinationWear = destinationWear;
     }
 
     public sealed class StewardSettings
@@ -337,9 +315,10 @@ namespace SailwindVirtualCrew.Core
         public const int MaxWindResponsePoints = 8;
 
         /// <summary>
-        /// Wind Response: holding a heading on the autopilot, how far off the wind, in compass points, the pilot keeps her
-        /// when the wind shifts round toward the bow. 0 (the default) ignores the wind and holds the heading. It only
-        /// acts on a heading that stood clear of the limit: the Captain may still order her up into the wind.
+        /// Wind Response: how close to the apparent wind, in compass points, the pilot sails her; the one such setting there is.
+        /// Holding a heading on the autopilot, she is kept this far off when the wind shifts round toward the bow. 0 (the
+        /// default) ignores the wind and holds the heading. It only acts on a heading that stood clear of the limit: the
+        /// Captain may still order her up into the wind. For everything else that needs a limit: <see cref="ClosestWindPoints"/>.
         /// </summary>
         public int WindResponsePoints { get; private set; } = WindResponseIgnore;
 
@@ -347,12 +326,30 @@ namespace SailwindVirtualCrew.Core
 
         public float WindResponseDegrees => WindResponsePoints * FirstOfficerSettings.DegreesPerPoint;
 
+        /// <summary>The limit for a course the crew choose themselves when the wind is ignored on the Captain's headings.</summary>
+        public const int DefaultClosestWindPoints = 3;
+
+        /// <summary>
+        /// How close to the apparent wind she is sailed wherever the crew pick the course: beating for a First Officer's
+        /// destination, coming round, docking, putting to sea, and the Captain's other ships. The Wind Response, or the default
+        /// when that ignores the wind: they can't sail straight into it.
+        /// </summary>
+        public int ClosestWindPoints => WindResponseEnabled ? WindResponsePoints : DefaultClosestWindPoints;
+
+        public float ClosestWindDegrees => ClosestWindPoints * FirstOfficerSettings.DegreesPerPoint;
+
         public void SetWindResponsePoints(int points) =>
             WindResponsePoints = points < WindResponseIgnore ? WindResponseIgnore
                 : points > MaxWindResponsePoints ? MaxWindResponsePoints : points;
 
-        /// <summary>Saves from before the policy hold 0: ignore the wind.</summary>
-        public void RestorePolicies(int windResponsePoints) => SetWindResponsePoints(windResponsePoints);
+        /// <summary>
+        /// Saves from before the policy hold 0: ignore the wind. Until 2026-12-22 the First Officer had a limit of their own for
+        /// destinations (<paramref name="oldDestinationPoints"/>; 0 in saves since): one the Captain had moved off the default is
+        /// taken over when the Pilot had none.
+        /// </summary>
+        public void RestorePolicies(int windResponsePoints, int oldDestinationPoints = 0) =>
+            SetWindResponsePoints(windResponsePoints <= WindResponseIgnore && oldDestinationPoints > 0 && oldDestinationPoints != DefaultClosestWindPoints
+                ? oldDestinationPoints : windResponsePoints);
     }
 
     public sealed class LookoutSettings

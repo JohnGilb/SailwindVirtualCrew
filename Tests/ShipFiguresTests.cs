@@ -112,6 +112,24 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void MorePushAbeamDoesNotMakeHerPointWorse()
+        {
+            var plain = new DockingShip();
+            ShipFigures.Work(LargeDhow(), 12f, plain);
+            var m = LargeDhow();
+            for (int i = 0; i < SailPush.Count; i++)
+            {
+                float angle = i * SailPush.Step, off = Math.Min(angle, 360f - angle);
+                if (off >= 60f && off <= 100f) m.Sails.Forward[i] *= 2f;
+            }
+            var ship = new DockingShip();
+            ShipFigures.Work(m, 12f, ship);
+            Assert.That(ship.SteadySpeed(90f, 12f), Is.GreaterThan(plain.SteadySpeed(90f, 12f) * 1.1f));
+            Assert.That(ship.CloseHauled, Is.LessThanOrEqualTo(plain.CloseHauled), plain + " / " + ship);
+            Assert.That(ship.CloseHauled, Is.LessThan(60f), ship.ToString());
+        }
+
+        [Test]
         public void AShipWhoseRudderIsTooWeakForATackWearsInstead()
         {
             var m = LargeDhow();
@@ -119,7 +137,7 @@ namespace SailwindVirtualCrew.Tests
             var ship = new DockingShip();
             ShipFigures.Work(m, 8f, ship);
             Assert.That(ship.CanTack, Is.False, ship.ToString());
-            Assert.That(DockingWind.Under(ship, 0f, 8f, 0, 0, false).MayTack, Is.False);
+            Assert.That(DockingWind.Under(ship, 0f, 8f, 0, false).MayTack, Is.False);
             Assert.That(ship.TurnRadius, Is.GreaterThan(100f));
         }
 

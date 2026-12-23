@@ -53,7 +53,7 @@ Ships within **2 km** take orders directly. Open the **Flotilla window** (B, the
   runs out she waits for orders if she's in sight, or goes home if not.
 - **Home port:** set where you bought her, or where her crew were first posted. Change it in the window while she's in sight. A ship
   left without an order she can carry out goes home.
-- Your First Officer's Changing Tack and Destination Navigation policies apply to every ship.
+- Your First Officer's Changing Tack policy and your Pilot's Wind Response apply to every ship.
 - A ship that loses sight of you carries on with her last order.
 
 ## Following

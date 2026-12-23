@@ -11,8 +11,6 @@ namespace SailwindVirtualCrew.Core.Docking
         private const float Dt = 0.05f, Rad = (float)(Math.PI / 180);
         /// <summary>A route's turns are drawn this much wider than she turns at the pilot's hand, and no tighter than the least.</summary>
         private const float Wider = 1.9f, LeastTurn = 30f, LeastTack = 15f, WidestTurn = 200f;
-        /// <summary>The closest course worth sailing keeps this share of her speed with the wind abeam.</summary>
-        private const float WorthSailing = 0.88f;
         private const float ClosestEver = 40f, WidestClose = 75f, OffTheEdge = 5f;
         /// <summary>
         /// The model tacks better than the ships do: its sails don't fly aback and are trimmed at once. The large dhow took 70 m
@@ -34,10 +32,17 @@ namespace SailwindVirtualCrew.Core.Docking
             }
             ship.Speeds = speeds;
 
-            float abeam = ship.SteadySpeed(90f, wind);
+            // The closest course worth sailing is the one that makes the most to windward. (Not a share of her speed with the wind
+            // abeam: a ship seen to go faster there would be thought to point worse.)
             ship.CloseHauled = WidestClose;
+            float most = 0f;
             for (float a = ClosestEver; a < WidestClose; a += 5f)
-                if (Speed(model, a, wind) >= WorthSailing * abeam) { ship.CloseHauled = a + OffTheEdge; break; }
+            {
+                float made = Speed(model, a, wind) * (float)Math.Cos(a * Rad);
+                if (made <= most) continue;
+                most = made;
+                ship.CloseHauled = a + OffTheEdge;
+            }
 
             float radius = TurnRadius(model);
             ship.TurnRadius = Math.Min(WidestTurn, Math.Max(LeastTurn, Wider * radius));

@@ -23,7 +23,7 @@ namespace SailwindVirtualCrew.Tests
 
         private static List<DockingBerth> Berths(DockingHarbour harbour)
         {
-            var planner = new DockingPlanner(harbour, Ship, DockingWind.Under(Ship, 0f, 8f, 3, 0, false));
+            var planner = new DockingPlanner(harbour, Ship, DockingWind.Under(Ship, 0f, 8f, 3, false));
             planner.FindBerths(0f, 0f);
             return planner.Berths;
         }
@@ -169,7 +169,7 @@ namespace SailwindVirtualCrew.Tests
                         fromX = goalX + far * (float)Math.Sin(a * Rad);
                         fromZ = goalZ + far * (float)Math.Cos(a * Rad);
                     }
-            var planner = new DockingPlanner(harbour, ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            var planner = new DockingPlanner(harbour, ship, DockingWind.Under(ship, 0f, 8f, 3, false));
             planner.FindBerths(goalX, goalZ);
             TestContext.WriteLine("from " + fromX + ", " + fromZ + " (" + harbour.Clearance(fromX, fromZ) + " clear) to " + goalX + ", " + goalZ + ": " + planner.BerthNote);
             var creep = new CreepPlanner(harbour);
@@ -245,7 +245,7 @@ namespace SailwindVirtualCrew.Tests
             foreach (float x in new[] { -30f, -19f, -7.7f, 4.6f, 15.6f }) input.Bollards.Add(new[] { x, -1f });
             var dhow = new MooredVessel { X = 10f, Z = 3f, Heading = 270f, HalfLength = 11.5f, HalfWidth = 3f };
             input.Vessels.Add(dhow);
-            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, false));
             planner.FindBerths(0f, 0f);
             Assert.That(planner.Berths, Is.Not.Empty, planner.BerthNote);
             int inLine = 0;
@@ -272,7 +272,7 @@ namespace SailwindVirtualCrew.Tests
             foreach (float x in new[] { -30f, -19f, -7.7f, 4.6f, 15.6f }) input.Bollards.Add(new[] { x, -1f });
             var dhow = new MooredVessel { X = 10f, Z = 12f, Heading = 270f, HalfLength = 11.5f, HalfWidth = 3f };
             input.Vessels.Add(dhow);
-            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, 0, false));
+            var planner = new DockingPlanner(new DockingHarbour(input, ship), ship, DockingWind.Under(ship, 0f, 8f, 3, false));
             planner.FindBerths(0f, 0f);
             Assert.That(planner.Berths, Is.Not.Empty, planner.BerthNote);
             float nearest = float.MaxValue;

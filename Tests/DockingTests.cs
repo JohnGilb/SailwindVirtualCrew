@@ -49,8 +49,8 @@ namespace SailwindVirtualCrew.Tests
             return h;
         }
 
-        private static DockingWind Wind(float from, int points = 3, int response = 0, bool wear = false, float speed = 8f) =>
-            DockingWind.Under(new DockingShip(), from, speed, points, response, wear);
+        private static DockingWind Wind(float from, int points = 3, bool wear = false, float speed = 8f) =>
+            DockingWind.Under(new DockingShip(), from, speed, points, wear);
 
         private static DockingRoute Plan(HarbourInput h, DockingWind wind, float bearing, out DockingRefusal refusal)
         {
@@ -200,7 +200,7 @@ namespace SailwindVirtualCrew.Tests
             foreach (int points in new[] { 3, 5, 6 })
                 for (int from = 0; from < 360; from += 45)
                 {
-                    var wind = Wind(from, 3, points);
+                    var wind = Wind(from, points);
                     var route = Plan(Plain, wind, 0f, out _);
                     if (route == null || route.Tacks > 0) continue;
                     foreach (var p in route.Points)
@@ -213,14 +213,13 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void TheStricterPolicyCountsAndIsTakenAsTrueWind()
+        public void TheCaptainsPointsAreTakenAsTrueWind()
         {
             Assert.That(Wind(0, 3).Limit, Is.EqualTo(50f).Within(1f), "the default policy is about what she can sail anyway");
-            Assert.That(Wind(0, 1).Limit, Is.EqualTo(50f), "no policy makes her sail closer than she can");
-            float destination = Wind(0, 5, 0).Limit, response = Wind(0, 3, 5).Limit;
-            Assert.That(response, Is.EqualTo(destination));
-            Assert.That(destination, Is.GreaterThan(5 * 11.25f), "the true wind lies further aft than the apparent");
-            Assert.That(Wind(0, 5, 0).MayTack, Is.True);
+            Assert.That(Wind(0, 1).Limit, Is.LessThan(30f), "the Captain's word goes before her figures");
+            Assert.That(Wind(0, 0).Limit, Is.EqualTo(50f), "with no policy, her own figure");
+            Assert.That(Wind(0, 5).Limit, Is.GreaterThan(5 * 11.25f), "the true wind lies further aft than the apparent");
+            Assert.That(Wind(0, 5).MayTack, Is.True);
             Assert.That(Wind(0, wear: true).MayTack, Is.False);
         }
 
@@ -407,10 +406,10 @@ namespace SailwindVirtualCrew.Tests
         public void BlamesTheWindAndThePoliciesWhereThereIsWater()
         {
             var ship = new DockingShip { CanTack = false };
-            var wind = DockingWind.Under(ship, 0, 8f, 3, 0, true);
+            var wind = DockingWind.Under(ship, 0, 8f, 3, true);
             var harbour = new DockingHarbour(Plain, ship);
             Assert.That(DockingDiagnosis.Explain(harbour, ship, wind, 0, 800, 0, -20, DockingRefusal.NoRoute), Is.EqualTo(DockingTrouble.Wind));
-            wind = DockingWind.Under(ship, 0, 8f, 8, 0, true);
+            wind = DockingWind.Under(ship, 0, 8f, 8, true);
             Assert.That(DockingDiagnosis.Explain(harbour, ship, wind, 0, 800, 0, -20, DockingRefusal.NoRoute), Is.EqualTo(DockingTrouble.Policies));
         }
 
@@ -421,10 +420,10 @@ namespace SailwindVirtualCrew.Tests
             // slowly as her figures say, and is in sooner.
             var ship = new DockingShip { CanTack = false, TackSpeed = 1f, TackRadius = 60f };
             var harbour = new DockingHarbour(Plain, ship);
-            var alone = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, 0, true), 0, 800, 0, -20, out var refusal, out _);
+            var alone = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, true), 0, 800, 0, -20, out var refusal, out _);
             Assert.That(alone, Is.Not.Null, refusal.ToString());
             Assert.That(alone.Tacks, Is.EqualTo(0), "she can't tack, by policy and rig");
-            var helped = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, 0, true, assisted: true), 0, 800, 0, -20, out refusal, out _);
+            var helped = DockingPlanner.Plan(harbour, ship, DockingWind.Under(ship, 180, 8f, 3, true, assisted: true), 0, 800, 0, -20, out refusal, out _);
             Assert.That(helped, Is.Not.Null, refusal.ToString());
             Assert.That(helped.Tacks, Is.GreaterThan(0), "alone " + alone.Length.ToString("F0") + " m, " + alone.Tacks + " tacks, " + alone.SecondsToTieUp().ToString("F0")
                 + " s; helped " + helped.Length.ToString("F0") + " m, " + helped.Tacks + " tacks, " + helped.SecondsToTieUp().ToString("F0") + " s; first legs "
@@ -742,7 +741,10 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route, Is.Not.Null);
             Assert.That(route.Length, Is.LessThan(1.2f * (float)Math.Sqrt(1100 * 1100 + 300 * 300)));
             foreach (var p in route.Points)
+            {
+                if (p.X < -900) continue; // still turning from the heading she was on
                 Assert.That(Math.Abs(DockingHelm.Delta(p.Heading, 0)), Is.GreaterThanOrEqualTo(wind.Limit - 0.1f), p.X + ", " + p.Z);
+            }
         }
         // ---- the shipyard
 
@@ -852,6 +854,68 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route, Is.Not.Null, refusal + ": " + note);
             Assert.That(route.Points.Max(p => p.Z), Is.LessThan(1250f), "no standing off to the north");
             Assert.That(route.Length, Is.LessThan(1800f));
+        }
+
+        // ---- Firefly Grotto, as charted in the developer's game (2026-12-22), the roof of its cavern taken off
+
+        private static DockingShip GrottoShip(float closeHauled) => new DockingShip
+        {
+            HalfBeam = 4.005f, Bow = 11.86f, Stern = 14.28f, Draft = 2.616f, TurnRadius = 92.2f, TackRadius = 62.5f, TackSpeed = 1.985f, CanTack = true,
+            CloseHauled = closeHauled, Drag = 0.0091f, TurnDrag = 0.01736f, WindDrag = 0.00207f,
+            Speeds = new[]
+            {
+                new float[13],
+                new[] { 0f, 2.110f, 2.484f, 2.551f, 2.633f, 2.639f, 2.686f, 2.827f, 2.942f, 2.830f, 2.496f, 2.366f, 2.285f },
+                new[] { 0f, 2.387f, 2.711f, 2.782f, 2.826f, 2.843f, 3.002f, 3.192f, 3.330f, 2.935f, 2.783f, 2.688f, 2.614f },
+                new[] { 0f, 2.927f, 3.177f, 3.309f, 3.341f, 3.434f, 3.728f, 4.014f, 3.959f, 3.642f, 3.488f, 3.436f, 3.375f },
+                new[] { 0f, 3.448f, 3.657f, 3.784f, 3.858f, 4.092f, 4.506f, 4.829f, 4.398f, 4.323f, 4.227f, 4.160f, 4.106f },
+                new[] { 0f, 3.860f, 4.064f, 4.164f, 4.253f, 4.619f, 5.106f, 5.377f, 4.927f, 4.843f, 4.794f, 4.723f, 4.673f },
+            },
+        };
+
+        private static DockingRoute ToTheGrotto(DockingShip ship, DockingWind wind)
+        {
+            string chart = System.IO.File.ReadAllText(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Tests", "Data", "firefly_grotto_chart.txt")).Trim();
+            var h = new HarbourInput { Survey = IslandSurveyCodec.FromBase64(chart), SeaLevel = -1.45f, HighWater = 0.35f, TroughAtDocks = 0.7f };
+            float[] bollards =
+            {
+                -87.3f, -1038.4f, -61.0f, -1064.2f, -70.0f, -1055.1f, -114.6f, -1020.5f, -103.4f, -1025.0f, -96.0f, -1030.1f, -125.8f, -1015.9f,
+                -136.7f, -1011.4f, -78.7f, -1046.8f,
+            };
+            for (int i = 0; i < bollards.Length; i += 2) h.Bollards.Add(new[] { bollards[i], bollards[i + 1] });
+            var route = DockingPlanner.Plan(new DockingHarbour(h, ship), ship, wind, 216.5f, -2126.3f, -138.3f, -1032.4f, out var refusal, out string note, 343f);
+            Assert.That(route, Is.Not.Null, refusal + ": " + note);
+            TestContext.Progress.WriteLine("Grotto, no closer than " + wind.Limit.ToString("0") + ": " + route.Length.ToString("0") + " m, " + route.Tacks + " tacks, clear "
+                + route.LeastClearance.ToString("0.0") + " m");
+            return route;
+        }
+
+        [Test]
+        public void TheCaptainsPointsGoBeforeWhatHerFiguresSay()
+        {
+            // Her figures said 75 degrees, the Captain's policies 3 points: she was sent 24.6 km to a berth 1.2 km off.
+            var ship = GrottoShip(75f);
+            var wind = DockingWind.Under(ship, 55.9f, 12.55f, 3, false);
+            Assert.That(wind.Limit, Is.EqualTo(43.3f).Within(1f));
+            Assert.That(ToTheGrotto(ship, wind).Length, Is.LessThan(5000f));
+        }
+
+        [Test]
+        public void TheCaptainsPointsHoldWhereHerFiguresGiveNoWay()
+        {
+            var ship = GrottoShip(75f);
+            foreach (var row in ship.Speeds) row[1] = row[2] = row[3] = row[4] = 0f;
+            Assert.That(ship.PlanningSpeed(45f, 43f, 12f, false), Is.Zero);
+            Assert.That(ship.PlanningSpeed(45f, 43f, 12f, true), Is.GreaterThan(1f));
+            Assert.That(ship.PlanningSpeed(40f, 43f, 12f, true), Is.Zero, "closer than the Captain says");
+        }
+
+        [Test]
+        public void TheBestOfTheHeadingStepsIsTakenNotTheFirst()
+        {
+            // No closer than 75 degrees, the steps from north beat at 79 and 86: 20 km. From her limit itself it is under 8.
+            var route = ToTheGrotto(GrottoShip(75f), new DockingWind { From = 55.88f, Speed = 12.55f, Limit = 75f, MayTack = true });
+            Assert.That(route.Length, Is.LessThan(8000f));
         }
 
         [Test]

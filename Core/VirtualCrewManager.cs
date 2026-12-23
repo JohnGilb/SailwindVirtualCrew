@@ -2343,26 +2343,14 @@ namespace SailwindVirtualCrew
 
         public void RestoreFirstOfficerSettings(int settingsVersion, bool autoTrimEnabled,
                                                 bool standingOrdersEnabled, bool standingOrdersStoodDown,
-                                                int destinationWindPoints, bool destinationWear)
+                                                bool destinationWear)
         {
             Settings.FirstOfficer.Restore(settingsVersion, autoTrimEnabled, standingOrdersEnabled, standingOrdersStoodDown);
             _heelWatch.Close();
             if (Settings.FirstOfficer.AutoTrimEnabled)
                 BeginAutoTrim();
-            Settings.FirstOfficer.RestorePolicies(destinationWindPoints, destinationWear);
+            Settings.FirstOfficer.RestorePolicies(destinationWear);
             ResetStandingOrdersRuntimeState();
-        }
-
-        /// <summary>Destination Navigation policy: how close to the wind, in points, the pilot steers for a destination.</summary>
-        public int FirstOfficerDestinationWindPoints => Settings.FirstOfficer.DestinationWindPoints;
-
-        public void SetFirstOfficerDestinationWindPoints(int points)
-        {
-            if (points == Settings.FirstOfficer.DestinationWindPoints)
-                return;
-            Settings.FirstOfficer.SetDestinationWindPoints(points);
-            // A pilot steering for a destination takes the new limit at once.
-            ReaimDestination();
         }
 
         /// <summary>Heeling policy: Max heel in degrees, 0 when off (docs/HeelLimitedTrim.md).</summary>
@@ -2428,13 +2416,17 @@ namespace SailwindVirtualCrew
         /// <summary>The Pilot's Wind Response policy: points off the wind to keep a heading order; 0 ignores the wind.</summary>
         public int PilotWindResponsePoints => Settings.Pilot.WindResponsePoints;
 
+        /// <summary>How close to the wind, in points, she is sailed wherever the crew pick the course (<see cref="PilotSettings.ClosestWindPoints"/>).</summary>
+        public int ClosestWindPoints => Settings.Pilot.ClosestWindPoints;
+
         public void SetPilotWindResponsePoints(int points)
         {
             if (points == Settings.Pilot.WindResponsePoints)
                 return;
             Settings.Pilot.SetWindResponsePoints(points);
-            // A pilot holding a heading takes the new policy at once.
+            // A pilot holding a heading, or steering for a destination, takes the new policy at once.
             Autopilot.Instance?.OnWindResponsePolicyChanged();
+            ReaimDestination();
         }
 
         // A pilot steering for a destination takes a changed policy at once.

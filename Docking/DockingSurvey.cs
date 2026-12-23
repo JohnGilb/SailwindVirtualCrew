@@ -303,8 +303,7 @@ namespace SailwindVirtualCrew
             wind.y = 0f;
             float from = wind.sqrMagnitude > 0.001f ? Mathf.Repeat(Mathf.Atan2(-wind.x, -wind.z) * Mathf.Rad2Deg, 360f) : 0f;
             var manager = VirtualCrewManager.Instance;
-            return DockingWind.Under(ship, from, speed, manager.FirstOfficerDestinationWindPoints,
-                manager.PilotWindResponsePoints, manager.FirstOfficerDestinationWear);
+            return DockingWind.Under(ship, from, speed, manager.ClosestWindPoints, manager.FirstOfficerDestinationWear);
         }
 
         /// <summary>The ship's position (x east, z north as y) is relative to the island, like everything in the harbour.</summary>
@@ -413,11 +412,14 @@ namespace SailwindVirtualCrew
             return found;
         }
 
-        /// <summary>How high the top of her rig stands over the sea now.</summary>
+        /// <summary>
+        /// How high the top of her rig stands over the sea now: masts, stays and yards. Not the sails' cloth: its bounds are a loose box
+        /// that swells as they are set, up to 18 m over the mast, and closed the cavern of Firefly Grotto to her (2026-12-23).
+        /// </summary>
         private static float MastHeight(Transform topBoat)
         {
             float top = float.NegativeInfinity;
-            foreach (var r in topBoat.GetComponentsInChildren<Renderer>())
+            foreach (var r in topBoat.GetComponentsInChildren<MeshRenderer>())
                 if (r.enabled && r.gameObject.activeInHierarchy) top = Mathf.Max(top, r.bounds.max.y);
             return float.IsInfinity(top) ? 0f : Mathf.Max(0f, top - SeaNow());
         }
