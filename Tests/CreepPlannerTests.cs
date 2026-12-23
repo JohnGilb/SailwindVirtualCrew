@@ -233,6 +233,29 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(Math.Abs(x - path.Last().X), Is.LessThan(2.75f));
         }
 
+        [TestCase(0.05f)]
+        [TestCase(HarbourRails.LongestStep)]
+        public void AFrozenShipIsCreptAlongHerWay(float dt)
+        {
+            var harbour = Harbour();
+            var berth = Berths(harbour).First();
+            var at = new CreepPoint { X = 60f, Z = 200f, Heading = 300f };
+            var path = new CreepPlanner(harbour).FindIn(at, berth);
+            var helm = new CreepHelm(path);
+            float vx = 0f, vz = 0f, t = 0f, worst = 1e9f;
+            for (; t < 3000f; t += dt)
+            {
+                var wish = helm.Step(at.X, at.Z, at.Heading);
+                if (wish.Arrived) break;
+                Assert.That(wish.Lost, Is.False);
+                at = HarbourRails.Push(dt, at, wish, ref vx, ref vz);
+                worst = Math.Min(worst, harbour.HullClearance(at.X, at.Z, at.Heading * Rad));
+            }
+            Assert.That(t, Is.LessThan(1500f), "she gets there");
+            Assert.That(worst, Is.GreaterThan(0f));
+            Assert.That(Math.Abs(at.X - path.Last().X) + Math.Abs(at.Z - path.Last().Z), Is.LessThan(1.5f));
+        }
+
         [Test]
         public void SheFindsTheRestOfAQuayAnotherShipHalfFills()
         {

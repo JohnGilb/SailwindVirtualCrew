@@ -25,7 +25,7 @@ namespace SailwindVirtualCrew
         /// <summary>So far off the route, for so long, it is made anew.</summary>
         private const float AstrayMetres = 25f, AstraySeconds = 5f, DangerEvery = 3f;
         /// <summary>This near the spot off her berth, and lying about as she is to, she is slid straight in.</summary>
-        private const float SlideFrom = 6f, SlideWithin = 20f;
+        private const float SlideFrom = 6f, SlideWithin = 20f, CarriedWithin = 1f;
         private const float ShoveSeconds = 45f, ShovedWithin = 0.7f, ShovedRound = 6f;
         /// <summary>The same as the flagship's way out counts as done (DepartureHelm).</summary>
         private const float AtTheEnd = 20f, NearTheEnd = 150f, WellOut = 100f;
@@ -114,6 +114,8 @@ namespace SailwindVirtualCrew
             if (_speed > 0.8f)
             {
                 look.Yaw = look.From.Heading;
+                if (Holds)
+                    return; // She waits for the answer (MoveOnRails).
                 look.From.X += _drift.x * 2f;
                 look.From.Z += _drift.z * 2f;
             }
@@ -196,13 +198,14 @@ namespace SailwindVirtualCrew
                 return false;
             _sailCheckAt = _clock + SailCheckSeconds;
             _sailCheckFrom = at;
+            SetHull();
             if (!DockingSurvey.TryReadFor(Top, _dockAt, _dockSurvey, out var input, out var ship, out var from, out _))
                 return false;
             Vector3 origin = _dockAt.transform.position;
             input.Vessels.AddRange(FlotillaService.DocksTaken(this, origin));
             input.TroughAtDocks = 0.4f;
             // Cast off, she has no quay to be shoved from: the way starts where she is, as she heads.
-            var look = new DockQuestion { Input = input, Ship = ship, Leaving = true, From = new CreepPoint { X = from.x, Z = from.y, Heading = Top.eulerAngles.y } };
+            var look = new DockQuestion { Input = input, Ship = ship, Leaving = true, From = new CreepPoint { X = from.x, Z = from.y, Heading = Yaw } };
             AskForSail(look);
             if (look.Model == null)
                 return false;
@@ -278,7 +281,7 @@ namespace SailwindVirtualCrew
         private void Shove()
         {
             var to = _dockPlan.Out.Start;
-            bool there = (InHarbour - new Vector2(to.X, to.Z)).magnitude < ShovedWithin && Mathf.Abs(RemoteCourse.Delta(Top.eulerAngles.y, to.Heading)) < ShovedRound;
+            bool there = (InHarbour - new Vector2(to.X, to.Z)).magnitude < ShovedWithin && Mathf.Abs(RemoteCourse.Delta(Yaw, to.Heading)) < ShovedRound;
             if (there || _clock - _dockSince > ShoveSeconds)
                 StartSailing();
         }
@@ -325,7 +328,7 @@ namespace SailwindVirtualCrew
         private void Sail()
         {
             var at = InHarbour;
-            float yaw = Top.eulerAngles.y, from = WindNow;
+            float yaw = Yaw, from = WindNow;
             var manager = VirtualCrewManager.Instance;
             _passage.SetWind(DockingWind.Under(_dockPlan.Ship, from, Wind.currentWind.magnitude, manager.ClosestWindPoints, manager.FirstOfficerDestinationWear));
             FollowTack(RemoteCourse.Delta(Heading, from));
@@ -345,7 +348,8 @@ namespace SailwindVirtualCrew
                 float left = _passage.Remaining;
                 if (_passage.Struck || left < PassageRules.StrikeWithin)
                     Sails.SetStruck(true);
-                if (PassageRules.TakesOver(left, Sails.SailsSet == 0, _speed) || _passage.Failure != DockingFailure.None && left < PassageRules.StrikeWithin)
+                // Frozen she is carried all the way to the spot off her berth.
+                if ((Holds ? left < CarriedWithin : PassageRules.TakesOver(left, Sails.SailsSet == 0, _speed)) || _passage.Failure != DockingFailure.None && left < PassageRules.StrikeWithin)
                 {
                     TakeOver(at, yaw);
                     return;
@@ -363,7 +367,7 @@ namespace SailwindVirtualCrew
             TryAnew(trouble);
             // She has way on yet, and is brought back to where she was told to stop.
             if (_lying)
-                _station = FlotillaSea.Place(Top.position);
+                _station = FlotillaSea.Place(Here);
         }
 
         // What keeps her from going on by this route; null: nothing.
@@ -415,7 +419,7 @@ namespace SailwindVirtualCrew
             _passage = null;
             _asked = null;
             StartPushing();
-            Lie(FlotillaSea.Place(Top.position));
+            Lie(FlotillaSea.Place(Here));
         }
 
         // The last of it is for the help alone: straight in from the spot off her berth, or along a way looked for from here.

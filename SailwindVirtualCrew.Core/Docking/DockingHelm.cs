@@ -235,7 +235,7 @@ namespace SailwindVirtualCrew.Core.Docking
         }
 
         /// <summary>The point this far along the route; beyond its ends, straight on.</summary>
-        private void PointAt(float s, out float x, out float z)
+        internal void PointAt(float s, out float x, out float z)
         {
             int n = _p.Length;
             if (s >= Total)

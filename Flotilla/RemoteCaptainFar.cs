@@ -88,7 +88,8 @@ namespace SailwindVirtualCrew
             if (FlotillaOrderRules.UnderWay(Order) && !ThereAlready())
                 CastOff();
             // Made fast, or at anchor and staying there: the game has nothing to get wrong.
-            if (Moored(_ropes) || Anchored && !FlotillaOrderRules.UnderWay(Order))
+            // Not with only her first lines ashore, on her way in.
+            if (Moored(_ropes) && !(_ashore && _dock != DockStage.None) || Anchored && !FlotillaOrderRules.UnderWay(Order))
             {
                 Become(Body.isKinematic || GameState.sleeping ? RemoteMode.None : RemoteMode.Live);
                 return;
@@ -115,11 +116,16 @@ namespace SailwindVirtualCrew
             if (mode == RemoteMode.Live)
             {
                 Forget();
+                ThawDocking();
                 Sails.PlanNow();
                 return;
             }
-            if (wasLive)
+            if (wasLive && Holds && GoesOnFrozen)
+                FreezeDocking();
+            else if (wasLive || held && !Holds && _dock != DockStage.None)
                 LetGo();
+            else if (held && !Holds)
+                Sails.CallOff();
             if (mode == RemoteMode.Held)
             {
                 _heldSince = Time.time;
@@ -172,22 +178,36 @@ namespace SailwindVirtualCrew
                     _sinceLook = 0f;
                     SeaBed.Refill();
                     LookRound(out var me);
-                    if (FlotillaOrderRules.UnderWay(_under))
-                    {
+                    WatchWind();
+                    if (FlotillaOrderRules.UnderWay(_under) || _dock >= DockStage.Weighing)
                         StowAnchor();
-                        SetCourse(me);
-                        if (!ReferenceEquals(_under, Order))
-                            TakeOrder();
-                        if (_anchorNow)
-                            break;
+                    bool docks = Dock();
+                    // Made fast: she is where she was going.
+                    if (Moored(_ropes) && _dock == DockStage.None)
+                        break;
+                    if (!docks && _anchorHere)
+                    {
+                        _anchorNow = true;
+                        break;
                     }
+                    if (!docks && FlotillaOrderRules.UnderWay(_under))
+                        SetCourse(me);
+                    if (!ReferenceEquals(_under, Order))
+                        TakeOrder();
+                    if (_anchorNow)
+                        break;
                 }
-                Move(dt, from, wind.magnitude);
+                if (!MoveOnRails(dt, from, wind.magnitude))
+                    Move(dt, from, wind.magnitude);
             }
             _late = 0f;
             Pose();
-            if (_anchorNow)
-                AnchorFrozen();
+            StrikeFrozen();
+            if (!_anchorNow)
+                return;
+            AnchorFrozen();
+            if (_anchorHere)
+                LiesHere();
         }
 
         // Where she is now is where she goes on from, unless it is where she was left.

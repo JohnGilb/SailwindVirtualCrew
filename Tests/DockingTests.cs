@@ -295,6 +295,85 @@ namespace SailwindVirtualCrew.Tests
             }
         }
 
+        /// <summary>Carried along by <see cref="HarbourRails"/> to the end of the route; her place there. Stops early when told to.</summary>
+        private static CreepPoint OnRails(DockingHelm helm, CreepPoint at, float speed, float wanted, float dt, Action<CreepPoint, float> look, Func<bool> stop, ref float time)
+        {
+            helm.Step(time, at.X, at.Z, at.Heading, speed);
+            var rails = new HarbourRails(helm, at.X, at.Z);
+            for (int i = 0; i < 40000 && helm.Failure == DockingFailure.None && helm.Remaining > 0.5f && !stop(); i++)
+            {
+                at = rails.Step(dt, at.Heading, wanted, PassageRules.Fastest(helm.Remaining), ref speed);
+                time += dt;
+                helm.Step(time, at.X, at.Z, at.Heading, speed);
+                look(at, speed);
+            }
+            return at;
+        }
+
+        [TestCase(0.05f)]
+        [TestCase(HarbourRails.LongestStep)]
+        public void AFrozenShipIsCarriedInToHerBerth(float dt)
+        {
+            foreach (float from in new[] { 0f, 90f, 180f, 270f })
+            {
+                var route = Plan(Plain, Wind(from), 0f, out var refusal);
+                Assert.That(route, Is.Not.Null, "wind " + from + ": " + refusal);
+                var helm = new DockingHelm(route);
+                var p = route.Points[0];
+                float least = 99f, last = 0f, time = 0f;
+                var end = OnRails(helm, new CreepPoint { X = p.X, Z = p.Z, Heading = p.Heading }, 2f, 3f, dt, (at, speed) =>
+                {
+                    least = Math.Min(least, _drawn.HullClearance(at.X, at.Z, (float)(at.Heading * Math.PI / 180)));
+                    last = speed;
+                }, () => false, ref time);
+                Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None), "wind " + from);
+                Assert.That(helm.MostOff, Is.LessThan(1f), "wind " + from);
+                Assert.That(least, Is.GreaterThan(0f), "wind " + from);
+                Assert.That(last, Is.LessThan(0.6f), "her way is off her, wind " + from);
+                Assert.That(Math.Abs(end.X - route.Berth.ArriveX) + Math.Abs(end.Z - route.Berth.ArriveZ), Is.LessThan(2f), "wind " + from);
+                Assert.That(Math.Abs(DockingHelm.Delta(end.Heading, route.Berth.ArriveHeading)), Is.LessThan(10f), "wind " + from);
+            }
+        }
+
+        [Test]
+        public void FrozenThroughATackSheComesOutOnTheOtherSide()
+        {
+            var helm = new DockingHelm(RouteWithATack());
+            float time = 0f;
+            var end = OnRails(helm, new CreepPoint { Heading = 50f }, 3f, 3f, 0.25f, (at, speed) => { }, () => helm.Tacks == 1 && !helm.Tacking && helm.Remaining < 500f, ref time);
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+            Assert.That(helm.Tacks, Is.EqualTo(1));
+            Assert.That(Math.Abs(DockingHelm.Delta(end.Heading, -50f)), Is.LessThan(5f));
+        }
+
+        [Test]
+        public void FrozenPartWayOffHerRouteSheIsEasedOntoItAndCanBeLetGoAgain()
+        {
+            var route = Plan(Plain, Wind(180), 0f, out _);
+            var helm = new DockingHelm(route);
+            RoutePoint a = route.Points[0], b = route.Points[1];
+            double h = Math.Atan2(b.X - a.X, b.Z - a.Z);
+            var at = new CreepPoint { X = a.X + (float)Math.Cos(h) * 10f, Z = a.Z - (float)Math.Sin(h) * 10f, Heading = a.Heading };
+            float before = float.NaN, time = 0f, jump = 0f;
+            CreepPoint was = at;
+            float half = helm.Total / 2f;
+            var end = OnRails(helm, at, 2f, 3f, 0.1f, (now, speed) =>
+            {
+                jump = Math.Max(jump, (float)Math.Sqrt((now.X - was.X) * (now.X - was.X) + (now.Z - was.Z) * (now.Z - was.Z)));
+                was = now;
+                before = speed;
+            }, () => helm.Remaining < half, ref time);
+            Assert.That(jump, Is.LessThan(0.5f), "no leap");
+            Assert.That(helm.OffRoute, Is.LessThan(1f));
+            Assert.That(before, Is.GreaterThan(1.5f));
+            // Live again, by the same helm.
+            float order = helm.Order;
+            helm.Step(time + 0.02f, end.X, end.Z, end.Heading, before);
+            Assert.That(helm.Failure, Is.EqualTo(DockingFailure.None));
+            Assert.That(Math.Abs(DockingHelm.Delta(order, helm.Order)), Is.LessThan(5f));
+            Assert.That(helm.Remaining, Is.LessThan(half + 1f));
+        }
+
         private static DockingTrouble Trouble(HarbourInput h, DockingWind? inWind = null)
         {
             var wind = inWind ?? Wind(0);

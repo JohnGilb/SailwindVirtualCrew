@@ -430,6 +430,84 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("flotilla.docks_waiting", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
+    internal sealed class FlotillaDocksWaiting : DockScenario
+    {
+        public override string Description => "Short: a sanbuq following the flagship into Gold Rock is on her way to her berth when the Captain lets time run: she goes on along the same way, frozen; time runs normally again and she goes on live; it runs once more and she is made fast.";
+        public override float TimeoutSec => 600f;
+
+        private readonly object _wait = new object();
+        private float _leap;
+
+        // Her longest step in a frame, against what she could sail in it.
+        private IEnumerator Watch(System.Func<bool> done, float seconds)
+        {
+            Vector2 was = (Vector2)TaskKit.Internal("FlotillaSea", "Place", Ship.Top.position);
+            yield return Until(() =>
+            {
+                var now = (Vector2)TaskKit.Internal("FlotillaSea", "Place", Ship.Top.position);
+                _leap = Mathf.Max(_leap, (now - was).magnitude - 8f * Time.deltaTime);
+                was = now;
+                return done();
+            }, seconds, 2f);
+        }
+
+        private string Berthing()
+        {
+            var berth = H.Get(H.Get(Ship.Captain, "_dockPlan"), "Berth");
+            return ((float)H.Get(berth, "LieX")).ToString("F0") + ", " + ((float)H.Get(berth, "LieZ")).ToString("F0");
+        }
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Bring(s, new Vector3(250f, 0f, -250f), 315f);
+            if (!Ship.Order(s, "Follow", 0f, 30)) yield break;
+            yield return s.WaitUntil(() => Ship.Captain != null, 10f, "her captain takes over");
+            Time.timeScale = 3f;
+            yield return Until(() => OnHerWay, 200f);
+            Time.timeScale = 1f;
+            s.Require(OnHerWay, "she is on her way in: " + Stage + ", " + State());
+            string stage = Stage, berth = Berthing();
+            s.Note("by", stage + " to " + berth);
+            try
+            {
+                s.Step("the Captain waits");
+                s.Require((bool)TaskKit.Internal("PlayerWaitingState", "Begin", _wait), "time runs");
+                yield return Watch(() => Mode == "Reckoned", 5f);
+                s.Equal("Reckoned", Mode, "she is frozen");
+                Vector3 from = Ship.Top.position;
+                yield return Watch(() => false, 3f);
+                s.Check(Stage != "None" && Berthing() == berth, "and goes on to the same berth: " + Stage + ", " + State());
+                s.Check((Ship.Top.position - from).magnitude > 5f, "she has moved on " + (Ship.Top.position - from).magnitude.ToString("F0") + " m");
+
+                s.Step("and no longer");
+                TaskKit.Internal("PlayerWaitingState", "End", _wait);
+                yield return Watch(() => Mode == "Live" || Arrived, 30f);
+                s.Check(Mode == "Live" || Arrived, "she is let go: " + State());
+                yield return Watch(() => Arrived, 10f);
+                s.Check(Arrived || Stage != "None", "and still on her way: " + Stage + ", " + State());
+
+                if (!Arrived)
+                {
+                    s.Step("and again");
+                    s.Require((bool)TaskKit.Internal("PlayerWaitingState", "Begin", _wait), "time runs");
+                    yield return Watch(() => Arrived || OrderKind != "Follow", 150f);
+                }
+            }
+            finally
+            {
+                TaskKit.Internal("PlayerWaitingState", "End", _wait);
+            }
+            Save(s);
+            s.Check(Arrived && (bool)H.Get(Order, "docked") && Fast >= 2, "she is made fast by " + Fast + " lines: " + State());
+            s.Check(_leap < 3f, "she never leapt (" + _leap.ToString("F1") + " m further in a frame than she could sail)");
+            yield return Until(() => false, 15f);
+            s.Check(Fast >= 2 && Ship.Damage.hullDamage < 0.02f && Ship.Body.velocity.magnitude < 0.5f, "and lies quiet, unhurt (" + Ship.Damage.hullDamage.ToString("F2") + ", " + Ship.Body.velocity.magnitude.ToString("F2") + " m/s)");
+            yield return s.Screenshot("alongside", new { target = H.Path(Ship.Top.gameObject), distance = 45, elevation = 35, azimuth = 220 });
+            Finish(s);
+        }
+    }
+
     [Scenario("flotilla.dock_broken_off", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
     internal sealed class FlotillaDockBrokenOff : DockScenario
     {

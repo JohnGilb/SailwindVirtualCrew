@@ -165,6 +165,12 @@ namespace SailwindVirtualCrew
             {
                 if (!_inHarbour || moored || _anchorHere || !FlotillaOrderRules.UnderWay(_under))
                     return false;
+                // Frozen, and nobody to see her: she is reckoned out.
+                if (TooFarToBegin)
+                {
+                    _inHarbour = false;
+                    return false;
+                }
                 // Cast off, and not out yet: she sets no sail among the quays, but waits to try again.
                 if (PortAbout(Top))
                 {
@@ -175,7 +181,7 @@ namespace SailwindVirtualCrew
                 _inHarbour = false;
                 return false;
             }
-            if (!_dockAt || !IslandSurveyCapture.Ready(_dockAt, out _))
+            if (!_dockAt || !IslandSurveyCapture.Ready(_dockAt, out _) || Holds && Metres > DocksLoaded)
             {
                 bool had = Docking;
                 ForgetDocking(30f);
@@ -214,7 +220,7 @@ namespace SailwindVirtualCrew
 
         private bool MayStart(bool moored)
         {
-            if (_clock < _dockNext || _damage && _damage.sunk)
+            if (_clock < _dockNext || _damage && _damage.sunk || TooFarToBegin)
                 return false;
             if (CaughtGoingIn())
             {
@@ -296,6 +302,7 @@ namespace SailwindVirtualCrew
             if (_ashore)
                 TakeBackLines();
             ForgetLines();
+            SetHull();
             if (!DockingSurvey.TryReadFor(Top, _dockAt, _dockSurvey, out var input, out var ship, out var at, out string why))
             {
                 CrewDebugLog.Info("Flotilla", Key + " can't dock: " + why + ".");
@@ -310,7 +317,7 @@ namespace SailwindVirtualCrew
                 if (c != null && c.Root && c.Root != Top)
                     _dockShips[c.Root] = c.Root.position - origin;
             Goal(_dockSurvey, input, out look.GoalX, out look.GoalZ);
-            look.From = new CreepPoint { X = at.x, Z = at.y, Heading = Top.eulerAngles.y };
+            look.From = new CreepPoint { X = at.x, Z = at.y, Heading = Yaw };
             input.TroughAtDocks = 0.4f;
             AskForSail(look);
             look.Anchorage = AskForAnchorage(input, origin);
@@ -548,7 +555,7 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ on the way
 
-        private Vector2 InHarbour => new Vector2(Top.position.x - _dockAt.transform.position.x, Top.position.z - _dockAt.transform.position.z);
+        private Vector2 InHarbour => new Vector2(Here.x - _dockAt.transform.position.x, Here.z - _dockAt.transform.position.z);
 
         private void Creep()
         {
@@ -607,7 +614,7 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info("Flotilla", Key + " is over her anchorage after " + (_clock - _dockSince).ToString("F0") + " s, and lets go.");
             RemoteLog.Event(Key, "over her anchorage");
             ForgetDocking();
-            Lie(FlotillaSea.Place(Top.position));
+            Lie(FlotillaSea.Place(Here));
             _anchorHere = true;
         }
 
@@ -722,6 +729,11 @@ namespace SailwindVirtualCrew
 
         private void MakeFast()
         {
+            if (Holds)
+            {
+                MoorFrozen();
+                return;
+            }
             if (_flying.Count > 0 && _clock - _dockSince < ThrowSeconds)
                 return;
             var fast = _ropes.ropes.Where(r => r && r.IsMoored()).ToList();
@@ -737,6 +749,11 @@ namespace SailwindVirtualCrew
                     TryAnew("her lines didn't hold");
                 return;
             }
+            IsFast(fast);
+        }
+
+        private void IsFast(List<PickupableBoatMooringRope> fast)
+        {
             ForgetLines();
             Snug(fast);
             RemoteLog.Event(Key, "made fast by " + fast.Count + " lines");
@@ -762,13 +779,22 @@ namespace SailwindVirtualCrew
                 DriveSailing(dt);
                 return;
             }
-            var at = InHarbour;
+            NextWish(InHarbour);
+            _pace = Vector2.MoveTowards(_pace, new Vector2(_wish.SpeedX, _wish.SpeedZ), AssistRules.HarbourPace * dt);
+            Push(new Vector3(_harbourEast.Step(_pace.x, _moving.x, dt), 0f, _harbourNorth.Step(_pace.y, _moving.z, dt)));
+            float push = _turn.Step(AssistRules.TurnWanted(RemoteCourse.Delta(Top.eulerAngles.y, _wish.Heading)), Body.angularVelocity.y * Mathf.Rad2Deg, dt);
+            Body.AddTorque(Vector3.up * push * Mathf.Deg2Rad, ForceMode.Acceleration);
+        }
+
+        // Which way the help alone is to take her now, live or frozen.
+        private CreepWish NextWish(Vector2 at)
+        {
             if (_dock == DockStage.Shoving)
                 _wish = ShoveOn(at);
             else if (_dock == DockStage.Creeping)
             {
                 if (_shipSince < 0f && !_wish.Arrived)
-                    _wish = _creep.Step(at.x, at.y, Top.eulerAngles.y);
+                    _wish = _creep.Step(at.x, at.y, Yaw);
             }
             else
             {
@@ -777,10 +803,7 @@ namespace SailwindVirtualCrew
                 Vector2 go = off.magnitude < 0.05f ? Vector2.zero : off.normalized * Mathf.Clamp(off.magnitude * 0.12f, 0f, AssistRules.Speed);
                 _wish = new CreepWish { SpeedX = go.x, SpeedZ = go.y, Heading = berth.LieHeading };
             }
-            _pace = Vector2.MoveTowards(_pace, new Vector2(_wish.SpeedX, _wish.SpeedZ), AssistRules.HarbourPace * dt);
-            Push(new Vector3(_harbourEast.Step(_pace.x, _moving.x, dt), 0f, _harbourNorth.Step(_pace.y, _moving.z, dt)));
-            float push = _turn.Step(AssistRules.TurnWanted(RemoteCourse.Delta(Top.eulerAngles.y, _wish.Heading)), Body.angularVelocity.y * Mathf.Rad2Deg, dt);
-            Body.AddTorque(Vector3.up * push * Mathf.Deg2Rad, ForceMode.Acceleration);
+            return _wish;
         }
     }
 }

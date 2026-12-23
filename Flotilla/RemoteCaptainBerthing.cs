@@ -48,7 +48,7 @@ namespace SailwindVirtualCrew
         private bool Berths => FlotillaOrderRules.BerthsWithFlagship(_under);
 
         /// <summary>She has cast off to follow the flagship out, or is about to, and isn't clear of the port yet.</summary>
-        internal bool LeavingPort => _mode == RemoteMode.Live && _under != null && _under.kind == FlotillaOrderKind.Follow && !_under.berths && (_inHarbour || Moored(_ropes));
+        internal bool LeavingPort => _mode != RemoteMode.None && _under != null && _under.kind == FlotillaOrderKind.Follow && !_under.berths && (_inHarbour || Moored(_ropes));
 
         // Once a second, whichever way she is moved, and at once with a new order.
         private void MindFlagship(bool now)
@@ -62,8 +62,8 @@ namespace SailwindVirtualCrew
                 FollowOut();
             else if (!_under.berths && flagship.Joins && State.lostAtHours <= 0)
                 FollowIn();
-            // Nobody sees it, and a frozen ship can't work her way in among the quays: in the morning she is set down alongside.
-            if (Berths && !_under.arrived && GameState.sleeping && FlotillaSea.FlagshipMoored && !_anchorHere && _under.placeKey != null && FlotillaPorts.HasDocks(_under.placeKey))
+            // Nobody sees it: in the morning she is set down alongside. One already on her way in goes on with that (MoveOnRails).
+            if (Berths && _dock == DockStage.None && !_under.arrived && GameState.sleeping && FlotillaSea.FlagshipMoored && !_anchorHere && _under.placeKey != null && FlotillaPorts.HasDocks(_under.placeKey))
             {
                 _under.arrived = _under.atPort = _under.moored = true;
                 _station = null;
@@ -195,7 +195,7 @@ namespace SailwindVirtualCrew
             Lie(null);
             var rope = _ropes ? _ropes.GetAnchorController() : null;
             float depth = SeaBed.Depth(Here.x, Here.z);
-            _berth = new Berth { At = new SeaPoint(FlotillaSea.Place(Top.position).x, FlotillaSea.Place(Top.position).y), Depth = depth - LandSurvey.Tide };
+            _berth = new Berth { At = new SeaPoint(FlotillaSea.Place(Here).x, FlotillaSea.Place(Here).y), Depth = depth - LandSurvey.Tide };
             _berth.Anchors = rope && !float.IsInfinity(depth) && AnchorRules.Fits(depth + Mathf.Clamp(rope.transform.position.y - DockingSurvey.SeaNow(), 0.5f, 10f), rope.maxLength);
             if (Anchored || !_berth.Anchors)
             {
@@ -203,7 +203,7 @@ namespace SailwindVirtualCrew
                 return;
             }
             if (!_station.HasValue)
-                _station = FlotillaSea.Place(Top.position);
+                _station = FlotillaSea.Place(Here);
             _anchorHere = true;
         }
 

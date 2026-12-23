@@ -55,7 +55,8 @@ namespace SailwindVirtualCrew
                     _berthLines = LinesFor(new Vector3(origin.x + berth.LieX, Top.position.y, origin.z + berth.LieZ), Quaternion.Euler(0f, berth.LieHeading, 0f), berth.Starboard);
                 _linesFor = berth;
             }
-            bool ready = Sails.SailsSet == 0 && _drift.magnitude < LineRules.MostSpeedToThrow;
+            // Frozen, they are made fast when she lies in her berth (MoorFrozen).
+            bool ready = !Holds && Sails.SailsSet == 0 && _drift.magnitude < LineRules.MostSpeedToThrow;
             foreach (var line in _berthLines)
             {
                 if (!line.Key || !line.Value)
@@ -110,7 +111,7 @@ namespace SailwindVirtualCrew
             var harbour = _dockPlan.In.Harbour;
             var look = new DockQuestion
             {
-                Ship = _dockPlan.Ship, From = new CreepPoint { X = at.x, Z = at.y, Heading = Top.eulerAngles.y }, Again = _dockPlan.Berth,
+                Ship = _dockPlan.Ship, From = new CreepPoint { X = at.x, Z = at.y, Heading = Yaw }, Again = _dockPlan.Berth,
                 GoalX = _dockPlan.Berth.LieX, GoalZ = _dockPlan.Berth.LieZ,
             };
             _dock = DockStage.Planning;
@@ -122,6 +123,11 @@ namespace SailwindVirtualCrew
         {
             _dock = DockStage.MakingFast;
             _dockSince = _clock;
+            if (Holds)
+            {
+                MoorFrozen();
+                return;
+            }
             int fast = _ropes.ropes.Count(r => r && r.IsMoored());
             if (fast > 1 || _flying.Count > 0)
                 return;
