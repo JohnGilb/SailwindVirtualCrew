@@ -247,6 +247,8 @@ Put `.txt` files in a `VirtualCrewLines` folder beside your DLL. The format is d
 | Section | Said when |
 |---|---|
 | `bark.task.<label>` | A crewman starts your task ("Serve gun": `bark.task.serve_gun`) |
+| `bark.downtime.<activity id>` | A crewman begins your [pastime](#20-downtime-furniture-and-pastimes) ("shanty.sing": `bark.downtime.shanty.sing`) |
+| `bark.browse.<class>`, else `bark.browse` | A crewman stops to look something over: `art`, `model`, `tool` or `furniture`, for your Browse places by the `ShipItem`'s shop category. `{item}` is its name; `(price_band=dear)` tests its worth (cheap, fair, dear, fortune) |
 | `bark.lookout.sight.<kind>`, and `.identified`, `.lost` | The lookout calls your sighting |
 | `op.<id>.start`, `.stage`, `.done`, `.failed`, `.stopped` | An operation moves on |
 
@@ -837,7 +839,7 @@ private void Redraw()
 > hear from the first mods that use it. Tell us what works and what doesn't (an issue on this repository).
 
 So that a change can't break your mod:
-- Check `VirtualCrewApi.ApiVersion >= new Version(1, 1)`, then `CrewDowntime.BetaVersion == 1`, the version you built
+- Check `VirtualCrewApi.ApiVersion >= new Version(1, 1)`, then `CrewDowntime.BetaVersion == 2`, the version you built
   against. On anything else, log once and leave your furniture as plain furniture. (`BetaVersion` is a
   `static readonly int`, so your mod reads ours when it runs, not the one it was compiled with.)
 - Keep every call in a class of its own, called inside try/catch. A changed signature then shows up as a
@@ -846,7 +848,7 @@ So that a change can't break your mod:
 
 ```csharp
 // members, in a class only your bridge touches
-private const int DowntimeBuiltAgainst = 1;
+private const int DowntimeBuiltAgainst = 2;
 
 internal static void MarkFurniture()
 {
@@ -862,7 +864,8 @@ internal static void MarkFurniture()
 
 Crew with nothing to do pass the time. After a few idle minutes each one rolls an **activity** by weight: Relax 75,
 Join 25 (another idle crewman, at whatever they are doing), Browse 15 (look a desk or a cabinet over), and any your mod
-adds. Relax takes a **place** that serves it when one is in reach, and only sits or lies on the bare deck when there is
+adds. Virtual Crew itself offers the game's paintings, model ships, chronocompasses and big spyglass for Browse, wherever
+the player has put them; don't mark those. Relax takes a **place** that serves it when one is in reach, and only sits or lies on the bare deck when there is
 none: a crewman never sits on the floor next to a free chair. The player can keep each crewman within 0, 2, 5 or 10 m of
 their rest location (Crew Roster, "Wander"); places beyond it don't exist for them.
 
@@ -931,7 +934,11 @@ private sealed class Shanty : DowntimeActivity
     public override double Weight(DowntimeContext ctx) => ctx.HourOfDay > 18 && ctx.HourOfDay < 22 ? 20 : 5;
     public override bool CanStart(DowntimeContext ctx) => ctx.IdleCrew.Count > 0;      // nobody to sing to
     public override DowntimePlan Plan(DowntimeContext ctx) => DowntimePlan.Here(DowntimePosture.Stand, 60f);
-    protected override void OnBegin(IDowntimeCrew crew) => PlaySong(crew.Figure);
+    protected override void OnBegin(IDowntimeCrew crew)
+    {
+        PlaySong(crew.Figure);
+        crew.Say("shanty.verse");       // a section of your own
+    }
     protected override void OnEnd(IDowntimeCrew crew, DowntimeEnd why) => StopSong(crew.Figure);
 }
 
@@ -945,6 +952,30 @@ CrewDowntime.RegisterActivity(new Shanty());
   them). Return false from `Joinable` for something done alone.
 - `Weight` and `CanStart` are asked once per choice per crewman, `Plan` once; `OnFrame` runs every frame while they're at
   it, so keep it cheap. A callback that throws is logged once; one thrown from `OnFrame` ends the activity.
+
+**Its lines.** In a `VirtualCrewLines` file ([section 6](#6-lines-for-the-crew)), with no code but `Say`:
+
+```
+[bark.downtime.shanty.sing]
+@chance 60%
+Who knows this one?
+
+[chat.shanty]
+(activity=shanty.sing) You're flat, {target}. #flat
+
+[chat.shanty.reply]
+(answers=flat) The sea doesn't mind.
+
+[look.status]
+(status=idle, activity=shanty.sing, weight=5) Join in, Captain!
+```
+
+- `bark.downtime.<activity id>` is said as they begin: half the time unless `@chance` says otherwise, and at most once
+  in 5 minutes among the whole crew. A character a section name can't hold, such as `-`, is written `_`.
+- `crew.Say(section, tokens)` speaks a section of your own, whatever else is being said: space it out, above all in `OnFrame`.
+- `activity` is what the speaker is doing in downtime, by id (ours too: `vc.relax`, `vc.join`, `vc.browse`), and in a
+  conversation `target_activity` is the other's. Neither is set for someone not in downtime. Put `activity` on every
+  opener of a `[chat.<topic>]` that belongs to your pastime, or it comes up anywhere.
 
 **Holding it off.** `using (CrewDowntime.Hold("dw", "battle stations")) { ... }`, or keep the `IDisposable`: while any
 hold is on, idle crew stand at their rest locations and anyone seated gets up. `CrewDowntime.ReleaseAll("dw")` lets go of

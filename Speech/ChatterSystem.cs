@@ -251,11 +251,20 @@ namespace SailwindVirtualCrew
         private const string Phase = "Chatter";
         private const double DefaultBarkChance = 0.5;
         private const double DefaultAckChance = 0.3;
+        // A pastime comes round again and again: its start is remarked on as rarely as automatic work's.
+        private const double DowntimeBarkCooldownSeconds = 300;
 
         private struct Pending
         {
             internal long TaskId;
             internal bool Ack;
+            // Not a task: a crewman began a mod's downtime activity or stopped to look at something; its section.
+            internal Crewman Idler;
+            internal string DowntimeKey;
+            // What their lines may use (the thing they are looking at); null for nothing.
+            internal LineContext Facts;
+            // Shared by every section of a kind, so one cooldown covers them all; null for the section's own.
+            internal string Family;
         }
 
         private static readonly Dictionary<string, CrewSpeaker> _speakers = new Dictionary<string, CrewSpeaker>();
@@ -309,7 +318,7 @@ namespace SailwindVirtualCrew
                         Handle(p);
                 else
                     foreach (var p in batch)
-                        Dropped(null, p.Ack ? "ack" : "bark", "task " + p.TaskId + " discarded: "
+                        Dropped(p.Idler?.Name, p.DowntimeKey ?? (p.Ack ? "ack" : "bark"), (p.Idler != null ? "downtime" : "task " + p.TaskId) + " discarded: "
                             + (!mayTalk ? "crew may not talk (" + MayNotTalkReason() + ")" : "job barks are off"));
             }
 
@@ -409,8 +418,42 @@ namespace SailwindVirtualCrew
             _subscribedTo = null;
         }
 
+        /// <summary>
+        /// <paramref name="crew"/> began a mod's downtime activity: they may say its bark.downtime.&lt;id&gt; line, if the
+        /// lines have that section.
+        /// </summary>
+        internal static void DowntimeBegan(Crewman crew, string activityId)
+        {
+            string key = TaskBarks.Downtime(activityId);
+            if (crew != null && CrewSpeech.Lines?.Section(key) != null)
+                _pending.Add(new Pending { Idler = crew, DowntimeKey = key });
+        }
+
+        /// <summary>
+        /// <paramref name="crew"/> has stopped to look something over: they may remark on it, by its class
+        /// (bark.browse.art) or, without lines for that, by its price (bark.browse).
+        /// </summary>
+        internal static void BrowseBegan(Crewman crew, string itemName, string itemClass, int value)
+        {
+            string key = crew != null && CrewSpeech.Lines != null
+                ? BrowseBarks.Sections(itemClass).FirstOrDefault(k => CrewSpeech.Lines.Section(k) != null) : null;
+            if (key == null)
+                return;
+            var facts = new LineContext();
+            if (!string.IsNullOrEmpty(itemName)) facts.Set("item", itemName.ToLowerInvariant());
+            string band = BrowseBarks.PriceBand(value);
+            if (band != null) facts.Set("price_band", band);
+            _pending.Add(new Pending { Idler = crew, DowntimeKey = key, Facts = facts, Family = BrowseBarks.General });
+        }
+
         private static void Handle(Pending p)
         {
+            if (p.Idler != null)
+            {
+                TrySay(p.Idler, p.DowntimeKey, p.Facts ?? new LineContext(), DefaultBarkChance, p.Family ?? p.DowntimeKey, DowntimeBarkCooldownSeconds);
+                return;
+            }
+
             var task = Find(p.TaskId);
             var crew = task != null && task.Assigned.Count > 0 ? task.Assigned[0] as Crewman : null;
             if (crew == null)
@@ -478,7 +521,10 @@ namespace SailwindVirtualCrew
                     return "chance " + chance.ToString("F2") + " missed";
             }
 
-            var line = CrewSpeech.Picker.Pick(key, ctx.WithSpeaker(crew, CrewSpeech.IsFemale(crew)));
+            var facts = ctx.WithSpeaker(crew, CrewSpeech.IsFemale(crew));   // a copy
+            string doing = facts.Has("activity") ? null : CrewNavigationCoordinator.DowntimeActivityOf(crew);
+            if (doing != null) facts.Set("activity", doing);
+            var line = CrewSpeech.Picker.Pick(key, facts);
             if (line == null)
                 return "no line in [" + key + "] fits";
             var speaker = SpeakerFor(crew);

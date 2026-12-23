@@ -22,7 +22,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>A slice that won't fill until the cursor has been off it, or -1.</summary>
         internal int Blocked = -1;
 
-        public float SliceCentre(int index) => StartDegrees + CommandWheel.SliceCenterDegrees(index, Options.Count);
+        public float SliceCentre(int index) => StartDegrees + CommandWheel.SliceCenterDegrees(Options, index);
+        public float SliceSpan(int index) => CommandWheel.SliceDegrees(Options, index);
     }
 
     /// <summary>What moving the cursor did to the wheels.</summary>
@@ -118,7 +119,7 @@ namespace SailwindVirtualCrew.Core
         private void Point(WheelLevel level, float dx, float dy)
         {
             Outer = -1;
-            Slice = CommandWheel.Pick(dx, dy, level.Options.Count, CommandWheel.InnerRadius, level.StartDegrees);
+            Slice = CommandWheel.Pick(dx, dy, level.Options, CommandWheel.InnerRadius, level.StartDegrees);
             if (Slice < 0 || dx * dx + dy * dy <= level.OuterRadius * level.OuterRadius)
                 return;
             Outer = CommandWheel.PickOuter(dx, dy, level.SliceCentre(Slice), level.Options.Count, level.Options[Slice].Outer?.Count ?? 0);

@@ -7,7 +7,7 @@
 #   can carry its own id for the next turn. The exchange ends at a line without an id, or when nothing answers it.
 # - The first answer can also be a reply line with no "answers" condition (a general "Aye."), so an opener with no
 #   id still gets a word back.
-# - {target} is the one being spoken to; target_role is their role. Other facts: time (morning, afternoon,
+# - {target} is the one being spoken to; target_role is their role, and target_activity what they are doing (as activity). Other facts: time (morning, afternoon,
 #   evening, night), weather (fair, windy, calm, storm), wind, hours_at_sea, days_at_sea, port (when in one).
 # - At most 4 lines in all. Add a topic by adding a [chat.something] section; no code needed.
 #

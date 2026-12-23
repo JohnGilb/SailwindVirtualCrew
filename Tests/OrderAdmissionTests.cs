@@ -15,6 +15,7 @@ namespace SailwindVirtualCrew.Tests
             private readonly string _label;
             private readonly object[] _dims;
             public object Winch;
+            public object[] AlsoClaims = Array.Empty<object>();
             public bool CanReplace = true;
 
             public Order(string label, object winch, params object[] dims)
@@ -27,7 +28,7 @@ namespace SailwindVirtualCrew.Tests
             public override string Label => _label;
             public override int Priority => 90;
             public override bool TakenInOrder => true;
-            public override IEnumerable<object> Claims => Winch == null ? Array.Empty<object>() : new[] { Winch };
+            public override IEnumerable<object> Claims => (Winch == null ? Array.Empty<object>() : new[] { Winch }).Concat(AlsoClaims);
             public override IEnumerable<object> Dimensions => _dims;
             public override bool Replaceable => CanReplace;
             public override bool CanBeDoneBy(ICrewMember m) => true;
@@ -59,6 +60,41 @@ namespace SailwindVirtualCrew.Tests
         }
 
         private static CommandSource Player => CommandSource.Player("test");
+
+        // As the plugin claims them: a rope order its winch, a pitch or ease order only its setting, a dip both.
+        [Test]
+        public void ALateensSettingsAreWorkedTogetherButNotDuringADip()
+        {
+            var halyard = new Order("raise halyard", _reefWinch, _reef);
+            var pitch = new Order("increase pitch", _pitch, _pitch);
+            var ease = new Order("decrease ease", _ease, _ease);
+            var sheet = new Order("sheet in", _sheetWinch, _sheet);
+            var dip = new Order("dip", _reefWinch, "dip") { AlsoClaims = new[] { _pitch } };
+            foreach (var o in new[] { halyard, pitch, ease, sheet, dip })
+                Assert.That(Give(o, Player).Accepted, Is.True, o.Label);
+            foreach (var name in new[] { "a", "b", "c", "d", "e" })
+                _roster.Add(name);
+
+            _board.Assign();
+            foreach (var o in new[] { halyard, pitch, ease, sheet })
+                Assert.That(o.Status, Is.EqualTo(CrewTaskStatus.Working), o.Label);
+            Assert.That(dip.Status, Is.EqualTo(CrewTaskStatus.Open), "waits for the halyard and the pitch");
+
+            halyard.Done();
+            _board.Tick(1);
+            _board.Assign();
+            Assert.That(dip.Status, Is.EqualTo(CrewTaskStatus.Open), "still waits for the pitch");
+
+            pitch.Done();
+            _board.Tick(1);
+            _board.Assign();
+            Assert.That(dip.Status, Is.EqualTo(CrewTaskStatus.Working));
+
+            var pitchAgain = new Order("pitch again", _pitch, _pitch);
+            Give(pitchAgain, Player);
+            _board.Assign();
+            Assert.That(pitchAgain.Status, Is.EqualTo(CrewTaskStatus.Open), "the dip has the pitch");
+        }
 
         [Test]
         public void DifferentDimensionsOnOneWinchQueueOldestFirst()

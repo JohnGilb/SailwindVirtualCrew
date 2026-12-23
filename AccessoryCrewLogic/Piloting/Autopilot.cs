@@ -1111,6 +1111,16 @@ namespace SailwindVirtualCrew
             UpdateDestinationTarget(updateOnly: !first);
         }
 
+        /// <summary>The run in to the berth is off for now: make for the destination again.</summary>
+        internal void EndDockingHeading()
+        {
+            if (_leaving || !_dockingHeading.HasValue) return;
+            _dockingHeading = null;
+            if (!holdDestination) return;
+            pilotHeadingError = ComputePilotError();
+            UpdateDestinationTarget(updateOnly: false);
+        }
+
         // The docking rules' heading comes from the order to put to sea, which needs no destination.
         private bool _leaving;
 

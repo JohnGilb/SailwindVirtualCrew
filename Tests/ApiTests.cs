@@ -422,6 +422,16 @@ namespace SailwindVirtualCrew.Tests
         public void ATasksLinesGoByItsLabelThenItsClass(string label, string expected) =>
             Assert.That(string.Join(" ", TaskBarks.Sections(label, "ServeTask")), Is.EqualTo(expected));
 
+        [TestCase("shanty.sing", "bark.downtime.shanty.sing")]
+        [TestCase("my-mod.Play_dice", "bark.downtime.my_mod.play_dice")]
+        public void ADowntimeActivitysLinesGoByItsId(string id, string expected)
+        {
+            Assert.That(TaskBarks.Downtime(id), Is.EqualTo(expected));
+            var lib = LineLibrary.Parse("[" + expected + "]\nHeave ho!");
+            Assert.That(lib.Warnings, Is.Empty, lib.Summary());
+            Assert.That(lib.Section(TaskBarks.Downtime(id)), Is.Not.Null);
+        }
+
         // ------------------------------------------------------------------ priorities
 
         // The published values must be the built-in tasks' own (the plugin's constants are internal).

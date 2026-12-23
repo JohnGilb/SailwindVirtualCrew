@@ -107,6 +107,11 @@ namespace SailwindVirtualCrew.Core
             "visited", "target", "cross", "reason", "profit_band", "payout_band", "deck", "heel", "wind",
             "hours_becalmed", "minutes_ashore", "days_at_sea",
             "answers", "target_role", "status", "fatigue", "job",
+            // What the speaker, and in a conversation the one spoken to, is doing in downtime: an activity's id
+            // ("vc.relax", "shanty.sing"); absent when they aren't in downtime.
+            "activity", "target_activity",
+            // Looking something over (bark.browse): what it is worth, as cheap, fair, dear or fortune.
+            "price_band",
             "first", "legend",
             "level", "rising", "supply", "sealed", "days_to_go", "fuel_left", "nutrient", "hours_since_fix",
             "shift", "station", "order", "side", "count", "total", "no_room",

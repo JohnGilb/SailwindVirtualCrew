@@ -18,6 +18,18 @@ namespace SailwindVirtualCrew.Core
             yield return General;
         }
 
+        /// <summary>
+        /// The section for a crewman starting a mod's downtime activity: "shanty.sing" is bark.downtime.shanty.sing.
+        /// Anything a section name can't hold becomes an underscore ("my-mod.sing": bark.downtime.my_mod.sing).
+        /// </summary>
+        public static string Downtime(string activityId)
+        {
+            var sb = new StringBuilder("bark.downtime.");
+            foreach (char c in activityId ?? "")
+                sb.Append(char.IsLetterOrDigit(c) || c == '.' ? char.ToLowerInvariant(c) : '_');
+            return sb.ToString();
+        }
+
         /// <summary>Lower case, with each run of anything but letters and digits as one underscore.</summary>
         public static string Slug(string label)
         {

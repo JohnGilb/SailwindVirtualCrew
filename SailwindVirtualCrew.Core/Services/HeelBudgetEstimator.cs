@@ -8,7 +8,7 @@ namespace SailwindVirtualCrew.Core
     /// Turns a Max heel in degrees into a heeling-moment budget for <see cref="SailPlanner"/> (docs/HeelLimitedTrim.md):
     /// <list type="bullet">
     /// <item>Stiffness: the boat's heeling moment per degree of heel, learned on board from windows of steady sailing
-    /// (mean predicted moment over mean measured heel), averaged in log space so one odd window cannot swing it far.
+    /// (mean predicted moment over the heel her sails give her: mean measured heel less her list), averaged in log space so one odd window cannot swing it far.
     /// Saved per boat (<see cref="Stiffness"/>, <see cref="Windows"/>).</item>
     /// <item>Feedback: while the heel limit binds, a slow correction on (limit − mean heel), so a wrong stiffness or a
     /// hull that does not heel in proportion still settles on the limit.</item>
@@ -20,6 +20,13 @@ namespace SailwindVirtualCrew.Core
     /// </summary>
     public sealed class HeelBudgetEstimator
     {
+        /// <summary>
+        /// What a saved stiffness was learned with; older ones are not used. 1: heel to leeward, less the list (before, the
+        /// list was taken for the sails' doing: too soft on one tack, too stiff on the other).
+        /// </summary>
+        public const int Model = 1;
+        /// <summary>However she lists to leeward, her sails are left this share of the limit.</summary>
+        public const double LeastRoom = 0.2;
         /// <summary>Length of a stiffness window, and of the heel mean the feedback uses (seconds).</summary>
         public const double WindowSeconds = 60.0;
         /// <summary>Span the gust factor looks back over (seconds).</summary>
@@ -45,7 +52,7 @@ namespace SailwindVirtualCrew.Core
         private double _correction = 1.0;
 
         private double _winStart = double.NaN;
-        private double _sumMoment, _sumHeel;
+        private double _sumMoment, _sumHeel, _sumList;
         private int _count;
         private bool _winSteady = true, _winBinding = true;
         private double _lastHeelMean = double.NaN;
@@ -84,11 +91,12 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>
         /// One reading. <paramref name="predictedMoment"/>: the sail plan's heeling moment in the present wind (as the
-        /// planner computes it). <paramref name="heelDegrees"/>: measured heel (unsigned). <paramref name="steady"/>:
+        /// planner computes it). <paramref name="heelDegrees"/>: measured heel, + to leeward; <paramref name="list"/>: the part of
+        /// it that is her loading and not her sails, + to leeward. <paramref name="steady"/>:
         /// course held and no sail work in hand, so the window may teach stiffness. <paramref name="limitBinding"/>:
         /// the heel limit is what the plan was cut to, so feedback applies.
         /// </summary>
-        public void Sample(double time, double windSpeed, double predictedMoment, double heelDegrees, bool steady, bool limitBinding)
+        public void Sample(double time, double windSpeed, double predictedMoment, double heelDegrees, bool steady, bool limitBinding, double list = 0)
         {
             if (!double.IsNaN(windSpeed) && windSpeed >= 0)
             {
@@ -107,7 +115,8 @@ namespace SailwindVirtualCrew.Core
                 StartWindow(time);
             if (!steady) return;
             _sumMoment += predictedMoment;
-            _sumHeel += Math.Abs(heelDegrees);
+            _sumHeel += heelDegrees;
+            _sumList += list;
             _count++;
             _winBinding &= limitBinding;
 
@@ -120,12 +129,16 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>
         /// The heeling-moment budget for <paramref name="maxHeelDegrees"/>, or null while the stiffness is unknown.
+        /// A <paramref name="list"/> (+ to leeward) uses up some of the limit; one to windward leaves more.
         /// </summary>
-        public double? Budget(double maxHeelDegrees)
+        public double? Budget(double maxHeelDegrees, double list = 0)
         {
             if (_windows <= 0 || maxHeelDegrees <= 0) return null;
-            return Stiffness * maxHeelDegrees * _correction / GustFactor;
+            return Stiffness * Room(maxHeelDegrees, list) * _correction / GustFactor;
         }
+
+        /// <summary>The heel left to her sails under the limit, degrees.</summary>
+        public static double Room(double maxHeelDegrees, double list) => Math.Max(LeastRoom * maxHeelDegrees, maxHeelDegrees - list);
 
         /// <summary>
         /// Recent 90th percentile of the wind over the median of the <see cref="GustMeanSeconds"/> centred on each reading,
@@ -175,7 +188,7 @@ namespace SailwindVirtualCrew.Core
         private void StartWindow(double time)
         {
             _winStart = time;
-            _sumMoment = _sumHeel = 0;
+            _sumMoment = _sumHeel = _sumList = 0;
             _count = 0;
             _winSteady = _winBinding = true;
         }
@@ -185,17 +198,18 @@ namespace SailwindVirtualCrew.Core
             if (_count == 0) return;
             double moment = _sumMoment / _count;
             double heel = _sumHeel / _count;
+            double bySails = heel - _sumList / _count;
             _lastHeelMean = heel;
 
-            if (_winSteady && heel >= MinLearnHeel && moment > 0)
+            if (_winSteady && bySails >= MinLearnHeel && moment > 0)
             {
-                double logK = Math.Log(moment / heel);
+                double logK = Math.Log(moment / bySails);
                 double w = Math.Max(LearnWeight, 1.0 / (_windows + 1));
                 _logK = _windows == 0 ? logK : _logK + w * (logK - _logK);
                 _windows++;
                 Log?.Invoke(string.Format(CultureInfo.InvariantCulture,
-                    "stiffness window: moment {0:F0} heel {1:F1} -> {2:F0}/deg; learned {3:F0}/deg over {4} windows",
-                    moment, heel, moment / heel, Stiffness, _windows));
+                    "stiffness window: moment {0:F0} heel {1:F1} (list {5:F1}) -> {2:F0}/deg; learned {3:F0}/deg over {4} windows",
+                    moment, heel, moment / bySails, Stiffness, _windows, heel - bySails));
             }
 
             if (_winSteady && _winBinding && TargetHeel > 0)

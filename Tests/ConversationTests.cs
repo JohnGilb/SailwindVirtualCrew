@@ -230,6 +230,21 @@ Aye.
             Assert.That(LookFocus.Fatigue(false, false), Is.EqualTo("rested"));
         }
 
+        [Test]
+        public void LinesCanAskWhatEachIsDoingInDowntime()
+        {
+            var lib = Lib("[chat.dice]\n(activity=dice.play) Your throw, {target}. #throw\n"
+                + "[chat.dice.reply]\n(answers=throw, activity=dice.play) Sixes!\n(answers=throw, target_activity=dice.play, !activity) Just watching.");
+            ReactionCandidate Who(Crewman c, string doing) =>
+                new ReactionCandidate(c, false, doing != null ? new LineContext().Set("activity", doing) : null);
+
+            Assert.That(Chat(lib).Plan(Who(_ama, null), Who(_brann, "dice.play"), new LineContext()), Is.Empty, "the opener isn't playing");
+            var both = Chat(lib).Plan(Who(_ama, "dice.play"), Who(_brann, "dice.play"), new LineContext());
+            Assert.That(both.Select(t => t.Line.Text), Is.EqualTo(new[] { "Your throw, Brann.", "Sixes!" }));
+            var watched = Chat(lib).Plan(Who(_ama, "dice.play"), Who(_brann, null), new LineContext());
+            Assert.That(watched.Select(t => t.Line.Text), Is.EqualTo(new[] { "Your throw, Brann.", "Just watching." }));
+        }
+
         // ------------------------------------------------------------------ shipped lines
 
         [Test]

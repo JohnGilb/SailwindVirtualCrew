@@ -107,6 +107,67 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void AShipOfTheFlotillaHasFollowMeOnTopAndStopAtTheBottom()
+        {
+            var options = CommandWheel.ArrangeTopToBottom(CommandWheel.FlotillaOptions(null));
+            Assert.That(Ids(options), Is.EqualTo(new[] { "flotilla_follow", "flotilla_load", "flotilla_sell", "flotilla_stop", "flotilla_home" }));
+            Assert.That(options.Select((o, i) => CommandWheel.SliceCenterDegrees(options, i)), Is.EqualTo(new[] { 0f, 60f, 120f, 180f, 270f }).Within(0.01f));
+            var session = new CommandWheelSession(options);
+            string At(float degrees)
+            {
+                double r = degrees * System.Math.PI / 180.0;
+                session.Move((float)(200 * System.Math.Sin(r)), (float)(200 * System.Math.Cos(r)), 0.05f);
+                return session.Choice?.Id;
+            }
+            Assert.That(new[] { 0f, 29f, 331f }.Select(At), Is.All.EqualTo("flotilla_follow"));
+            Assert.That(new[] { 31f, 89f }.Select(At), Is.All.EqualTo("flotilla_load"));
+            Assert.That(new[] { 91f, 149f }.Select(At), Is.All.EqualTo("flotilla_sell"));
+            Assert.That(new[] { 151f, 180f, 209f }.Select(At), Is.All.EqualTo("flotilla_stop"));
+            Assert.That(new[] { 211f, 270f, 329f }.Select(At), Is.All.EqualTo("flotilla_home"));
+            session.Move(10f, 10f, 0.05f);
+            Assert.That(session.Choice, Is.Null, "the centre cancels");
+        }
+
+        [Test]
+        public void TheEndsStayPutAndTheSlicesFillTheWheelHoweverManyThereAre([Range(1, 8)] int others, [Values] bool grouped)
+        {
+            var options = new System.Collections.Generic.List<WheelOption>
+            {
+                new WheelOption { Id = "bottom", Place = WheelPlace.Bottom }, new WheelOption { Id = "top", Place = WheelPlace.Top },
+            };
+            for (int i = 0; i < others; i++)
+                options.Add(new WheelOption { Id = "o" + i, Group = grouped && i < 2 ? "g" : null });
+            var wheel = CommandWheel.ArrangeTopToBottom(options);
+            Assert.That(wheel, Is.EquivalentTo(options));
+            var spans = wheel.Select((o, i) => CommandWheel.SliceDegrees(wheel, i)).ToList();
+            Assert.That(spans.Sum(), Is.EqualTo(360f).Within(0.01f));
+            if (others < 2 || grouped && others == 2)
+            {
+                Assert.That(spans, Is.All.EqualTo(360f / wheel.Count).Within(0.01f), "nothing for one side: an even wheel");
+                return;
+            }
+            int bottom = wheel.FindIndex(o => o.Id == "bottom");
+            Assert.That(wheel[0].Id, Is.EqualTo("top"));
+            Assert.That(CommandWheel.SliceCenterDegrees(wheel, bottom), Is.EqualTo(180f).Within(0.01f));
+            Assert.That(spans[0], Is.EqualTo(spans.Min()).Within(0.01f), "the ends are ordinary slices");
+            Assert.That(spans[bottom], Is.EqualTo(spans[0]).Within(0.01f));
+            Assert.That(System.Math.Abs(2 * bottom - wheel.Count), Is.LessThanOrEqualTo(1), "the sides differ by one at most");
+            if (grouped)
+                Assert.That(System.Math.Abs(wheel.FindIndex(o => o.Id == "o0") - wheel.FindIndex(o => o.Id == "o1")), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void HerCargoWorkIsStoppedFromItsOwnSlice()
+        {
+            WheelAction Of(bool? loading, string id) => CommandWheel.FlotillaOptions(loading).Single(o => o.Id == id).Action;
+            Assert.That(Of(null, "flotilla_load"), Is.EqualTo(WheelAction.FlotillaLoad));
+            Assert.That(Of(null, "flotilla_sell"), Is.EqualTo(WheelAction.FlotillaSell));
+            Assert.That(Of(true, "flotilla_load"), Is.EqualTo(WheelAction.FlotillaStopCargo));
+            Assert.That(Of(true, "flotilla_sell"), Is.EqualTo(WheelAction.FlotillaSell));
+            Assert.That(Of(false, "flotilla_sell"), Is.EqualTo(WheelAction.FlotillaStopCargo));
+        }
+
+        [Test]
         public void PickWrapsAroundTheTop()
         {
             // Just left of straight up belongs to slice 0, not the last slice.

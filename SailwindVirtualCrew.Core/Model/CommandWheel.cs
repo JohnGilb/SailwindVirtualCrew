@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SailwindVirtualCrew.Core
 {
@@ -96,6 +97,14 @@ namespace SailwindVirtualCrew.Core
         /// <summary>A deckhand swims the anchor out to the water looked at, and the crew haul her to it (docs/Kedging.md).</summary>
         KedgeHere,
         StopKedging,
+        /// <summary>Orders for the ship of the flotilla looked at (<see cref="CommandWheel.FlotillaOptions"/>).</summary>
+        FlotillaFollow,
+        FlotillaStop,
+        FlotillaReturnHome,
+        FlotillaLoad,
+        FlotillaSell,
+        /// <summary>She stops loading or selling.</summary>
+        FlotillaStopCargo,
     }
 
     /// <summary>Where an option asks to sit on a wheel that is arranged (<see cref="CommandWheel.Arrange"/>).</summary>
@@ -224,6 +233,11 @@ namespace SailwindVirtualCrew.Core
         /// neighbouring slices in one group is drawn inside one shared border.
         /// </summary>
         public string Group;
+        /// <summary>
+        /// How much of the wheel its slice takes beside the others (2: twice an ordinary one). Worked out by
+        /// <see cref="CommandWheel.ArrangeTopToBottom"/>, never set by hand.
+        /// </summary>
+        public float Share { get; internal set; } = 1f;
         /// <summary>Variants of this order on smaller slices outside its own, anticlockwise end first; null for none.</summary>
         public List<WheelOption> Outer;
         /// <summary>The orders on the secondary wheel this slice opens; null when it gives an order itself.</summary>
@@ -488,6 +502,56 @@ namespace SailwindVirtualCrew.Core
             return list;
         }
 
+        /// <summary>
+        /// Orders for one of the Captain's other ships, looked at: Follow Me asks for the top and Stop for the bottom, and the
+        /// rest go wherever <see cref="ArrangeTopToBottom"/> finds room. They are always offered; one she can't carry out is
+        /// refused with the reason. <paramref name="loading"/>: her crew are loading (true) or
+        /// selling (false), and that slice stops them; null: neither.
+        /// </summary>
+        public static List<WheelOption> FlotillaOptions(bool? loading)
+        {
+            return new List<WheelOption>
+            {
+                new WheelOption
+                {
+                    Id = "flotilla_follow", Top = "FOLLOW", Sub = "ME", EvenLines = true, Order = "Follow me",
+                    Action = WheelAction.FlotillaFollow, Place = WheelPlace.Top,
+                },
+                new WheelOption
+                {
+                    Id = "flotilla_load", Top = loading == true ? "STOP" : "LOAD", Sub = loading == true ? "LOADING" : "CARGO", EvenLines = true,
+                    Order = loading == true ? "Stop loading" : "Load cargo",
+                    Action = loading == true ? WheelAction.FlotillaStopCargo : WheelAction.FlotillaLoad, Group = "cargo",
+                },
+                new WheelOption
+                {
+                    Id = "flotilla_sell", Top = loading == false ? "STOP" : "SELL", Sub = loading == false ? "SELLING" : "CARGO", EvenLines = true,
+                    Order = loading == false ? "Stop selling" : "Sell cargo",
+                    Action = loading == false ? WheelAction.FlotillaStopCargo : WheelAction.FlotillaSell, Group = "cargo",
+                },
+                new WheelOption { Id = "flotilla_stop", Top = "STOP", Sub = "", Order = "Stop", Action = WheelAction.FlotillaStop, Place = WheelPlace.Bottom },
+                new WheelOption
+                {
+                    Id = "flotilla_home", Top = "RETURN", Sub = "HOME", EvenLines = true, Order = "Return home",
+                    Action = WheelAction.FlotillaReturnHome,
+                },
+            };
+        }
+
+        /// <summary>The slice of <see cref="FlotillaOptions"/> that is the order she has now, or null.</summary>
+        public static string FlotillaOptionId(FlotillaOrderSaveData order)
+        {
+            if (order == null || order.finished)
+                return null;
+            switch (order.kind)
+            {
+                case FlotillaOrderKind.Follow: return "flotilla_follow";
+                case FlotillaOrderKind.Stop: return "flotilla_stop";
+                case FlotillaOrderKind.ReturnHome: return "flotilla_home";
+                default: return null;
+            }
+        }
+
         /// <summary>"Kedge here, 38 m", and why not when the anchor can't go there.</summary>
         public static string KedgeCaption(float distance, KedgeRefusal refusal)
         {
@@ -640,6 +704,63 @@ namespace SailwindVirtualCrew.Core
             Seat(0, 0.0);
             for (int option = 0; option < n; option++)
                 result[best[option]] = options[option];
+            return result;
+        }
+
+        /// <summary>
+        /// Seats the options with the one that asks for the top exactly there and the one that asks for the bottom exactly
+        /// opposite, however many there are. The rest share the two sides, as evenly as their groups (kept whole) and the sides they ask
+        /// for allow, each side in the order given from the top down. The fuller side sets the width of an ordinary slice, top
+        /// and bottom included; the slices of the other side widen to fill it. Returns them in slice order, clockwise from the
+        /// top. Without both ends, or with a side left empty, it is <see cref="Arrange"/>'s even wheel.
+        /// </summary>
+        public static List<WheelOption> ArrangeTopToBottom(IList<WheelOption> options)
+        {
+            WheelOption top = null, bottom = null;
+            foreach (var option in options)
+            {
+                option.Share = 1f;
+                if (top == null && option.Place == WheelPlace.Top)
+                    top = option;
+                else if (bottom == null && option.Place == WheelPlace.Bottom)
+                    bottom = option;
+            }
+            if (top == null || bottom == null)
+                return Arrange(options);
+
+            // What must stay together: a group, or an option by itself.
+            var units = new List<List<WheelOption>>();
+            foreach (var option in options)
+            {
+                if (option == top || option == bottom)
+                    continue;
+                var unit = option.Group == null ? null : units.Find(u => u[0].Group == option.Group);
+                if (unit == null)
+                    units.Add(unit = new List<WheelOption>());
+                unit.Add(option);
+            }
+            // Those that ask for a side first, then the largest, each to the emptier side; the right when they are level.
+            var right = new HashSet<WheelOption>();
+            var left = new HashSet<WheelOption>();
+            WheelPlace Side(List<WheelOption> unit) => unit[0].Place == WheelPlace.Left || unit[0].Place == WheelPlace.Right ? unit[0].Place : WheelPlace.Anywhere;
+            foreach (var unit in units.OrderBy(u => Side(u) == WheelPlace.Anywhere).ThenByDescending(u => u.Count))
+            {
+                var side = Side(unit);
+                (side == WheelPlace.Right || side == WheelPlace.Anywhere && right.Count <= left.Count ? right : left).UnionWith(unit);
+            }
+            if (right.Count == 0 || left.Count == 0)
+                return Arrange(options);
+
+            int most = Math.Max(right.Count, left.Count);
+            var down = units.SelectMany(u => u).ToList();
+            var result = new List<WheelOption> { top };
+            result.AddRange(down.Where(right.Contains));
+            result.Add(bottom);
+            result.AddRange(down.Where(left.Contains).Reverse());
+            foreach (var option in right)
+                option.Share = (float)most / right.Count;
+            foreach (var option in left)
+                option.Share = (float)most / left.Count;
             return result;
         }
 
@@ -917,6 +1038,44 @@ namespace SailwindVirtualCrew.Core
             if (degrees < 0) degrees += 360.0;
             int index = (int)Math.Round(degrees / SliceDegrees(count)) % count;
             return index;
+        }
+
+        /// <summary>Degrees of wheel slice <paramref name="index"/> takes, by its <see cref="WheelOption.Share"/>.</summary>
+        public static float SliceDegrees(IList<WheelOption> options, int index)
+        {
+            float all = 0f;
+            foreach (var option in options)
+                all += option.Share;
+            return 360f * options[index].Share / all;
+        }
+
+        /// <summary>The middle of slice <paramref name="index"/> of a wheel whose slices may differ in width; slice 0 is centred on the top.</summary>
+        public static float SliceCenterDegrees(IList<WheelOption> options, int index)
+        {
+            float centre = 0f;
+            for (int i = 1; i <= index; i++)
+                centre += (SliceDegrees(options, i - 1) + SliceDegrees(options, i)) / 2f;
+            return centre;
+        }
+
+        /// <summary>As <see cref="Pick(float, float, int, float, float)"/>, on a wheel whose slices may differ in width.</summary>
+        public static int Pick(float dx, float dy, IList<WheelOption> options, float cancelRadius, float startDegrees = 0f)
+        {
+            bool even = true;
+            foreach (var option in options)
+                even &= option.Share == options[0].Share;
+            if (even || dx * dx + dy * dy < cancelRadius * cancelRadius)
+                return Pick(dx, dy, options.Count, cancelRadius, startDegrees);
+            // From the leading edge of slice 0, clockwise.
+            double off = (Degrees(dx, dy) - startDegrees + SliceDegrees(options, 0) / 2f) % 360.0;
+            if (off < 0) off += 360.0;
+            for (int i = 0; i < options.Count; i++)
+            {
+                off -= SliceDegrees(options, i);
+                if (off < 0)
+                    return i;
+            }
+            return 0;
         }
     }
 }

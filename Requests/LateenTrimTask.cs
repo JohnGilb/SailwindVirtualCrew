@@ -15,7 +15,7 @@ namespace SailwindVirtualCrew
     /// </list>
     /// One deckhand works the steps in order, walking between the winches. Winch steps drive the rope through the crew
     /// winch instructions; pitch and ease are cranked a little every frame at the deckhand's strength. Claims both
-    /// winches.
+    /// winches, and the pitch and ease worked at them.
     /// </summary>
     public abstract class LateenWorkTask : CrewTask
     {
@@ -27,7 +27,14 @@ namespace SailwindVirtualCrew
         public bool Dipped { get; private set; }
 
         public override IEnumerable<object> Claims =>
-            new object[] { Sail?.getSheetWinch(), Sail?.getHalyardWinch() }.Where(w => w is GPButtonRopeWinch x && x);
+            WinchClaim(Sail?.getSheetWinch()).Concat(WinchClaim(Sail?.getHalyardWinch()))
+                .Concat(SailDimension.Of(Sail, SailDimensionKind.Pitch))
+                .Concat(SailDimension.Of(Sail, SailDimensionKind.Ease));
+
+        /// <summary>A winch as a claim, which is its rope: pitch and ease are claimed apart from it.</summary>
+        protected static IEnumerable<object> WinchClaim(GPButtonRopeWinch winch) =>
+            winch ? new object[] { winch } : Enumerable.Empty<object>();
+
         public override bool CanBeDoneBy(ICrewMember member) =>
             member is Crewman c && VirtualCrewManager.Instance.IsDeckhandCapable(c);
 
@@ -514,8 +521,8 @@ namespace SailwindVirtualCrew
 
     /// <summary>
     /// Set one Breathing Lateens control on the player's order: the yard pitch (worked at the reef winch, 0 horizontal
-    /// to 1 vertical) or the sheet ease (worked at the sheet winch, 0 flat to 1 scooped). Claims only that winch, so
-    /// another deckhand can work the other one meanwhile.
+    /// to 1 vertical) or the sheet ease (worked at the sheet winch, 0 flat to 1 scooped). Claims only that setting, not
+    /// the winch: another deckhand can work the winch's rope meanwhile (docs/SailOrderDimensions.md).
     /// </summary>
     public sealed class LateenSetTask : LateenWorkTask
     {
@@ -538,7 +545,7 @@ namespace SailwindVirtualCrew
         /// <summary>The winch the control is worked at.</summary>
         public GPButtonRopeWinch Winch => What == Control.Pitch ? Sail?.getHalyardWinch() : Sail?.getSheetWinch();
 
-        public override IEnumerable<object> Claims => new object[] { Winch }.Where(w => w is GPButtonRopeWinch x && x);
+        public override IEnumerable<object> Claims => Dimensions;
         public override IEnumerable<object> Dimensions =>
             SailDimension.Of(Sail, What == Control.Pitch ? SailDimensionKind.Pitch : SailDimensionKind.Ease);
 
@@ -588,12 +595,12 @@ namespace SailwindVirtualCrew
         public override int Priority => PriorityLevel;
         public override bool TakenInOrder => true;
 
-        /// <summary>Only the reef winch: the sheet can be worked meanwhile.</summary>
+        /// <summary>The reef and the pitch, both moved on the way: the sheet and its ease can be worked meanwhile.</summary>
         public override IEnumerable<object> Claims =>
-            new object[] { Sail?.getHalyardWinch() }.Where(w => w is GPButtonRopeWinch x && x);
+            WinchClaim(Sail?.getHalyardWinch()).Concat(SailDimension.Of(Sail, SailDimensionKind.Pitch));
         /// <summary>
         /// The dip only: the reef and pitch it moves on the way are put back, and orders for them are kept in turn by
-        /// the reef winch claim (docs/SailOrderDimensions.md).
+        /// its claims (docs/SailOrderDimensions.md).
         /// </summary>
         public override IEnumerable<object> Dimensions => SailDimension.Of(Sail, SailDimensionKind.Dip);
         /// <summary>Once started the yard is not left half dipped.</summary>

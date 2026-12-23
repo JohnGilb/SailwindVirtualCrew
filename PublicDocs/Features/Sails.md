@@ -22,7 +22,7 @@ windows that give sail orders. Click the boat in their title bar to hide or show
 | **Full Port** to **Full Stbd**, **Ahead**, **Let Fly** | The two sheets of a square sail or a jib. |
 | **Harden Up**, **Ease Out** | Sheet in or out a little. |
 | **Trim** | A deckhand reads the wind and sets the sheet for it. |
-| **Dip Yard**, **Yard Pitch**, **Sheet Ease** | Lateens, with [Breathing Lateens](../Integrations.md). |
+| **Dip Yard**, **Yard Pitch**, **Sheet Ease** | Lateens, with [Breathing Lateens](../Integrations.md). With enough free deckhands, pitch is set while the halyard is worked, and ease while the sheet is. |
 
 **Furl All Sail** and **Deploy All Sails** are on the command wheel.
 
@@ -30,9 +30,9 @@ windows that give sail orders. Click the boat in their title bar to hide or show
 
 B, then **DO**.
 
-- **Vessel:** rename the ship. **Force Rescan** finds her sails again if any are missing.
+- **Vessel:** **Rename Ship** names the ship, not a sail. **Force Rescan** finds her sails again if any are missing.
 - **Ship orders:** Drop / Raise Anchor, Light / Extinguish Lanterns, Moor Port / Starboard, Heave In.
-- **Sails:** click a sail to select it. You can then rename it, give it orders, or **Add to** / **Remove from** the selected group.
+- **Sails:** click a sail to select it. You can then name it with **Rename Sail**, give it orders, or **Add to** / **Remove from** the selected group.
 - **Sail locker:** staysails on a mast that carries only staysails can be taken down with **Store Sail in Locker**, and set up
   again with **Restore Sail from Locker**.
 

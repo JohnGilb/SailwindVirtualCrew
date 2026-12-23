@@ -275,6 +275,7 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void NoRestingStateWithoutFlotation()
         {
+            Assert.That(RestingTrim.Solve(9000f, new[] { 0.3f, -0.8f, 0f }, Floats, 10f).UpX, Is.LessThan(0f), "weight to starboard (+x) puts the starboard side down");
             Assert.That(RestingTrim.Solve(9000f, new[] { 0f, 0f, 0f }, Floats, 0f), Is.Null, "sunk: the multiplier is 0");
             Assert.That(RestingTrim.Solve(9000f, new[] { 0f, 0f, 0f }, new float[0][], 10f), Is.Null);
             Assert.That(RestingTrim.Solve(9000f, new[] { 30f, 0f, 0f }, Floats, 10f), Is.Null, "the weight far outside the hull capsizes her");

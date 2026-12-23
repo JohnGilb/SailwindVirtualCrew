@@ -285,7 +285,7 @@ namespace SailwindVirtualCrew
                 && Mathf.Abs(_acceleration) < 0.03f && Mathf.Abs(RemoteCourse.Delta(Heading, _course.Steer)) < TurningWithin)
                 _speeds.Measure(_speed, RemoteCourse.Delta(Heading, _windFrom), Wind.currentWind.magnitude, 1f);
             if (!_weighing)
-                Sails.Second(awa, Heel, Mathf.Abs(RemoteCourse.Delta(Heading, Steers)) > TurningWithin, changing, tack);
+                Sails.Second(awa, Heel, Mathf.Abs(RemoteCourse.Delta(Heading, Steers)) > TurningWithin, changing, tack, HeelList.Starboard(Body));
         }
 
         // The ships about her, and the nearest of them.

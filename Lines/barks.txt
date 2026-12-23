@@ -9,6 +9,8 @@
 #   a plain line       one thing to say; one is picked at random
 #   (conditions) line  only said when every condition holds: (role=navigator, cha>=4, weight=3)
 #                      tests: role sex name str dex con int wis cha hours_at_sea port island time weather exhausted
+#                      price_band (bark.browse: what the thing looked at is worth: cheap, fair, dear, fortune)
+#                      activity (what an idle speaker is doing, by id: vc.relax, vc.join, vc.browse or a mod's own)
 #                      operators: = != >= <= > <    !exhausted means "not exhausted"    weight=3: three times as likely
 #   + line             said right after the line above, by the same sailor, as a new bubble
 #   {token}            filled in by the game (sail side cargo tool food task name role); {token|fallback} when it might be missing. A line whose token the
@@ -84,6 +86,72 @@ Trimming the {sail}.
 @cooldown 2h
 Trimming the {sail}.
 A touch on the {sail}.
+
+## ---------------------------------------------------------------- looking things over
+# An idle crewman has stopped to look at something aboard. {item} is what the game calls it ("painting"). At most one
+# such remark in 5 minutes. The section goes by the kind of thing: art (paintings), model (model ships), tool
+# (chronocompasses, spyglasses, instruments) and furniture (desks and cabinets from other mods); anything else gets
+# [bark.browse]. price_band is what it's worth: cheap (under 500), fair (under 5,000), dear (under 50,000) or fortune.
+[bark.browse.art]
+@chance 50%
+Now that's a fine painting.
+I keep seeing something new in this one.
+Whoever painted this knew the sea.
+Nice bit of color down here.
+(int<=2) Which way up does it go?
+(wis>=4) You can almost feel the wind in it.
+(cha<=2) I've seen better on a tavern wall.
+(cha>=4) They should paint me next!
+(price_band=fair) My cousin could paint that. Well, maybe not.
+(price_band=dear) This cost more than I'll earn in a year.
+(price_band=fortune, weight=4) How much did the Captain pay for this?!
+(price_band=fortune, weight=4) I'm afraid to breathe near it.
+
+[bark.browse.model]
+@chance 50%
+Look at the rigging on her. Every line!
+Wish our ship stayed this clean.
+Someone had a lot of patience.
+No leaks in this one.
+(dex>=4) I could build one of these.
+(dex<=2) Better not touch it. I'd snap a mast.
+(int>=4) They've even got the lines of the hull right.
+(cha<=2) Finally, a ship that's no work.
+
+[bark.browse.tool]
+@chance 50%
+Now that's a proper piece of work.
+Fine {item}, this.
+Somebody's kept this {item} polished.
+Best keep the salt off that.
+(role=navigator, weight=3) Beautiful. What I couldn't do with this.
+(role=lookout, weight=2) Lovely bit of craft, that {item}.
+(int>=4) The workmanship in this {item} is remarkable.
+(int<=2) No idea how it works. Shiny, though.
+(dex<=2) Don't drop it, don't drop it...
+(price_band=dear) You could buy a lot of rum for what this cost.
+
+[bark.browse.furniture]
+@chance 50%
+Solid bit of carpentry.
+Makes the place feel like home.
+Good joints on this. It'll last.
+(wis>=4) Good timber, this.
+(cha<=2) One more thing to bump into.
+(price_band=dear) Fancy. Fit for a merchant prince.
+
+[bark.browse]
+@chance 50%
+Hm. Interesting.
+Wonder where the Captain found this.
+(price_band=cheap) Not worth much, but I like it.
+(price_band=cheap) Can't have cost more than a few drinks.
+(price_band=fair) Decent {item|thing}, this.
+(price_band=fair) That must have cost a bit.
+(price_band=dear, weight=2) That's worth more than my sea chest and all that's in it.
+(price_band=dear, weight=2) Careful round this one. It wasn't cheap.
+(price_band=fortune, weight=4) Is that real? It must be worth a fortune!
+(price_band=fortune, weight=4) You could buy a ship with that!
 
 ## ---------------------------------------------------------------- mooring and anchor
 [bark.mooring]

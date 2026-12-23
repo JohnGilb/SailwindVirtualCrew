@@ -11,7 +11,7 @@ rest of what changes how the game plays or looks. The file itself describes ever
 | Setting | Default | What it does |
 |---|---|---|
 | `Crew.ExtraWorkingStaminaDrain` | off | Crew at work tire twice as fast as idle crew. |
-| `Crew.AutoTrimWatchSeconds` | 150 | With a Max heel set, how long after each auto-trim round the First Officer keeps watching the heel. 0 watches all the time. See [First Officer](Roles/FirstOfficer.md#automatic-trim). |
+| `Crew.AutoTrimWatchSeconds` | 150 | With a Max heel set, how long after each auto-trim round the First Officer keeps watching the heel. They watch longer, or again, while they have reefs to shake out. 0 watches all the time. See [First Officer](Roles/FirstOfficer.md#automatic-trim). |
 | `Crew.HeaveInGap` | 0.6 m | The gap left between hull and dock on Heave In. |
 
 ## Windows and the wheel

@@ -11,8 +11,8 @@ namespace SailwindVirtualCrew.UI
     /// <summary>
     /// Immersive orders: hold the command wheel key (CrewHotkeys.CommandWheel; by default the game's Activate button,
     /// right-click) for half a second and a wheel of orders opens
-    /// for what the player is looking at: the looked-at sail's halyard and sheets, or, looking at nothing in
-    /// particular, "Take my heading" for the pilot. The cursor is freed and the camera holds still while the wheel is
+    /// for what the player is looking at: the looked-at sail's halyard and sheets, orders for the looked-at ship of the
+    /// flotilla (<see cref="FlotillaGaze"/>), or, looking at nothing in particular, "Take my heading" for the pilot. The cursor is freed and the camera holds still while the wheel is
     /// open; releasing the button on an order gives it, releasing on the centre or pressing Escape gives none. Holding
     /// the cursor on Reports opens a second wheel of the crew's reports.
     ///
@@ -43,6 +43,8 @@ namespace SailwindVirtualCrew.UI
         private static Phase _phase;
         private static float _pressedAt;
         private static ICommonSailActions _sail;
+        /// <summary>The key of the Captain's other ship the wheel is for, or null.</summary>
+        private static string _ship;
         private static List<WheelOption> _options = new List<WheelOption>();
         private static CommandWheelSession _session;
         /// <summary>The option captioned now, or null for Cancel; <see cref="_captioned"/> false: none yet.</summary>
@@ -64,7 +66,7 @@ namespace SailwindVirtualCrew.UI
         /// ("heading(tack|wear)"), and the sail it is for.
         /// </summary>
         internal static string Describe() =>
-            _phase + (_sail != null ? " sail=" + _sail.getSailName() : "") + " ["
+            _phase + (_sail != null ? " sail=" + _sail.getSailName() : "") + (_ship != null ? " ship=" + _ship : "") + " ["
             + string.Join(",", (_session?.Current.Options ?? _options).Select(o =>
                 o.Id + (o.Outer != null && o.Outer.Count > 0 ? "(" + string.Join("|", o.Outer.Select(x => x.Id).ToArray()) + ")" : "")).ToArray()) + "]";
 
@@ -86,7 +88,10 @@ namespace SailwindVirtualCrew.UI
                 case Phase.Idle:
                     if (KeyDown() && CanStart())
                     {
-                        _sail = FindLookedAtSail();
+                        _sail = FindLookedAtSail(out float sailDistance);
+                        _ship = FlotillaGaze.Find(sailDistance);
+                        if (_ship != null)
+                            _sail = null;
                         _pressedAt = Time.unscaledTime;
                         _phase = Phase.Holding;
                     }
@@ -187,6 +192,12 @@ namespace SailwindVirtualCrew.UI
                 all = CommandWheel.SailOptions(kind, HalyardSet(_sail), quarters);
                 title = _sail.getSailName();
             }
+            else if (_ship != null)
+            {
+                all = CommandWheel.FlotillaOptions(RemoteCargo.Loading(_ship));
+                title = mgr.Vessels.DisplayName(_ship);
+                currentIds = new[] { CommandWheel.FlotillaOptionId(FlotillaService.OrderOf(_ship)) };
+            }
             else
             {
                 _sail = null;
@@ -200,6 +211,8 @@ namespace SailwindVirtualCrew.UI
                 currentIds = CommandWheel.CurrentOptionIds(_options, port, starboard,
                     lateen != null ? lateen.YardPitch : float.NaN, lateen != null ? lateen.SheetEase : float.NaN);
             }
+            else if (_ship != null)
+                _options = CommandWheel.ArrangeTopToBottom(_options);
             else
             {
                 // Open-view orders ask for places (mooring on its own side, furl at the bottom); clashes reflow.
@@ -261,8 +274,11 @@ namespace SailwindVirtualCrew.UI
             {
                 WheelOption chosen = _session.Choice;
                 var sail = _sail;
+                string ship = _ship;
                 Close();
-                if (chosen != null)
+                if (chosen != null && ship != null)
+                    ExecuteFlotillaOrder(chosen, ship);
+                else if (chosen != null)
                     Execute(chosen, sail);
             }
         }
@@ -294,6 +310,7 @@ namespace SailwindVirtualCrew.UI
         {
             _phase = Phase.Idle;
             _sail = null;
+            _ship = null;
             _options = new List<WheelOption>();
             _session = null;
             _captionFor = null;
@@ -307,10 +324,12 @@ namespace SailwindVirtualCrew.UI
         /// (loose, and still there when furled) counts only when nothing else is hit: a furled sail is a bundle along its yard with no collider at all. A part whose mesh can be
         /// read is hit only on its triangles; its bounds alone are far too loose for a sparse mesh along a yard
         /// (Breathing Lateens' yard collars: a box the yard's length round a few rings). Unreadable meshes (the game's
-        /// own) fall back to their bounds.
+        /// own) fall back to their bounds. <paramref name="distance"/> is how far off it was hit, infinite when only its wind
+        /// shadow was: anything else looked at comes before that.
         /// </summary>
-        private static ICommonSailActions FindLookedAtSail()
+        private static ICommonSailActions FindLookedAtSail(out float distance)
         {
+            distance = float.PositiveInfinity;
             var cam = Camera.main;
             var mgr = VirtualCrewManager.Instance;
             if (cam == null || mgr == null)
@@ -366,16 +385,16 @@ namespace SailwindVirtualCrew.UI
                     var local = new Ray(t.InverseTransformPoint(ray.origin), t.InverseTransformVector(ray.direction));
                     if (!mesh.bounds.IntersectRay(local, out float localDistance))
                         continue;
-                    float distance = Vector3.Distance(ray.origin, t.TransformPoint(local.GetPoint(localDistance)));
+                    float off = Vector3.Distance(ray.origin, t.TransformPoint(local.GetPoint(localDistance)));
                     if (mesh.isReadable)
                     {
-                        if (!RayHitsTriangles(mesh.vertices, mesh.triangles, t.localToWorldMatrix, ray, bestDistance, out distance))
+                        if (!RayHitsTriangles(mesh.vertices, mesh.triangles, t.localToWorldMatrix, ray, bestDistance, out off))
                             continue;
                     }
-                    if (distance < bestDistance)
+                    if (off < bestDistance)
                     {
                         best = sail;
-                        bestDistance = distance;
+                        bestDistance = off;
                     }
                 }
 
@@ -388,13 +407,15 @@ namespace SailwindVirtualCrew.UI
                     float coarse;
                     if (!skinned.bounds.IntersectRay(ray, out coarse) || coarse >= bestDistance)
                         continue;
-                    if (RayHitsSkinnedMesh(skinned, ray, bestDistance, out float distance))
+                    if (RayHitsSkinnedMesh(skinned, ray, bestDistance, out float off))
                     {
                         best = sail;
-                        bestDistance = distance;
+                        bestDistance = off;
                     }
                 }
             }
+            if (best != null)
+                distance = bestDistance;
             return best ?? shadowBest; // the shadow box only as a last resort: see the note above the raycast
         }
 
@@ -410,7 +431,7 @@ namespace SailwindVirtualCrew.UI
         /// from what is on screen. Without a running cloth, the baked pose; BakeMesh applies the renderer's scale, so
         /// only its position and rotation remain to apply.
         /// </summary>
-        private static bool RayHitsSkinnedMesh(SkinnedMeshRenderer skinned, Ray ray, float maxDistance, out float distance)
+        internal static bool RayHitsSkinnedMesh(SkinnedMeshRenderer skinned, Ray ray, float maxDistance, out float distance)
         {
             distance = maxDistance;
             var cloth = skinned.GetComponent<Cloth>();
@@ -635,6 +656,37 @@ namespace SailwindVirtualCrew.UI
                             break;
                     }
                 }
+            }
+            CrewDebugLog.Debug("CommandWheel", label);
+        }
+
+        /// <summary>
+        /// An order for one of the Captain's other ships, as the Flotilla window's buttons give it (docs/Flotilla.md). A refusal
+        /// is shown with its reason.
+        /// </summary>
+        private static void ExecuteFlotillaOrder(WheelOption option, string ship)
+        {
+            if (VirtualCrewManager.Instance == null)
+                return;
+            string label = VirtualCrewManager.Instance.Vessels.DisplayName(ship) + ": " + option.Order;
+            var source = CommandSource.Player(Via);
+            using (DiagnosticRecorder.BeginOrder(OrderSource.Player, Via, label))
+            {
+                string reason = null;
+                bool Order(FlotillaOrderKind kind) => CrewCommands.FlotillaOrder(source, ship, kind, 0f, FlotillaOrderRules.DefaultDays, out reason);
+                bool done;
+                switch (option.Action)
+                {
+                    case WheelAction.FlotillaFollow: done = Order(FlotillaOrderKind.Follow); break;
+                    case WheelAction.FlotillaStop: done = Order(FlotillaOrderKind.Stop); break;
+                    case WheelAction.FlotillaReturnHome: done = Order(FlotillaOrderKind.ReturnHome); break;
+                    case WheelAction.FlotillaLoad: done = CrewCommands.FlotillaLoad(source, ship, out reason); break;
+                    case WheelAction.FlotillaSell: done = CrewCommands.FlotillaSell(source, ship, out reason); break;
+                    case WheelAction.FlotillaStopCargo: done = CrewCommands.FlotillaStopCargo(source, ship, out reason); break;
+                    default: return;
+                }
+                if (!done && !string.IsNullOrEmpty(reason))
+                    NotificationUi.instance?.ShowNotification(reason);
             }
             CrewDebugLog.Debug("CommandWheel", label);
         }

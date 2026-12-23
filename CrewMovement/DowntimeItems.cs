@@ -9,7 +9,8 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Downtime items aboard the crew's boat (docs/DowntimeApi.md): marked prefabs and mods' providers, their places
+    /// Downtime items aboard the crew's boat (docs/DowntimeApi.md): marked prefabs, mods' providers and the
+    /// game's own sights (DowntimeSights), their places
     /// in boat terms, who holds which, and whether a place can be used now. Also the mods' activities and holds.
     /// </summary>
     internal static class DowntimeItems
@@ -310,6 +311,10 @@ namespace SailwindVirtualCrew
                         items.Add(Live(key, mark.ModId, mark.Spec, anchor));
                 }
             }
+
+            foreach (var sight in DowntimeSights.Find(boat))
+                if (keys.Add(sight.Key))
+                    items.Add(Live(sight.Key, "vc", sight.Value, sight.Value.Anchor));
 
             foreach (var provider in Providers.ToList())
             {

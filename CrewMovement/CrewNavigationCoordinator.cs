@@ -143,6 +143,9 @@ namespace SailwindVirtualCrew
         /// <summary>The crew's boat as the deck queries use it (boat-local = NavMesh-local); null when not ready.</summary>
         internal Transform DeckBoat => EnsureRuntimeReady() && _context != null ? _context.WorldBoat : null;
 
+        /// <summary>The same boat's walk collider, in whose space its solid parts and the items aboard have their physics.</summary>
+        internal Transform DeckWalkCol => EnsureRuntimeReady() && _context != null ? _context.WalkCol : null;
+
         internal bool TryDeckRouteLocal(Vector3 fromLocal, Vector3 toLocal, List<Vector3> cornersLocal, out bool complete)
         {
             complete = false;
@@ -1728,12 +1731,90 @@ namespace SailwindVirtualCrew
             }
         }
 
+        // The nearest winch on the rope with nobody at it, or a place beside the hand already there: a lateen's pitch and
+        // ease are worked at the same winches as its halyard and sheet, at the same time.
         private CrewStation FindStationForWinch(GPButtonRopeWinch winch, RuntimeActor actor)
         {
-            return _stations
+            var stations = _stations
                 .Where(s => IsStationForWinch(s, winch))
                 .OrderBy(s => Vector3.Distance(actor.CurrentLocalPosition, s.ProjectedLocalStand))
-                .FirstOrDefault();
+                .ToList();
+            if (stations.Count == 0)
+                return null;
+
+            var others = _actorsByCrew.Values.Where(a => a != actor && a.IsValid).ToList();
+            var atThisWinch = others.Select(a => a.StandAt(winch)).Where(p => p.HasValue).Select(p => p.Value).ToList();
+            if (atThisWinch.Count == 0)
+                return stations[0];
+
+            var free = stations.FirstOrDefault(s => IsClearOf(s.ProjectedLocalStand, atThisWinch));
+            if (free != null)
+                return free;
+
+            var taken = others.Select(a => a.StandAt(null)).Where(p => p.HasValue).Select(p => p.Value).ToList();
+            foreach (var station in stations)
+            {
+                var beside = PlaceBeside(station, taken);
+                if (beside != null)
+                    return beside;
+            }
+
+            CrewDebugLog.Debug(Phase, "No room beside winch='" + winch.name + "'; sharing its station.");
+            return stations[0];
+        }
+
+        // Hands at one winch stand this far apart, and never nearer than the least.
+        private const float BesideSpacing = 0.7f;
+        private const float BesideMinSpacing = 0.45f;
+        private const float BesideMaxStep = 0.35f;
+
+        private static bool IsClearOf(Vector3 local, List<Vector3> taken) =>
+            taken.All(p => Vector3.Distance(p, local) >= BesideMinSpacing);
+
+        // A place round the winch from its own station, on the same deck, facing the winch; null when there is no room.
+        private CrewStation PlaceBeside(CrewStation station, List<Vector3> taken)
+        {
+            if (!station.Control || _context == null || !_context.WorldBoat)
+                return null;
+
+            Vector3 stand = station.ProjectedLocalStand;
+            Vector3 control = _context.WorldBoat.InverseTransformPoint(station.Control.transform.position);
+            Vector3 outward = stand - control;
+            outward.y = 0f;
+            float radius = Mathf.Max(outward.magnitude, 0.6f);
+            outward = outward.sqrMagnitude > 0.001f ? outward.normalized : -(station.LocalRotation * Vector3.forward);
+            float step = 2f * Mathf.Asin(Mathf.Min(1f, BesideSpacing * 0.5f / radius)) * Mathf.Rad2Deg;
+
+            foreach (float turn in new[] { step, -step, step * 1.5f, -step * 1.5f })
+            {
+                Vector3 wanted = control + Quaternion.Euler(0f, turn, 0f) * outward * radius;
+                wanted.y = stand.y;
+                if (!_navMeshProvider.TryGetWorldOnNavMeshQuiet(wanted, 0.4f, out var world))
+                    continue;
+                Vector3 local = _navMeshProvider.WorldToProxyLocal(world);
+                if (Mathf.Abs(local.y - stand.y) > BesideMaxStep
+                    || Vector3.Distance(local, stand) < BesideMinSpacing
+                    || !IsClearOf(local, taken)
+                    || Api.CrewDeck.IsReservedLocal(local, 0.2f)
+                    || !_navMeshProvider.HasCompletePathQuiet(stand, world, 0.5f))
+                    continue;
+
+                Vector3 facing = control - local;
+                facing.y = 0f;
+                return new CrewStation
+                {
+                    Id = station.Id + "-beside",
+                    StableKey = station.StableKey,
+                    TypeName = station.TypeName,
+                    TransformPath = station.TransformPath,
+                    RequestedLocalStand = wanted,
+                    ProjectedLocalStand = local,
+                    LocalRotation = facing.sqrMagnitude > 0.001f ? Quaternion.LookRotation(facing.normalized, Vector3.up) : station.LocalRotation,
+                    Projected = true,
+                    Control = station.Control,
+                };
+            }
+            return null;
         }
 
         private CrewStation FindClosestStation(string typeName, Vector3 fromLocal)
@@ -1943,6 +2024,23 @@ namespace SailwindVirtualCrew
             internal bool IsPositioningComplete => _isTeleported || (ActiveOwner != null && _logicAgent.HasArrived);
             internal Vector3 CurrentLocalPosition => _logicAgent.CurrentLocalPosition;
             internal Quaternion CurrentLocalRotation => _logicAgent.CurrentLocalRotation;
+
+            // The station they stand at, kept after positioning completes for as long as they stay at that task.
+            private CrewStation _standStation;
+            private object _standTask;
+
+            /// <summary>
+            /// Where they stand, or are walking to stand, to work this winch (or any other on its rope); any station
+            /// when null. Null when they are not at one.
+            /// </summary>
+            internal Vector3? StandAt(GPButtonRopeWinch winch)
+            {
+                var station = ActiveOwner != null ? ActiveStation
+                    : _standTask != null && ReferenceEquals(Crew.CurrentTask, _standTask) ? _standStation : null;
+                if (station == null || (winch && !IsStationForWinch(station, winch)))
+                    return null;
+                return station.ProjectedLocalStand;
+            }
 
             internal void Begin(object owner, CrewStation station, Component winch, Transform lookTarget = null)
             {
@@ -2549,6 +2647,8 @@ namespace SailwindVirtualCrew
                     _bodyActionTask = Crew.CurrentTask;
                 else
                     ClearBodyAction();
+                _standStation = ActiveStation;
+                _standTask = ActiveStation != null ? Crew.CurrentTask : null;
                 ActiveOwner = null;
                 ActiveStation = null;
                 _initialDistance = 0f;

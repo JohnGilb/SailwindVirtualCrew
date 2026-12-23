@@ -389,7 +389,7 @@ namespace SailwindVirtualCrew
                 "Show the picture of the ship's sails beside the windows that give sail orders. The boat in their title bars switches it.");
             CommandWheelEnabled = Config.Bind("UI", "CommandWheel", true,
                 "Hold the command wheel key (CrewHotkeys > CommandWheel, right-click by default) for half a second to open a wheel of orders: for the sail you are looking at "
-                + "(reef or deploy, sheet positions), or, looking at nothing in particular, Take My Heading for the pilot. "
+                + "(reef or deploy, sheet positions), for another of your ships (follow me, stop, return home, load, sell), or, looking at nothing in particular, Take My Heading for the pilot. "
                 + "Release on an order to give it; release on the centre or press Escape to cancel.");
             CommandWheelPicturesEnabled = Config.Bind("UI", "CommandWheelPictures", true,
                 "Show the halyard and sheet orders on the command wheel as pictures of the sail. Off, they are words (1/4 Port, Let Fly). "

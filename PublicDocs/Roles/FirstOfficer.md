@@ -64,7 +64,9 @@ new point.
 **Enable auto-trim** has the First Officer call for the sails to be trimmed every couple of game hours.
 
 **Max heel** (their window, or the **Automatic Trim** policy) keeps her heel under a limit, from 5° to 30°: they ease sheets and
-reef to stay under it. "No limit" catches all the wind you can. See also `Crew.AutoTrimWatchSeconds` in
+reef to stay under it. When she can carry more again, they shake out their own reefs, a little at a time. A sail you furled
+stays furled. If your cargo makes her list, they carry less sail on the tack she leans with and more on the other.
+"No limit" catches all the wind you can. See also `Crew.AutoTrimWatchSeconds` in
 [Settings](../Settings.md#crew).
 
 ## Policies (K)

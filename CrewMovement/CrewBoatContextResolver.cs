@@ -118,7 +118,7 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// The active vessel: the boat the player is aboard when it is theirs, otherwise the last of theirs they
         /// were aboard (the game's <c>GameState.lastOwnedBoat</c>, or <see cref="VesselIdentity.StandInForLastOwned"/>
-        /// when a load has emptied it). Boarding a boat that is not theirs (one for sale)
+        /// when a load has emptied it; ashore after a load, the one the save names). Boarding a boat that is not theirs (one for sale)
         /// leaves the crew where they are. Only reads the game's fields, never sets them.
         /// </summary>
         private static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked)
@@ -147,6 +147,8 @@ namespace SailwindVirtualCrew
                     if (!topBoat && ownsAny)
                         return false; // theirs are all away under orders, and this boat is someone else's
                 }
+                else
+                    topBoat = VesselIdentity.Remembered(); // loaded ashore, and aboard nothing since
 
                 if (topBoat)
                     worldBoat = ResolveWorldBoatFromTopBoat(topBoat);

@@ -308,6 +308,14 @@ namespace SailwindVirtualCrew.Api
         void LookAt(Vector3? worldPoint);
         /// <summary>One nod.</summary>
         void Nod();
+        /// <summary>
+        /// Says a line from <paramref name="section"/> of the lines files, normally your own ("shanty.verse", in your
+        /// VirtualCrewLines folder). <paramref name="tokens"/> fill its {tokens}. False when nothing was said: no such
+        /// section, no line that fits, crew speech turned off.
+        /// </summary>
+        /// <remarks>It is said whatever else is being said, so space it out yourself, above all from OnFrame. Starting
+        /// the activity has its own lines (bark.downtime.&lt;id&gt;) without this.</remarks>
+        bool Say(string section, IDictionary<string, string> tokens = null);
         /// <summary>Ends the activity now: they get up and choose again.</summary>
         void Finish();
     }
@@ -378,7 +386,7 @@ namespace SailwindVirtualCrew.Api
         /// it. Compare it with the value you built against before using anything here, and call it from a class of
         /// your own inside try/catch (docs: API guide, section 20).
         /// </summary>
-        public static readonly int BetaVersion = 1;
+        public static readonly int BetaVersion = 2;
 
         /// <summary>Rest somewhere: a place serving it, else the deck (only when no place is usable).</summary>
         public const string Relax = DowntimeRules.Relax;

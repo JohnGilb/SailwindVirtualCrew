@@ -17,8 +17,13 @@ namespace SailwindVirtualCrew
         /// <summary>What <paramref name="crewId"/> is doing in downtime (Api.CrewDowntime.ActivityOf).</summary>
         internal static string DowntimeActivityOf(string crewId)
         {
+            return DowntimeActivityOf(ChatterSystem.CrewById(crewId));
+        }
+
+        /// <summary>The same for a crewman in hand: the (activity=...) fact of their lines.</summary>
+        internal static string DowntimeActivityOf(Crewman c)
+        {
             var nav = Instance;
-            var c = ChatterSystem.CrewById(crewId);
             return nav != null && c != null && nav._actorsByCrew.TryGetValue(c, out var actor) && actor.IsValid ? actor.CurrentDowntimeActivity : null;
         }
 
@@ -69,6 +74,8 @@ namespace SailwindVirtualCrew
             // The place held (walking to it or at it), and how the stay goes.
             private DowntimeItems.LivePlace _place;
             private bool _atPlace;
+            // Just arrived: a remark on the thing is due if they came to browse.
+            private bool _remarkDue;
             private float _placeUntil;
             private float _placeSeconds;
             private float _placeNextCheck;
@@ -274,6 +281,7 @@ namespace SailwindVirtualCrew
                 _poseSync.SetPoseOverride(_logicAgent.CurrentLocalPosition, facing);
                 ChangeDowntimePose(_pendingPose, _pendingSeatPose);
                 _atPlace = true;
+                _remarkDue = true;
                 _placeAnchorLocal = boat.InverseTransformPoint(place.Item.Anchor.position);
                 float min = Mathf.Max(1f, place.Def.MinSeconds), max = Mathf.Max(min, place.Def.MaxSeconds);
                 _placeUntil = Now + (_placeSeconds > 0f ? _placeSeconds : DowntimeRange(min, max));
@@ -290,6 +298,12 @@ namespace SailwindVirtualCrew
             {
                 if (_place == null || !_atPlace || _downtimeWalking)
                     return;
+                if (_remarkDue)
+                {
+                    _remarkDue = false;
+                    if (_downtimeActivity == DowntimeRules.Browse)
+                        DowntimeSights.Remark(Crew, _place.Item);
+                }
                 if (Now >= _placeNextCheck)
                 {
                     _placeNextCheck = Now + PlaceCheckSeconds;
@@ -570,6 +584,7 @@ namespace SailwindVirtualCrew
                     _nextDowntimeAction = _modUntil;
                     try { activity.OnBegin(Handle); }
                     catch (Exception e) { WarnActivity(activity, "OnBegin", e); }
+                    ChatterSystem.DowntimeBegan(Crew, DowntimeItems.SafeId(activity));
                 }
                 try { activity.OnFrame(Handle, Time.deltaTime); }
                 catch (Exception e)
@@ -630,6 +645,11 @@ namespace SailwindVirtualCrew
                     _actor._downtimeLookLocal = worldPoint.HasValue && boat ? boat.InverseTransformPoint(worldPoint.Value) : (Vector3?)null;
                 }
                 public void Nod() => _actor._nodRequested = true;
+                public bool Say(string section, IDictionary<string, string> tokens = null)
+                {
+                    if (string.IsNullOrEmpty(section)) throw new ArgumentException("give the lines' section", nameof(section));
+                    return OperationLines.SayFor(_actor.Crew, section, tokens);
+                }
                 public void Finish() => _actor._modFinish = true;
             }
         }

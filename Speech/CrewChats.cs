@@ -95,7 +95,7 @@ namespace SailwindVirtualCrew
         {
             if (a == null || b == null || !ChatterSystem.CanTalk(a) || !ChatterSystem.CanTalk(b))
                 return "chat: " + (a?.Name ?? "?") + " and " + (b?.Name ?? "?") + " can't talk now";
-            var turns = Conversation.Plan(new ReactionCandidate(a, CrewSpeech.IsFemale(a)), new ReactionCandidate(b, CrewSpeech.IsFemale(b)),
+            var turns = Conversation.Plan(Talker(a), Talker(b),
                 Situation(), topic);
             if (turns.Count == 0)
                 return "chat: nothing fits " + a.Name + (topic != null ? " on " + topic : "");
@@ -112,6 +112,13 @@ namespace SailwindVirtualCrew
             string text = "chat: " + string.Join(" | ", said.ToArray());
             CrewDebugLog.Debug(Phase, text);
             return text;
+        }
+
+        // Someone in a conversation, with what they are doing in downtime (activity=...).
+        private static ReactionCandidate Talker(Crewman c)
+        {
+            string doing = CrewNavigationCoordinator.DowntimeActivityOf(c);
+            return new ReactionCandidate(c, CrewSpeech.IsFemale(c), doing != null ? new LineContext().Set("activity", doing) : null);
         }
 
         /// <summary>Harness: start a conversation between two crewmen by id or name.</summary>

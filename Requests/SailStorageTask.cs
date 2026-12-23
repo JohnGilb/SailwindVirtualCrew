@@ -51,7 +51,11 @@ namespace SailwindVirtualCrew
 
         public override string Label => DisplayLabel;
         public override int Priority => PrioritySailStorage;
-        public override IEnumerable<object> Claims => HalyardWinch ? new object[] { HalyardWinch } : System.Array.Empty<object>();
+        /// <summary>The halyard, and a lateen's pitch and ease: nobody works a sail being taken down.</summary>
+        public override IEnumerable<object> Claims =>
+            (HalyardWinch ? new object[] { HalyardWinch } : System.Array.Empty<object>())
+                .Concat(SailDimension.Of(Sail, SailDimensionKind.Pitch))
+                .Concat(SailDimension.Of(Sail, SailDimensionKind.Ease));
 
         public override bool CanBeDoneBy(ICrewMember member) =>
             member is Crewman c && VirtualCrewManager.Instance.IsDeckhandCapable(c);

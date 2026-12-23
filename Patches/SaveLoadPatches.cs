@@ -42,6 +42,7 @@ namespace SailwindVirtualCrew
         {
             Api.ApiHooks.NewGame();
             FlotillaService.Reset();
+            VesselIdentity.Remember(null);
             DispatchOffice.Restore(null);
             CrewRuntime.Current?.Core.Operations.Discard();   // kedging and mods' operations: not saved
             Api.CrewDeck.ClearReservations();   // mods' reserved deck spots: not saved either

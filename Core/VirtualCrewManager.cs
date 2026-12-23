@@ -2817,9 +2817,19 @@ namespace SailwindVirtualCrew
             if (!winch || winch.rope == null)
                 return false;
 
-            // Any unfinished board task claiming a winch on the same rope.
+            // Any unfinished board task worked at a winch on the same rope.
             return Tasks != null && Tasks.Tasks.Any(t => t.Status != Core.CrewTaskStatus.Finished
-                && t.Claims.Any(c => c is GPButtonRopeWinch w && w && w.rope == winch.rope));
+                && WinchesOf(t).Any(w => w.rope == winch.rope));
+        }
+
+        /// <summary>
+        /// The winches a task is worked at: those it claims, and the one a lateen's pitch or ease is set at, which it
+        /// shares with whoever works the rope.
+        /// </summary>
+        internal static IEnumerable<GPButtonRopeWinch> WinchesOf(Core.CrewTask task)
+        {
+            var claimed = task.Claims.OfType<GPButtonRopeWinch>().Where(w => w);
+            return task is LateenSetTask set && set.Winch ? claimed.Concat(new[] { set.Winch }) : claimed;
         }
 
         public bool HasPendingRequestForSail(ICommonSailActions sail)
@@ -2963,7 +2973,8 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// For the work list: an order waiting because another task is working one of its winches, and which.
+        /// For the work list: an order waiting because another task holds one of its winches or something else it
+        /// claims (a lateen's pitch during a dip), and which.
         /// Null when nothing holds them (it is waiting for a free deckhand).
         /// </summary>
         public string DescribeWinchWait(Core.CrewTask task, IEnumerable<GPButtonRopeWinch> winches)
@@ -2971,11 +2982,12 @@ namespace SailwindVirtualCrew
             if (Tasks == null || winches == null)
                 return null;
             var ropes = new HashSet<object>(winches.Where(w => w && w.rope).Select(w => (object)w.rope));
-            if (ropes.Count == 0)
+            var claims = new HashSet<object>(task.Claims);
+            if (ropes.Count == 0 && claims.Count == 0)
                 return null;
             var holder = Tasks.Tasks.FirstOrDefault(t => t != task
                 && (t.Status == Core.CrewTaskStatus.Positioning || t.Status == Core.CrewTaskStatus.Working)
-                && t.Claims.Any(c => c is GPButtonRopeWinch w && w && w.rope && ropes.Contains(w.rope)));
+                && t.Claims.Any(c => claims.Contains(c) || (c is GPButtonRopeWinch w && w && w.rope && ropes.Contains(w.rope))));
             return holder != null ? "waiting for " + holder.Label : null;
         }
 
@@ -3124,7 +3136,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// A standing order or favorite on a Breathing Lateens lateen: one order per setting given (sheet length, sheet
-        /// ease, dip, reef, yard pitch, in that order so each winch works them so), each replacing an older order on its
+        /// ease, dip, reef, yard pitch, the order one deckhand alone works them in), each replacing an older order on its
         /// setting (docs/SailOrderDimensions.md). <paramref name="dipSide"/>: the side of the mast for the yard (1 or -1).
         /// </summary>
         public void AddLateenOrder(SimpleSail sail, string commandName, float? reef, float? sheet, float? pitch, float? ease,
@@ -5116,8 +5128,27 @@ namespace SailwindVirtualCrew
                 _heelWatch.Open(0f);
                 return;
             }
-            if (Time.timeScale > 0f && !IsFirstOfficerAutoTrimSuppressed() && _heelWatch.Tick(dt))
-                CrewDebugLog.Info("AutoTrim", "Heel watch over; auto-trim stays on for the next round.");
+            bool worthALook = HeelTrim.ReefsWorthALook();
+            if (Time.timeScale <= 0f || IsFirstOfficerAutoTrimSuppressed())
+                return;
+            if (_heelWatch.IsOpen)
+            {
+                if (!_heelWatch.Tick(dt))
+                    return;
+                if (HeelTrim.KeepWatching())
+                {
+                    _heelWatch.Open(AutoTrimWatchSeconds);
+                    CrewDebugLog.Info("AutoTrim", "Heel watch kept open: reefs still to shake out.");
+                }
+                else
+                    CrewDebugLog.Info("AutoTrim", "Heel watch over; auto-trim stays on for the next round.");
+            }
+            else if (worthALook && !Tack.Active)
+            {
+                _heelWatch.Open(AutoTrimWatchSeconds);
+                HeelTrim.BeginRound();
+                CrewDebugLog.Info("AutoTrim", "She is pressed less than when she was reefed: minding the heel again to shake out reefs.");
+            }
         }
 
         /// <summary>
@@ -5289,7 +5320,11 @@ namespace SailwindVirtualCrew
         private void IssueStandingOrdersForWindState(StandingOrderWindState state)
         {
             using (DiagnosticRecorder.BeginOrder(OrderSource.Standing, "Standing orders", WindAngleUtils.GetStateLabel(state)))
-                IssueStandingOrdersForWindStateCore(state);
+            {
+                HeelTrim.TackOrders = StandingOrderStates.IsTackOrder(state);
+                try { IssueStandingOrdersForWindStateCore(state); }
+                finally { HeelTrim.TackOrders = false; }
+            }
         }
 
         private void IssueStandingOrdersForWindStateCore(StandingOrderWindState state)

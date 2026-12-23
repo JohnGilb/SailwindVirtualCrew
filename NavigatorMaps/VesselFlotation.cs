@@ -20,12 +20,18 @@ namespace SailwindVirtualCrew
 
         internal string Summary { get; private set; }
 
+        /// <summary>Her heel at rest, degrees, + to starboard.</summary>
+        internal float StarboardList => -Mathf.Asin(Mathf.Clamp(_trim.UpX, -1f, 1f)) * Mathf.Rad2Deg;
+
+        // Looking a type up by name goes through every loaded assembly: once.
+        private static Type _probes;
+
         internal static bool TrySolve(Transform boat, out VesselFlotation flotation)
         {
             flotation = null;
             try
             {
-                var type = AccessTools.TypeByName("Crest.BoatProbes");
+                var type = _probes ?? (_probes = AccessTools.TypeByName("Crest.BoatProbes"));
                 var probes = type != null && boat ? boat.GetComponentInParent(type) : null;
                 var body = probes ? probes.GetComponent<Rigidbody>() : null;
                 if (!body || !(AccessTools.Field(type, "_forcePoints").GetValue(probes) is Array floats))

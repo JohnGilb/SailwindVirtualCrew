@@ -359,6 +359,8 @@ namespace SailwindVirtualCrew
 
         // The game has several ways aboard (only one is patched) and a mod's boat may use its own, so once a second
         // the active vessel is checked too: boarding another of the player's vessels rescans and changes who is aboard.
+        // So does being given one ashore, by a load (VesselIdentity.Remembered). The game switches ships off beyond 10 km,
+        // and nothing would be found on one of those: she is scanned once she is back.
         private float _nextVesselPoll;
         private string _lastPolledVesselKey;
 
@@ -367,7 +369,8 @@ namespace SailwindVirtualCrew
             if (Time.unscaledTime < _nextVesselPoll)
                 return;
             _nextVesselPoll = Time.unscaledTime + 1f;
-            if (!CrewBoatContextResolver.TryGetActiveVessel(out var topBoat, out bool embarked) || !embarked)
+            if (!CrewBoatContextResolver.TryGetActiveVessel(out var topBoat, out var worldBoat, out bool embarked)
+                || (!embarked && !worldBoat.gameObject.activeInHierarchy))
                 return;
             string key = VesselIdentity.KeyFor(topBoat);
             if (string.IsNullOrEmpty(key) || key == _lastPolledVesselKey)

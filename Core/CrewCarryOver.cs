@@ -105,6 +105,7 @@ namespace SailwindVirtualCrew
             data.panicRemainingSeconds = 0f;
             data.shoreLeave = null;
             data.dispatches = null;
+            data.activeVessel = null;
             data.tendedMooringLines = null;
             data.firstOfficerStandingOrdersEnabled |= data.firstOfficerStandingOrdersStoodDown; // the old berth's
             data.firstOfficerStandingOrdersStoodDown = false;
@@ -132,6 +133,7 @@ namespace SailwindVirtualCrew
         internal static VirtualCrewSaveData MergeInto(VirtualCrewSaveData live, VirtualCrewSaveData carried)
         {
             carried.vessels = live.vessels;
+            carried.activeVessel = live.activeVessel;
             carried.portCrewPools = live.portCrewPools;
             carried.lastPortCrewRefreshDay = live.lastPortCrewRefreshDay;
             carried.quartermasterResupplyNextAllowedMinute = live.quartermasterResupplyNextAllowedMinute;

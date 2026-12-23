@@ -452,6 +452,108 @@ namespace SailwindVirtualCrew.Tests
         }
     }
 
+    /// <summary>The first guess at her stiffness, and its correction.</summary>
+    [TestFixture]
+    public class StiffnessSeedTests
+    {
+        // 480 per degree; her heel follows the moment over about 8 s (trim.heel_limit_crew, 2026-12-23).
+        private static double? FirstGuess(Func<int, double> wind, int seconds, out StiffnessSeed seed, Func<int, bool> steady = null)
+        {
+            seed = new StiffnessSeed();
+            double heel = wind(0) * 100 / 480;
+            for (int t = 0; t < seconds; t++)
+            {
+                double moment = wind(t) * 100;
+                heel += (moment / 480 - heel) / 8;
+                seed.Sample(t, wind(t), moment, heel, steady == null || steady(t));
+                if (seed.First.HasValue) return seed.First;
+            }
+            return null;
+        }
+
+        [Test]
+        public void AWindThatJustRoseTeachesNothingUntilHerHeelHasCaughtUp()
+        {
+            // At 9 m/s she heels under 2 degrees: nothing to read before the wind rises.
+            double? k = FirstGuess(t => t < 100 ? 9 : 36, 200, out _);
+            Assert.That(k, Is.Not.Null);
+            Assert.That(k.Value, Is.EqualTo(480).Within(8).Percent);
+        }
+
+        [Test]
+        public void PastTheLimitABadGuessIsLoweredThoughThePilotWeaves()
+        {
+            Assert.That(FirstGuess(t => 36, 60, out var seed, t => t % 9 != 0), Is.Null, "never ten steady seconds");
+            Assert.That(seed.Softer(697).Value, Is.EqualTo(480).Within(3).Percent);
+            Assert.That(seed.Softer(500), Is.Null, "near enough");
+            Assert.That(seed.Softer(300), Is.Null, "only ever lowered");
+        }
+    }
+
+    /// <summary>When reefs are looked at again between trim rounds.</summary>
+    [TestFixture]
+    public class ReefRecoveryTests
+    {
+        private static void Blow(ReefRecovery r, ref double t, double seconds, double wind, double room = 15)
+        {
+            for (int i = 0; i < seconds; i++, t++) r.Sample(t, wind, 15, room);
+        }
+
+        [Test]
+        public void LooksAgainWhenTheWindHasEased()
+        {
+            var r = new ReefRecovery();
+            double t = 0;
+            Blow(r, ref t, 60, 27);
+            r.Reefed();
+            Blow(r, ref t, 300, 27);
+            Assert.That(r.Eased, Is.False, "it blows as hard");
+            Blow(r, ref t, 5, 15);
+            Assert.That(r.Eased, Is.False, "a lull");
+            Blow(r, ref t, 120, 18);
+            Assert.That(r.Eased, Is.True);
+        }
+
+        [Test]
+        public void ATackThatPutsTheListToWindwardIsAnEasing()
+        {
+            var r = new ReefRecovery();
+            double t = 0;
+            Blow(r, ref t, 60, 25, room: 9);
+            r.Reefed();
+            Blow(r, ref t, 120, 25, room: 21);
+            Assert.That(r.Eased, Is.True);
+        }
+
+        [Test]
+        public void ReefsThatHadToStayWaitForAFurtherEasing()
+        {
+            var r = new ReefRecovery();
+            double t = 0;
+            Blow(r, ref t, 60, 27);
+            r.Reefed();
+            Blow(r, ref t, 300, 20);
+            r.HeldBack();
+            Assert.That(r.Eased, Is.False);
+            Blow(r, ref t, 300, 19);
+            Assert.That(r.Eased, Is.False);
+            Blow(r, ref t, 300, 14);
+            Assert.That(r.Eased, Is.True);
+        }
+
+        [Test]
+        public void AfterALoadItStartsFromHowItBlows()
+        {
+            var r = new ReefRecovery();
+            double t = 0;
+            Assert.That(r.Eased, Is.False);
+            Blow(r, ref t, 60, 20);
+            Assert.That(r.Eased, Is.False);
+            Blow(r, ref t, 300, 12);
+            Assert.That(r.Eased, Is.True);
+        }
+    }
+
     /// <summary>Turning a Max heel into a moment budget: learned stiffness, heel feedback, gusts.</summary>
     [TestFixture]
     public class HeelBudgetEstimatorTests
@@ -567,6 +669,39 @@ namespace SailwindVirtualCrew.Tests
                 Sail(e, ref t, 5 / 60.0, 40000, 4000, rng, wind: 36, gust: 0);
                 Assert.That(e.GustFactor, Is.LessThan(1.05), (s + 5) + " s after the rise");
             }
+        }
+
+        [Test]
+        public void AListIsNotTheSailsDoing()
+        {
+            // The medium dhow, 2026-12-23: 6 degrees of list to starboard. On either tack the sails heel her the same.
+            foreach (double list in new[] { 6.0, -6.0 })
+            {
+                var e = new HeelBudgetEstimator();
+                var rng = new Random(7);
+                for (int t = 0; t < 600; t++)
+                    e.Sample(t, 15, 1000, 1000 / 125.0 + list + 2 * (rng.NextDouble() - 0.5), true, false, list);
+                Assert.That(e.Stiffness, Is.EqualTo(125).Within(4).Percent, "list " + list);
+                Assert.That(e.Budget(15, list).Value, Is.EqualTo(125 * (15 - list)).Within(5).Percent, "list " + list);
+            }
+        }
+
+        [Test]
+        public void SheMayLeanToWindwardAndStillTeach()
+        {
+            var e = new HeelBudgetEstimator();
+            for (int t = 0; t < 130; t++)
+                e.Sample(t, 12, 625, -2, true, false, -7);
+            Assert.That(e.Windows, Is.EqualTo(2));
+            Assert.That(e.Stiffness, Is.EqualTo(125).Within(1).Percent);
+        }
+
+        [Test]
+        public void AListPastTheLimitLeavesTheSailsSomething()
+        {
+            var e = new HeelBudgetEstimator();
+            e.Restore(100, 5);
+            Assert.That(e.Budget(5, 9).Value, Is.EqualTo(100).Within(1e-6));
         }
 
         [Test]

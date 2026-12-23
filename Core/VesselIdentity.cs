@@ -72,6 +72,38 @@ namespace SailwindVirtualCrew
         private static float _nextOwnedScan;
         private static List<Transform> _owned = new List<Transform>();
         private static Transform _standIn;
+        private static string _rememberedKey;
+
+        /// <summary>
+        /// The active vessel a save names (null: none, as in older saves). She is active again until the player boards one of
+        /// theirs: the game does not save its last owned boat.
+        /// </summary>
+        internal static void Remember(string key)
+        {
+            _rememberedKey = string.IsNullOrEmpty(key) ? null : key;
+            _standIn = null;
+            InvalidateOwned();
+        }
+
+        /// <summary>The active vessel's key to save. Just after a load she may not be found yet: then the one loaded.</summary>
+        internal static string ActiveKeyForSave() => CrewBoatContextResolver.GetActiveVesselKey() ?? _rememberedKey;
+
+        /// <summary>The vessel <see cref="Remember"/> was given; null when there is none, she is no longer the player's, or the load isn't over.</summary>
+        internal static Transform Remembered()
+        {
+            if (_rememberedKey == null || StillLoading)
+                return null;
+            if (_standIn && IsOwned(_standIn))
+                return _standIn;
+            ScanOwned();
+            foreach (var top in _owned)
+                if (IsOwned(top) && KeyFor(top) == _rememberedKey)
+                    return _standIn = top;
+            return null;
+        }
+
+        // Until then the player is still being put aboard, and a boat's sails may not all be in place to scan.
+        private static bool StillLoading => !GameState.playing || GameState.currentlyLoading || GameState.justStarted;
 
         /// <summary>
         /// The player's vessels in the scene, in save index order. Looked up at most once every few seconds (it
@@ -88,7 +120,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The player's ship when the game has no last owned boat: it isn't saved, so after a load it is empty until they
-        /// step aboard one of theirs. The nearest, as the game's own recovery chooses, and the same one from then on. Never
+        /// step aboard one of theirs. The one our own save names (<see cref="Remembered"/>), else the nearest, as the game's own recovery chooses, and the same one from then on. Never
         /// a ship under flotilla orders, which would lose them by becoming the flagship. Null when there is none;
         /// <paramref name="ownsAny"/> then tells whether the player has ships at all.
         /// </summary>
@@ -98,6 +130,10 @@ namespace SailwindVirtualCrew
             if (_standIn && IsOwned(_standIn))
                 return _standIn;
             _standIn = null;
+            if (_rememberedKey != null && StillLoading)
+                return null; // known in a moment: don't settle on another
+            if (Remembered())
+                return _standIn;
             ownsAny = false;
             if (!GameState.playing || GameState.currentlyLoading || !Refs.observerMirror)
                 return null;

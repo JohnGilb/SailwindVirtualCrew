@@ -119,10 +119,14 @@ namespace SailwindVirtualCrew.Core
         }
 
         // The speaker's facts, the situation's, and who they're talking to.
-        private static LineContext Facts(ReactionCandidate speaker, ReactionCandidate other, LineContext situation) =>
-            speaker.For(situation)
+        private static LineContext Facts(ReactionCandidate speaker, ReactionCandidate other, LineContext situation)
+        {
+            var ctx = speaker.For(situation)
                 .Set("target", other.Crew.Name)
                 .Set("target_role", (other.Crew.RoleId ?? other.Crew.Role.ToString()).ToLowerInvariant());
+            string doing = other.Facts?.Get("activity");
+            return doing != null ? ctx.Set("target_activity", doing) : ctx;
+        }
 
         private static bool Answers(LineEntry line)
         {

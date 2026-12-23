@@ -50,6 +50,13 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheActiveVesselIsSaved()
+        {
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { activeVessel = "vessel#20" })).activeVessel, Is.EqualTo("vessel#20"));
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData())).activeVessel, Is.Null, "none");
+        }
+
+        [Test]
         public void ThereAreFixtureSavesToTest()
         {
             Assert.That(FixtureModSaves().Count(), Is.GreaterThanOrEqualTo(1));

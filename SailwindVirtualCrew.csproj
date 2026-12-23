@@ -233,6 +233,7 @@
     <Compile Include="CrewMovement\CrewDowntimeActivities.cs" />
     <Compile Include="CrewMovement\CrewDowntimePlaces.cs" />
     <Compile Include="CrewMovement\DowntimeItems.cs" />
+    <Compile Include="CrewMovement\DowntimeSights.cs" />
     <Compile Include="CrewMovement\Shore\ColliderStandInBuilder.cs" />
     <Compile Include="CrewMovement\Shore\ShoreNavMesh.cs" />
     <Compile Include="CrewMovement\Shore\ShoreRoute.cs" />
@@ -341,6 +342,7 @@
     <Compile Include="Speech\CrewAnnounce.cs" />
     <Compile Include="UI\CommandWheelController.cs" />
     <Compile Include="UI\CommandWheelOverlay.cs" />
+    <Compile Include="UI\FlotillaGaze.cs" />
     <Compile Include="UI\FirstOfficerDestinationDialog.cs" />
     <Compile Include="UI\FirstOfficerPoliciesDialog.cs" />
     <Compile Include="UI\QuartermasterPoliciesDialog.cs" />
@@ -490,6 +492,7 @@
     <Compile Include="Sails\BreathingLateens.cs" />
     <Compile Include="Sails\LateenTrimSolver.cs" />
     <Compile Include="Sails\SailPlanBuilder.cs" />
+    <Compile Include="Sails\HeelList.cs" />
     <Compile Include="Sails\HeelTrimDirector.cs" />
     <Compile Include="Sails\TackDirector.cs" />
     <Compile Include="Sails\SailPlanDiagnostics.cs" />

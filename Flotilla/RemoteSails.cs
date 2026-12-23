@@ -42,8 +42,8 @@ namespace SailwindVirtualCrew
         private SailPlanBuilder _builder;
         private SailPlanBuilder _built;
         private float _builtAt, _windAtBuild, _nextPlanAt, _heel = float.NaN;
-        private double _seedMoment, _seedHeel;
-        private int _seedCount, _savedWindows;
+        private readonly StiffnessSeed _seed = new StiffnessSeed();
+        private int _savedWindows;
         private StandingOrderWindState _windOrders, _tackOrders;
         private bool _steady;
         private readonly SpeedKeeper _keeper;
@@ -61,7 +61,7 @@ namespace SailwindVirtualCrew
                 return r.standingOrders ?? (r.standingOrders = new List<StandingOrderConditionSaveData>());
             });
             var saved = _record();
-            _stiffness.Restore(saved.heelStiffness, saved.heelStiffnessWindows);
+            HeelList.Restore(_stiffness, saved);
             _stiffness.TargetHeel = LearnForHeel;
             _savedWindows = _stiffness.Windows;
         }
@@ -132,8 +132,12 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>Once a second. <paramref name="tack"/>: the tack orders that apply now, while she changes tack; else None.</summary>
-        internal void Second(float apparentAngle, float heel, bool turning, bool changingTack, StandingOrderWindState tack)
+        /// <param name="heel">+ to port.</param>
+        /// <param name="starboardList">Her list from her loading, + to starboard.</param>
+        internal void Second(float apparentAngle, float heel, bool turning, bool changingTack, StandingOrderWindState tack, float starboardList = 0f)
         {
+            // The wind from starboard (+) heels her to port.
+            float lee = apparentAngle >= 0f ? 1f : -1f, leeward = heel * lee, list = -starboardList * lee;
             heel = Mathf.Abs(heel);
             _heel = float.IsNaN(_heel) ? heel : _heel + (heel - _heel) / HeelSmoothing;
             if (Struck)
@@ -143,7 +147,7 @@ namespace SailwindVirtualCrew
                         Hoist(sail, 0f);
                 return;
             }
-            Learn(heel, turning);
+            Learn(leeward, list, turning);
 
             foreach (var state in _director.Tick((float)CrewReactions.GameHoursNow, apparentAngle, heel, null, holdWind: changingTack))
             {
@@ -402,7 +406,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ how she heels
 
         // Learned as HeelTrimDirector learns it on the flagship, and kept in the same place.
-        private void Learn(float heel, bool turning)
+        private void Learn(float heel, float list, bool turning)
         {
             if (_built == null || Time.time - _builtAt > 4f * PlanSeconds)
                 return;
@@ -414,28 +418,27 @@ namespace SailwindVirtualCrew
                     p.Sails[i].CurrentStep = Mathf.Clamp(Mathf.RoundToInt(real.currentUnroll * SailPlanner.Steps), 0, SailPlanner.Steps);
             }
             float wind = Wind.currentWind.magnitude;
-            double moment = Math.Abs(SailPlanner.Present(p).Heel) * (_windAtBuild > 0.1f ? wind / _windAtBuild : 1f);
+            double moment = SailPlanner.Present(p).Heel * (_windAtBuild > 0.1f ? wind / _windAtBuild : 1f);
             // Held up by the help, she tells nothing of her own stiffness.
-            bool steady = !turning && _jobs.Count == 0 && heel < AssistRules.HeelResistedFrom;
-            _stiffness.Sample(Time.time, wind, moment, heel, steady, _heel > LearnForHeel);
-            if (!steady)
+            bool steady = !turning && _jobs.Count == 0 && Mathf.Abs(heel) < AssistRules.HeelResistedFrom;
+            _stiffness.Sample(Time.time, wind, moment, heel, steady, _heel > LearnForHeel, list);
+            if (_stiffness.Windows <= 1)
             {
-                _seedCount = 0;
-                _seedMoment = _seedHeel = 0;
-            }
-            else if (_stiffness.Windows == 0 && heel >= HeelBudgetEstimator.MinLearnHeel && moment > 0)
-            {
-                _seedMoment += moment;
-                _seedHeel += heel;
-                if (++_seedCount >= HeelTrimDirector.SeedSamples)
-                    _stiffness.Restore(_seedMoment / _seedHeel, 1);
+                if (Mathf.Abs(heel) < AssistRules.HeelResistedFrom)
+                    _seed.Sample(Time.time, wind, moment, heel - list, steady);
+                else
+                    _seed.Clear();
+                double? guess = _stiffness.Windows == 0 ? _seed.First : _heel > LearnForHeel ? _seed.Softer(_stiffness.Stiffness) : null;
+                if (guess.HasValue)
+                {
+                    _stiffness.Restore(guess.Value, 1);
+                    _savedWindows = -1;
+                }
             }
             if (_stiffness.Windows == _savedWindows)
                 return;
             _savedWindows = _stiffness.Windows;
-            var record = _record();
-            record.heelStiffness = _stiffness.Stiffness;
-            record.heelStiffnessWindows = _stiffness.Windows;
+            HeelList.Save(_stiffness, _record());
         }
     }
 }

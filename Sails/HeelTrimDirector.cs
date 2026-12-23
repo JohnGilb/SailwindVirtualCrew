@@ -11,7 +11,8 @@ namespace SailwindVirtualCrew
     /// Heel-limited trim (docs/HeelLimitedTrim.md, phase 4): while the First Officer's Heeling policy (Max heel) is set
     /// and auto-trim is on, it
     /// <list type="bullet">
-    /// <item>learns the hull's stiffness (<see cref="HeelBudgetEstimator"/>, saved per vessel);</item>
+    /// <item>learns the hull's stiffness (<see cref="HeelBudgetEstimator"/>, saved per vessel), from her
+    /// heel to leeward less the list her loading gives her (<see cref="HeelList"/>);</item>
     /// <item>builds the sail plan problem (<see cref="SailPlanBuilder"/>) a few milliseconds a frame, every
     /// <see cref="PlanIntervalSeconds"/>, or at once when she heels past the limit;</item>
     /// <item>solves it (<see cref="SailPlanner"/>) and, when the plan should replace the present one, orders the work:
@@ -38,8 +39,6 @@ namespace SailwindVirtualCrew
         internal const float BuildBudgetMs = 2f;
         /// <summary>The plan's centre of effort stays within this of a plain reef's (fore and aft, metres).</summary>
         internal const double BalanceMetres = 1.0;
-        /// <summary>Steady samples with at least MinLearnHeel that seed a stiffness before a full window is learned.</summary>
-        internal const int SeedSamples = 10;
         /// <summary>
         /// A sample is steady when the course moved less than this (degrees): the mean heading over the last
         /// <see cref="CourseSeconds"/> against the mean over the span before it. Waves yaw her a couple of degrees a
@@ -107,7 +106,14 @@ namespace SailwindVirtualCrew
         private float nextPlanAt, pausedUntil = float.NegativeInfinity, overSince = -1f;
         // Recent (time, heading) readings, for the course over the last 2 × CourseSeconds.
         private readonly List<Vector2> headings = new List<Vector2>();
+        // Heel to leeward, smoothed: below 0 she leans to windward, as a list may have her do.
         private float smoothHeel = float.NaN;
+        private bool leeToStarboard;
+        // Her list now and the list to plan for, + to leeward.
+        private float list, worstList;
+        private ReefRecovery recovery = new ReefRecovery();
+        // The orders of a tack (pre-tack, post-tack) are being given.
+        internal bool TackOrders;
         private readonly List<CrewTask> issued = new List<CrewTask>();
         private readonly List<Order> pendingRaises = new List<Order>();
         // Raises we ordered (sail identifier -> Time.time, wind), and raises that put her over the limit (identifier -> the
@@ -119,8 +125,8 @@ namespace SailwindVirtualCrew
         private readonly Dictionary<string, int> raisedFrom = new Dictionary<string, int>();
         private bool raisesInFlight;
         private float settleUntil;
-        private double seedMoment, seedHeel;
-        private int seedCount, savedWindows = -1;
+        private StiffnessSeed seed = new StiffnessSeed();
+        private int savedWindows = -1;
         private bool active;
         // What the water takes from her, and what the planner's drive gives her: the drive for a pace.
         private SpeedKeeper keeper;
@@ -181,7 +187,9 @@ namespace SailwindVirtualCrew
 
         private static string Secs(float s) => Mathf.CeilToInt(s).ToString(CultureInfo.InvariantCulture) + " s";
         internal double Stiffness => estimator.Stiffness;
-        internal double? Budget => mgr.Settings.FirstOfficer.MaxHeelEnabled ? estimator.Budget(mgr.Settings.FirstOfficer.MaxHeelDegrees) : null;
+        internal double? Budget => mgr.Settings.FirstOfficer.MaxHeelEnabled ? estimator.Budget(mgr.Settings.FirstOfficer.MaxHeelDegrees, worstList) : null;
+        /// <summary>Her list, + to leeward, as the plans count it.</summary>
+        internal float List => list;
 
         /// <summary>
         /// The heel limit binds and the plan is fresh: trims are the plan's, so the First Officer's max-forward trim
@@ -225,7 +233,8 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Someone else ordered this sail's halyard worked (VirtualCrewManager.AddWorkRequest). The Captain's order counts
         /// as the Captain's hands on the winch. Any order to furl (a standing order, all stop, striking sail to dock)
-        /// makes the furl not ours to undo.
+        /// makes the furl not ours to undo, but for a tack's own orders: they clear a sail out of the way of the manoeuvre,
+        /// and one we had reefed is still ours to set again after it.
         /// </summary>
         internal void OnSailOrder(ICommonSailActions sail, WinchTarget target, CommandSource issuer)
         {
@@ -242,6 +251,11 @@ namespace SailwindVirtualCrew
             raisedAt.Remove(id);
             raisedFrom.Remove(id);
             var reefed = ReefedFrom();
+            if (!captain && TackOrders && reefed.ContainsKey(id))
+            {
+                CrewDebugLog.Info("HeelTrim", sail.getSailName() + ": furled to change tack; still ours to set again.");
+                return;
+            }
             if (!reefed.Remove(id)) return;
             SaveReefed(reefed);
             CrewDebugLog.Info("HeelTrim", sail.getSailName() + ": halyard ordered by " + issuer + "; no longer ours to set.");
@@ -350,6 +364,8 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < sails.Count; i++)
             {
                 var ps = p.Sails[i];
+                // A sail we struck: how its lines stand means nothing now (she may have tacked since), and it is sheeted as it goes up.
+                if (ps.CurrentStep == 0 && !ps.CaptainFurled) continue;
                 NoteOrigin(sails[i]);
                 string id = sails[i].getDefaultIdentifier();
                 for (int k = 0; k < ps.Options.Count; k++)
@@ -394,8 +410,9 @@ namespace SailwindVirtualCrew
             overSince = -1f;
             headings.Clear();
             smoothHeel = float.NaN;
-            seedCount = 0;
-            seedMoment = seedHeel = 0;
+            list = worstList = 0f;
+            recovery = new ReefRecovery();
+            seed = new StiffnessSeed();
             active = false;
             keeper = null;
             lastSpeed = float.NaN;
@@ -512,10 +529,14 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        // The heel now (degrees, unsigned), and the smoothed heel updated with it.
+        // The heel now (degrees, + to leeward), and the smoothed heel and the list updated with it.
         private float SmoothHeel()
         {
-            float heel = WindAngleUtils.TryGetHeelAngle(out float h) ? Mathf.Abs(h) : 0f;
+            var body = GameState.currentBoat ? GameState.currentBoat.GetComponentInParent<Rigidbody>() : null;
+            HeelList.TryRead(body, out float heel, out list, out worstList, out bool starboard);
+            // The wind has gone over to her other side: so has what leeward means.
+            if (starboard != leeToStarboard) smoothHeel = -smoothHeel;
+            leeToStarboard = starboard;
             smoothHeel = float.IsNaN(smoothHeel) ? heel : smoothHeel + (heel - smoothHeel) / HeelSmoothingSeconds;
             return heel;
         }
@@ -571,6 +592,42 @@ namespace SailwindVirtualCrew
             decision = "she heeled past the limit after setting sail; took back " + string.Join(", ", undo.Select(u => u.sail.getSailName())) + ".";
         }
 
+        // Sails we took in that still stand lower than we found them.
+        private bool ReefsIn()
+        {
+            var reefed = ReefedFrom();
+            return reefed.Count > 0 && mgr.AllSails.Any(s => reefed.TryGetValue(s.getDefaultIdentifier(), out int from) && s.getRealSail() != null
+                && Mathf.RoundToInt(s.getRealSail().currentUnroll * SailPlanner.Steps) < from);
+        }
+
+        /// <summary>
+        /// Once a second, watch open or not: follows how hard she is pressed. True when our reefs are still in and she could
+        /// likely carry more by now, so the heel is worth minding before the next trim round.
+        /// </summary>
+        internal bool ReefsWorthALook()
+        {
+            if (!Limited || GameState.currentBoat == null) return false;
+            EnsureVessel();
+            if (!active) SmoothHeel();
+            float max = mgr.Settings.FirstOfficer.MaxHeelDegrees;
+            recovery.Sample(Time.time, Wind.currentWind.magnitude, max, HeelBudgetEstimator.Room(max, worstList));
+            return recovery.Eased && smoothHeel < max && !FlotillaService.FlagshipManoeuvring && ReefsIn();
+        }
+
+        /// <summary>
+        /// The heel watch has run out: whether to keep it open. While our reefs are still in, and either sail was set during
+        /// it or how she heels is still being learned. Otherwise they stay in until it eases further.
+        /// </summary>
+        internal bool KeepWatching()
+        {
+            bool learning = estimator.Windows < MinRaiseWindows && smoothHeel - list >= HeelBudgetEstimator.MinLearnHeel;
+            bool keep = Limited && GameState.currentBoat != null && smoothHeel < mgr.Settings.FirstOfficer.MaxHeelDegrees
+                && !FlotillaService.FlagshipManoeuvring && (recovery.Raised || learning) && ReefsIn();
+            if (keep) recovery.WatchOpened();
+            else recovery.HeldBack();
+            return keep;
+        }
+
         /// <summary>Per frame: build the plan problem a few milliseconds at a time, then plan.</summary>
         internal void Frame()
         {
@@ -581,13 +638,34 @@ namespace SailwindVirtualCrew
             builder = null;
             try
             {
+                decision = "";
                 OnBuilt(done);
+                LogDecision();
             }
             catch (Exception e)
             {
                 CrewDebugLog.Warn("HeelTrim", "Planning failed: " + e);
                 Status = "planning failed (see the log)";
             }
+        }
+
+        // Every plan's verdict, also when nothing is ordered: why the sails were left is what gets asked afterwards.
+        private void LogDecision()
+        {
+            if (decision.Length == 0) return;
+            string N(double v) => v.ToString("F0", CultureInfo.InvariantCulture);
+            CrewDebugLog.Debug("HeelTrim", "Decision: " + decision + "  [heel " + HeelText() + ", limit " + Degrees(mgr.Settings.FirstOfficer.MaxHeelDegrees)
+                + ", sails now " + (lastProblem != null ? N(SailPlanner.Present(lastProblem).Heel) : "?") + " of budget " + (Budget is double b ? N(b) : "none")
+                + ", stiffness " + N(estimator.Stiffness) + "/deg (" + estimator.Windows + " windows), wind "
+                + Wind.currentWind.magnitude.ToString("F1", CultureInfo.InvariantCulture) + " m/s; plan " + (LastPlanText ?? "none") + "]");
+        }
+
+        // "3°", "1° to windward", and the list when she has one.
+        private string HeelText()
+        {
+            string Lean(float v) => Mathf.Abs(v).ToString("F0", CultureInfo.InvariantCulture) + "°" + (v <= -0.5f ? " to windward" : "");
+            return Lean(float.IsNaN(smoothHeel) ? 0f : smoothHeel)
+                + (Mathf.Abs(list) >= 1f ? ", list " + Lean(list) + (list > 0f ? " to leeward" : "") : "");
         }
 
         private void EnsureVessel()
@@ -599,7 +677,7 @@ namespace SailwindVirtualCrew
             active = true;
             var record = mgr.CurrentVesselRecord;
             keeper = ShipReader.Keeper(GameState.currentBoat ? GameState.currentBoat.GetComponentInParent<Rigidbody>() : null);
-            estimator.Restore(record?.heelStiffness ?? 0, record?.heelStiffnessWindows ?? 0);
+            HeelList.Restore(estimator, record);
             savedWindows = estimator.Windows;
             CrewDebugLog.Debug("HeelTrim", "Vessel " + key + ": stiffness " + (estimator.Windows > 0
                 ? estimator.Stiffness.ToString("F1", CultureInfo.InvariantCulture) + " per degree (" + estimator.Windows + " windows)"
@@ -641,35 +719,32 @@ namespace SailwindVirtualCrew
                 if (real != null)
                     lastProblem.Sails[i].CurrentStep = Mathf.Clamp(Mathf.RoundToInt(real.currentUnroll * SailPlanner.Steps), 0, SailPlanner.Steps);
             }
-            double moment = Math.Abs(SailPlanner.Present(lastProblem).Heel) * (windAtBuild > 0.1f ? wind / windAtBuild : 1f);
+            double moment = SailPlanner.Present(lastProblem).Heel * (windAtBuild > 0.1f ? wind / windAtBuild : 1f);
             bool steady = !turning && mgr.SailsQuiet;
             // Binding when the plan was cut to the limit, or when she heels past it anyway (the prediction is short):
             // either way the feedback steers the budget toward the limit.
             bool binding = (lastPlan != null && !lastPlan.Unconstrained)
                 || (Limited && !float.IsNaN(smoothHeel) && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees);
-            estimator.Sample(Time.time, wind, moment, heel, steady, binding);
+            estimator.Sample(Time.time, wind, moment, heel, steady, binding, list);
 
-            if (estimator.Windows == 0 && steady && heel >= HeelBudgetEstimator.MinLearnHeel && moment > 0)
+            if (estimator.Windows <= 1)
             {
-                seedMoment += moment;
-                seedHeel += heel;
-                if (++seedCount >= SeedSamples)
+                seed.Sample(Time.time, wind, moment, heel - list, steady);
+                bool first = estimator.Windows == 0;
+                double? guess = first ? seed.First
+                    : Limited && smoothHeel > mgr.Settings.FirstOfficer.MaxHeelDegrees ? seed.Softer(estimator.Stiffness) : null;
+                if (guess.HasValue)
                 {
-                    estimator.Restore(seedMoment / seedHeel, 1);
-                    CrewDebugLog.Debug("HeelTrim", "Stiffness seeded: " + (seedMoment / seedHeel).ToString("F1", CultureInfo.InvariantCulture)
-                        + " per degree from " + seedCount + " s at " + (seedHeel / seedCount).ToString("F1", CultureInfo.InvariantCulture) + "°.");
+                    CrewDebugLog.Debug("HeelTrim", "Stiffness " + (first ? "seeded: " : "lowered (past the limit on a first guess): ")
+                        + guess.Value.ToString("F1", CultureInfo.InvariantCulture) + " per degree at " + HeelText() + ".");
+                    estimator.Restore(guess.Value, 1);
+                    savedWindows = -1;
                 }
             }
-            else if (!steady) { seedCount = 0; seedMoment = seedHeel = 0; }
 
             if (estimator.Windows != savedWindows)
             {
-                var record = mgr.CurrentVesselRecord;
-                if (record != null)
-                {
-                    record.heelStiffness = estimator.Stiffness;
-                    record.heelStiffnessWindows = estimator.Windows;
-                }
+                HeelList.Save(estimator, mgr.CurrentVesselRecord);
                 savedWindows = estimator.Windows;
             }
         }
@@ -859,7 +934,7 @@ namespace SailwindVirtualCrew
             }
 
             float maxHeel = mgr.Settings.FirstOfficer.MaxHeelDegrees;
-            double? budget = limited ? estimator.Budget(maxHeel) : double.PositiveInfinity;
+            double? budget = limited ? estimator.Budget(maxHeel, worstList) : double.PositiveInfinity;
             if (budget == null)
             {
                 lastPlan = null;
@@ -868,7 +943,7 @@ namespace SailwindVirtualCrew
                 return;
             }
             var free = Constrain(p, budget.Value);
-            string heelNow = (float.IsNaN(smoothHeel) ? 0f : smoothHeel).ToString("F0", CultureInfo.InvariantCulture);
+            string heelNow = HeelText();
             var present = SailPlanner.Present(p);
             paceDrive = PaceDrive(present.Forward);
             // Under a heel limit that would let her drive past the pace, or with no limit at all (the eased plan sets back only
@@ -911,9 +986,10 @@ namespace SailwindVirtualCrew
                     : "within the limit; every sail is as high as it may go"
                       + (raiseHeld.Count > 0 ? " (" + raiseHeld.Count + " held after overshooting)" : "") + ".";
                 if (raised == 0 && couldRaise) NoMoreSail();
+                if (raised == 0 && mayRaise) recovery.HeldBack();
                 Status = raised > 0 ? "shaking out " + raised + " reef(s)"
                     : (smoothHeel > maxHeel ? "full sail, at the limit" : "within the limit")
-                      + " (heel " + heelNow + "°, limit " + Degrees(maxHeel) + ")";
+                      + " (heel " + heelNow + ", limit " + Degrees(maxHeel) + ")";
                 return;
             }
 
@@ -934,10 +1010,11 @@ namespace SailwindVirtualCrew
                 asOrdered = issuedSteps.TryGetValue(sails[i].getDefaultIdentifier(), out int st) ? st == p.Sails[i].CurrentStep : p.Sails[i].CaptainFurled;
             if (!SailPlanner.ShouldReplace(p, present, plan) || (presentClose && !clearGain) || asOrdered)
             {
-                Status = (plan.Unconstrained ? "within the limit" : "holding the plan") + " (heel " + heelNow + "°, limit " + Degrees(maxHeel) + ")";
+                Status = (plan.Unconstrained ? "within the limit" : "holding the plan") + " (heel " + heelNow + ", limit " + Degrees(maxHeel) + ")";
                 CrewDebugLog.Debug("HeelTrim", "Keeping the sails: present " + present.Describe(p) + "; best " + LastPlanText);
                 decision = "the limit binds; keeping the sails as they are (a new plan gains too little).";
                 NoMoreSail();
+                if (mayRaise) recovery.HeldBack();
                 return;
             }
             CrewDebugLog.Info("HeelTrim", "New sail plan for " + Degrees(maxHeel) + " (budget "
@@ -951,7 +1028,7 @@ namespace SailwindVirtualCrew
                 issuedSteps[sails[i].getDefaultIdentifier()] = plan.Steps[i];
             issuedForward = plan.Forward;
             issuedBudget = p.HeelBudget;
-            Status = ordered + pendingRaises.Count == 0 ? "holding the plan (heel " + heelNow + "°, limit " + Degrees(maxHeel) + ")"
+            Status = ordered + pendingRaises.Count == 0 ? "holding the plan (heel " + heelNow + ", limit " + Degrees(maxHeel) + ")"
                 : "reefing and trimming for " + Degrees(maxHeel) + (pendingRaises.Count > 0 ? " (setting " + pendingRaises.Count + " sail(s) after)" : "");
             estimator.ResetWindow();
         }
@@ -1101,8 +1178,9 @@ namespace SailwindVirtualCrew
                 int to = plan.Steps[i];
                 var option = plan.Options[i] >= 0 && plan.Options[i] < ps.Options.Count ? ps.Options[plan.Options[i]] : null;
                 // Trims are the plan's only while the limit binds; otherwise the First Officer's own trim round sets them.
-                // A sail being struck gets no trim: nobody need walk to a furled sail.
-                var trim = to > 0 && !plan.Unconstrained && !ps.TrimLocked && option?.Tag is SailPlanTrim t && !t.Present
+                // A sail being struck gets no trim: nobody need walk to a furled sail. One we set again from nothing is sheeted for
+                // this course, or it would go up as it was sheeted when it came down.
+                var trim = to > 0 && (!plan.Unconstrained || ps.CurrentStep == 0) && !ps.TrimLocked && option?.Tag is SailPlanTrim t && !t.Present
                            && plan.Options[i] != ps.CurrentOption && TrimMoves(sail, t, threshold) ? t : null;
                 var order = new Order { Sail = sail, Plan = ps, Step = to != ps.CurrentStep ? to : (int?)null, Trim = trim };
                 if (raisesOnly && !(order.Step.HasValue && to > ps.CurrentStep)) continue;
@@ -1199,6 +1277,7 @@ namespace SailwindVirtualCrew
                 raisedAt[id] = new Vector2(Time.time, Wind.currentWind.magnitude);
                 raisedFrom[id] = order.Plan.CurrentStep;
                 raisesInFlight = true;
+                recovery.SailSet();
             }
             int priority = TrimTask.PriorityAutoTrim;
 
@@ -1211,6 +1290,7 @@ namespace SailwindVirtualCrew
                 var reefed = ReefedFrom();
                 if (order.Step.Value < order.Plan.CurrentStep)
                 {
+                    recovery.Reefed();
                     if (!reefed.ContainsKey(id)) reefed[id] = order.Plan.CurrentStep;
                 }
                 else if (reefed.TryGetValue(id, out int from) && order.Step.Value >= from)

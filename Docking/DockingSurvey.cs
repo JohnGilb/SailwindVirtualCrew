@@ -53,7 +53,10 @@ namespace SailwindVirtualCrew
         private const float ShallowDocks = 0.4f;
         /// <summary>A hull whose size can't be read: as large as a large dhow.</summary>
         private const float UnknownHalfLength = 15f, UnknownHalfWidth = 4.2f;
-        private const float PlanningSeconds = 2f;
+        /// <summary>Real seconds the crew are reckoned to take over a plan before they have made one, and the least and most after.</summary>
+        private const float FirstPlanning = 3f, LeastPlanning = 1f, MostPlanning = 10f;
+        /// <summary>She is reckoned to sail on no longer than this while they plan (game seconds).</summary>
+        private const float MostDrift = 120f;
         /// <summary>The wind's strength is averaged over about this many seconds: it wanders up and down every minute or so.</summary>
         private const float SteadySeconds = 90f;
         /// <summary>How much more wind may be hoped for.</summary>
@@ -67,14 +70,21 @@ namespace SailwindVirtualCrew
 
         private static float _steadyWind = -1f;
 
+        // Real seconds the last plan took (written by the planning task), and game seconds that pass in a real one.
+        private static volatile float _planningTook = FirstPlanning;
+        private static float _pace = 1f;
+
         /// <summary>Forgets the wind's average strength, for a new order.</summary>
         internal static void ForgetWind() => _steadyWind = -1f;
 
-        /// <summary>Every frame while there is an order to dock: keeps the wind's average strength.</summary>
+        /// <summary>Every frame while there is an order to dock: keeps the wind's average strength, and how fast time really runs.</summary>
         internal static void WatchWind()
         {
             float now = Wind.currentWind.magnitude;
             _steadyWind = _steadyWind < 0f ? now : Mathf.Lerp(_steadyWind, now, Time.deltaTime / SteadySeconds);
+            // Sped up, the game may not keep up with its time scale: what counts is what passes.
+            if (Time.unscaledDeltaTime > 0f)
+                _pace = Mathf.Lerp(_pace, Time.deltaTime / Time.unscaledDeltaTime, Mathf.Clamp01(Time.unscaledDeltaTime));
         }
 
         private static float SteadyWind => _steadyWind < 0f ? Wind.currentWind.magnitude : _steadyWind;
@@ -123,6 +133,17 @@ namespace SailwindVirtualCrew
         {
             var island = FindIsland(islandKey);
             return island && IslandSurveyCapture.Ready(island, out _);
+        }
+
+        /// <summary>
+        /// Can the crew plan again from what they have seen of the island? That needs her within sight of its bollards and quays,
+        /// but not as near as looking it over does (<see cref="CloseEnough"/>).
+        /// </summary>
+        internal static bool CanPlanAgain(string islandKey)
+        {
+            if (ReadingOf(islandKey) == null) return false;
+            var island = FindIsland(islandKey);
+            return island && island.SceneLoaded();
         }
 
         /// <summary>
@@ -179,14 +200,20 @@ namespace SailwindVirtualCrew
             var wind = WindNow(ship);
             var stronger = WindNow(ship, wind.Speed * MoreWind);
             // She sails on while the crew plan: from where she will be then, and no sharp turn if there is another way.
+            // With time sped up that is hundreds of metres.
             var context = CrewBoatContextResolver.Resolve();
             float heading = context.TopBoat.eulerAngles.y;
-            if (context.Rigidbody) position += Flat(context.Rigidbody.velocity) * PlanningSeconds;
+            float ordered = Autopilot.Instance?.IntendedCourse ?? heading;
+            float drift = Mathf.Min(MostDrift, _planningTook * Mathf.Max(1f, _pace));
+            float way = context.Rigidbody ? Mathf.Max(0f, Vector3.Dot(context.Rigidbody.velocity, context.TopBoat.forward)) * drift : 0f;
+            var now = position;
+            float headingNow = heading;
+            PlanningDrift.Ahead(ref position.x, ref position.y, ref heading, ordered, way, ship.TurnRadius);
             // The tide is planned for as it will be, at its lowest until she is tied up. Where it can't be told, for low water.
             float lowWater = input.SeaLevel, seaNow = SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), hoursASecond = AwakeHoursASecond();
             float SeaFor(float seconds) => tide == null ? lowWater : Mathf.Max(lowWater, Mathf.Min(seaNow, tide.Lowest(seconds * hoursASecond)));
             CrewDebugLog.Debug(Phase, "Planning for " + islandKey + " (" + goal + ") from " + position.x.ToString("0") + ", " + position.y.ToString("0")
-                + ": low water " + input.SeaLevel.ToString("0.00") + " m, " + (tide == null ? "no tide to go by" : tide.ToString()) + ", ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
+                + " (" + way.ToString("0") + " m on, in " + drift.ToString("0") + " s): low water " + input.SeaLevel.ToString("0.00") + " m, " + (tide == null ? "no tide to go by" : tide.ToString()) + ", ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
                 + " bollards, " + input.Vessels.Count + " other vessels, " + (input.Around == null ? "no" : "other") + " land near; read in "
                 + clock.ElapsedMilliseconds + " ms; hull " + ship.Bow.ToString("0.0") + " m ahead, " + ship.Stern.ToString("0.0")
                 + " m astern, half beam " + ship.HalfBeam.ToString("0.0") + " m, draft " + ship.Draft.ToString("0.00") + " m; wind from "
@@ -194,17 +221,27 @@ namespace SailwindVirtualCrew
                 + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + ".");
             return Task.Run(() =>
             {
+                var took = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     DockingHarbour harbour = null;
                     DockingRoute route = null;
                     var refusal = DockingRefusal.None;
                     string note = null;
+                    bool placed = false;
                     void PlanAt(float sea)
                     {
                         input.SeaLevel = sea;
                         input.TroughAtDocks = input.Trough;
                         harbour = new DockingHarbour(input, ship);
+                        if (!placed)
+                        {
+                            // Now that the water is known: no further on than it is clear.
+                            placed = true;
+                            position = now;
+                            heading = headingNow;
+                            PlanningDrift.Ahead(ref position.x, ref position.y, ref heading, ordered, way, ship.TurnRadius, harbour.HullClearance);
+                        }
                         route = DockingPlanner.Plan(harbour, ship, wind, position.x, position.y, goalX, goalZ, out refusal, out note, heading, yard);
                         if (route != null && yard != null && !route.Berth.InArea && ShallowDocks < input.Trough)
                         {
@@ -262,6 +299,10 @@ namespace SailwindVirtualCrew
                 catch (Exception e)
                 {
                     return Failed("planning failed: " + e);
+                }
+                finally
+                {
+                    _planningTook = Mathf.Clamp((float)took.Elapsed.TotalSeconds, LeastPlanning, MostPlanning);
                 }
             });
         }

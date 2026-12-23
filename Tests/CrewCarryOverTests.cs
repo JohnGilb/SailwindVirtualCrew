@@ -167,6 +167,9 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(crewOnly.vessels.Keys, Is.EqualTo(new[] { "vessel#20" }));
             Assert.That(crewOnly.portCrewPools, Is.SameAs(live.portCrewPools));
 
+            live.activeVessel = "vessel#20";
+            Assert.That(CrewCarryOver.MergeInto(live, new VirtualCrewSaveData { activeVessel = "vessel#50" }).activeVessel, Is.EqualTo("vessel#20"), "the ship of the game being played");
+
             var charted = CrewCarryOver.MergeInto(live, new VirtualCrewSaveData { visitedPorts = new Dictionary<string, bool> { { "Oasis", true } } });
             Assert.That(charted.shipCrew, Is.SameAs(live.shipCrew));
             Assert.That(charted.visitedPorts.Keys, Is.EquivalentTo(new[] { "Oasis", "Gold Rock City" }));

@@ -186,7 +186,7 @@ namespace SailwindVirtualCrew
         {
             if (!ap.autopilotEngaged || Time.time < _nextLook) return;
             _nextLook = Time.time + LookEvery;
-            if (!DockingSurvey.CloseEnough(_key) || TiedUp() || (PutToSeaOrder.Current?.Active ?? false)) return;
+            if (!CanLook || TiedUp() || (PutToSeaOrder.Current?.Active ?? false)) return;
             _plan = DockingSurvey.Begin(_key, Goal, out string why);
             if (_plan != null)
             {
@@ -195,6 +195,20 @@ namespace SailwindVirtualCrew
             }
             CrewDebugLog.Debug(Phase, "Can't look " + _name + " over yet: " + why);
             if (++_looks >= MostLooks) Fail("can't look the island over: " + why, DockingTrouble.Unknown);
+        }
+
+        /// <summary>
+        /// Near enough to plan. Once she has been sailing in, what the crew saw then will do: a run that goes wrong further off than
+        /// they can look an island over is still planned again.
+        /// </summary>
+        private bool CanLook => DockingSurvey.CloseEnough(_key) || _runs > 0 && DockingSurvey.CanPlanAgain(_key);
+
+        /// <summary>Back to making for the island until there is a new way in: the old route's last heading may lead away from it.</summary>
+        private void StandBy(Autopilot ap, float seconds)
+        {
+            Now = Stage.Underway;
+            _nextLook = Time.time + seconds;
+            ap.EndDockingHeading();
         }
 
         internal static bool TiedUp()
@@ -212,7 +226,7 @@ namespace SailwindVirtualCrew
         {
             if (Now == Stage.None || islandKey != _key) return false;
             // By the reckoning she is there, but the island isn't.
-            if (Now == Stage.Underway && !DockingSurvey.CloseEnough(_key)) Fail("the island isn't where it was reckoned to be", DockingTrouble.NotThere);
+            if (Now == Stage.Underway && !CanLook) Fail("the island isn't where it was reckoned to be", DockingTrouble.NotThere);
             return true;
         }
 
@@ -224,8 +238,7 @@ namespace SailwindVirtualCrew
             if (plan.Route == null && plan.NoBollards && ++_looks < MostLooks)
             {
                 CrewDebugLog.Info(Phase, "No bollards to be seen at " + _name + "; looking again in " + F(LookEvery, "0") + " s.");
-                Now = Stage.Underway;
-                _nextLook = Time.time + LookEvery;
+                StandBy(ap, LookEvery);
                 return;
             }
             ShowPlan(plan);
@@ -233,8 +246,7 @@ namespace SailwindVirtualCrew
             {
                 _waits++;
                 CrewDebugLog.Info(Phase, "No way in with so little wind (" + plan.Note + "); looking again in " + F(WaitForWind, "0") + " s.");
-                Now = Stage.Underway;
-                _nextLook = Time.time + WaitForWind;
+                StandBy(ap, WaitForWind);
                 return;
             }
             if (plan.Route == null)
@@ -358,8 +370,9 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Info(Phase, "The run in went wrong (" + _helm.Failure + "); planning it again.");
                 Chart?.Tell("The run in went wrong (" + _helm.Failure + "); planning again");
                 _helm = null;
-                Now = Stage.Underway;
-                _nextLook = 0f;
+                // They may be at a new plan already.
+                if (_plan != null) Now = Stage.Looking;
+                else StandBy(ap, 0f);
                 return;
             }
             FollowTheWind();

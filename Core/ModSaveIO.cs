@@ -53,7 +53,7 @@ namespace SailwindVirtualCrew
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterModStores", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "trade", new[] { "tradePriceBook" } },
-            { "vessels", new[] { "vessels" } },
+            { "vessels", new[] { "vessels", "activeVessel" } },
             { "piloting", new[] { "piloting" } },
             { "windows", new[] { "windowPositions", "windowVisibility" } },
             { "mooring", new[] { "tendedMooringLines" } },
@@ -194,6 +194,7 @@ namespace SailwindVirtualCrew
                 maintenanceCaulkStartDamagePercent = mgr.MaintenanceCaulkStartDamagePercent,
                 vessels      = new Dictionary<string, VesselSaveData>(mgr.AllVesselsData),
                 shipCrew     = mgr.Roster.All.Select(c => c.ToSaveData()).ToList(),
+                activeVessel = VesselIdentity.ActiveKeyForSave(),
                 portCrewPools = mgr.PortCrewPools.ToDictionary(
                     kv => kv.Key,
                     kv => kv.Value.Select(c => c.ToSaveData()).ToList()),
@@ -236,6 +237,7 @@ namespace SailwindVirtualCrew
             var runtime = CrewRuntime.Current;
             if (data.vessels != null)
                 VirtualCrewManager.Instance.AllVesselsData = data.vessels;
+            VesselIdentity.Remember(data.activeVessel);
             VirtualCrewManager.Instance.RestoreShipCrew(data.shipCrew);
             VirtualCrewManager.Instance.RestorePanic(data.panicRemainingSeconds);
             // Holds aren't saved: a mod takes its holds again in the game it finds itself in.

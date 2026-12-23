@@ -77,6 +77,18 @@ All of these need a deckhand. The sail's present setting is highlighted. Orders 
 | Square | As the jib, plus Ahead |
 | Lateen with Breathing Lateens | One-sheet orders, plus Dip Yard, Pitch and Ease |
 
+### Looking at another of your ships
+
+Any of your ships within 2 km except the one you command. Her name shows over the wheel, and the order she has now is marked. An
+order she can't carry out is refused, with the reason. See [Flotilla](Features/Flotilla.md#giving-orders).
+
+| Order | Where | Details |
+|---|---|---|
+| **Follow Me** | Top | She keeps station on you |
+| **Load Cargo / Sell Cargo** | Right | Needs a Supercargo and a Deckhand posted to her. While they are at it, the slice stops them |
+| **Stop** | Bottom | She takes in sail and anchors or lies to, for up to 30 days |
+| **Return Home** | Left | She goes to her home port |
+
 ### Looking at nothing in particular
 
 | Order | When | Details |

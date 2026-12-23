@@ -65,6 +65,36 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void SheSailsOnWhileTheCrewPlan()
+        {
+            // Straight on.
+            float x = 0f, z = 0f, heading = 90f;
+            PlanningDrift.Ahead(ref x, ref z, ref heading, 90f, 200f, 150f);
+            Assert.That(x, Is.EqualTo(200f).Within(0.1f));
+            Assert.That(z, Is.EqualTo(0f).Within(0.1f));
+
+            // A quarter turn through north on her circle, then straight on.
+            x = z = 0f;
+            heading = 315f;
+            float quarter = 150f * (float)Math.PI / 2f;
+            PlanningDrift.Ahead(ref x, ref z, ref heading, 45f, quarter + 100f, 150f);
+            float side = (float)Math.Sqrt(0.5) * 100f;
+            Assert.That(x, Is.EqualTo(side).Within(1f));
+            Assert.That(z, Is.EqualTo(150f * (float)Math.Sqrt(2) + side).Within(1f));
+            Assert.That(heading, Is.EqualTo(45f).Within(0.1f));
+        }
+
+        [Test]
+        public void SheIsNotReckonedOntoTheLand()
+        {
+            var harbour = new DockingHarbour(Plain, Ship);
+            float x = 0f, z = 300f, heading = 180f;
+            PlanningDrift.Ahead(ref x, ref z, ref heading, 180f, 600f, 150f, harbour.HullClearance);
+            Assert.That(z, Is.InRange(5f, 60f));
+            Assert.That(harbour.HullClearance(x, z, (float)Math.PI), Is.GreaterThanOrEqualTo(5f));
+        }
+
+        [Test]
         public void TheWayInStartsOffNearHerHeading()
         {
             // Off the quay with the wind abeam, she can stand off either way first: the one she is pointing suits her best.

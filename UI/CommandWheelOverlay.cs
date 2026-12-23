@@ -219,7 +219,6 @@ namespace SailwindVirtualCrew.UI
                 _group.blocksRaycasts = false;
 
                 int n = options.Count;
-                float step = CommandWheel.SliceDegrees(n);
 
                 // Groups: each run of related slices sits a little apart from its neighbours inside one border.
                 var runs = CommandWheel.GroupRuns(options);
@@ -234,8 +233,9 @@ namespace SailwindVirtualCrew.UI
                 for (int r = 0; r < runs.Count; r++)
                 {
                     int first = runs[r].Start, last = (runs[r].Start + runs[r].Count - 1) % n;
-                    float b0 = level.SliceCentre(first) - step / 2f + HalfGapBefore(first);
-                    float b1 = level.SliceCentre(first) + (runs[r].Count - 0.5f) * step - HalfGapBefore((last + 1) % n);
+                    float b0 = level.SliceCentre(first) - level.SliceSpan(first) / 2f + HalfGapBefore(first);
+                    float b1 = level.SliceCentre(last) + level.SliceSpan(last) / 2f - HalfGapBefore((last + 1) % n);
+                    if (b1 < b0) b1 += 360f; // the run goes over the top
                     NewOutline("VC_WheelGroupBack_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius, 0f, BorderBackWidth).color = GroupBorderBack;
                     _borders.Add(NewOutline("VC_WheelGroup_" + runs[r].Group, b0, b1, InnerRadius + 3f, OuterRadius,
                         (BorderBackWidth - BorderLineWidth) / 2f, BorderLineWidth));
@@ -250,7 +250,7 @@ namespace SailwindVirtualCrew.UI
                 for (int i = 0; i < n; i++)
                 {
                     var option = options[i];
-                    float centre = level.SliceCentre(i);
+                    float centre = level.SliceCentre(i), step = level.SliceSpan(i);
                     var slice = new Slice
                     {
                         Option = option, Border = runOf[i] >= 0 ? _borders[runOf[i]] : null,

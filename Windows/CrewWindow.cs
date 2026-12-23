@@ -125,12 +125,12 @@ namespace SailwindVirtualCrew
             var row = body.Row();
             if (!_renamingVessel)
             {
-                row.Button("Rename", () =>
+                row.Button("Rename Ship", () =>
                 {
                     _renamingVessel = true;
                     vesselRenameBuffer = Manager.CurrentVesselFriendlyName ?? "";
                     RequestRebuild();
-                }, 80f);
+                }, 110f);
                 // Re-reads sails and winches (e.g. after changing rigging). Sail groups are kept.
                 row.Button("Force Rescan", () =>
                 {
@@ -239,12 +239,12 @@ namespace SailwindVirtualCrew
             var renameRow = body.Row();
             if (!_renamingSail)
             {
-                renameRow.Button("Rename", () =>
+                renameRow.Button("Rename Sail", () =>
                 {
                     _renamingSail = true;
                     renameBuffer = sail.FriendlyName ?? "";
                     RequestRebuild();
-                }, 80f);
+                }, 110f);
             }
             else
             {
@@ -511,7 +511,7 @@ namespace SailwindVirtualCrew
         }
 
 
-        // Every winch a board task claims (sail work, trims, sail storage): the rope is spoken for. Rebuilt each refresh.
+        // Every winch a board task is worked at (sail work, trims, sail storage): the rope is spoken for. Rebuilt each refresh.
         private void BuildPendingRopeCache(VirtualCrewManager manager)
         {
             _pendingRopes.Clear();
@@ -521,8 +521,8 @@ namespace SailwindVirtualCrew
             {
                 if (task.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished)
                     continue;
-                foreach (var claim in task.Claims)
-                    if (claim is GPButtonRopeWinch winch && winch && winch.rope != null)
+                foreach (var winch in VirtualCrewManager.WinchesOf(task))
+                    if (winch.rope != null)
                         _pendingRopes.Add(winch.rope);
             }
         }

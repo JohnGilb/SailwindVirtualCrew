@@ -207,6 +207,8 @@ namespace SailwindVirtualCrew
         // steady windows it was learned from (0: not learned yet).
         [System.Runtime.Serialization.OptionalField] public double heelStiffness;
         [System.Runtime.Serialization.OptionalField] public int heelStiffnessWindows;
+        // What it was learned with (HeelBudgetEstimator.Model). 0, in older saves: her list wasn't allowed for, so it is learned again.
+        [System.Runtime.Serialization.OptionalField] public int heelStiffnessModel;
         // Sails the First Officer reefed or struck to keep within Max heel, as "step|identifier" (getDefaultIdentifier,
         // and the hoist step 0-4 it came from): set again, up to that, when the wind allows. Null or empty: none.
         [System.Runtime.Serialization.OptionalField] public List<string> heelReefedSails;
@@ -340,6 +342,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public ShoreLeaveSaveData shoreLeave;
         // Orders on paper still on their way to the Captain's other ships (docs/Flotilla.md, Dispatches). Null: none.
         [System.Runtime.Serialization.OptionalField] public List<Core.DispatchSaveData> dispatches;
+        // The key of the vessel the crew serve on (VesselIdentity.Remembered); null in older saves and when there was none.
+        [System.Runtime.Serialization.OptionalField] public string activeVessel;
         // Mooring lines the deckhands tend against tide and swell after a Heave In; null in older saves.
         [System.Runtime.Serialization.OptionalField] public List<TendedLineSaveData> tendedMooringLines;
         // Trader boards the navigator copied (Scrambled Seas, docs/ScrambledSeasCharting.md 5.1); null in older saves.

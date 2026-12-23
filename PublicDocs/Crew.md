@@ -57,7 +57,8 @@ Tired crew work worse. Exhausted crew work very badly until they've slept.
 
 Each crewman has a **rest location** where they wait when there's no work. Set it in the Crew Roster ("Set Rest Location").
 
-Crew with nothing to do pass the time: they sit, lie down, chat with each other or look over a desk or cabinet. **Wander**, next to
+Crew with nothing to do pass the time: they sit, lie down, chat with each other or stop to look at a
+painting, a model ship, a chronocompass or the big spyglass, wherever you have put it (a small instrument needs to be off the floor). **Wander**, next to
 Set Rest Location, sets how far from their rest location they may go: 0, 2, 5 or 10 m, or no limit. Other mods can add furniture
 and pastimes.
 

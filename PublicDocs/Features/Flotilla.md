@@ -38,7 +38,8 @@ Her crew stand aboard her while she's within 400 m: the pilot at the helm, the l
 
 ## Giving orders
 
-Ships within **2 km** take orders directly. Open the **Flotilla window** (B, then **FL**). For each ship:
+Ships within **2 km** take orders directly. For the common ones, look at her and hold right-click: the
+[command wheel](../Controls.md#looking-at-another-of-your-ships) has Follow Me, Stop, Return Home, Load and Sell. For all of them, open the **Flotilla window** (B, then **FL**). For each ship:
 
 | Order | She does | Ends |
 |---|---|---|

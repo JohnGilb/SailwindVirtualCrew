@@ -1,4 +1,4 @@
-Beta downtime 1
+Beta downtime 2
 
 static class SailwindVirtualCrew.Api.CrewDowntime
   const System.String Browse
@@ -155,6 +155,7 @@ enum SailwindVirtualCrew.Api.DowntimePosture : System.IComparable, System.IConve
   Stand = 0
 
 interface SailwindVirtualCrew.Api.IDowntimeCrew
+  System.Boolean Say(System.String section, System.Collections.Generic.IDictionary<System.String, System.String> tokens = null)
   System.String CrewId { get }
   System.String PlaceKey { get }
   System.Void Finish()
