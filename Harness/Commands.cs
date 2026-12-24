@@ -768,7 +768,7 @@ namespace SailwindVirtualCrew.Harness
         {
             string which = (a.Str("which", "log") ?? "log").ToLowerInvariant();
             Type buffers = ModAssembly.GetType("SailwindVirtualCrew.ReportBuffers");
-            string fieldName = which == "vessel" ? "Vessel" : which == "ship" ? "Ship" : "Log";
+            string fieldName = which == "vessel" ? "Vessel" : which == "ship" ? "Ship" : which == "sleep" ? "Sleep" : "Log";
             var field = buffers?.GetField(fieldName,
                 System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
             object ring = which == "flotilla" ? H.CallStatic("SailwindVirtualCrew.RemoteLog", "Ring", a.Str("ship", "")) : field?.GetValue(null);

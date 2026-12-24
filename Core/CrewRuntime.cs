@@ -165,6 +165,7 @@ namespace SailwindVirtualCrew
             Add("CrewLookHint.Tick", CrewLookHint.Tick);
             Add("DiagnosticRecorder.Tick", DiagnosticRecorder.Tick);
             Add("ShipRecorder.Tick", ShipRecorder.Tick);
+            Add("SleepRecorder.Tick", SleepRecorder.Tick);
             Add("FreeMouseMode.Tick", FreeMouseMode.Tick);
             Add("CommandWheel.Tick", UI.CommandWheelController.Tick);
             Add("Hotkeys", TickHotkeys);

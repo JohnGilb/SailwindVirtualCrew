@@ -25,7 +25,9 @@ namespace SailwindVirtualCrew
             internal string Key, Name;
             internal readonly LogRing Ring = new LogRing(0);
             internal List<ICommonSailActions> Sails = new List<ICommonSailActions>();
-            internal float NextSnapshot, NextHeader;
+            internal float NextHeader;
+            // Real seconds at normal speed, fewer when time is sped up (RecorderPace).
+            internal float UntilSnapshot;
             internal string Header, Doing, Plan, Wind;
             internal RemoteMode? Mode;
             internal FlotillaOrderSaveData Order;
@@ -80,11 +82,12 @@ namespace SailwindVirtualCrew
                 r.NextHeader = now + HeaderSeconds;
                 WriteHeader(r, captain);
             }
+            r.UntilSnapshot -= RecorderPace.Advance(Time.unscaledDeltaTime, Time.timeScale);
             Changes(r, captain, now);
             // Nothing changes while the game is paused, and the record is only so long.
-            if (now < r.NextSnapshot || Time.timeScale == 0f)
+            if (r.UntilSnapshot > 0f || Time.timeScale == 0f)
                 return;
-            r.NextSnapshot = now + (captain.Mode == RemoteMode.None ? StillSeconds : !captain.Live ? ReckonedSeconds : captain.InPassage ? DockingSeconds : LiveSeconds);
+            r.UntilSnapshot = captain.Mode == RemoteMode.None ? StillSeconds : !captain.Live ? ReckonedSeconds : captain.InPassage ? DockingSeconds : LiveSeconds;
             Snapshot(r, captain, now);
         }
 
@@ -101,7 +104,7 @@ namespace SailwindVirtualCrew
             {
                 Write(r, Line("m").Str("txt", "Mode " + (r.Mode?.ToString() ?? "-") + " -> " + c.Mode));
                 r.Mode = c.Mode;
-                r.NextSnapshot = now;
+                r.UntilSnapshot = 0f;
             }
             string doing = c.Doing;
             // The heading in it follows every shift of the wind: the snapshots have that.
@@ -164,7 +167,7 @@ namespace SailwindVirtualCrew
                 var hinge = sail ? sail.GetComponent<HingeJoint>() : null;
                 if (hinge) DiagJson.AppendNumber(hinges, hinge.angle, 1); else hinges.Append("null");
             }
-            var json = Line("s").Num("rt", now, 1).Num("hdg", c.Heading).Num("sog", c.Velocity.magnitude * 1.94384f)
+            var json = Line("s").Num("rt", now, 2).Num("hdg", c.Heading).Num("sog", c.Velocity.magnitude * 1.94384f)
                 .Raw("pos", "[" + N(real.x, "0") + "," + N(real.z, "0") + "]")
                 .Num("twd", Mathf.Repeat(Mathf.Atan2(-wind.x, -wind.z) * Mathf.Rad2Deg, 360f)).Num("tws", new Vector2(wind.x, wind.z).magnitude * 1.94384f)
                 .Num("awa", awa).Num("heel", Mathf.Abs(c.Heel)).Str("ws", state).Num("wl", damage ? damage.waterLevel * 100f : 0f)

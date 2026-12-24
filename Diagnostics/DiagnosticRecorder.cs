@@ -17,8 +17,9 @@ namespace SailwindVirtualCrew
         private const float MaxSkippedSnapshotSeconds = 30f;
         private const float FlagsPollIntervalSeconds = 0.25f;
 
-        private static float _snapshotTimer;
-        private static float _flagsTimer;
+        // Both keep pace with sped-up time (sleep), so a night leaves as close a record as a watch on deck.
+        private static readonly Core.RecorderPace _snapshotPace = new Core.RecorderPace();
+        private static readonly Core.RecorderPace _flagsPace = new Core.RecorderPace();
         private static float _headerTimer;
         private static float _lastSnapshotRealtime = -1f;
         private static string _lastHeaderBody;
@@ -95,20 +96,12 @@ namespace SailwindVirtualCrew
                 return;
 
             // A few times a second, not every frame: the recorder now runs all the time for the report buffer.
-            _flagsTimer += Time.unscaledDeltaTime;
-            if (_flagsTimer >= FlagsPollIntervalSeconds)
-            {
-                _flagsTimer = 0f;
+            if (_flagsPace.Due(Time.unscaledDeltaTime, Time.timeScale, FlagsPollIntervalSeconds))
                 PollFlags();
-            }
 
-            _snapshotTimer += Time.unscaledDeltaTime;
             float interval = Mathf.Max(0.1f, Plugin.DiagnosticSnapshotIntervalSeconds.Value);
-            if (_snapshotTimer >= interval)
-            {
-                _snapshotTimer = 0f;
+            if (_snapshotPace.Due(Time.unscaledDeltaTime, Time.timeScale, interval))
                 WriteSnapshot();
-            }
         }
 
         internal static void Shutdown() => EndSession();
@@ -123,7 +116,7 @@ namespace SailwindVirtualCrew
             _lastPilotHoldsWind = false;
             _tracked.Clear();
             _scopeOrders.Clear();
-            _snapshotTimer = 0f;
+            _snapshotPace.Reset();
             _headerTimer = 0f;
             DiagnosticLog.SetHeader(null);
             DiagnosticLog.BeginRecording();
@@ -596,7 +589,7 @@ namespace SailwindVirtualCrew
             _lastSnapshotRealtime = now;
 
             var json = DiagJson.Record("s", GameHours())
-                .Num("rt", now, 1)
+                .Num("rt", now, 2)
                 .Num("hdg", heading).Num("sog", speedKnots)
                 .Raw("pos", "[" + Fmt(realPos.x, 0) + "," + Fmt(realPos.z, 0) + "]")
                 .Num("twd", trueWindFrom).Num("tws", trueWindKnots);

@@ -59,6 +59,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<int> ReportLogBufferMb;
         internal static ConfigEntry<int> ReportVesselBufferMb;
         internal static ConfigEntry<int> ReportShipBufferMb;
+        internal static ConfigEntry<int> ReportSleepBufferMb;
         internal static ConfigEntry<int> ReportBlueprintBufferMb;
         internal static ConfigEntry<int> ReportSessionsKept;
 
@@ -190,7 +191,7 @@ namespace SailwindVirtualCrew
                 "SnapshotIntervalSeconds",
                 1f,
                 new ConfigDescription(
-                    "Real seconds between ship and sail snapshots. Orders and crew actions are always logged when they happen.",
+                    "Real seconds between ship and sail snapshots, fewer when sleep or waiting speeds the game up. Orders and crew actions are always logged when they happen.",
                     new AcceptableValueRange<float>(0.25f, 30f)));
             DiagnosticMaxFileSizeMb = Config.Bind(
                 "DiagnosticLog",
@@ -247,9 +248,18 @@ namespace SailwindVirtualCrew
                 "ShipBufferMB",
                 5,
                 new ConfigDescription(
-                    "How much of the recent ship motion record (place, heading, speed, heel, rudder and sails twice a second; about 2 MB an hour under way) "
+                    "How much of the recent ship motion record (place, heading, speed, heel, rudder, sails and water over the rail twice a second, more often in real time while sleep or waiting speeds the game up; about 3 MB an hour under way) "
                     + "to keep in memory for the Report Issue button. The oldest records are dropped first. 0 keeps none and stops the recording.",
                     new AcceptableValueRange<int>(0, 100)));
+            ReportSleepBufferMb = Config.Bind(
+                "Report",
+                "SleepBufferMB",
+                32,
+                new ConfigDescription(
+                    "How much of the detailed sleep record (the ship's motion and the water around her in every frame and physics step, only while you sleep aboard) "
+                    + "to keep in memory for the Report Issue button. Eight game hours asleep take about 5 MB, up to 10 at very high frame rates. "
+                    + "The oldest records are dropped first. 0 keeps none and stops the recording.",
+                    new AcceptableValueRange<int>(0, 200)));
             ReportBlueprintBufferMb = Config.Bind(
                 "Report",
                 "BlueprintBufferMB",
@@ -271,6 +281,7 @@ namespace SailwindVirtualCrew
             ReportLogBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportVesselBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportShipBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
+            ReportSleepBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBlueprintBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBuffers.ApplyConfig();
             TrimTraderSails = Config.Bind(

@@ -16,6 +16,7 @@ namespace SailwindVirtualCrew
     ///  - crew-log.txt: the mod's recent log lines at every level (<see cref="ReportBuffers.Log"/>);
     ///  - vessel.jsonl: the recent vessel record (<see cref="ReportBuffers.Vessel"/>), which the CrewLogReplay viewer reads;
     ///  - ship.jsonl: the ship's recent motion, rudders and sails (<see cref="ReportBuffers.Ship"/>);
+    ///  - sleep.jsonl: every frame and physics step of any sleep aboard (<see cref="ReportBuffers.Sleep"/>);
     ///  - flotilla/*.jsonl: the same for each of the Captain's other ships that had orders, and flotilla/passages.txt: the last
     ///    times they went alongside or put out (<see cref="RemoteLog"/>);
     ///  - trace.jsonl: every command, event and task transition the core recorded;
@@ -111,6 +112,7 @@ namespace SailwindVirtualCrew
             public List<string> LogLines;
             public List<string> VesselLines;
             public List<string> ShipLines;
+            public List<string> SleepLines;
             public List<KeyValuePair<string, List<string>>> Flotilla = new List<KeyValuePair<string, List<string>>>();
             public string GameSavePath;
             public List<BlueprintRing.Entry> Blueprints = new List<BlueprintRing.Entry>();
@@ -158,6 +160,7 @@ namespace SailwindVirtualCrew
                     contents.LogLines = ReportBuffers.Log.Snapshot();
                     contents.VesselLines = ReportBuffers.Vessel.Snapshot();
                     contents.ShipLines = ReportBuffers.Ship.Snapshot();
+                    contents.SleepLines = ReportBuffers.Sleep.Snapshot();
                     contents.Flotilla = RemoteLog.Files();
                     string passages = RemoteLog.PassagesText();
                     if (passages != null)
@@ -273,7 +276,8 @@ namespace SailwindVirtualCrew
             sb.AppendLine("settings: verbose log " + OnOff(Plugin.VerboseLogging) + ", diagnostic log file " + OnOff(Plugin.DiagnosticLogEnabled)
                           + ", log buffer " + ReportBuffers.Log.Size / 1024 + " KB of " + ReportBuffers.Log.Capacity / (1024 * 1024) + " MB"
                           + ", vessel buffer " + ReportBuffers.Vessel.Size / 1024 + " KB of " + ReportBuffers.Vessel.Capacity / (1024 * 1024) + " MB"
-                          + ", ship buffer " + ReportBuffers.Ship.Size / 1024 + " KB of " + ReportBuffers.Ship.Capacity / (1024 * 1024) + " MB");
+                          + ", ship buffer " + ReportBuffers.Ship.Size / 1024 + " KB of " + ReportBuffers.Ship.Capacity / (1024 * 1024) + " MB"
+                          + ", sleep buffer " + ReportBuffers.Sleep.Size / 1024 + " KB of " + ReportBuffers.Sleep.Capacity / (1024 * 1024) + " MB");
 
             sb.AppendLine();
             sb.AppendLine("plugins:");
@@ -346,6 +350,8 @@ namespace SailwindVirtualCrew
                         AddLines(zip, "vessel.jsonl", contents.VesselLines, contents.Scrub);
                     if (contents.ShipLines != null)
                         AddLines(zip, "ship.jsonl", contents.ShipLines, contents.Scrub);
+                    if (contents.SleepLines != null && contents.SleepLines.Count > 0)
+                        AddLines(zip, "sleep.jsonl", contents.SleepLines, contents.Scrub);
                     foreach (var ship in contents.Flotilla)
                         AddLines(zip, ship.Key, ship.Value, contents.Scrub);
                     foreach (var bp in contents.Blueprints)

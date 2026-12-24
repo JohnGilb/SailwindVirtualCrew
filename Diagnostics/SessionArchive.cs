@@ -70,6 +70,7 @@ namespace SailwindVirtualCrew
             public List<string> LogLines;
             public List<string> VesselLines;
             public List<string> ShipLines;
+            public List<string> SleepLines;
             public List<KeyValuePair<string, List<string>>> Flotilla;
             public string Passages;
             public List<BlueprintRing.Entry> Blueprints;
@@ -212,6 +213,7 @@ namespace SailwindVirtualCrew
                     LogLines = ReportBuffers.Log.Snapshot(),
                     VesselLines = ReportBuffers.Vessel.Snapshot(),
                     ShipLines = ReportBuffers.Ship.Snapshot(),
+                    SleepLines = ReportBuffers.Sleep.Snapshot(),
                     Flotilla = RemoteLog.Files(),
                     Passages = RemoteLog.PassagesText(),
                     Blueprints = blueprints,
@@ -250,6 +252,8 @@ namespace SailwindVirtualCrew
                     CrewReport.AddLines(zip, "crew-log.txt", contents.LogLines, contents.Profile);
                     CrewReport.AddLines(zip, "vessel.jsonl", contents.VesselLines, contents.Profile);
                     CrewReport.AddLines(zip, "ship.jsonl", contents.ShipLines, contents.Profile);
+                    if (contents.SleepLines.Count > 0)
+                        CrewReport.AddLines(zip, "sleep.jsonl", contents.SleepLines, contents.Profile);
                     foreach (var ship in contents.Flotilla)
                         CrewReport.AddLines(zip, ship.Key, ship.Value, contents.Profile);
                     if (contents.Passages != null)

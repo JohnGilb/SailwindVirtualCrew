@@ -280,6 +280,9 @@
     <Compile Include="Diagnostics\BlueprintWatcher.cs" />
     <Compile Include="Diagnostics\SessionArchive.cs" />
     <Compile Include="Diagnostics\ReportBuffers.cs" />
+    <Compile Include="Diagnostics\RailPlace.cs" />
+    <Compile Include="Diagnostics\SleepRecorder.cs" />
+    <Compile Include="Patches\SleepRecorderPatches.cs" />
     <Compile Include="Mooring\MooringDebugVisualizer.cs" />
     <Compile Include="Mooring\HeaveInOperation.cs" />
     <Compile Include="Mooring\HeaveInSurvey.cs" />
