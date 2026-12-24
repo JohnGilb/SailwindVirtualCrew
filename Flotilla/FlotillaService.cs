@@ -202,14 +202,17 @@ namespace SailwindVirtualCrew
             if (order == null || order.kind == FlotillaOrderKind.None) return "no orders";
             if (order.kind == FlotillaOrderKind.HoldHeading) return "hold " + Mathf.RoundToInt(order.heading).ToString("000") + "°";
             if (FlotillaOrderRules.BerthsWithFlagship(order))
-                return "follow you, " + (order.docked ? "made fast" : order.arrived ? "lying" : "berthing") + (order.placeKey == null ? " where you are" : " at " + PlaceName(order.placeKey)) + " until you leave";
+                return "follow you, " + (order.docked ? "made fast" : order.arrived ? "lying" : "berthing") + (order.placeKey == null ? " where you are" : " at " + PlaceName(order.placeKey)) + " until you leave" + Tide(order);
             if (order.kind == FlotillaOrderKind.Follow)
                 return Formation == FlotillaFormation.Wedge ? "follow you, " + FormationRules.Where(order.place) + (Folded ? " (in line near land)" : "")
                     : order.place > 1 ? "follow you, " + Ordinal(order.place) + " in line" : "follow you";
             if (FlotillaOrderRules.IsVoyage(order))
-                return (order.arrived ? "lie at " : order.kind == FlotillaOrderKind.ReturnHome ? "return home to " : "go to ") + PlaceName(order.placeKey);
+                return (order.arrived ? "lie at " : order.kind == FlotillaOrderKind.ReturnHome ? "return home to " : "go to ") + PlaceName(order.placeKey) + Tide(order);
             return order.finished ? "waiting for orders" : "stop";
         }
+
+        // Waiting for the tide to berth.
+        private static string Tide(FlotillaOrderSaveData order) => order.docksAtHours > 0 ? ", docking " + SailwindVirtualCrew.Core.Docking.TideWait.In(order.docksAtHours - Now) : "";
 
         private static string Ordinal(int place) => place == 2 ? "second" : place == 3 ? "third" : place + "th";
 
@@ -652,8 +655,9 @@ namespace SailwindVirtualCrew
             }
             if (order == null)
                 return;
-            Manager.Vessels.GetOrCreate(key).flotillaOrder = null;
-            Manager.Vessels.GetOrCreate(key).flotillaState = null;
+            var record = Manager.Vessels.GetOrCreate(key);
+            record.flotillaOrder = null;
+            record.flotillaState = record.flotillaState?.Boarded();
             if (captain == null || inHarbour || !FlotillaOrderRules.UnderWay(order) || order.kind == FlotillaOrderKind.Follow)
                 return;
             _handOver = key;

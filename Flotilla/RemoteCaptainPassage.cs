@@ -49,6 +49,11 @@ namespace SailwindVirtualCrew
             internal bool? QuayToStarboard;
             /// <summary>With no berth she can get to, a trading anchorage to look for; null: none.</summary>
             internal AnchorageQuestion Anchorage;
+            /// <summary>The tide to come (null: none), low water, and the sea as it stands now.</summary>
+            internal TideForecast Tide;
+            internal float Low, SeaNow, HoursASecond;
+            /// <summary>The least water there will be in the seconds to come.</summary>
+            internal float SeaIn(float seconds) => TideForecast.SeaUntil(Tide, Low, SeaNow, seconds * HoursASecond);
         }
 
         private DockingHelm _passage;
@@ -209,13 +214,14 @@ namespace SailwindVirtualCrew
             AskForSail(look);
             if (look.Model == null)
                 return false;
+            AskForTide(look, _dockSurvey);
             _sailCheckShips.Clear();
             foreach (var c in FlotillaSea.Ships)
                 if (c != null && c.Root && c.Root != Top)
                     _sailCheckShips[c.Root] = c.Root.position - origin;
             _sailCheck = Task.Run(() =>
             {
-                var harbour = new DockingHarbour(look.Input, look.Ship);
+                var harbour = new DockingHarbour(look.Input.At(look.SeaIn(LeaveSeconds)), look.Ship);
                 var way = FindSailed(harbour, look, out string refused);
                 if (way == null)
                     return new DockPlan { Log = refused };
@@ -538,6 +544,8 @@ namespace SailwindVirtualCrew
                 }
                 input.Vessels.AddRange(FlotillaService.DocksTaken(this, island.transform.position));
                 input.TroughAtDocks = 0.4f;
+                // Set down there now: it is the water there is now that has to float her.
+                input.SeaLevel = TideForecast.SeaUntil(DockingSurvey.Tide(_berthSurvey), input.SeaLevel, DockingSurvey.SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), 0);
                 Goal(_berthSurvey, input, out float goalX, out float goalZ);
                 _berthing = Task.Run(() =>
                 {
@@ -618,7 +626,7 @@ namespace SailwindVirtualCrew
             _speed = 0f;
             _under.moored = false;
             _under.arrived = _under.atPort = _under.docked = true;
-            _under.endsAtHours = 0;
+            _under.endsAtHours = _under.docksAtHours = 0;
             string told = "set down alongside at " + NameOf(_under.placeKey) + ", " + berth.Walk.ToString("F0") + " m from the trader, by " + lines.Count + " lines, with the Captain " + Metres.ToString("F0") + " m off";
             RemoteLog.Event(Key, told);
             CrewDebugLog.Info("Flotilla", Key + " is " + told + ".");

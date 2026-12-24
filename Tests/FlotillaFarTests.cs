@@ -41,6 +41,25 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(SightRules.InSight(false, 1999), Is.True);
         }
 
+        // Brigador at Firefly Grotto, 2026-12-23: 1,331 m off she was frozen but in sight, and stayed moored all night.
+        [TestCase(true, 1331, false, true, ExpectedResult = true)]
+        [TestCase(true, 1487, true, true, ExpectedResult = true)]
+        [TestCase(true, 4848, true, true, ExpectedResult = true)]
+        [TestCase(true, 300, true, true, ExpectedResult = true)]
+        [TestCase(true, 8165, false, false, ExpectedResult = true)]
+        [TestCase(false, 300, false, true, ExpectedResult = false)]
+        [TestCase(true, 900, false, true, ExpectedResult = false)]
+        [TestCase(false, 1100, false, true, ExpectedResult = false)]
+        public bool OrderedAwaySheSlipsHerLinesFrozenOrAsleep(bool frozen, double metres, bool asleep, bool seen) =>
+            CastOffRules.Slips(frozen, metres, asleep, false, seen);
+
+        [TestCase(300, true, true, ExpectedResult = false)]
+        [TestCase(3000, true, true, ExpectedResult = false)]
+        [TestCase(1500, false, true, ExpectedResult = false)]
+        [TestCase(3000, false, false, ExpectedResult = true)]
+        public bool ComingAlongsideSheKeepsHerLines(double metres, bool asleep, bool seen) =>
+            CastOffRules.Slips(true, metres, asleep, true, seen);
+
         // ------------------------------------------------------------------ the clock
 
         [TestCase(60 * 125)]
@@ -103,6 +122,34 @@ namespace SailwindVirtualCrew.Tests
             var again = new SpeedTable();
             again.Load(t.Save(), t.Factor);
             Assert.That(again.At(90, 8), Is.EqualTo(t.At(90, 8)).Within(0.001));
+        }
+
+        [Test]
+        public void AShipFasterThanHerFiguresIsBelieved()
+        {
+            var t = Table(1f);
+            for (int i = 0; i < 600; i++) t.Measure(5.2f, 90, 8, 1f);
+            Assert.That(t.At(90, 8), Is.EqualTo(5.2f).Within(0.02));
+            Assert.That(t.At(90, 8, 1.3f), Is.EqualTo(4f * SpeedTable.MostFactor).Within(0.02), "with the flagship's boost no more than the most");
+        }
+
+        [Test]
+        public void NeverMeasuredSheMakesHerFiguresAlsoFromAnOlderSave()
+        {
+            Assert.That(Table(0f).At(90, 8), Is.EqualTo(4f).Within(0.01));
+            Assert.That(Table(0.85f).At(90, 8), Is.EqualTo(4f).Within(0.01));
+            Assert.That(Table(0.8f).At(90, 8), Is.EqualTo(3.2f).Within(0.01));
+        }
+
+        [Test]
+        public void BoardedOnlyHowSheSailsIsKept()
+        {
+            var state = new FlotillaStateSaveData { speed = 4f, speeds = Table().Save(), speedFactor = 1.3f, lostAtHours = 5, seenAtHours = 4, news = "news" };
+            var kept = state.Boarded();
+            Assert.That(kept.speeds, Is.EqualTo(state.speeds));
+            Assert.That(kept.speedFactor, Is.EqualTo(1.3f));
+            Assert.That(kept.speed + kept.lostAtHours + kept.seenAtHours, Is.Zero);
+            Assert.That(kept.news, Is.Null);
         }
 
         [Test]

@@ -211,7 +211,7 @@ namespace SailwindVirtualCrew
             PlanningDrift.Ahead(ref position.x, ref position.y, ref heading, ordered, way, ship.TurnRadius);
             // The tide is planned for as it will be, at its lowest until she is tied up. Where it can't be told, for low water.
             float lowWater = input.SeaLevel, seaNow = SeaNow() - SimpleTidesBridge.DefaultSeaLevel(), hoursASecond = AwakeHoursASecond();
-            float SeaFor(float seconds) => tide == null ? lowWater : Mathf.Max(lowWater, Mathf.Min(seaNow, tide.Lowest(seconds * hoursASecond)));
+            float SeaFor(float seconds) => TideForecast.SeaUntil(tide, lowWater, seaNow, seconds * hoursASecond);
             CrewDebugLog.Debug(Phase, "Planning for " + islandKey + " (" + goal + ") from " + position.x.ToString("0") + ", " + position.y.ToString("0")
                 + " (" + way.ToString("0") + " m on, in " + drift.ToString("0") + " s): low water " + input.SeaLevel.ToString("0.00") + " m, " + (tide == null ? "no tide to go by" : tide.ToString()) + ", ground lowered " + input.GroundLowered.ToString("0.00") + " m, " + input.Bollards.Count
                 + " bollards, " + input.Vessels.Count + " other vessels, " + (input.Around == null ? "no" : "other") + " land near; read in "
@@ -316,7 +316,7 @@ namespace SailwindVirtualCrew
             !Sun.sun ? 0f : Sun.sun.initialTimescale > 0f ? Sun.sun.initialTimescale : Sun.sun.timescale;
 
         /// <summary>The tide to come at an island; null when there is none or it can't be told.</summary>
-        private static TideForecast Tide(IslandSurvey survey) => SimpleTidesBridge.Forecast(SimpleTidesBridge.For(survey.Meta));
+        internal static TideForecast Tide(IslandSurvey survey) => SimpleTidesBridge.Forecast(SimpleTidesBridge.For(survey.Meta));
 
         /// <summary>
         /// Game hours until the tide leaves her too little water where she now lies afloat, at x, z from the island; null when it won't.
@@ -370,7 +370,7 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        /// <summary>The harbour for one of the Captain's other ships, which needs no sounding and no sails (docs/Flotilla.md, Docking by assist).</summary>
+        /// <summary>The harbour for one of the Captain's other ships, which needs no sounding and no sails (docs/Flotilla.md, Docking by assist). At low water: the caller puts in the tide.</summary>
         internal static bool TryReadFor(Transform topBoat, IslandHorizon island, IslandSurvey survey, out HarbourInput input, out DockingShip ship, out Vector2 position, out string why)
         {
             input = null;

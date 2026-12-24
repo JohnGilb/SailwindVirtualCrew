@@ -478,6 +478,24 @@ namespace SailwindVirtualCrew.Core.Docking
                 : dryTaken ? DockingTrouble.BerthsDryAndTaken : shallow ? DockingTrouble.BerthsShallow : DockingTrouble.NoQuay;
         }
 
+        /// <summary>
+        /// The least sea level at which she would float at one of the quays <see cref="FindBerths"/> turned down, where it is only
+        /// the water that is wanting; infinite when there is none.
+        /// </summary>
+        public float SeaForBerth()
+        {
+            float least = float.PositiveInfinity;
+            foreach (var s in _spots)
+                for (float gap = 0f; gap <= MostGap; gap += 0.5f)
+                {
+                    float off = _ship.HalfBeam + gap, x = s.X + s.Nx * off, z = s.Z + s.Nz * off;
+                    float sea = _harbour.SeaNeeded(x, z, s.Along, 0.3f, out bool vessel);
+                    if (vessel || sea <= _harbour.SeaLevel || sea >= least) continue;
+                    if (Clear(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap, 1f) || Clear(x, z, s.Ux, s.Uz, s.Nx, s.Nz, gap, -1f)) least = sea;
+                }
+            return least;
+        }
+
         /// <summary>Another vessel lies where she would. One across the quay, beyond the line of bollards, is in nobody's way.</summary>
         /// <summary>
         /// How far along the quay (metres, + toward the bollards' direction) she lies from the middle of the pair so as to keep

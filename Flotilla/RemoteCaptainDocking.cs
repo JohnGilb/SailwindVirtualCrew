@@ -51,6 +51,8 @@ namespace SailwindVirtualCrew
             internal DockingHarbour Harbour;
             /// <summary>Quay berths found free, none of which she could get to: she had rather not anchor over them.</summary>
             internal List<DockingBerth> Free;
+            /// <summary>With no way: the tide that will give her one; null: none will.</summary>
+            internal TideChance? Tide;
         }
 
         private DockStage _dock;
@@ -249,6 +251,9 @@ namespace SailwindVirtualCrew
             }
             else
             {
+                // The tide will take her in, but not yet.
+                if (HoursNow < _under.docksAtHours)
+                    return false;
                 if (!FlotillaOrderRules.IsVoyage(_under) || _under.docked || _under.moored || !_under.arrived && (_route == null || _stuck) || !FlotillaPorts.IsPort(_under.placeKey))
                     return false;
                 // From her anchorage or off it, with her sails in; or straight from sea.
@@ -321,29 +326,12 @@ namespace SailwindVirtualCrew
             input.TroughAtDocks = 0.4f;
             AskForSail(look);
             look.Anchorage = AskForAnchorage(input, origin);
+            AskForTide(look, _dockSurvey);
+            if (!_dockOut)
+                _under.docksAtHours = 0;
             _sailCheck = null;
             _dock = DockStage.Planning;
-            _dockPlanning = Task.Run(() =>
-            {
-                var harbour = new DockingHarbour(look.Input, look.Ship);
-                var way = FindSailed(harbour, look, out string refused);
-                if (way == null && look.OnlySail)
-                    return new DockPlan { Log = refused };
-                if (way == null)
-                {
-                    way = FindWay(harbour, look);
-                    way.Log = (refused == null ? "" : refused + "; ") + way.Log;
-                }
-                if (way.Path == null && look.Anchorage != null)
-                {
-                    var anchorage = FindAnchorage(harbour, look, way.Free);
-                    anchorage.Log = way.Log + "; " + anchorage.Log;
-                    way = anchorage;
-                }
-                if (way.Path != null)
-                    way.Picture = harbour.Picture();
-                return way;
-            });
+            _dockPlanning = Task.Run(() => WayOnTide(look));
         }
 
         // The trader, or the middle of the quays.
@@ -489,19 +477,30 @@ namespace SailwindVirtualCrew
                 ForgetDocking(SailAgainSeconds);
                 return;
             }
+            var tide = _dockPlan?.Tide;
             if (_dockPlan?.Path == null && !_dockOut && Berths)
             {
-                NoBerthHere();
+                NoBerthHere(tide);
                 return;
             }
             if (_dockPlan?.Path == null)
             {
+                if (_dockOut && tide.HasValue)
+                {
+                    WaitToLeave(tide.Value);
+                    return;
+                }
                 if (_dockOut && ++_outTries >= MostDockTries)
                     FlotillaService.GiveUp(Key, "there is no way out from her berth");
                 // Adrift in the harbour, or still at her anchor.
                 if (!_dockOut && _under.arrived && !Anchored && _berth.Anchors)
                     BackToAnchor();
                 ForgetDocking(_dockOut ? OutAgainSeconds : DockAgainSeconds);
+                if (!_dockOut && tide.HasValue)
+                {
+                    WaitForTide(tide);
+                    FlotillaService.Tell(Key, "the tide is too low for her to berth at " + NameOf(_under.placeKey) + ", and she " + DocksWhen);
+                }
                 return;
             }
             if (BerthIsTaken() && ++_dockTries <= MostDockTries)
@@ -511,6 +510,9 @@ namespace SailwindVirtualCrew
                 Look();
                 return;
             }
+            // At a trading anchorage meanwhile, she still goes alongside when the tide serves.
+            if (_dockPlan.Anchor.HasValue)
+                WaitForTide(tide);
             DrawWay();
             var rope = _ropes ? _ropes.GetAnchorController() : null;
             if (rope && rope.currentLength > AnchorAweigh)
@@ -760,7 +762,7 @@ namespace SailwindVirtualCrew
             _dockTries = _sailTries = 0;
             _under.arrived = _under.atPort = _under.docked = true;
             _inHarbour = false;
-            _under.endsAtHours = 0;
+            _under.endsAtHours = _under.docksAtHours = 0;
             string place = NameOf(_under.placeKey);
             ForgetDocking();
             ForgetVoyage();

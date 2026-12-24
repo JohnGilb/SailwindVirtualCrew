@@ -39,6 +39,42 @@ namespace SailwindVirtualCrew.Core
             return null;
         }
 
+        /// <summary>
+        /// Hours until it stands at this height or over it and stays there for so long; null when it won't within a day.
+        /// </summary>
+        public double? HoursUntilAbove(float height, double forHours)
+        {
+            double since = -1;
+            for (double h = 0; h <= FullDay + forHours; h += Step)
+            {
+                if (At(h) < height) { since = -1; continue; }
+                if (since < 0) since = h;
+                if (since > FullDay) return null;
+                if (h - since >= forHours) return since;
+            }
+            return null;
+        }
+
+        /// <summary>The highest it stays at or over for so long, within a day.</summary>
+        public float HighestFor(double hours)
+        {
+            float highest = float.NegativeInfinity;
+            for (double from = 0; from <= FullDay; from += Step)
+            {
+                float lowest = Math.Min(At(from), At(from + hours));
+                for (double h = from + Step; h < from + hours && lowest > highest; h += Step) lowest = Math.Min(lowest, At(h));
+                highest = Math.Max(highest, lowest);
+            }
+            return highest;
+        }
+
+        /// <summary>
+        /// The sea level to plan for something that is done in so many hours: the lowest until then. With no forecast, low water.
+        /// </summary>
+        /// <param name="now">As the sea stands now, which the forecast may be a little off.</param>
+        public static float SeaUntil(TideForecast tide, float lowWater, float now, double hours) =>
+            tide == null ? lowWater : Math.Max(lowWater, Math.Min(now, tide.Lowest(hours)));
+
         /// <summary>For the log.</summary>
         public override string ToString() => string.Format(System.Globalization.CultureInfo.InvariantCulture,
             "tide {0:0.00} m now, {1:0.00} in an hour, {2:0.00} in three, {3:0.00} in six", At(0), At(1), At(3), At(6));

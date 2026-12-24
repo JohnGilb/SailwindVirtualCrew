@@ -424,6 +424,19 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(ModSaveIO.FromJson(json.Replace("\"moored\"", "\"unknown\"")).vessels["ship"].flotillaOrder.moored, Is.False, "older saves");
         }
 
+        [Test]
+        public void WaitingForTheTideIsInTheSave()
+        {
+            var data = new VirtualCrewSaveData();
+            var order = FlotillaOrderRules.Follow(1);
+            order.berths = order.arrived = true;
+            order.docksAtHours = 3203.5;
+            data.vessels["ship"] = new VesselSaveData { flotillaOrder = order };
+            string json = ModSaveIO.ToJson(data);
+            Assert.That(ModSaveIO.FromJson(json).vessels["ship"].flotillaOrder.docksAtHours, Is.EqualTo(3203.5));
+            Assert.That(ModSaveIO.FromJson(json.Replace("\"docksAtHours\"", "\"unknown\"")).vessels["ship"].flotillaOrder.docksAtHours, Is.Zero, "older saves");
+        }
+
         // ---- sailing in to a berth with help (PassageRules)
 
         [Test]

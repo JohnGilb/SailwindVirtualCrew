@@ -18,6 +18,10 @@ namespace SailwindVirtualCrew
         private const float CheckHours = 0.1f;
 
         private static float _nextCheck = -1f;
+        // Followed every frame: the crew's own Rouse alarm is looked at once a second, and in between the next alarm would
+        // seem a day away.
+        private static readonly DailyAlarm Alarm = new DailyAlarm();
+        private static bool _alarmPassed;
         private static int _pouredUnits;
         private static float _pouredAlcohol;
 
@@ -44,6 +48,12 @@ namespace SailwindVirtualCrew
             var manager = VirtualCrewManager.Instance;
             if (!manager.Settings.Steward.WakeUpCallEnabled || Unavailable() != null || Sun.sun == null
                 || !GameState.eyesFullyClosed || manager.IsRousePending)
+                return;
+
+            // The alarm has gone: nothing more this sleep, whether or not the steward has come to the bed yet.
+            if (Alarm.Advance(Sun.sun.localTime, manager.Settings.Steward.RouseHour))
+                _alarmPassed = true;
+            if (_alarmPassed)
                 return;
 
             float now = GameState.day * 24f + Sun.sun.globalTime;
@@ -93,9 +103,17 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Info(Phase, "wake-up call: " + _pouredUnits + " units poured this sleep (" + _pouredAlcohol.ToString("0")
                     + " alcohol); woke at sleep " + PlayerNeeds.sleep.ToString("0.0") + ", alcohol " + PlayerNeeds.alcohol.ToString("0")
                     + (Sun.sun != null ? ", " + Sun.sun.localTime.ToString("0.00") + " local" : ""));
+            Reset();
+        }
+
+        /// <summary>Forget the sleep so far (the Captain woke, or a load).</summary>
+        internal static void Reset()
+        {
             _pouredUnits = 0;
             _pouredAlcohol = 0f;
             _nextCheck = -1f;
+            Alarm.Reset();
+            _alarmPassed = false;
         }
 
         // The emptiest bottles first, to finish them off (as Galley.StartDrink draws).

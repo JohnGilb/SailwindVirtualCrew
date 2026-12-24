@@ -47,6 +47,35 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheForecastKnowsWhenTheWaterStaysHighEnough()
+        {
+            // From low water: over the middle, -0.5 m, from hour 3 to hour 9.
+            Assert.That(Tide(6).HoursUntilAbove(-0.5f, 0), Is.EqualTo(3).Within(0.11));
+            Assert.That(Tide(6).HoursUntilAbove(-0.5f, 5.5), Is.EqualTo(3).Within(0.11));
+            Assert.That(Tide(6).HoursUntilAbove(-0.5f, 6.5), Is.Null, "never for so long");
+            Assert.That(Tide(6).HoursUntilAbove(0.6f, 0), Is.Null, "never so high");
+            Assert.That(Tide(0).HoursUntilAbove(-0.5f, 2), Is.EqualTo(0), "now, and long enough");
+            Assert.That(Tide(0).HoursUntilAbove(-0.5f, 4), Is.EqualTo(9).Within(0.11), "it is high now, but falls too soon: the next tide");
+            Assert.That(Tide(6).HighestFor(0), Is.EqualTo(0.5f).Within(0.01f));
+            Assert.That(Tide(6).HighestFor(6), Is.EqualTo(-0.5f).Within(0.06f));
+            Assert.That(Tide(2).HoursUntilAbove(Tide(2).HighestFor(4) - 0.03f, 4), Is.Not.Null);
+        }
+
+        [Test]
+        public void TheSeaPlannedForIsTheLowestUntilItIsDone()
+        {
+            Assert.That(TideForecast.SeaUntil(Tide(0), -1.5f, 0.5f, 3), Is.EqualTo(-0.5f).Within(0.001f), "falling");
+            Assert.That(TideForecast.SeaUntil(Tide(6), -1.5f, -1.4f, 3), Is.EqualTo(-1.5f).Within(0.001f), "rising");
+            Assert.That(TideForecast.SeaUntil(Tide(0), -1.5f, 0.3f, 0), Is.EqualTo(0.3f), "as it stands, whatever the forecast says");
+            Assert.That(TideForecast.SeaUntil(null, -1.5f, 0.5f, 1), Is.EqualTo(-1.5f), "no forecast: low water");
+        }
+
+        [TestCase(0.3, ExpectedResult = "in less than an hour")]
+        [TestCase(1.2, ExpectedResult = "in about an hour")]
+        [TestCase(3.6, ExpectedResult = "in about 4 hours")]
+        public string TheWaitAsItIsTold(double hours) => SailwindVirtualCrew.Core.Docking.TideWait.In(hours);
+
+        [Test]
         public void NoTideWorthTheNameIsNone()
         {
             Assert.That(TideRules.State(0, 0, 0, 0f), Is.EqualTo(TideState.None));

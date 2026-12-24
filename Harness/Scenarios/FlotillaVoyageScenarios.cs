@@ -430,6 +430,49 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("flotilla.leaves_asleep", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
+    internal sealed class FlotillaLeavesAsleep : DockScenario
+    {
+        public override string Description => "Short: a sanbuq lies made fast at Gold Rock with the flagship; it leaves, and the Captain falls asleep at once: she casts off in the night and makes for the flagship, rather than lie there until morning.";
+        public override float TimeoutSec => 900f;
+
+        private float Room => Vector3.Distance(TaskKit.ActiveTopBoat().position, Ship.Top.position);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Bring(s, new Vector3(250f, 0f, -250f), 315f);
+            var flagship = TaskKit.ActiveTopBoat();
+            if (!Ship.Order(s, "Follow", 0f, 30)) yield break;
+            Time.timeScale = 3f;
+            yield return Until(() => Arrived || OrderKind != "Follow", 500f);
+            Time.timeScale = 1f;
+            s.Require(Fast >= 2, "she is made fast by " + Fast + " lines: " + State());
+
+            s.Step("the flagship leaves, and the Captain sleeps");
+            flagship.GetComponent<BoatMooringRopes>().UnmoorAllRopes();
+            yield return MoveFlagship(s, flagship.position + new Vector3(1f, 0f, -1f).normalized * 800f, 135f); // Nearer than she would be frozen awake.
+            s.Check(Fast >= 2, "she is still at her quay");
+            float room = Room;
+            try
+            {
+                Sleep.instance.FallAsleep();
+                yield return Until(() => GameState.sleeping, 15f);
+                s.Require(GameState.sleeping, "asleep");
+                yield return Until(() => Fast == 0 || !GameState.sleeping, 120f);
+                s.Check(Fast == 0 && GameState.sleeping, "she casts off in the night: " + State());
+                yield return Until(() => Room < room - 200f || !GameState.sleeping, 300f);
+                s.Check(Room < room - 200f && GameState.sleeping, "and comes on while the Captain sleeps, from " + room.ToString("F0") + " to " + Room.ToString("F0") + " m: " + State());
+            }
+            finally
+            {
+                if (GameState.sleeping) Sleep.instance.WakeUp();
+            }
+            Save(s);
+            s.Check(OrderKind == "Follow" && !(bool)H.Get(Ship.Captain, "Lost"), "she still follows: " + State());
+            Finish(s);
+        }
+    }
+
     [Scenario("flotilla.docks_waiting", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
     internal sealed class FlotillaDocksWaiting : DockScenario
     {

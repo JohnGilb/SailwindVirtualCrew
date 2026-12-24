@@ -34,6 +34,14 @@ namespace SailwindVirtualCrew.Core.Docking
         public IslandSurvey Around;
         public List<float[]> Bollards = new List<float[]>();
         public List<MooredVessel> Vessels = new List<MooredVessel>();
+
+        /// <summary>The same harbour at another sea level.</summary>
+        public HarbourInput At(float sea)
+        {
+            var other = (HarbourInput)MemberwiseClone();
+            other.SeaLevel = sea;
+            return other;
+        }
     }
 
     /// <summary>

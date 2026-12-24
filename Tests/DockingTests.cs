@@ -965,6 +965,66 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(route.Length, Is.LessThan(1800f));
         }
 
+        /// <summary>Two high tides a day between -1.45 and 0.35 m, as at Fort Aestrin.</summary>
+        private static TideForecast AestrinTide(double hoursAfterHigh) => new TideForecast
+        {
+            LunarAngle = hoursAfterHigh * Math.PI / 6, LunarRate = Math.PI / 6, SolarRate = Math.PI / 6, Magnitude = 1.8f, Offset = 0.35f,
+        };
+
+        // Brigador, a laden brig, as she was measured there on 2026-12-23. The game's hour is 125 s.
+        private static readonly DockingShip Brigador = new DockingShip { HalfBeam = 3.66f, Bow = 15.4f, Stern = 15.5f, Draft = 3.71f };
+
+        private static TideChance? AestrinWait(DockingShip ship, double hoursAfterHigh, float seconds, System.Collections.Generic.List<float> tried = null)
+        {
+            var tide = AestrinTide(hoursAfterHigh);
+            var input = FortAestrin(TideForecast.SeaUntil(tide, -1.45f, tide.At(0), seconds / 125));
+            return TideWait.Find(input, ship, tide, -19, 78, 1.0 / 125, seconds, h =>
+            {
+                tried?.Add(h.SeaLevel);
+                var planner = new DockingPlanner(h, ship, DockingWind.Under(ship, 0f, 8f, 3, false));
+                planner.FindBerths(-19, 78);
+                return planner.Berths.Count > 0 ? seconds : (float?)null;
+            });
+        }
+
+        [Test]
+        public void TooDeepForLowWaterSheWaitsForTheTide()
+        {
+            var tried = new System.Collections.Generic.List<float>();
+            var wait = AestrinWait(Brigador, 6, 250f, tried);
+            Assert.That(wait, Is.Not.Null);
+            Assert.That(wait.Value.Sea, Is.InRange(-0.35f, 0.05f), "in the game she found none at -0.35, and 26 at 0.05");
+            Assert.That(wait.Value.Hours, Is.InRange(2.5, 5.0));
+            var tide = AestrinTide(6);
+            for (double h = 0; h <= 2; h += 0.25)
+                Assert.That(tide.At(wait.Value.Hours + h), Is.GreaterThanOrEqualTo(wait.Value.Sea), "all the way in");
+            Assert.That(tried.Count, Is.LessThanOrEqualTo(5));
+
+            // Planned again when it is time, she finds a berth.
+            var then = AestrinTide(6 + wait.Value.Hours);
+            var planner = new DockingPlanner(new DockingHarbour(FortAestrin(TideForecast.SeaUntil(then, -1.45f, then.At(0), 2)), Brigador), Brigador,
+                DockingWind.Under(Brigador, 0f, 8f, 3, false));
+            planner.FindBerths(-19, 78);
+            Assert.That(planner.Berths, Is.Not.Empty);
+        }
+
+        [Test]
+        public void ATideTooShortForHerIsLeftForTheNext()
+        {
+            // Two hours past high water it still stands high enough, but not until she is in.
+            var wait = AestrinWait(Brigador, 2, 250f);
+            Assert.That(wait, Is.Not.Null);
+            Assert.That(wait.Value.Hours, Is.GreaterThan(5));
+            Assert.That(AestrinWait(Brigador, 6, 1500f), Is.Null, "twelve hours in: no tide lasts so long");
+        }
+
+        [Test]
+        public void TooDeepForAnyTideSheDoesNotWait()
+        {
+            var deep = new DockingShip { HalfBeam = 3.66f, Bow = 15.4f, Stern = 15.5f, Draft = 6f };
+            Assert.That(AestrinWait(deep, 6, 250f), Is.Null);
+        }
+
         // ---- Firefly Grotto, as charted in the developer's game (2026-12-22), the roof of its cavern taken off
 
         private static DockingShip GrottoShip(float closeHauled) => new DockingShip

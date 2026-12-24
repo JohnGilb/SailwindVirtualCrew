@@ -1145,6 +1145,7 @@ namespace SailwindVirtualCrew
             _rottenAlarm.Reset();
             _rottenRoundDue = false;
             _rousePending = false;
+            WakeUpCall.Reset();
             _tuckInOrigin = null;
             crewWinchInstructions = new Dictionary<GPButtonRopeWinch, WinchTarget>();
             AnchorWinches = new List<GPButtonRopeWinch>();

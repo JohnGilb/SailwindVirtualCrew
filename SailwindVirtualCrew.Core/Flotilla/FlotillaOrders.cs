@@ -51,6 +51,8 @@ namespace SailwindVirtualCrew.Core
         [OptionalField] public double waitsSinceHours;
         /// <summary>She gave it up for losing sight of the flagship, and takes it up again when she sees it.</summary>
         [OptionalField] public bool lostSight;
+        /// <summary>When the tide will take her in to a berth, in game hours since day 0: she lies waiting for it. 0: she isn't.</summary>
+        [OptionalField] public double docksAtHours;
         /// <summary>Why she gave it up.</summary>
         [OptionalField] public string why;
     }

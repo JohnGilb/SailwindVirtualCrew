@@ -57,6 +57,7 @@ namespace SailwindVirtualCrew
                 return;
             _nextFlagshipLook = Time.unscaledTime + 1f;
             WatchAnchorage();
+            MindTide();
             var flagship = FlotillaService.FlagshipBerth;
             if (_under.berths && flagship.Left)
                 FollowOut();
@@ -74,6 +75,7 @@ namespace SailwindVirtualCrew
         private void FollowIn()
         {
             _under.berths = true;
+            _under.docksAtHours = 0;
             _under.placeKey = FlotillaService.FlagshipPort;
             _dockTries = _outTries = _sailTries = 0;
             _dockNext = _clock;
@@ -94,6 +96,7 @@ namespace SailwindVirtualCrew
                 _inHarbour = true;
             _under.berths = _under.arrived = _under.docked = _under.atPort = _under.moored = false;
             _under.placeKey = null;
+            _under.docksAtHours = 0;
             _anchorHere = false;
             _comeAlongside = false;
             _trading = null;
@@ -138,15 +141,22 @@ namespace SailwindVirtualCrew
                     : _dock != DockStage.None ? "she is already going alongside" : "she isn't lying off a port the flagship is berthed at";
                 return false;
             }
+            GoAlongside("told to come alongside");
+            return true;
+        }
+
+        // From where she lies, at anchor or not.
+        private void GoAlongside(string why)
+        {
             _under.arrived = _under.atPort = false;
+            _under.docksAtHours = 0;
             _anchorHere = false;
             _comeAlongside = true;
             _trading = null;
             _dockTries = _sailTries = 0;
             _dockNext = _clock;
-            RemoteLog.Event(Key, "told to come alongside");
-            CrewDebugLog.Info("Flotilla", Key + ": told to come alongside; she looks for a berth from where she lies.");
-            return true;
+            RemoteLog.Event(Key, why);
+            CrewDebugLog.Info("Flotilla", Key + ": " + why + "; she looks for a berth from where she lies.");
         }
 
         // Whether she may look for a berth now. From sea under sail only; lying there, also by the help alone.
@@ -178,15 +188,17 @@ namespace SailwindVirtualCrew
             return comes && MaySailIn();
         }
 
-        // There is no berth she can get to.
-        private void NoBerthHere()
+        // There is no berth she can get to, or not before this tide.
+        private void NoBerthHere(TideChance? tide = null)
         {
             bool settled = FlotillaSea.FlagshipMoored;
             _comeAlongside = false;
             ForgetDocking(settled ? 0f : FlagshipStillMoving);
             _dockTries = _sailTries = 0;
-            if (settled)
-                AnchorHere();
+            if (!settled)
+                return;
+            WaitForTide(tide);
+            AnchorHere();
         }
 
         private void AnchorHere()
@@ -212,7 +224,8 @@ namespace SailwindVirtualCrew
             _anchorHere = false;
             StopDropping();
             _under.arrived = true;
-            FlotillaService.Tell(Key, "there is no berth for her here, so she " + (Anchored ? _trading != null ? "lies at anchor where her crew can get ashore to trade" : "lies at anchor" : "lies to: it is too deep to anchor"));
+            FlotillaService.Tell(Key, (WaitsForTide ? "the tide is too low for her to berth, so she " : "there is no berth for her here, so she ") + (Anchored ? _trading != null ? "lies at anchor where her crew can get ashore to trade" : "lies at anchor" : "lies to: it is too deep to anchor")
+                + (WaitsForTide ? "; she " + DocksWhen : ""));
         }
 
         // Once a minute at her trading anchorage: were the wind to go a little further round, would she lie clear? If not, twice

@@ -346,13 +346,15 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        // Out of everyone's sight her lines are taken in, and she is away. In sight she is asked to be cast off first.
+        // Frozen, or with the Captain asleep, she can't work her way out: her lines are taken in, and she is reckoned from there.
+        // Else she finds her own way out (RemoteCaptainDocking).
         private bool CastOff()
         {
-            if (!Moored(_ropes) || _seen || Metres < SightRules.Lost)
+            bool goingIn = FlotillaOrderRules.BerthsWithFlagship(Order) || _dock != DockStage.None && !_dockOut;
+            if (!Moored(_ropes) || !CastOffRules.Slips(Body.isKinematic, Metres, GameState.sleeping, goingIn, _seen))
                 return false;
             _ropes.UnmoorAllRopes();
-            CrewDebugLog.Info("Flotilla", Key + " cast off.");
+            CrewDebugLog.Info("Flotilla", Key + " cast off, " + Metres.ToString("F0") + " m off" + (GameState.sleeping ? ", as the Captain sleeps." : "."));
             return true;
         }
     }

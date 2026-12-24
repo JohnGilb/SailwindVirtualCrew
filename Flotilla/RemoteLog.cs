@@ -303,7 +303,7 @@ namespace SailwindVirtualCrew
                 if (c != null)
                     sb.AppendLine("    " + c.Mode + ", " + (c.Doing.Length == 0 ? "idle" : c.Doing) + ", heading " + N(c.Heading, "0") + " for " + N(c.SteeringFor, "0") + ", " + N(c.Velocity.magnitude, "0.0") + " m/s, "
                         + c.Sails.SailsSet + " sails set, docking " + c.DockingStage + (c.Anchored ? ", anchored" : "") + (RemoteCaptain.Moored(s.Ship.GetComponent<BoatMooringRopes>()) ? ", made fast" : ""));
-                if (record?.flotillaState != null)
+                if (record?.flotillaState != null && record.flotillaState.seenAtHours > 0)
                     sb.AppendLine("    last seen at hour " + record.flotillaState.seenAtHours.ToString("F1", CultureInfo.InvariantCulture) + (record.flotillaState.lostAtHours > 0 ? ", lost sight of the flagship" : "")
                         + (record.flotillaState.news == null ? "" : ", news: " + record.flotillaState.news));
                 string dispatch = DispatchOffice.Line(s.Key);

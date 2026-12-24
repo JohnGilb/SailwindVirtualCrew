@@ -31,6 +31,17 @@ namespace SailwindVirtualCrew.Core
         }
     }
 
+    /// <summary>When a ship made fast and ordered away just drops her lines, to be reckoned from there, rather than work her way out.</summary>
+    public static class CastOffRules
+    {
+        /// <param name="frozen">The game holds her hull still: she can't be sailed or pushed off her quay.</param>
+        /// <param name="asleep">The Captain sleeps: she can't begin on a way out, and nobody sees her go.</param>
+        /// <param name="goingIn">Her lines are ashore because she is coming alongside: asleep or not, she keeps them.</param>
+        /// <param name="seen">In sight when the Captain last looked; it stands still while they sleep.</param>
+        public static bool Slips(bool frozen, double metres, bool asleep, bool goingIn, bool seen) =>
+            goingIn ? !asleep && !seen && metres >= SightRules.Lost : asleep || frozen && metres > WakeRules.FreezeBeyond;
+    }
+
     /// <summary>In sight or not, without wavering at the edge.</summary>
     public static class SightRules
     {
@@ -68,7 +79,10 @@ namespace SailwindVirtualCrew.Core
     /// <summary>How fast she sails: her own figures, and how near to them she was seen to come.</summary>
     public sealed class SpeedTable
     {
-        public const float LeastFactor = 0.5f, MostFactor = 1.1f, Unmeasured = 0.85f, Unknown = 1.5f;
+        /// <summary>Brigador was seen to make 1.3 times her laden figures with little cargo, and about as they say laden (2026-12-23).</summary>
+        public const float LeastFactor = 0.5f, MostFactor = 1.4f, Unmeasured = 1f, Unknown = 1.5f;
+        /// <summary>What saves before 2026-12-24 have for a ship that was never measured.</summary>
+        private const float OnceUnmeasured = 0.85f;
         /// <summary>In more wind than this she is taken to be reefed (m/s).</summary>
         public const float ReefedFrom = 14f;
         private const float MeasureSeconds = 60f;
@@ -90,17 +104,18 @@ namespace SailwindVirtualCrew.Core
             if (saved == null || saved.Length != rows * columns)
                 return;
             Set(Enumerable.Range(0, rows).Select(r => saved.Skip(r * columns).Take(columns).ToArray()).ToArray());
-            if (factor > 0f)
+            if (factor > 0f && factor != OnceUnmeasured)
                 Factor = Math.Max(LeastFactor, Math.Min(MostFactor, factor));
         }
 
         /// <summary>Never less than the quiet help gives her.</summary>
         /// <param name="boost">How much better the flagship is doing than her own figures (<see cref="FlagshipGauge"/>); only ever
-        /// makes her faster.</param>
+        /// makes her faster, and with what she was seen to make never more than <see cref="MostFactor"/>.</param>
         public float At(float offWind, float wind, float boost = 1f)
         {
-            float v = _ship == null ? Unknown : Factor * _ship.SteadySpeed(Math.Abs(offWind), Math.Min(wind, ReefedFrom));
-            return Math.Max(AssistRules.Speed, v * Math.Max(1f, boost));
+            boost = Math.Max(1f, boost);
+            float v = _ship == null ? Unknown * boost : Math.Min(MostFactor, Factor * boost) * _ship.SteadySpeed(Math.Abs(offWind), Math.Min(wind, ReefedFrom));
+            return Math.Max(AssistRules.Speed, v);
         }
 
         /// <summary>Her steady speed by her own figures and how near to them she was seen to come, with no floor; 0 when not known.</summary>
@@ -251,5 +266,8 @@ namespace SailwindVirtualCrew.Core
         public string seenPlace;
         /// <summary>What happened to her since, to tell the Captain; null: nothing.</summary>
         public string news;
+
+        /// <summary>What is kept when the Captain boards her: how she sails, as it takes a while under way near the flagship to learn.</summary>
+        public FlotillaStateSaveData Boarded() => new FlotillaStateSaveData { speeds = speeds, speedFactor = speedFactor };
     }
 }
