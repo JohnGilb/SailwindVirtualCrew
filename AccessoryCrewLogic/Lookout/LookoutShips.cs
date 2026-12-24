@@ -89,6 +89,9 @@ namespace SailwindVirtualCrew
                 _inSight = new List<ShipSighting>();
                 return;
             }
+            // While the game moves its origin the ships and the offset disagree; the next sweep covers the time missed.
+            if (FlotillaSea.Shifting)
+                return;
             if (Time.unscaledTime - _lastWatched > WatchGapSeconds)
             {
                 _contacts.Clear();
@@ -115,6 +118,7 @@ namespace SailwindVirtualCrew
             float threshold = LookoutVisibility.GetEffectiveVisibilityThreshold(lookout, zoom);
             float sea = DockingSurvey.SeaNow();
             Vector3 player = LookoutReport.GetPlayerPosition();
+            Vector3 offset = FloatingOriginManager.instance.outCurrentOffset;
 
             var drawn = new List<ShipFix>();
             var hulls = new List<Hull>();
@@ -136,10 +140,10 @@ namespace SailwindVirtualCrew
                         * Api.CrewLookout.VisibilityBetween(eye, new Vector3(root.position.x, sea + hull.MastHeight, root.position.z)),
                     Sailing = IsFrozenUnderSail(hull, player),
                 };
-                // The floating origin moves everything under the shifting world: her place in it is what she sails over.
-                Vector3 place = world.InverseTransformPoint(root.position);
-                fix.X = place.x;
-                fix.Z = place.z;
+                // The floating origin moves the shifting world's children and leaves the parent at zero, so a place relative to
+                // the parent jumps 512 m at each shift. The game's own offset takes that out.
+                fix.X = (double)root.position.x - offset.x;
+                fix.Z = (double)root.position.z - offset.z;
                 fix.Hidden = fix.Distance <= fix.Range * ShipContacts.LoseFactor
                     && Physics.Linecast(eye, new Vector3(root.position.x, sea + hull.MastHeight, root.position.z), TerrainMask, QueryTriggerInteraction.Ignore);
                 drawn.Add(fix);
