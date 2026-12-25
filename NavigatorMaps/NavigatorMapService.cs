@@ -599,11 +599,11 @@ namespace SailwindVirtualCrew
                 OfferUpdates("a fix worked out");
             }
 
-            // An island charted: once its instrument's window is over.
+            // An island charted: once its instrument's window is over (at once for a mod's without one).
             if (_pendingIslandInstrument != null)
             {
                 var mgr = VirtualCrewManager.Instance;
-                if (!mgr.IsInstrumentInTimeWindow(_pendingIslandInstrument) && !mgr.NavigateTasks.Any())
+                if ((_pendingIslandInstrument.AnyHour || !mgr.IsInstrumentInTimeWindow(_pendingIslandInstrument)) && !mgr.NavigateTasks.Any())
                 {
                     _pendingIslandInstrument = null;
                     QueueUpdates("island charted");

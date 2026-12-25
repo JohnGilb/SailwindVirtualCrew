@@ -19,8 +19,10 @@ namespace SailwindVirtualCrew
         public bool HasLongitude  { get; }
         public float Latitude { get; }
         public float Longitude { get; }
-        public string LatitudeText  { get; }
-        public string LongitudeText { get; }
+        public string LatitudeText  => HasLatitude ? FormatLat(Latitude, DialMinutes) : null;
+        public string LongitudeText => HasLongitude ? FormatLon(Longitude, DialMinutes) : null;
+        /// <summary>Positions are written to the nearest this many minutes: the instrument's, or a session's finest.</summary>
+        public int DialMinutes { get; set; } = 15;
         public string Header        { get; }
         /// <summary>When it was taken, as the navigator writes it: "H12:24" with a timepiece aboard, else "Day".</summary>
         public string TimeText      { get; }
@@ -34,6 +36,15 @@ namespace SailwindVirtualCrew
         public string TakenBy { get; set; }
         /// <summary>The taker's advertised Intelligence (exhaustion not counted): what an island sight is trusted to.</summary>
         public int TakerClaimedIntelligence { get; set; } = 5;
+        /// <summary>
+        /// How finely a mod's instrument reads (degrees): the most a navigator of Intelligence 7 is out by. 0: ours, which
+        /// have an error of their own (<see cref="NavigationRules.MaxErrorDegrees"/>).
+        /// </summary>
+        public double Precision { get; set; }
+        /// <summary>What a mod's instrument measured, as the mod names it ("the pole star"); else null.</summary>
+        public string Measured { get; set; }
+        /// <summary>How far it may be off by its taker's word (degrees, either axis), when a mod's instrument had a part in it; else null.</summary>
+        public float? OwnErrorDegrees { get; set; }
 
         public NavigationResult(Instrument instrument, int day, float localTime,
             bool hasLat, float lat, bool hasLon, float lon)
@@ -59,8 +70,7 @@ namespace SailwindVirtualCrew
             HasLongitude  = hasLon;
             Latitude      = lat;
             Longitude     = lon;
-            LatitudeText  = hasLat ? FormatLat(lat) : null;
-            LongitudeText = hasLon ? FormatLon(lon) : null;
+            DialMinutes   = instrument.DialMinutes;
             TimeText = FormatTime(instrument, localTime, hasPreciseTime);
             Header = $"D{day} {TimeText} {instrument.Label}";
         }
@@ -112,27 +122,14 @@ namespace SailwindVirtualCrew
             return "Night";
         }
 
-        private static float RoundToQuarterDegree(float v) =>
-            (float)Math.Round(v / 0.25) * 0.25f;
+        public static string FormatLat(float lat, int dialMinutes = 15) => Format(lat, dialMinutes, "N", "S");
 
-        public static string FormatLat(float lat)
-        {
-            lat = RoundToQuarterDegree(lat);
-            string hemi = lat < 0 ? "S" : "N";
-            lat = Math.Abs(lat);
-            int deg = (int)lat;
-            int min = (int)Math.Round((lat - deg) * 60);
-            return $"{deg}° {min:D2}' {hemi}";
-        }
+        public static string FormatLon(float lon, int dialMinutes = 15) => Format(lon, dialMinutes, "E", "W");
 
-        public static string FormatLon(float lon)
+        private static string Format(float degrees, int dialMinutes, string positive, string negative)
         {
-            lon = RoundToQuarterDegree(lon);
-            string hemi = lon < 0 ? "W" : "E";
-            lon = Math.Abs(lon);
-            int deg = (int)lon;
-            int min = (int)Math.Round((lon - deg) * 60);
-            return $"{deg}° {min:D2}' {hemi}";
+            int minutes = (int)Math.Round(Math.Abs((double)degrees) * 60.0 / dialMinutes) * dialMinutes;
+            return $"{minutes / 60}° {minutes % 60:D2}' {(degrees < 0 && minutes > 0 ? negative : positive)}";
         }
     }
 }

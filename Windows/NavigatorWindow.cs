@@ -17,7 +17,8 @@ namespace SailwindVirtualCrew
         private const float ButtonHeight      = 28f;
         private const float BaseContentHeight = 300f;
 
-        private static IReadOnlyList<Instrument> Shown => Instruments.All;
+        // Ours always; a mod's while the first thing it needs is aboard.
+        private static List<Instrument> Shown => Instruments.All.Where(i => i.IsOurs || ModInstruments.FirstItemSeen(i)).ToList();
 
         private static readonly Color ProgressColor = Color.green;
         private static readonly Color CooldownColor = new Color(1f, 0.6f, 0f);
@@ -32,8 +33,10 @@ namespace SailwindVirtualCrew
         private KitLabel _name, _stats, _globalTime, _weather, _pendingLabel;
         private KitToggle _override;
         private KitBar _pendingBar;
-        private readonly KitButton[] _toolButtons = new KitButton[Instruments.All.Count];
-        private readonly KitBar[] _cooldownBars = new KitBar[Instruments.All.Count];
+        // Those the widgets were built for, with a button and (while spent) a bar each.
+        private List<Instrument> _shown = new List<Instrument>();
+        private KitButton[] _toolButtons = new KitButton[0];
+        private KitBar[] _cooldownBars = new KitBar[0];
         private readonly List<KitLabel> _results = new List<KitLabel>();
 
         private bool EffectiveOverride    => DeveloperMode.IsEnabled && overrideTimeWindows;
@@ -41,7 +44,8 @@ namespace SailwindVirtualCrew
         private bool CanUse(Instrument instrument)
         {
             return Tools.Has(instrument)
-                && (EffectiveOverride || (VirtualCrewManager.Instance.IsInstrumentInTimeWindow(instrument) && !IsOnCooldown(instrument)));
+                && (EffectiveOverride || (VirtualCrewManager.Instance.IsInstrumentInTimeWindow(instrument) && !IsOnCooldown(instrument)))
+                && (instrument.IsOurs || ModInstruments.WhyNotNow(instrument) == null);
         }
 
         private bool IsOnCooldown(Instrument instrument) =>
@@ -63,8 +67,8 @@ namespace SailwindVirtualCrew
             key = key * 2 + (DeveloperMode.IsEnabled ? 1 : 0);
             key = key * 2 + (ShouldShowGlobalTime(manager, navigator) ? 1 : 0);
             key = key * 4 + PendingState(pending);
-            for (int i = 0; i < Shown.Count; i++)
-                key = key * 2 + (IsOnCooldown(Shown[i]) ? 1 : 0);
+            foreach (var instrument in Shown)
+                key = (key * 31 + instrument.Id.GetHashCode()) * 2 + (IsOnCooldown(instrument) ? 1 : 0);
             var results = manager.RecentNavigationResults;
             key = key * 31 + results.Count;
             for (int i = 0; i < results.Count; i++)
@@ -83,14 +87,14 @@ namespace SailwindVirtualCrew
                                 + 4f + ButtonHeight                              // space + weather label
                                 + 4f                                             // space
                                 + (DeveloperMode.IsEnabled ? ButtonHeight : 0f) // override toggle
-                                + Shown.Count * ButtonHeight;                 // instrument buttons
+                                + _shown.Count * ButtonHeight;                // instrument buttons
 
             if (pending != null)
                 contentHeight += pending.Status == CrewTaskStatus.Working
                     ? 14f + ButtonHeight   // progress bar + label
                     : ButtonHeight;        // status label
 
-            foreach (var instrument in Shown)
+            foreach (var instrument in _shown)
             {
                 if (IsOnCooldown(instrument))
                     contentHeight += ButtonHeight + 14f; // label + cooldown bar
@@ -120,11 +124,9 @@ namespace SailwindVirtualCrew
             _override = null;
             _pendingBar = null;
             _results.Clear();
-            for (int i = 0; i < Shown.Count; i++)
-            {
-                _toolButtons[i] = null;
-                _cooldownBars[i] = null;
-            }
+            _shown = Shown;
+            _toolButtons = new KitButton[_shown.Count];
+            _cooldownBars = new KitBar[_shown.Count];
 
             var manager   = VirtualCrewManager.Instance;
             var navigator = manager.Navigator;
@@ -163,9 +165,9 @@ namespace SailwindVirtualCrew
             if (DeveloperMode.IsEnabled)
                 _override = body.Toggle("Override time windows", overrideTimeWindows, v => overrideTimeWindows = v);
 
-            for (int i = 0; i < Shown.Count; i++)
+            for (int i = 0; i < _shown.Count; i++)
             {
-                var instrument = Shown[i];
+                var instrument = _shown[i];
                 _toolButtons[i] = body.Button("", () => QueueNavigation(VirtualCrewManager.Instance, instrument));
             }
 
@@ -180,11 +182,11 @@ namespace SailwindVirtualCrew
             }
 
             // ── Tool cooldowns ──────────────────────────────────────────────
-            for (int i = 0; i < Shown.Count; i++)
+            for (int i = 0; i < _shown.Count; i++)
             {
-                if (!IsOnCooldown(Shown[i]))
+                if (!IsOnCooldown(_shown[i]))
                     continue;
-                body.Label(Shown[i].Label + " exhausted for now");
+                body.Label(_shown[i].Label + " exhausted for now");
                 _cooldownBars[i] = body.Bar(14f);
                 _cooldownBars[i].Color = CooldownColor;
             }
@@ -227,9 +229,9 @@ namespace SailwindVirtualCrew
                 _override.Value = overrideTimeWindows;
 
             bool navFree = !navigator.IsOccupied && pending == null;
-            for (int i = 0; i < Shown.Count; i++)
+            for (int i = 0; i < _shown.Count; i++)
             {
-                var instrument = Shown[i];
+                var instrument = _shown[i];
                 _toolButtons[i].Set(ToolButtonLabel(Tools.Has(instrument), instrument.Label));
                 _toolButtons[i].Interactable = navFree && CanUse(instrument);
             }
@@ -246,9 +248,9 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            for (int i = 0; i < Shown.Count; i++)
+            for (int i = 0; i < _shown.Count; i++)
                 if (_cooldownBars[i] != null)
-                    _cooldownBars[i].Value = manager.GetNavigationToolCooldownProgress(Shown[i]);
+                    _cooldownBars[i].Value = manager.GetNavigationToolCooldownProgress(_shown[i]);
 
             var results = manager.RecentNavigationResults;
             for (int i = 0; i < _results.Count && i < results.Count; i++)

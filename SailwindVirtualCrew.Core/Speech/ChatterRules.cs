@@ -9,6 +9,9 @@ namespace SailwindVirtualCrew.Core
     /// </summary>
     public static class BarkKeys
     {
+        /// <summary>The lines of a mod's own for the navigator taking a sight with its instrument; the dots in an id are written _.</summary>
+        public static string TakeSight(string instrumentId) => "bark.nav.take." + instrumentId.Replace('.', '_');
+
         /// <summary>
         /// The section for winch work. <paramref name="hasSail"/> false is the anchor. Rope lengths run 0..1, longer
         /// meaning paid out: a halyard (and the anchor) going longer is raising the sail (dropping the anchor); a

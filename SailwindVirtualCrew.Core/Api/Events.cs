@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SailwindVirtualCrew.Core;
 
 namespace SailwindVirtualCrew.Api
@@ -167,7 +168,7 @@ namespace SailwindVirtualCrew.Api
     }
 
     /// <summary>
-    /// The navigator's instruments, as <see cref="CrewNavigatorReading"/> names them. All but the chip log fix a
+    /// The navigator's instruments, as <see cref="CrewNavigatorReading"/> names them. Of ours, all but the chip log fix a
     /// position: latitude, longitude or both (the reading's HasLatitude and HasLongitude say which).
     /// </summary>
     public enum NavigatorInstrument
@@ -178,6 +179,20 @@ namespace SailwindVirtualCrew.Api
         Chronocompass = 3,
         /// <summary>The ship's speed, any hour: dead reckoning's legs.</summary>
         ChipLog = 4,
+        /// <summary>An instrument of another mod's: <see cref="CrewNavigatorReading.InstrumentId"/> says which. New in API 1.3.</summary>
+        Other = 5,
+    }
+
+    /// <summary>
+    /// The ids of Virtual Crew's own instruments, as <see cref="CrewNavigatorReading.InstrumentId"/> has them. New in API 1.3.
+    /// </summary>
+    public static class NavigatorInstrumentIds
+    {
+        public const string Quadrant = "vc.quadrant";
+        public const string SunCompass = "vc.sun_compass";
+        public const string Chronometer = "vc.chronometer";
+        public const string Chronocompass = "vc.chronocompass";
+        public const string ChipLog = "vc.chip_log";
     }
 
     /// <summary>
@@ -194,7 +209,7 @@ namespace SailwindVirtualCrew.Api
         public GameHours At { get; }
         /// <summary>No reading: see <see cref="Reason"/>.</summary>
         public bool Failed { get; }
-        /// <summary>Why it failed: "rain", "storm", "weather" (the sky was hidden) or "time" (it missed its window). Else null.</summary>
+        /// <summary>Why it failed: "rain", "storm", "weather" (the sky was hidden), "time" (it missed its window) or "nothing" (another mod's instrument found nothing to measure). Else null.</summary>
         public string Reason { get; }
         public bool HasLatitude { get; }
         public double Latitude { get; }
@@ -212,6 +227,39 @@ namespace SailwindVirtualCrew.Api
         /// Draw the fix as the square ± this around it. 0 for a chip log reading or a failure.
         /// </summary>
         public double ErrorDegrees { get; }
+        /// <summary>The instrument's id, also one of another mod's; ours are <see cref="NavigatorInstrumentIds"/>. New in API 1.3.</summary>
+        public string InstrumentId { get; }
+        /// <summary>The instrument as the crew name it: "Sun Compass". New in API 1.3.</summary>
+        public string InstrumentName { get; }
+        /// <summary>
+        /// A fix: the sight session it belongs to, "D125-Day-1" (the Label of its <c>CrewNavigator.Fixes()</c> entry). Every
+        /// reading of three game hours makes one fix; null for a chip log reading or a failure. New in API 1.3.
+        /// </summary>
+        public string SessionLabel { get; }
+        /// <summary>What the session comes to with this reading: the averages the navigator goes by. New in API 1.3.</summary>
+        public bool SessionHasLatitude { get; }
+        public double SessionLatitude { get; }
+        public bool SessionHasLongitude { get; }
+        public double SessionLongitude { get; }
+        /// <summary>As <see cref="ErrorDegrees"/>, for the session's fix. New in API 1.3.</summary>
+        public double SessionErrorDegrees { get; }
+        /// <summary>Everything measured in the session so far, oldest first; empty without one. New in API 1.3.</summary>
+        public IReadOnlyList<PositionLine> Lines { get; } = Array.Empty<PositionLine>();
+
+        internal CrewNavigatorReading(NavigationReading e)
+            : this(e.CrewId, Enum.TryParse(e.Method, out NavigatorInstrument ours) ? ours : NavigatorInstrument.Other,
+                new GameHours(e.Hours), e.Failed, e.Reason, e.HasLatitude, e.Latitude, e.HasLongitude, e.Longitude, e.HasSpeed, e.Knots,
+                e.IslandKey, e.Island, e.ErrorDegrees)
+        {
+            if (e.InstrumentId != null) InstrumentId = e.InstrumentId;
+            if (e.InstrumentName != null) InstrumentName = e.InstrumentName;
+            SessionLabel = e.Session;
+            SessionHasLatitude = e.SessionHasLatitude; SessionLatitude = e.SessionLatitude;
+            SessionHasLongitude = e.SessionHasLongitude; SessionLongitude = e.SessionLongitude;
+            SessionErrorDegrees = e.SessionErrorDegrees;
+            Lines = PositionLine.Of(e.SessionReadings);
+        }
+
         public CrewNavigatorReading(string crewId, NavigatorInstrument instrument, GameHours at, bool failed, string reason,
             bool hasLatitude, double latitude, bool hasLongitude, double longitude, bool hasSpeed, double knots, string islandKey, string islandName,
             double errorDegrees)
@@ -219,6 +267,8 @@ namespace SailwindVirtualCrew.Api
             CrewId = crewId; Instrument = instrument; At = at; Failed = failed; Reason = reason;
             HasLatitude = hasLatitude; Latitude = latitude; HasLongitude = hasLongitude; Longitude = longitude;
             HasSpeed = hasSpeed; Knots = knots; IslandKey = islandKey; IslandName = islandName; ErrorDegrees = errorDegrees;
+            var ours = Instruments.All.FirstOrDefault(i => i.OldMethod.HasValue && (int)i.OldMethod.Value == (int)instrument);
+            InstrumentId = ours?.Id; InstrumentName = ours?.Label;
         }
     }
 
@@ -369,9 +419,7 @@ namespace SailwindVirtualCrew.Api
                 : (ControlKind)e.Kind == ControlKind.AllSails ? ControlKey.AllSails
                 : (ControlKind)e.Kind == ControlKind.Anchor ? ControlKey.Anchor : ControlKey.Helm,
                 e.HolderId, e.ModId, (HoldStrength)e.Strength, e.How));
-            Bridge<NavigationReading>(e => new CrewNavigatorReading(e.CrewId, ParseEnum(e.Method, NavigatorInstrument.Quadrant),
-                new GameHours(e.Hours), e.Failed, e.Reason, e.HasLatitude, e.Latitude, e.HasLongitude, e.Longitude, e.HasSpeed, e.Knots,
-                e.IslandKey, e.Island, e.ErrorDegrees));
+            Bridge<NavigationReading>(e => new CrewNavigatorReading(e));
             Bridge<NavigatorRecordsChanged>(e => new CrewNavigatorRecordsChanged(ParseRecordChange(e.What), e.IslandKey, e.ChainId));
             Bridge<AutopilotOrderChanged>(e =>
             {

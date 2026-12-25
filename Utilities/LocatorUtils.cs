@@ -59,22 +59,13 @@ namespace SailwindVirtualCrew
             if (targetItemNames == null || targetItemNames.Length == 0)
                 return new bool[0];
 
-            bool[] found = new bool[targetItemNames.Length];
-            ShipItem[] allItems = GameObject.FindObjectsOfType<ShipItem>();
-            foreach (ShipItem item in allItems)
-            {
-                if (!IsItemAvailableOnCurrentVessel(item))
-                    continue;
-
-                for (int i = 0; i < targetItemNames.Length; i++)
-                {
-                    if (!found[i] && item.name == targetItemNames[i])
-                        found[i] = true;
-                }
-            }
-
-            return found;
+            var items = ItemsOnCurrentVessel();
+            return targetItemNames.Select(name => items.Any(item => item.name == name)).ToArray();
         }
+
+        /// <summary>Every item available on the current vessel (see IsItemAvailableOnCurrentVessel). Searches the scene.</summary>
+        public static List<ShipItem> ItemsOnCurrentVessel() =>
+            GameObject.FindObjectsOfType<ShipItem>().Where(IsItemAvailableOnCurrentVessel).ToList();
 
         public static List<ShipItemOar> FindOarsOnCurrentVessel()
         {

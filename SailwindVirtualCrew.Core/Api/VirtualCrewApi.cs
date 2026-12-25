@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew.Api
         public const string PluginGuid = "com.zorkinian.virtualcrew";
 
         /// <summary>Major changes may break callers; minor ones only add. Check the major version you were built for.</summary>
-        public static readonly Version ApiVersion = new Version(1, 2);
+        public static readonly Version ApiVersion = new Version(1, 3);
 
         private static Action _ready;
 
@@ -124,6 +124,9 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>Reports a mod's code that threw inside VC (a stage action, a callback): logged, never rethrown.</summary>
         public static void ReportFailure(string who, Exception ex) => VirtualCrewApi.ReportFailure(who, ex);
+
+        /// <summary>A sight session's readings, as the API gives them.</summary>
+        public static System.Collections.Generic.IReadOnlyList<PositionLine> LinesOf(SightSessionSaveData session) => PositionLine.Of(session?.readings);
 
         /// <summary>A mod's handler or filter threw. Arguments: who (the mod's assembly), the exception.</summary>
         public static event Action<string, Exception> HandlerFailed

@@ -327,6 +327,27 @@ namespace SailwindVirtualCrew.Api
             return log.Chains.Where(c => c != null).Select(c => new NavigatorReckoningChain(c, c == open ? log.NoCompassSince : 0)).ToList();
         }
 
+        /// <summary>
+        /// Adds an instrument for the navigator to use. Throws for a bad or taken id, or when it lacks a name or items.
+        /// New in API 1.3.
+        /// </summary>
+        public static void Register(NavigationInstrument instrument) => ModInstruments.Register(instrument);
+
+        /// <summary>Takes it out again; false when it wasn't registered. New in API 1.3.</summary>
+        public static bool Unregister(NavigationInstrument instrument) => ModInstruments.Unregister(instrument);
+
+        /// <summary>The navigator's instruments, aboard or not: ours, then other mods'. New in API 1.3.</summary>
+        public static IReadOnlyList<InstrumentInfo> Instruments()
+        {
+            var mgr = VirtualCrewManager.Instance;
+            var tools = NavigatorTools.Instance;
+            if (mgr == null || tools == null)
+                return Array.Empty<InstrumentInfo>();
+            return Core.Instruments.All.Select(i => new InstrumentInfo(i.Id, i.Label, tools.Has(i), mgr.Settings.Navigator.IsAllowed(i),
+                !tools.Has(i) ? (i.IsOurs ? "Can't find " + i.Label.ToLowerInvariant() + " nearby!" : ModInstruments.WhyNotNow(i) ?? "Not found yet.")
+                : mgr.WhyInstrumentNotReady(i) ?? (i.IsOurs ? null : ModInstruments.WhyNotNow(i)))).ToList();
+        }
+
         /// <summary>The island the ship is moored or anchored at, as the reckoning has it (the next chain starts there), else null.</summary>
         public static string MooredAtIslandKey => NavigatorMapService.Instance?.Reckoning.Log.PendingIsland;
     }

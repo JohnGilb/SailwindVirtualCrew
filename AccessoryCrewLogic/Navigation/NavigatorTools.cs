@@ -42,17 +42,23 @@ namespace SailwindVirtualCrew
 
             if (Time.realtimeSinceStartup - _lastToolScanRealTime >= ToolScanIntervalSeconds)
                 ScanForTools();
+            else if (ModInstruments.Unsearched && GameState.playing && CrewBoatContextResolver.GetActiveWorldBoat())
+            {
+                // A save says which were aboard, but not the items, which a mod is asked about. Ours keep to their search.
+                var items = LocatorUtils.ItemsOnCurrentVessel();
+                _aboard.ExceptWith(Instruments.All.Where(i => !i.IsOurs).Select(i => i.Id));
+                _aboard.UnionWith(ModInstruments.Search(items));
+            }
         }
 
         internal void ScanForTools()
         {
-            var instruments = Instruments.All;
-            bool[] found = LocatorUtils.FindItemsOnCurrentVessel(instruments.Select(i => i.ItemName).Concat(new[] { CompassItemName }).ToArray());
+            var items = LocatorUtils.ItemsOnCurrentVessel();
+            var names = new HashSet<string>(items.Select(i => i.name));
             _aboard.Clear();
-            for (int i = 0; i < instruments.Count; i++)
-                if (found[i])
-                    _aboard.Add(instruments[i].Id);
-            HasCompass = found[instruments.Count];
+            _aboard.UnionWith(Instruments.All.Where(i => i.IsOurs && names.Contains(i.ItemName)).Select(i => i.Id));
+            _aboard.UnionWith(ModInstruments.Search(items));
+            HasCompass = names.Contains(CompassItemName);
             _lastToolScanRealTime = Time.realtimeSinceStartup;
         }
 

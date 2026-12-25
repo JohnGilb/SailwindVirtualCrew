@@ -818,6 +818,9 @@ private void Redraw()
   A fix carries `ErrorDegrees`, how far it may be off by its taker's word (their Intelligence as the crew believe it,
   less any bluster the First Officer has seen through), and `Position()` gives the same for a plain fix: draw the fix
   with the square ± that around it.
+  Since API 1.3 it also names its instrument (`InstrumentId`, `InstrumentName`; ours are in `NavigatorInstrumentIds`) and its
+  session (`SessionLabel`, what that comes to so far, and every line in it). An instrument of another mod's has
+  `Instrument == NavigatorInstrument.Other`: tell those apart by id.
 - **The chart.** `CrewNavigator.Islands()` is every island with a sight, by name; `Island(key)` one of them. Its
   position averages its sights, the newest counting most; `Sights` lists them, `TrustDegrees` says how far it may be off,
   and `SightsDisagree` that some navigator is worse than they claim. Island keys are stable and are what every event
@@ -991,8 +994,10 @@ in `ShipItemBed`s as before, and a lying place is a nap with no rest in it.
 
 ## 21. Not possible yet
 
-- Sending the pilot to a sighting (`CanBeMarked` has no effect yet), and instruments for the navigator.
-- Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read.
+- Sending the pilot to a sighting (`CanBeMarked` has no effect yet).
+- Navigator's instruments that measure bearings, distances or the heights of stars. One that gives a latitude or longitude
+  works since API 1.3: derive from `NavigationInstrument` and pass it to `CrewNavigator.Register`.
+- Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read, but for that.
 - Keeping data on a crewman in our save. Keep it in yours, by `CrewMemberInfo.Id`.
 - **Hot reload** of Virtual Crew, a developer feature: your mod stays bound to the copy it first met. Restart the game.
 

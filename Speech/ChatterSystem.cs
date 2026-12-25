@@ -75,6 +75,14 @@ namespace SailwindVirtualCrew
                     // The quadrant reads the stars (its window is the night); the others read the sun.
                     ctx.Set("time", RoleWatch.TimeOfDay());
                     if (n.Instrument == Instruments.ChipLog) return "bark.nav.heave_log";
+                    if (!n.Instrument.IsOurs)
+                    {
+                        ctx.Set("instrument", n.Instrument.Label);
+                        if (n.Measuring != null) ctx.Set("measured", n.Measuring);
+                        string own = BarkKeys.TakeSight(n.Instrument.Id);
+                        return CrewSpeech.Lines.Section(own) != null ? own
+                            : WatchClock.IsHourInWindow(Sun.sun != null ? Sun.sun.localTime : 12f, 18f, 6f) ? "bark.nav.star_sight" : "bark.nav.noon_sight";
+                    }
                     return n.Instrument == Instruments.Quadrant ? "bark.nav.star_sight" : "bark.nav.noon_sight";
                 case SleepTask _:
                     return "status.sleep";
@@ -416,6 +424,17 @@ namespace SailwindVirtualCrew
             foreach (var s in _subscriptions) s.Dispose();
             _subscriptions.Clear();
             _subscribedTo = null;
+        }
+
+        /// <summary>
+        /// The navigator goes on to another sight of the same turn: they may say so, if the mod's instrument has lines of
+        /// its own (they can name what is measured; the general ones only announce a turn).
+        /// </summary>
+        internal static void SightBegan(NavigateTask task)
+        {
+            string key = BarkKeys.TakeSight(task.Instrument.Id);
+            if (task.Navigator != null && CrewSpeech.Lines?.Section(key) != null)
+                _pending.Add(new Pending { TaskId = task.Id });
         }
 
         /// <summary>

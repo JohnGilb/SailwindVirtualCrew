@@ -65,16 +65,45 @@ namespace SailwindVirtualCrew.Core
         public static float MaxErrorDegrees(int intelligence) =>
             intelligence == 1 ? 5f : intelligence == 6 ? 0.125f : Math.Max(0f, (6 - intelligence) * 0.25f);
 
+        /// <summary>How far away a navigator of Intelligence 1 thinks a mod's instrument puts the ship, whatever it is, on each axis.</summary>
+        public const float LostDegrees = 5f;
+
+        /// <summary>How finely ours read, set beside a mod's: about what an Intelligence 4 or 5 navigator makes of them.</summary>
+        private const double OurPrecisionDegrees = 0.125;
+
+        /// <summary>A mod's instrument is misread by at most its precision times this (docs/CrewApi.md, "Errors").</summary>
+        public static double MisreadTimes(int intelligence) =>
+            intelligence >= 7 ? 1 : intelligence == 6 ? 1.5 : intelligence == 5 ? 2 : intelligence == 4 ? 3 : intelligence == 3 ? 5 : 8;
+
+        /// <summary>The worst error (degrees) of a mod's instrument that reads to <paramref name="precision"/>.</summary>
+        public static double SightErrorDegrees(double precision, int intelligence) =>
+            precision * MisreadTimes(intelligence) + (intelligence <= 1 ? LostDegrees : 0);
+
+        /// <summary>A reading's weight in its session's average, by how finely it was read. Ours (0) all weigh 1.</summary>
+        public static double SightWeight(double precision) =>
+            precision <= 0 ? 1 : Math.Pow(OurPrecisionDegrees / Math.Max(precision, 1 / 600.0), 2);
+
         /// <summary>
         /// How far (degrees, either axis) a fix may be off: as far as its taker claims, the same bound the Island Log gives
         /// a sight of theirs: <see cref="NavigationResult.TakerClaimedIntelligence"/>, their Intelligence as the crew
         /// believe it when it was taken (advertised, less any bluster a First Officer has seen through), never more.
         /// </summary>
         public static float FixErrorDegrees(NavigationResult result) =>
-            MaxErrorDegrees(Math.Max(1, Math.Min(7, result?.TakerClaimedIntelligence ?? 5)));
+            result?.OwnErrorDegrees ?? MaxErrorDegrees(Math.Max(1, Math.Min(7, result?.TakerClaimedIntelligence ?? 5)));
 
         /// <summary>A fix's bound when its taker wasn't recorded (saves from before): an Intelligence 5 navigator's, as old sights load.</summary>
         public static float UnknownFixErrorDegrees => MaxErrorDegrees(5);
+
+        /// <summary>
+        /// Of the instruments left alone for another, those to use after all: ours that measure what the fix still lacks,
+        /// and any mod's while it lacks anything.
+        /// </summary>
+        public static List<Instrument> StillWanted(IEnumerable<Instrument> leftAlone, NavigationResult fix)
+        {
+            bool latitude = fix == null || !fix.HasLatitude, longitude = fix == null || !fix.HasLongitude;
+            return leftAlone?.Where(i => i.IsOurs ? (latitude && i.MeasuresLatitude) || (longitude && i.MeasuresLongitude) : latitude || longitude)
+                .ToList() ?? new List<Instrument>();
+        }
 
         /// <summary>The day by the local clock: a local time far ahead of or behind the global one is the next or previous day.</summary>
         public static int LocalDay(int globalDay, float globalHour, float localHour)

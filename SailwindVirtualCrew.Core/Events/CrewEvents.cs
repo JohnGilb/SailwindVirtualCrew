@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 namespace SailwindVirtualCrew.Core
 {
     // Events published by the mod. Plain data: ids and names, no game types. Each says what already happened.
@@ -168,7 +169,7 @@ namespace SailwindVirtualCrew.Core
     /// <summary>The autopilot's order changed (heading, wind angle, destination, engaged or not).</summary>
     /// <summary>
     /// The navigator finished a reading (or couldn't take one). Method is the tool's name; Reason when it failed:
-    /// "rain", "storm", "weather" (can't see) or "time" (missed its window). Island when the reading plotted one.
+    /// "rain", "storm", "weather" (can't see), "time" (missed its window) or "nothing" (a mod's, with nothing to measure). Island when the reading plotted one.
     /// </summary>
     public sealed class NavigationReading : ICrewEvent
     {
@@ -188,6 +189,13 @@ namespace SailwindVirtualCrew.Core
         /// <summary>A chip log reading: the speed in knots as the navigator read it.</summary>
         public bool HasSpeed;
         public double Knots;
+        /// <summary>The instrument (<see cref="Core.Instrument.Id"/> and Label).</summary>
+        public string InstrumentId, InstrumentName;
+        /// <summary>A fix: its sight session's name, what that comes to so far, and every reading in it, oldest first.</summary>
+        public string Session;
+        public bool SessionHasLatitude, SessionHasLongitude;
+        public double SessionLatitude, SessionLongitude, SessionErrorDegrees;
+        public List<SightReadingSaveData> SessionReadings;
         public override string ToString() =>
             "navigation " + Method + (Failed ? " failed (" + Reason + ")" : (HasSpeed ? " " + Knots.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " kn" : "") + (HasLatitude ? " lat " + Latitude.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "")
                 + (HasLongitude ? " lon " + Longitude.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "") + (Island != null ? " at " + Island : ""));

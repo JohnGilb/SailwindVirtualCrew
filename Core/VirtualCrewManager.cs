@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using SailwindVirtualCrew.Api;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -3465,7 +3466,10 @@ namespace SailwindVirtualCrew
             Vessels.RemoveStowed(sailIdentifier);
         }
 
-        public bool TryAddNavigateRequest(Instrument instrument, out string reason, bool requireTool = true, bool allowQueue = false, bool requireTimeWindow = true)
+        public bool TryAddNavigateRequest(Instrument instrument, out string reason, bool requireTool = true, bool allowQueue = false, bool requireTimeWindow = true) =>
+            TryAddNavigateRequest(instrument, out reason, requireTool, allowQueue, requireTimeWindow, null);
+
+        private bool TryAddNavigateRequest(Instrument instrument, out string reason, bool requireTool, bool allowQueue, bool requireTimeWindow, IReadOnlyList<Instrument> instead)
         {
             reason = null;
             if (Tasks == null)
@@ -3483,7 +3487,9 @@ namespace SailwindVirtualCrew
             var navigator = Navigator;
             // Chart work (NavigatorMapTask) gives way to a reading: the board preempts it.
             bool onlyCharting = IsCrewAvailable(navigator) && navigator.CurrentTask is NavigatorMapTask;
-            if (!IsCrewAssignable(navigator) && !onlyCharting)
+            // A mod's instrument can take minutes: what falls due meanwhile waits its turn.
+            bool takingSights = allowQueue && navigator?.CurrentTask is NavigateTask t && t.TakingSights;
+            if (!IsCrewAssignable(navigator) && !onlyCharting && !takingSights)
             {
                 reason = "Navigator is not available.";
                 return false;
@@ -3501,15 +3507,27 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (requireTool && !HasNavigationTool(instrument))
+            if (!instrument.IsOurs)
+            {
+                reason = ModInstruments.TryFindItems(instrument, out var items, out string missing)
+                    ? ModInstruments.WhyNot(instrument, items) : "Can't find " + missing + " nearby!";
+                if (reason != null)
+                    return false;
+            }
+            else if (requireTool && !HasNavigationTool(instrument))
             {
                 reason = "Can't find " + instrument.Label.ToLowerInvariant() + " nearby!";
                 return false;
             }
 
-            Tasks.Submit(new NavigateTask(instrument, RecordNavigationResult, requireTimeWindow));
+            Tasks.Submit(new NavigateTask(instrument, RecordNavigationResult, requireTimeWindow, instead));
             return true;
         }
+
+        /// <summary>Why an instrument that is aboard can't be used at this moment, whoever is navigator; null when it can.</summary>
+        internal string WhyInstrumentNotReady(Instrument instrument) =>
+            !IsInstrumentInTimeWindow(instrument) ? instrument.Label + " can't be used at this time."
+            : IsNavigationToolOnCooldown(instrument) ? instrument.Label + " exhausted for now." : null;
 
         // What each instrument does is the core's (Instruments); this reads the game for it.
         public bool IsInstrumentInTimeWindow(Instrument instrument) =>
@@ -3517,6 +3535,8 @@ namespace SailwindVirtualCrew
 
         public bool HasNavigationTool(Instrument instrument)
         {
+            if (!instrument.IsOurs)
+                return ModInstruments.TryFindItems(instrument, out _, out _);
             return LocatorUtils.findItem(new[] { instrument.ItemName })[0];
         }
 
@@ -3548,25 +3568,95 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            // The reading joins its session, and what the session comes to is the fix everything keeps.
+            var fix = AddToSession(result);
+            if (fix != null)
+                RecordFix(fix, result);
+        }
+
+        // The reading joins its session, and what the session comes to is the fix everything keeps.
+        private SightFix AddToSession(NavigationResult reading)
+        {
             var maps = NavigatorMapService.Instance;
-            bool moored = IsCurrentBoatMooredOrAnchored();
-            var fix = NavigatorLog.Sessions.Add(result, CrewReactions.GameHoursNow, CurrentVesselKey, moored, maps?.Reckoning.Log.Chains, maps?.Track);
-            if (fix == null)
-                return;
+            return NavigatorLog.Sessions.Add(reading, CrewReactions.GameHoursNow, CurrentVesselKey, IsCurrentBoatMooredOrAnchored(),
+                maps?.Reckoning.Log.Chains, maps?.Track);
+        }
+
+        /// <summary>Puts a session's fix in every record, and tells of <paramref name="reading"/>, which it was worked out with.</summary>
+        private void RecordFix(SightFix fix, NavigationResult reading)
+        {
             NavigatorLog.AddFix(fix);
             RecordLastNavigatorFix(fix.Result);
-            maps?.Reckoning.OnFix(fix.Result);
-            string plotted = RecordSightFix(fix, moored, out string plottedKey);
-            PublishNavigationReading(result, false, null, plotted, plottedKey);
+            NavigatorMapService.Instance?.Reckoning.OnFix(fix.Result);
+            string plotted = RecordSightFix(fix, fix.Session.moored, out string plottedKey);
+            PublishNavigationReading(reading, false, null, plotted, plottedKey, fix);
+        }
+
+        // ------------------------------------------------------------------ other mods' instruments
+
+        /// <summary>The session a reading by this navigator would join now, or null.</summary>
+        internal SightSessionSaveData SessionToJoin(Crewman navigator) =>
+            NavigatorLog.Sessions.Joined(navigator?.Name, CrewReactions.GameHoursNow, CurrentVesselKey, IsCurrentBoatMooredOrAnchored());
+
+        // Where a navigator with no idea how a mod's instrument works puts the ship, off the truth: the same for a session.
+        private string _lostSession;
+        private double _lostLatitude, _lostLongitude;
+
+        /// <summary>
+        /// The navigator reads one measurement of a mod's instrument: the truth, misread as their Intelligence has it. It
+        /// joins the session; <see cref="RecordSights"/> records what that comes to when the turn is over.
+        /// </summary>
+        internal SightFix TakeSight(NavigateTask task, Measurement measurement, out NavigationResult reading)
+        {
+            reading = null;
+            var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+            if (boat == null || measurement == null)
+                return null;
+            var navigator = task.Navigator;
+            int intelligence = navigator?.Intelligence ?? 3;
+            double misread = (rng.NextDouble() * 2.0 - 1.0) * measurement.Precision * NavigationRules.MisreadTimes(intelligence);
+            bool lost = intelligence <= 1;
+            if (lost && (_lostSession == null || SessionToJoin(navigator)?.name != _lostSession))
+            {
+                _lostLatitude = (rng.NextDouble() * 2.0 - 1.0) * NavigationRules.LostDegrees;
+                _lostLongitude = (rng.NextDouble() * 2.0 - 1.0) * NavigationRules.LostDegrees;
+            }
+            var coords = FloatingOriginManager.instance.GetGlobeCoords(boat);
+            bool latitude = measurement.Kind == MeasurementKind.Latitude;
+            double read = (latitude ? coords.z + (lost ? _lostLatitude : 0) : coords.x + (lost ? _lostLongitude : 0)) + misread;
+            reading = new NavigationResult(task.Instrument, GetCurrentLocalDay(), GetCurrentLocalHour(),
+                latitude, latitude ? (float)read : 0f, !latitude, latitude ? 0f : (float)read, HasNavigationTimekeepingDevice())
+            {
+                TakenBy = navigator?.Name, TakerClaimedIntelligence = navigator?.EstimatedStat("I") ?? 5,
+                Precision = measurement.Precision, Measured = measurement.Name,
+            };
+            var fix = AddToSession(reading);
+            if (lost)
+                _lostSession = fix?.Name;
+            return fix;
+        }
+
+        /// <summary>A mod's instrument is put away: the session's fix is recorded, and its readings told of as one.</summary>
+        internal void RecordSights(Instrument instrument, SightFix fix, NavigationResult last, IReadOnlyList<SightReadingSaveData> taken)
+        {
+            NavigatorLog.StartToolCooldown(instrument.Id, instrument.SpentHours);
+            RecordFix(fix, SightSessionLog.Average(last, taken, fix.Hours, NavigatorMapService.Instance?.Reckoning.Log.Chains, out _, out _));
         }
 
         // For the navigator's calls (Speech/RoleWatch): the reading, a failure, or the island it plotted.
-        internal void PublishNavigationReading(NavigationResult result, bool failed, string reason, string island, string islandKey = null) =>
+        internal void PublishNavigationReading(NavigationResult result, bool failed, string reason, string island, string islandKey = null, SightFix fix = null) =>
             CrewRuntime.Publish(new NavigationReading
             {
                 CrewId = Navigator?.Id,
                 Method = result.Instrument.EventName,
+                InstrumentId = result.Instrument.Id,
+                InstrumentName = result.Instrument.Label,
+                Session = fix?.Name,
+                SessionHasLatitude = fix?.Result.HasLatitude ?? false,
+                SessionLatitude = fix?.Result.Latitude ?? 0,
+                SessionHasLongitude = fix?.Result.HasLongitude ?? false,
+                SessionLongitude = fix?.Result.Longitude ?? 0,
+                SessionErrorDegrees = fix != null ? NavigationRules.FixErrorDegrees(fix.Result) : 0,
+                SessionReadings = fix?.Session.readings.ToList(),
                 Failed = failed,
                 Reason = reason,
                 HasLatitude = !failed && result.HasLatitude,
@@ -3756,6 +3846,7 @@ namespace SailwindVirtualCrew
                 HasLatitude = result.HasLatitude, Latitude = result.Latitude,
                 HasLongitude = result.HasLongitude, Longitude = result.Longitude,
                 Navigator = result.TakenBy, ClaimedIntelligence = result.TakerClaimedIntelligence,
+                ErrorDegrees = result.OwnErrorDegrees,
                 Method = fix.Instruments,
             });
         }
@@ -3819,6 +3910,24 @@ namespace SailwindVirtualCrew
 
         private void AddNavigationResult(string text) => NavigatorLog.AddResult(text);
 
+        // The chip log reads the water, so weather doesn't stop it; the game has no currents, so speed through the water
+        // is speed over the ground.
+        private NavigationResult ReadChipLog(Crewman navigator)
+        {
+            Rigidbody body = WindAngleUtils.GetSailInfoBoatRigidbody(WindAngleUtils.GetSailInfoBoatTransform());
+            Vector3 v = body != null ? body.velocity : Vector3.zero;
+            v.y = 0f;
+            double knots = ChipLogRules.Reading(v.magnitude, navigator?.Intelligence ?? 3, rng.NextDouble() * 2.0 - 1.0);
+            return NavigationResult.Speed(GetCurrentLocalDay(), GetCurrentLocalHour(), (float)knots, HasNavigationTimekeepingDevice());
+        }
+
+        /// <summary>The chip log heaved between two sights with a mod's instrument.</summary>
+        internal void ReportChipLog(Crewman navigator)
+        {
+            if (CrewBoatContextResolver.GetActiveWorldBoat() != null)
+                RecordNavigationResult(ReadChipLog(navigator));
+        }
+
         /// <summary>A reading is done: work out what the navigator found, with an error that shrinks with intelligence.</summary>
         internal void ReportNavigationReading(NavigateTask nav)
         {
@@ -3832,14 +3941,7 @@ namespace SailwindVirtualCrew
 
             if (nav.Instrument.MeasuresSpeed)
             {
-                // The chip log reads the water, so weather doesn't stop it; the game has no currents, so speed
-                // through the water is speed over the ground.
-                Rigidbody body = WindAngleUtils.GetSailInfoBoatRigidbody(WindAngleUtils.GetSailInfoBoatTransform());
-                Vector3 v = body != null ? body.velocity : Vector3.zero;
-                v.y = 0f;
-                double knots = ChipLogRules.Reading(v.magnitude, nav.Navigator?.Intelligence ?? 3, rng.NextDouble() * 2.0 - 1.0);
-                nav.OnComplete?.Invoke(NavigationResult.Speed(GetCurrentLocalDay(), GetCurrentLocalHour(), (float)knots,
-                    HasNavigationTimekeepingDevice()));
+                nav.OnComplete?.Invoke(ReadChipLog(nav.Navigator));
                 return;
             }
 
@@ -5002,6 +5104,8 @@ namespace SailwindVirtualCrew
             bool autoTrimAllowed = (FirstOfficerAutoTrimEnabled || (DockingOrder.Current?.WantsTrim ?? false) || (PutToSeaOrder.Current?.WantsTrim ?? false)) && !IsFirstOfficerAutoTrimSuppressed();
             // Changing tack, a trim that falls due waits as it does for any sail work.
             bool sailsQuiet = AreSailsQuiet() && !Tack.Active;
+            foreach (float hour in _firstOfficerSchedule.SightHours(currentLocalTime, Instruments.OrderHours))
+                CommandNavigationAt(hour);
             foreach (var order in _firstOfficerSchedule.Advance(currentLocalTime, currentGameHours, autoTrimAllowed, sailsQuiet))
             {
                 switch (order)
@@ -5552,12 +5656,21 @@ namespace SailwindVirtualCrew
         private bool MayFirstOfficerUse(Instrument instrument) =>
             Settings.Navigator.IsAllowed(instrument) && HasNavigationTool(instrument);
 
-        // The readings instruments are asked for at a set hour (Instrument.OrderedAt): midnight and noon.
-        private void CommandNavigationAt(float localHour)
+        // The readings instruments are asked for at a set hour (Instrument.OrderedAt): midnight and noon, and mods' own.
+        private void CommandNavigationAt(float localHour) => OrderReadings(Instruments.OrderedAt(localHour));
+
+        /// <summary>
+        /// The First Officer orders readings with those of <paramref name="wanted"/> that can be used now. Those another
+        /// supersedes are left alone, and ordered after all if that comes to nothing.
+        /// </summary>
+        internal void OrderReadings(IEnumerable<Instrument> wanted)
         {
-            foreach (var instrument in Instruments.OrderedAt(localHour))
-                if (MayFirstOfficerUse(instrument))
-                    TryAddNavigateRequest(instrument, out _, requireTool: true, allowQueue: true);
+            if (wanted == null)
+                return;
+            var usable = wanted.Where(i => WhyInstrumentNotReady(i) == null && MayFirstOfficerUse(i)).ToList();
+            foreach (var order in Instruments.Choose(usable))
+                if (!TryAddNavigateRequest(order.Instrument, out _, requireTool: true, allowQueue: true, requireTimeWindow: true, instead: order.Instead))
+                    OrderReadings(order.Instead);
         }
 
         // Hourly, while the navigator is free: not while asleep or off watch (the request is refused), not over
@@ -5568,6 +5681,11 @@ namespace SailwindVirtualCrew
             if (!MayFirstOfficerUse(Instruments.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
                 || NavigateTasks.Any(t => t.Instrument == Instruments.ChipLog))
                 return;
+            if (navigator?.CurrentTask is NavigateTask turn && turn.TakingSights)
+            {
+                turn.HeaveLogNext();
+                return;
+            }
             TryAddNavigateRequest(Instruments.ChipLog, out _, requireTool: true, allowQueue: true);
         }
 

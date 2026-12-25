@@ -19,6 +19,12 @@ namespace SailwindVirtualCrew
         public float longitude;
         /// <summary>The taker's advertised Intelligence when it was taken.</summary>
         public int claimedIntelligence;
+        /// <summary>The instrument's id; null from before it was kept, when only ours were.</summary>
+        [System.Runtime.Serialization.OptionalField] public string instrument;
+        /// <summary>What a mod's instrument measured, as the mod names it; null for ours.</summary>
+        [System.Runtime.Serialization.OptionalField] public string measured;
+        /// <summary>How finely a mod's instrument read it (degrees); 0 for ours.</summary>
+        [System.Runtime.Serialization.OptionalField] public double precision;
     }
 
     [Serializable]

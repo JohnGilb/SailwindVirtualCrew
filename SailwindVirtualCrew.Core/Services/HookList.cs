@@ -64,13 +64,23 @@ namespace SailwindVirtualCrew.Core
             }
             catch (Exception ex)
             {
-                if (entry == null || !entry.Off)
-                    _failed?.Invoke(entry?.Id ?? "a mod's hook", ex);
-                if (entry != null)
-                    entry.Off = true;
+                Fail(hook, ex);
                 return otherwise;
             }
         }
+
+        /// <summary>A hook threw while called some other way than <see cref="Ask"/>: reported and left out just the same.</summary>
+        public void Fail(T hook, Exception ex)
+        {
+            var entry = _entries.FirstOrDefault(e => ReferenceEquals(e.Hook, hook));
+            if (entry == null || !entry.Off)
+                _failed?.Invoke(entry?.Id ?? "a mod's hook", ex);
+            if (entry != null)
+                entry.Off = true;
+        }
+
+        /// <summary>Registered, and not left out for throwing.</summary>
+        public bool IsLive(T hook) => _entries.Any(e => ReferenceEquals(e.Hook, hook) && !e.Off);
 
         public void Each(Action<T> call)
         {

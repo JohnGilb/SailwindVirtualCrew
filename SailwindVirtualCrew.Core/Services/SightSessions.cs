@@ -54,6 +54,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The newest session, until something ends it. It may have run its three hours: the next reading finds that out.</summary>
         public SightSessionSaveData Open { get; private set; }
 
+        /// <summary>The session a reading taken now would join; null when it would start one.</summary>
+        public SightSessionSaveData Joined(string navigator, double hours, string vessel, bool moored) =>
+            Open != null && hours >= Open.startHours && hours - Open.startHours <= LengthHours + 1e-6
+                && Open.vessel == vessel && Open.moored == moored && Open.navigator == navigator ? Open : null;
+
         /// <summary>
         /// Takes in a position reading and gives its session's fix so far; null for anything else. Earlier readings are
         /// moved along by the legs of <paramref name="chains"/> since. <paramref name="track"/>: the names already used.
@@ -63,15 +68,14 @@ namespace SailwindVirtualCrew.Core
         {
             if (reading == null || reading.IsFailure || (!reading.HasLatitude && !reading.HasLongitude))
                 return null;
-            bool joins = Open != null && hours >= Open.startHours && hours - Open.startHours <= LengthHours + 1e-6
-                && Open.vessel == vessel && Open.moored == moored && Open.navigator == reading.TakenBy;
-            if (!joins)
+            if (Joined(reading.TakenBy, hours, vessel, moored) == null)
                 Open = Start(reading, hours, vessel, moored, track);
             Open.noon |= NavigatorLog.IsNearLocalNoon(reading.LocalTime);
             Open.readings.Add(new SightReadingSaveData
             {
                 hours = hours, method = reading.Instrument.Label, claimedIntelligence = reading.TakerClaimedIntelligence,
                 hasLatitude = reading.HasLatitude, latitude = reading.Latitude, hasLongitude = reading.HasLongitude, longitude = reading.Longitude,
+                instrument = reading.Instrument.Id, measured = reading.Measured, precision = reading.Precision,
             });
             return WorkOut(Open, reading, hours, chains?.ToList());
         }
@@ -97,22 +101,43 @@ namespace SailwindVirtualCrew.Core
 
         private static SightFix WorkOut(SightSessionSaveData session, NavigationResult newest, double hours, IReadOnlyList<DeadReckoningChainSaveData> chains)
         {
-            double latitude = 0, longitude = 0;
-            int latitudes = 0, longitudes = 0, claimed = int.MaxValue;
-            foreach (var r in session.readings)
+            var result = Average(newest, session.readings, hours, chains, out int latitudes, out int longitudes);
+            return new SightFix(session, result, hours, newest.TimeText, latitudes, longitudes);
+        }
+
+        /// <summary>
+        /// What some readings come to, as one by the instrument and at the time of <paramref name="newest"/>: each moved
+        /// along with the ship since, and weighted by how finely it was read (<see cref="NavigationRules.SightWeight"/>).
+        /// </summary>
+        public static NavigationResult Average(NavigationResult newest, IEnumerable<SightReadingSaveData> readings, double hours,
+            IReadOnlyList<DeadReckoningChainSaveData> chains, out int latitudes, out int longitudes)
+        {
+            double latitude = 0, longitude = 0, latitudeWeight = 0, longitudeWeight = 0, latitudeError = 0, longitudeError = 0;
+            int claimed = int.MaxValue, dial = int.MaxValue;
+            bool mods = false;
+            latitudes = longitudes = 0;
+            foreach (var r in readings)
             {
                 DeadReckoningRules.Sailed(chains, r.hours, hours, out double east, out double north);
-                if (r.hasLatitude) { latitude += r.latitude + north; latitudes++; }
-                if (r.hasLongitude) { longitude += r.longitude + east; longitudes++; }
+                double weight = NavigationRules.SightWeight(r.precision);
+                // A weighted mean of values each within its bound is within the same mean of the bounds.
+                double error = r.precision > 0 ? NavigationRules.SightErrorDegrees(r.precision, r.claimedIntelligence)
+                    : NavigationRules.MaxErrorDegrees(Math.Max(1, Math.Min(7, r.claimedIntelligence)));
+                if (r.hasLatitude) { latitude += weight * (r.latitude + north); latitudeWeight += weight; latitudeError += weight * error; latitudes++; }
+                if (r.hasLongitude) { longitude += weight * (r.longitude + east); longitudeWeight += weight; longitudeError += weight * error; longitudes++; }
                 claimed = Math.Min(claimed, r.claimedIntelligence);
+                dial = Math.Min(dial, Instruments.Find(r.instrument)?.DialMinutes ?? 15);
+                mods |= r.precision > 0;
             }
-            var result = new NavigationResult(newest.Instrument, newest.Day, newest.LocalTime,
-                latitudes > 0, latitudes > 0 ? (float)(latitude / latitudes) : 0f,
-                longitudes > 0, longitudes > 0 ? (float)(longitude / longitudes) : 0f)
+            return new NavigationResult(newest.Instrument, newest.Day, newest.LocalTime,
+                latitudes > 0, latitudes > 0 ? (float)(latitude / latitudeWeight) : 0f,
+                longitudes > 0, longitudes > 0 ? (float)(longitude / longitudeWeight) : 0f)
             {
-                TakenBy = newest.TakenBy, TakerClaimedIntelligence = claimed,
+                TakenBy = newest.TakenBy, TakerClaimedIntelligence = claimed, DialMinutes = dial,
+                // Ours alone go by the claimed Intelligence, as they always have.
+                OwnErrorDegrees = !mods ? (float?)null
+                    : (float)Math.Max(latitudes > 0 ? latitudeError / latitudeWeight : 0, longitudes > 0 ? longitudeError / longitudeWeight : 0),
             };
-            return new SightFix(session, result, hours, newest.TimeText, latitudes, longitudes);
         }
 
         /// <summary>The next reading starts a new session.</summary>

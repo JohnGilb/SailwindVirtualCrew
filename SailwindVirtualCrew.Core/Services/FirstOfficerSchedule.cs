@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SailwindVirtualCrew.Core
 {
@@ -78,6 +79,14 @@ namespace SailwindVirtualCrew.Core
             TrimPending = false;
             _trimRequested = false;
         }
+
+        /// <summary>
+        /// Which of these local hours have come since the last sample: the times other mods' instruments are ordered at,
+        /// asked before <see cref="Advance"/>. Midnight and noon are its own.
+        /// </summary>
+        public List<float> SightHours(float localHour, IEnumerable<float> hours) =>
+            _lastLocalHour < 0f ? new List<float>()
+                : hours.Where(h => h != 0f && h != 12f && WatchClock.CrossedHour(_lastLocalHour, localHour, h)).ToList();
 
         /// <param name="localHour">The local time of day (0-24).</param>
         /// <param name="gameHours">The game's clock in hours (day * 24 + hour).</param>

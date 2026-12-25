@@ -304,6 +304,34 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ANavigatorReadingNamesItsInstrumentAndSession()
+        {
+            Attach();
+            var readings = new List<CrewNavigatorReading>();
+            VirtualCrewApi.Events.Subscribe<CrewNavigatorReading>(readings.Add);
+            _core.Events.Publish(new NavigationReading { Method = "other.star_fix", InstrumentId = "other.star_fix", InstrumentName = "Star Fix",
+                HasLatitude = true, Latitude = 20.1, Session = "D5-Night-1", SessionHasLatitude = true, SessionLatitude = 20.2, SessionErrorDegrees = 0.1,
+                SessionReadings = new List<SightReadingSaveData>
+                {
+                    new SightReadingSaveData { method = "Chronocompass", hours = 130, hasLatitude = true, latitude = 20.5f, hasLongitude = true, longitude = 3f },
+                    new SightReadingSaveData { method = "Star Fix", instrument = "other.star_fix", measured = "Vega", precision = 0.02, hours = 131, hasLatitude = true, latitude = 20f },
+                } });
+            _core.Events.Publish(new NavigationReading { Method = "SunCompass", Failed = true, Reason = "rain" });
+
+            var star = readings[0];
+            Assert.That((star.Instrument, star.InstrumentId, star.InstrumentName), Is.EqualTo((NavigatorInstrument.Other, "other.star_fix", "Star Fix")));
+            Assert.That((star.SessionLabel, star.SessionHasLatitude, star.SessionLatitude, star.SessionHasLongitude), Is.EqualTo(("D5-Night-1", true, 20.2, false)));
+            Assert.That(star.Lines.Select(l => (l.InstrumentId, l.Kind, l.Name, l.Read, l.At.Value)), Is.EqualTo(new[]
+            {
+                (NavigatorInstrumentIds.Chronocompass, MeasurementKind.Latitude, "the latitude", 20.5, 130.0),
+                (NavigatorInstrumentIds.Chronocompass, MeasurementKind.Longitude, "the longitude", 3.0, 130.0),
+                ("other.star_fix", MeasurementKind.Latitude, "Vega", 20.0, 131.0),
+            }));
+            Assert.That((readings[1].Instrument, readings[1].InstrumentId, readings[1].InstrumentName), Is.EqualTo((NavigatorInstrument.SunCompass, NavigatorInstrumentIds.SunCompass, "Sun Compass")));
+            Assert.That(readings[1].Lines, Is.Empty);
+        }
+
+        [Test]
         public void PilotEventsCarryTheOrderAndItsDestination()
         {
             Attach();

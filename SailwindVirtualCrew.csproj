@@ -136,6 +136,7 @@
     <Compile Include="AccessoryCrewLogic\Piloting\Autopilot.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\ChartedWaters.cs" />
     <Compile Include="AccessoryCrewLogic\Piloting\PilotDrowsiness.cs" />
+    <Compile Include="AccessoryCrewLogic\Navigation\ModInstruments.cs" />
     <Compile Include="AccessoryCrewLogic\Navigation\NavigatorTools.cs" />
     <Compile Include="Cargo\AutoResupply.cs" />
     <Compile Include="Cargo\BarrelKinds.cs" />
@@ -518,6 +519,7 @@
     <Compile Include="Api\CrewUpkeep.cs" />
     <Compile Include="Api\Lookout.cs" />
     <Compile Include="Api\CrewNavigator.cs" />
+    <Compile Include="Api\NavigationInstrument.cs" />
     <Compile Include="Api\CrewPilot.cs" />
     <Compile Include="Operations\OperationLines.cs" />
     <Compile Include="Api\StationTask.cs" />
