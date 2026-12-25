@@ -6,7 +6,7 @@ namespace SailwindVirtualCrew.Api
     /// Marks a type outside the <c>SailwindVirtualCrew.Api</c> namespace as part of the public, versioned contract
     /// for other mods (docs/CrewApi.md), e.g. <c>CrewTask</c>, which built-in tasks and mods' tasks share. Every
     /// public member of a marked type is in the contract unless it carries <see cref="NotPublicApiAttribute"/>.
-    /// The public-surface test (Tests/ApiSurfaceTests) fails when the contract changes without a version bump.
+    /// The public-surface test (Tests/ApiSurfaceTests) fails when the contract changes since the last release without a version bump.
     /// </summary>
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum | AttributeTargets.Delegate, Inherited = false)]
     public sealed class PublicApiAttribute : Attribute

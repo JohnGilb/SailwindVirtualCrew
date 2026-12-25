@@ -840,14 +840,14 @@ export async function runScenarios({ names = [], tag = null, excludeTag = null, 
  * Crew left out, and checks from the log that the sample loads, says so once, and nothing of it fails. Not a C#
  * scenario, as the harness's own commands need Virtual Crew.
  */
-export async function absent({ port = DEFAULT_PORT, settleSec = 10 } = {}) {
+export async function absent({ port = DEFAULT_PORT, settleSec = 10, plugins = null } = {}) {
   if (gamePids().length) throw new Error('Sailwind is running; quit it first.');
   build({ mod: true, harness: true });
   const sample = buildSample();
   deploy({ mod: true, harness: true });
   let runDir;
   try {
-    ({ runDir } = await launch({ withoutMod: true, buildFirst: false, port, plugins: { [SAMPLE_MOD]: sample } }));
+    ({ runDir } = await launch({ withoutMod: true, buildFirst: false, port, plugins: { ...plugins, [SAMPLE_MOD]: sample } }));
     await sleep(settleSec * 1000);
   } finally {
     // Nothing is loaded and it can't be asked to quit, so don't wait long for it to.

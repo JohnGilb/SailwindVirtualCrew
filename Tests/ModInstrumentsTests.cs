@@ -289,6 +289,14 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(NavigationResult.FormatLat(latitude, dial), Is.EqualTo(text));
 
         [Test]
+        public void AModsLinesMayNameTheInstrumentAndWhatItMeasures()
+        {
+            var lib = new LineLibrary();
+            lib.Load("[bark.nav.take.mymod_star_fix]\nHolding {measured} in the {instrument}.\n", "test");
+            Assert.That(lib.Warnings, Is.Empty);
+        }
+
+        [Test]
         public void AModsLinesHaveItsIdInTheirName() =>
             Assert.That(BarkKeys.TakeSight("mymod.star_fix"), Is.EqualTo("bark.nav.take.mymod_star_fix"));
     }

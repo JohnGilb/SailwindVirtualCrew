@@ -40,6 +40,15 @@ namespace SailwindVirtualCrew
         // Game hours (day * 24 + global hour) of the latest reading in the day's average; 0 in entries from before
         // the field existed, which read as local noon of their day (NavigationRules.FixHours).
         [OptionalField] public double lastReadingHours;
+        // The navigator gives it to the nearest this many minutes; 0: 15, as with our instruments.
+        [OptionalField] public int dialMinutes;
+
+        // The session's lines, when it has any but latitudes and longitudes: the newest last. Never changed once made.
+        [OptionalField] public List<SightMarkSaveData> marks;
+        // Api.SightShape: what they make.
+        [OptionalField] public int shape;
+
+        public bool HasMarks => marks != null && marks.Count > 0;
 
         public NavigatorShipLogEntrySaveData Clone() => (NavigatorShipLogEntrySaveData)MemberwiseClone();
     }
@@ -70,6 +79,8 @@ namespace SailwindVirtualCrew
         [OptionalField] public string session;
         /// <summary>The sight's own error bound in degrees (a reckoned sight's, from its run); 0: from <see cref="claimedIntelligence"/>.</summary>
         [OptionalField] public float errorDegrees;
+        /// <summary>Given to the nearest this many minutes; 0: 15, as with our instruments.</summary>
+        [OptionalField] public int dialMinutes;
     }
 
     /// <summary>

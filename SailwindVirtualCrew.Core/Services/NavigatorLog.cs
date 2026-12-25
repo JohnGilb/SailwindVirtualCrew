@@ -27,6 +27,8 @@ namespace SailwindVirtualCrew.Core
         /// from and the miles run. Null: as good as <see cref="ClaimedIntelligence"/> says.
         /// </summary>
         public float? ErrorDegrees;
+        /// <summary>Given to the nearest this many minutes.</summary>
+        public int DialMinutes = 15;
 
         /// <summary>How far (degrees) this sight may be off: its own bound, else its taker's claimed Intelligence's.</summary>
         public float BoundDegrees => ErrorDegrees ?? NavigationRules.MaxErrorDegrees(Math.Max(1, Math.Min(7, ClaimedIntelligence)));
@@ -137,6 +139,9 @@ namespace SailwindVirtualCrew.Core
         public int LongitudeCount => _sights.Count(s => s.HasLongitude);
         /// <summary>Changes whenever a sight is added or struck (for redraw checks).</summary>
         public int Revision { get; private set; }
+
+        /// <summary>Its position is given to the finest of its sights' minutes.</summary>
+        public int DialMinutes => _sights.Count > 0 ? _sights.Min(s => s.DialMinutes) : 15;
 
         /// <summary>The larger of the two axes' trust bounds, in degrees (<see cref="IslandSightRules.TrustDegrees"/>).</summary>
         public float TrustDegrees => Math.Max(IslandSightRules.TrustDegrees(_sights, true), IslandSightRules.TrustDegrees(_sights, false));
@@ -268,7 +273,7 @@ namespace SailwindVirtualCrew.Core
         public void AddFix(SightFix fix)
         {
             string text = fix.Name + " " + fix.TimeText + " " + fix.Instruments + "\n"
-                + string.Join("  ", new[] { fix.Result.LatitudeText, fix.Result.LongitudeText }.Where(c => c != null));
+                + (fix.HasCoordinate ? string.Join("  ", new[] { fix.Result.LatitudeText, fix.Result.LongitudeText }.Where(c => c != null)) : fix.LinesText);
             string replaced = _lastSession == fix.Name ? _lastSessionText : null;
             AddResultReplacing(text, r => r == replaced);
             _lastSession = fix.Name;

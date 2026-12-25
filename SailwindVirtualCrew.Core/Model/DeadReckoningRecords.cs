@@ -54,6 +54,11 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool anchorErrorKnown;
         /// <summary>How far (degrees, either axis) the anchor's position may be off: the fix's or the charted island's trust.</summary>
         [System.Runtime.Serialization.OptionalField] public float anchorErrorDegrees;
+        /// <summary>
+        /// Its anchor is the reckoning before it, put right by a latitude, longitude or line alone: a position newer than
+        /// the last fix, before any leg.
+        /// </summary>
+        [System.Runtime.Serialization.OptionalField] public bool corrected;
         /// <summary>A newer anchor (or a change of vessel) has ended it.</summary>
         public bool closed;
         public List<DeadReckoningLegSaveData> legs = new List<DeadReckoningLegSaveData>();

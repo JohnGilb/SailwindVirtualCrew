@@ -5,6 +5,51 @@ namespace SailwindVirtualCrew
 {
     // Sight sessions (docs/CrewApi.md, "Sessions: what makes a fix"): the position readings that make one fix. JSON only.
 
+    /// <summary>
+    /// A reading that is neither a latitude nor a longitude: the line it puts the ship on. A bearing or distance is kept
+    /// by its target. Anything else, being a mod's function, by a point on it and how the reading changes there, worked
+    /// out again with each reading while the function is at hand.
+    /// </summary>
+    [Serializable]
+    public class SightLineSaveData
+    {
+        /// <summary>Api.MeasurementKind: 2 bearing, 3 distance, 4 other.</summary>
+        public int kind;
+        /// <summary>As the navigator read it, in its own units.</summary>
+        public double read;
+        public double wrapsAt;
+        public double targetLatitude;
+        public double targetLongitude;
+        /// <summary>How far off the navigator may have the target (degrees, each axis).</summary>
+        public double placeError;
+        public bool hasPoint;
+        public double pointLatitude;
+        public double pointLongitude;
+        /// <summary>How fast the reading changes to the north and the east, in its own units a degree.</summary>
+        public double slopeNorth;
+        public double slopeEast;
+        /// <summary>The mod's function (latitude, longitude), until the game is closed.</summary>
+        [NonSerialized] internal Func<double, double, double> at;
+    }
+
+    /// <summary>
+    /// A line of position as the navigator draws it: those that run together merged into one, moved along with the ship
+    /// to the fix. Where it passes nearest the fix, and which way it runs there; and for a bearing or a distance the
+    /// place it was taken to.
+    /// </summary>
+    [Serializable]
+    public class SightMarkSaveData
+    {
+        public float latitude;
+        public float longitude;
+        /// <summary>Which way it runs, degrees from true north, 0 to 180.</summary>
+        public float direction;
+        /// <summary>Api.MeasurementKind: 2, a line from the target; 3, a circle round it; else straight.</summary>
+        public int kind;
+        public float targetLatitude;
+        public float targetLongitude;
+    }
+
     /// <summary>One position reading in a session, as the navigator read it.</summary>
     [Serializable]
     public class SightReadingSaveData
@@ -23,8 +68,10 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public string instrument;
         /// <summary>What a mod's instrument measured, as the mod names it; null for ours.</summary>
         [System.Runtime.Serialization.OptionalField] public string measured;
-        /// <summary>How finely a mod's instrument read it (degrees); 0 for ours.</summary>
+        /// <summary>How finely a mod's instrument read it (degrees, or the line's own units); 0 for ours.</summary>
         [System.Runtime.Serialization.OptionalField] public double precision;
+        /// <summary>Neither a latitude nor a longitude; else null.</summary>
+        [System.Runtime.Serialization.OptionalField] public SightLineSaveData line;
     }
 
     [Serializable]

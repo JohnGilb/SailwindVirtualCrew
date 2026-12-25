@@ -196,11 +196,12 @@ namespace SailwindVirtualCrew
             }
         }
 
+        // False when there is no going on.
         private bool TakeSight()
         {
-            var fix = VirtualCrewManager.Instance.TakeSight(this, _turn.Current, out var reading);
+            var fix = VirtualCrewManager.Instance.TakeSight(this, _turn.Current, out var reading, out bool failed);
             if (fix == null)
-                return false;
+                return !failed; // out of the instrument's reach: the mod sees no new line, and may choose another
             _fix = fix;
             _lastReading = reading;
             _taken.Add(fix.Session.readings[fix.Session.readings.Count - 1]);

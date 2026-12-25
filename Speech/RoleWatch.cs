@@ -13,7 +13,7 @@ namespace SailwindVirtualCrew
     /// (bark.lookout.lost), another ship (bark.lookout.sail), shallows predicted ahead (bark.lookout.shoal) and, when
     /// close, the collision alarm (bark.lookout.collision), or another vessel in our path (bark.lookout.vessel,
     /// bark.lookout.vessel_collision);</item>
-    /// <item>the navigator: a fix (bark.nav.fix), an island plotted (bark.nav.plot_island), a sight that couldn't be
+    /// <item>the navigator: a fix (bark.nav.fix), a line that makes none yet (bark.nav.line), an island plotted (bark.nav.plot_island), a sight that couldn't be
     /// taken (bark.nav.blocked), the days to the destination (bark.nav.eta), too long without a fix (bark.nav.lost);</item>
     /// <item>the pilot in irons (bark.helm.irons);</item>
     /// <item>the first officer: shift changes, posting a pilot or lookout, standing orders, auto-trim, and praise for
@@ -556,6 +556,17 @@ namespace SailwindVirtualCrew
                 return;
             }
             var ctx = new LineContext();
+            if (!e.HasLatitude && !e.HasLongitude && !e.SessionHasLatitude && !e.SessionHasLongitude)
+            {
+                ChatterSystem.TrySay(nav, "bark.nav.line", ctx.Set("measured", e.Measured ?? ""), 1, null, 0);
+                return;
+            }
+            if (!e.HasLatitude && !e.HasLongitude)
+            {
+                // Lines that only cross those of another instrument: what they come to together.
+                if (e.SessionHasLatitude) ctx.Set("lat", RoleWords.Latitude((float)e.SessionLatitude));
+                if (e.SessionHasLongitude) ctx.Set("lon", RoleWords.Longitude((float)e.SessionLongitude));
+            }
             if (e.HasLatitude) ctx.Set("lat", RoleWords.Latitude(e.Latitude));
             if (e.HasLongitude) ctx.Set("lon", RoleWords.Longitude(e.Longitude));
             if (e.Island != null)

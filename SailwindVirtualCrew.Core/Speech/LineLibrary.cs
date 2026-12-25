@@ -167,7 +167,7 @@ namespace SailwindVirtualCrew.Core
             // The navigator's reports (Lines/navigator.txt).
             "position", "age", "direction", "distance", "speed", "northing",
             // Dead reckoning (docs/DeadReckoning.md 7): when the last true fix was taken.
-            "fixage",
+            "fixage", "instrument", "measured",
             // The lookout's full report (Lines/chat.txt): its lines, one landmass each.
             "report", "bearings",
             // The supercargo's report: what was paid for the trade cargo ("340 lions and 20 crowns"), and its weight ("1,200").

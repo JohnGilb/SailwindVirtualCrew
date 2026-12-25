@@ -469,6 +469,9 @@ namespace SailwindVirtualCrew
                 last = p;
                 before = f;
             }
+            // Their lines go under every dot.
+            foreach (var f in fixes)
+                DrawMarks(map, f, toPx);
             for (int i = 0; i < fixes.Count; i++)
             {
                 var f = fixes[i];
@@ -485,6 +488,8 @@ namespace SailwindVirtualCrew
                     // Names keep clear of the dots; island names may cross them.
                     _trackOccupied.Add(new Rect(p.x - 7f, p.y - 7f, 14f, 14f));
                 }
+                else if (f.kind == NavigatorMapFixKind.Lines)
+                    box = new Rect(p.x - 9f, p.y - 9f, 18f, 18f);
                 else
                 {
                     // A latitude or longitude alone: a short line where the reckoning started again, else at the
@@ -505,6 +510,51 @@ namespace SailwindVirtualCrew
                 {
                     _labels.Add(new Label { Text = f.name ?? "D" + f.localDay, Size = dense ? 16 : 18, Anchor = p, Box = box, Color = TrackInk, IsTrack = true });
                     lastLabel = p;
+                }
+            }
+        }
+
+        // A fix's lines, as SightDrawing has them, as far as they lie on the sheet.
+        private static void DrawMarks(NavigatorMapSaveData map, NavigatorMapDrawnFix fix, Func<float, float, Vector2> toPx)
+        {
+            if (fix.marks == null)
+                return;
+            float pxPerDegree = (_h - 2f * Margin) / Mathf.Max(1e-3f, map.spanDegrees);
+            var drawing = SightDrawing.Of(fix, 1.0 / pxPerDegree);
+            var frame = new Rect(Margin, Margin, _w - 2f * Margin, _h - 2f * Margin);
+            void Segment(Vector2 a, Vector2 b)
+            {
+                Vector2 d = b - a;
+                float t0 = 0f, t1 = 1f;
+                if (!ClipTo(frame.xMin - a.x, frame.xMax - a.x, d.x, ref t0, ref t1) || !ClipTo(frame.yMin - a.y, frame.yMax - a.y, d.y, ref t0, ref t1))
+                    return;
+                b = a + d * t1;
+                a += d * t0;
+                // Along the grid, on whole pixels: two wide wherever it falls.
+                if (Mathf.Abs(d.y) < 0.75f) a.y = b.y = Mathf.Round((a.y + b.y) * 0.5f);
+                if (Mathf.Abs(d.x) < 0.75f) a.x = b.x = Mathf.Round((a.x + b.x) * 0.5f);
+                Line(a, b, 2f, TrackInk);
+                // Names keep clear of them.
+                int steps = Mathf.CeilToInt((b - a).magnitude / 8f);
+                for (int i = 0; i <= steps; i++)
+                {
+                    Vector2 at = Vector2.Lerp(a, b, i / (float)Mathf.Max(1, steps));
+                    _trackOccupied.Add(new Rect(at.x - 3f, at.y - 3f, 6f, 6f));
+                }
+            }
+            foreach (var line in drawing.Lines)
+                for (int i = 0; i + 1 < line.Length; i++)
+                    Segment(toPx((float)line[i].Latitude, (float)line[i].Longitude), toPx((float)line[i + 1].Latitude, (float)line[i + 1].Longitude));
+            if (drawing.Ring > 0)
+            {
+                Vector2 centre = toPx(fix.latitude, fix.longitude), before = centre + new Vector2((float)drawing.Ring * pxPerDegree, 0f);
+                int around = Mathf.Clamp(Mathf.CeilToInt((float)drawing.Ring * pxPerDegree * 2f * Mathf.PI / 5f), 24, 90);
+                for (int i = 1; i <= around; i++)
+                {
+                    float angle = i * Mathf.PI * 2f / around;
+                    Vector2 at = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * ((float)drawing.Ring * pxPerDegree);
+                    Segment(before, at);
+                    before = at;
                 }
             }
         }

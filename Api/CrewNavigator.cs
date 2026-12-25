@@ -302,7 +302,7 @@ namespace SailwindVirtualCrew.Api
 
         /// <summary>
         /// The voyage track in full, as the charts draw it: one fix for each sight session at sea, and for noon positions
-        /// in port, oldest first. It follows the Captain across vessels. New in API 1.2.
+        /// in port, oldest first. A session of lines that make no position isn't among them. It follows the Captain across vessels. New in API 1.2.
         /// </summary>
         /// <remarks>Cost: builds a new list.</remarks>
         public static IReadOnlyList<NavigatorTrackFix> Fixes()
@@ -329,14 +329,50 @@ namespace SailwindVirtualCrew.Api
 
         /// <summary>
         /// Adds an instrument for the navigator to use. Throws for a bad or taken id, or when it lacks a name or items.
-        /// New in API 1.3.
+        /// New in API 1.2.
         /// </summary>
         public static void Register(NavigationInstrument instrument) => ModInstruments.Register(instrument);
 
-        /// <summary>Takes it out again; false when it wasn't registered. New in API 1.3.</summary>
+        /// <summary>Takes it out again; false when it wasn't registered. New in API 1.2.</summary>
         public static bool Unregister(NavigationInstrument instrument) => ModInstruments.Unregister(instrument);
 
-        /// <summary>The navigator's instruments, aboard or not: ours, then other mods'. New in API 1.3.</summary>
+        /// <summary>
+        /// The bearing of an island on the navigator's chart, from where they have it, right or wrong; the instrument reads it
+        /// where it truly is. Null when they have no position for it. New in API 1.2.
+        /// </summary>
+        public static Measurement BearingToIsland(string islandKey, double precisionDegrees) =>
+            ToIsland(islandKey, (name, latitude, longitude) => Measurement.BearingTo(name, latitude, longitude, precisionDegrees),
+                (latitude, longitude, toLatitude, toLongitude) => SolverLine.Bearing(latitude, longitude, toLatitude, toLongitude));
+
+        /// <summary>The distance to an island on the navigator's chart, as <see cref="BearingToIsland"/>. New in API 1.2.</summary>
+        public static Measurement MilesToIsland(string islandKey, double precisionMiles) =>
+            ToIsland(islandKey, (name, latitude, longitude) => Measurement.MilesTo(name, latitude, longitude, precisionMiles),
+                (latitude, longitude, toLatitude, toLongitude) => SolverLine.Miles(latitude, longitude, toLatitude, toLongitude));
+
+        // An island is charted where ships lie, not at its middle: this much, in miles, besides the chart's own error.
+        private const double PortOffsetMiles = 8;
+
+        private static Measurement ToIsland(string islandKey, Func<string, double, double, Measurement> make, Func<double, double, double, double, double> reads)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (mgr == null || string.IsNullOrEmpty(islandKey) || !mgr.NavigatorLog.Islands.TryGetValue(islandKey, out var chart) || !chart.HasPosition)
+                return null;
+            var measurement = ApiHost.Charted(make(chart.DisplayName, chart.Latitude, chart.Longitude), chart.TrustDegrees + PortOffsetMiles / NavigatorMapRules.MilesPerDegree);
+            measurement.Reads = () =>
+            {
+                var island = IslandNaming.FindByKey(islandKey);
+                var boat = CrewBoatContextResolver.GetActiveWorldBoat();
+                if (island == null || boat == null)
+                    throw new InvalidOperationException("the island " + islandKey + " isn't in this world");
+                var origin = FloatingOriginManager.instance;
+                var here = origin.GetGlobeCoords(boat);
+                var there = origin.GetGlobeCoords(island.overrideCenter ? island.overrideCenter : island.transform);
+                return reads(here.z, here.x, there.z, there.x);
+            };
+            return measurement;
+        }
+
+        /// <summary>The navigator's instruments, aboard or not: ours, then other mods'. New in API 1.2.</summary>
         public static IReadOnlyList<InstrumentInfo> Instruments()
         {
             var mgr = VirtualCrewManager.Instance;

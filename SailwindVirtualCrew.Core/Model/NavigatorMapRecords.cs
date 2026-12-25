@@ -122,6 +122,8 @@ namespace SailwindVirtualCrew
         Latitude,
         /// <summary>A longitude alone: a short line north and south.</summary>
         Longitude,
+        /// <summary>Lines that make no position: each a short piece, near where the reckoning was moved to.</summary>
+        Lines,
     }
 
     /// <summary>A session's fix as it was drawn on a map (a day's, on maps from before sessions).</summary>
@@ -138,6 +140,10 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public double hours;
         public float latitude;
         public float longitude;
+        /// <summary>Its lines, drawn under the dot; null when it has none but a latitude and a longitude.</summary>
+        [System.Runtime.Serialization.OptionalField] public List<SightMarkSaveData> marks;
+        /// <summary>Api.SightShape: what they make.</summary>
+        [System.Runtime.Serialization.OptionalField] public int shape;
     }
 
     /// <summary>

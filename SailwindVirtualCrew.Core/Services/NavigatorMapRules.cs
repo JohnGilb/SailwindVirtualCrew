@@ -274,11 +274,16 @@ namespace SailwindVirtualCrew.Core
 
         // A lone latitude or longitude is drawn if it is a session's; before sessions it waited for the other.
         private static bool Drawable(NavigatorShipLogEntrySaveData e) =>
-            e != null && (e.HasPosition || (e.name != null && (e.HasLatitude || e.HasLongitude)));
+            e != null && (e.HasPosition || (e.name != null && (e.HasLatitude || e.HasLongitude || e.HasMarks)));
 
-        private static NavigatorMapDrawnFix DrawnAs(NavigatorShipLogEntrySaveData e) => new NavigatorMapDrawnFix
+        private static NavigatorMapDrawnFix DrawnAs(NavigatorShipLogEntrySaveData e) => !e.HasPosition && e.HasMarks ? new NavigatorMapDrawnFix
         {
-            localDay = e.localDay, name = e.name, hours = NavigationRules.FixHours(e),
+            localDay = e.localDay, name = e.name, hours = NavigationRules.FixHours(e), kind = NavigatorMapFixKind.Lines,
+            latitude = e.marks[e.marks.Count - 1].latitude, longitude = e.marks[e.marks.Count - 1].longitude, marks = e.marks, shape = e.shape,
+        }
+        : new NavigatorMapDrawnFix
+        {
+            localDay = e.localDay, name = e.name, hours = NavigationRules.FixHours(e), marks = e.HasMarks ? e.marks : null, shape = e.shape,
             kind = e.HasPosition ? NavigatorMapFixKind.Position : e.HasLatitude ? NavigatorMapFixKind.Latitude : NavigatorMapFixKind.Longitude,
             atEdge = !e.HasPosition && !e.hasReckoned,
             latitude = e.HasLatitude ? e.Latitude : e.reckoned,
@@ -436,19 +441,20 @@ namespace SailwindVirtualCrew.Core
         /// <summary>
         /// A coordinate as the navigator says it. <paramref name="errorDegrees"/> is how far off their readings can be
         /// (NavigationRules.MaxErrorDegrees): a degree or more gives whole degrees ("about 22 north"), less gives
-        /// minutes to the nearest 15 ("22°15'N"), the quarter degree the rest of the mod reports fixes to.
+        /// minutes to the nearest 15 ("22°15'N"), the quarter degree the rest of the mod reports fixes to. A finer
+        /// <paramref name="dialMinutes"/> is a mod's instrument's, whose minutes are given however good the navigator is.
         /// </summary>
-        public static string SayCoordinate(float value, bool latitude, float errorDegrees)
+        public static string SayCoordinate(float value, bool latitude, float errorDegrees, int dialMinutes = 15)
         {
             string hemi = latitude ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
             double a = Math.Abs((double)value);
-            if (errorDegrees >= 1f)
+            int step = dialMinutes > 0 ? dialMinutes : 15;
+            if (errorDegrees >= 1f && step >= 15)
             {
                 int whole = (int)Math.Round(a);
                 string word = latitude ? (value >= 0 ? "north" : "south") : (value >= 0 ? "east" : "west");
                 return "about " + whole.ToString(CultureInfo.InvariantCulture) + " " + word;
             }
-            const int step = 15;
             int minutes = (int)Math.Round(a * 60.0 / step) * step;
             int deg = minutes / 60, min = minutes % 60;
             return deg.ToString(CultureInfo.InvariantCulture) + "°" + min.ToString("00", CultureInfo.InvariantCulture) + "'" + hemi;

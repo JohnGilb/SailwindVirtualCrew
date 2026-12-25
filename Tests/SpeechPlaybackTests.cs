@@ -130,7 +130,7 @@ namespace SailwindVirtualCrew.Tests
                         .Set("fuel_left", "1").Set("station", "helm").Set("order_name", "Port Beam")
                         .Set("count", "3").Set("total", "5").Set("no_room", "2")
                         .Set("position", "22°14'N 15°15'E").Set("age", "three hours ago").Set("direction", "north-north-east")
-                        .Set("distance", "84").Set("speed", "about 3½ knots").Set("northing", "north").Set("fixage", "yesterday")
+                        .Set("distance", "84").Set("speed", "about 3½ knots").Set("northing", "north").Set("fixage", "yesterday").Set("measured", "Vega")
                         .Set("report", "Gold Rock City: north-northeast.\nAl'Nilem: west-northwest.")
                         .Set("bearings", "west, southwest and north")
                         .Set("spent", "340 lions and 20 crowns").Set("pounds", "1,200")

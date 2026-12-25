@@ -168,17 +168,17 @@ namespace SailwindVirtualCrew
                 ctx.Set("age", NavigatorMapRules.SayAge(hoursAgo));
                 if (fix.HasLatitude && fix.HasLongitude)
                 {
-                    ctx.Set("position", Position(fix.Latitude, fix.Longitude, error));
+                    ctx.Set("position", Position(fix.Latitude, fix.Longitude, error, fix.dialMinutes));
                     key = hoursAgo > StaleHours ? "look.nav.fix.stale" : "look.nav.fix";
                 }
                 else if (fix.HasLatitude)
                 {
-                    ctx.Set("position", NavigatorMapRules.SayCoordinate(fix.Latitude, true, error));
+                    ctx.Set("position", NavigatorMapRules.SayCoordinate(fix.Latitude, true, error, fix.dialMinutes));
                     key = "look.nav.fix.lat";
                 }
                 else
                 {
-                    ctx.Set("position", NavigatorMapRules.SayCoordinate(fix.Longitude, false, error));
+                    ctx.Set("position", NavigatorMapRules.SayCoordinate(fix.Longitude, false, error, fix.dialMinutes));
                     key = hoursAgo > StaleHours ? "look.nav.fix.stale" : "look.nav.fix";
                 }
             }
@@ -282,11 +282,11 @@ namespace SailwindVirtualCrew
             return fix == null || hours > NavigationRules.FixHours(fix);
         }
 
-        private static string Position(float lat, float lon, float error)
+        private static string Position(float lat, float lon, float error, int dialMinutes = 15)
         {
-            string a = NavigatorMapRules.SayCoordinate(lat, true, error);
-            string b = NavigatorMapRules.SayCoordinate(lon, false, error);
-            return error >= 1f ? a + ", " + b : a + " " + b;
+            string a = NavigatorMapRules.SayCoordinate(lat, true, error, dialMinutes);
+            string b = NavigatorMapRules.SayCoordinate(lon, false, error, dialMinutes);
+            return a.StartsWith("about") ? a + ", " + b : a + " " + b;
         }
 
         private static string Say(Crewman c, string key, LineContext ctx, YelledReport report = null)

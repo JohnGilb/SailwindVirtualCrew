@@ -71,9 +71,21 @@ namespace SailwindVirtualCrew
                 + DeadReckoningRules.PointDegrees(point).ToString("0.00") + "° (head " + heading.ToString("0.0") + "°).");
         }
 
-        /// <summary>An instrument fix: a new chain from it (one coordinate: with the other as reckoned).</summary>
-        internal void OnFix(NavigationResult result)
+        /// <summary>An instrument fix: a new chain from it (one coordinate: with the other as reckoned; a line: from the nearest point on it).</summary>
+        internal void OnFix(SightFix fix)
         {
+            var result = fix.Result;
+            if (fix.Nearest.HasValue)
+            {
+                var (latitude, longitude, off) = fix.Nearest.Value;
+                if (!Log.OnLine(CrewReactions.GameHoursNow, (float)latitude, (float)longitude, CurrentVessel(), (float)off))
+                    return;
+                ChainEnded = true;
+                Announce("reckoning_started", null, Log.Open.id);
+                CrewDebugLog.Debug(Phase, "Chain #" + Log.Open.id + " moved onto a line at " + Log.Open.anchorLatitude.ToString("0.000") + ", "
+                    + Log.Open.anchorLongitude.ToString("0.000") + ".");
+                return;
+            }
             if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
                 return;
             // The fix is trusted as far as its taker claims (the same bound the Island Log gives a sight of theirs).
@@ -222,16 +234,7 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The latest reckoned position (a chain from a known position, with way made), and when.</summary>
-        internal bool TryCurrentPosition(out float latitude, out float longitude, out double hours)
-        {
-            var open = Log.Open;
-            hours = DeadReckoningRules.EndHours(open);
-            if (open == null || open.legs.Count == 0)
-            {
-                latitude = longitude = 0f;
-                return false;
-            }
-            return DeadReckoningRules.TryPosition(open, out latitude, out longitude);
-        }
+        internal bool TryCurrentPosition(out float latitude, out float longitude, out double hours) =>
+            Log.TryNow(out latitude, out longitude, out hours);
     }
 }

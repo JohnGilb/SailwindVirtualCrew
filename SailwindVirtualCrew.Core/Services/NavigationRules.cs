@@ -80,8 +80,10 @@ namespace SailwindVirtualCrew.Core
             precision * MisreadTimes(intelligence) + (intelligence <= 1 ? LostDegrees : 0);
 
         /// <summary>A reading's weight in its session's average, by how finely it was read. Ours (0) all weigh 1.</summary>
-        public static double SightWeight(double precision) =>
-            precision <= 0 ? 1 : Math.Pow(OurPrecisionDegrees / Math.Max(precision, 1 / 600.0), 2);
+        public static double SightWeight(double precision) => Math.Pow(OurPrecisionDegrees / LinePrecision(precision), 2);
+
+        /// <summary>How finely (degrees) a latitude or longitude counts as read: ours (0) alike, and no mod's as perfect.</summary>
+        public static double LinePrecision(double precision) => precision <= 0 ? OurPrecisionDegrees : Math.Max(precision, 1 / 600.0);
 
         /// <summary>
         /// How far (degrees, either axis) a fix may be off: as far as its taker claims, the same bound the Island Log gives

@@ -10,6 +10,11 @@ Bending on a hoist.
 The {thing} is flying, Captain!
 There she goes: the {thing}.
 
+# The navigator, at each sight with Mark Bearings. {measured}: the mark's name.
+[bark.nav.take.sample_mark_bearings]
+{measured}, there. Hold her steady.
+Sighting on {measured}.
+
 # The Dress ship operation, in place of the general op.start and op.done.
 [op.sample.dress_ship.start]
 Every flag we have, lads! Dress the ship!

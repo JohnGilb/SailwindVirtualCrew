@@ -194,6 +194,9 @@ namespace SailwindVirtualCrew.Core
         /// <summary>A fix: its sight session's name, what that comes to so far, and every reading in it, oldest first.</summary>
         public string Session;
         public bool SessionHasLatitude, SessionHasLongitude;
+        public Api.SightShape SessionShape;
+        /// <summary>What a mod's instrument measured, by name; else null.</summary>
+        public string Measured;
         public double SessionLatitude, SessionLongitude, SessionErrorDegrees;
         public List<SightReadingSaveData> SessionReadings;
         public override string ToString() =>

@@ -14,14 +14,12 @@ namespace SailwindVirtualCrew.Tests
     /// The Crew API's public surface (docs/CrewApi.md): every type in the SailwindVirtualCrew.Api namespaces and
     /// every type marked [PublicApi], with their public and protected members, compared with Tests/ApiSurface.txt.
     ///
-    /// When the surface changes on purpose: bump VirtualCrewApi.ApiVersion (minor for additions, major for anything
-    /// removed or changed), then run the tests once with VC_UPDATE_API_SURFACE=1 to rewrite the snapshot. The
-    /// rewrite is refused while the version is the snapshot's, so the contract can't change without a bump.
-    ///
-    /// The working snapshot can be deleted or rewritten, so the bump is also checked against the last release: the
-    /// snapshot in the newest git tag (reachable from HEAD) that has one. Since that release, an addition needs a
-    /// higher version, and a removal or change a higher major. Before the first release with a snapshot, and
-    /// without git, there is nothing to check against.
+    /// When the surface changes on purpose, run the tests once with VC_UPDATE_API_SURFACE=1 to rewrite the snapshot.
+    /// VirtualCrewApi.ApiVersion is bumped once between two releases, however often the surface changes in between:
+    /// mods only ever see the released ones. So the rewrite is refused only when the surface breaks faith with the last
+    /// release, the snapshot in the newest git tag (reachable from HEAD) that has one: since then an addition needs a
+    /// higher version, and a removal or change a higher major. Fetch the tags (git fetch --tags) after a release made
+    /// on GitHub. Before the first release with a snapshot, and without git, each rewrite needs a bump.
     ///
     /// Beta areas ([BetaApi], e.g. downtime) are left out of that and kept in Tests/ApiSurface.Beta.txt, one section
     /// per area headed by its BetaVersion. A beta area may change in any version, but each change needs its
@@ -46,17 +44,33 @@ namespace SailwindVirtualCrew.Tests
 
             string version = VersionLine();
             bool update = Environment.GetEnvironmentVariable("VC_UPDATE_API_SURFACE") == "1";
-            bool bumped = expected == null || FirstLine(expected) != version;
-            if (update && bumped)
+            string tag = LastReleaseWithSnapshot(out string released);
+            string verdict = RewriteVerdict(tag != null ? released : null, expected, actual);
+            if (update && verdict == null)
             {
                 File.WriteAllText(path, actual);
                 Assert.Pass("snapshot rewritten for " + version);
             }
 
             string diff = Diff(expected ?? "", actual);
-            Assert.Fail(bumped
-                ? "The API surface changed and " + version + " is new: rerun with VC_UPDATE_API_SURFACE=1 to accept it.\n" + diff
-                : "The API surface changed without a version bump: bump VirtualCrewApi.ApiVersion (minor to add, major to change or remove), then rerun with VC_UPDATE_API_SURFACE=1.\n" + diff);
+            Assert.Fail(verdict == null
+                ? "The API surface changed, and " + version + " covers it: rerun with VC_UPDATE_API_SURFACE=1 to accept it.\n" + diff
+                : "The API surface changed" + (tag != null ? " since release " + tag : "") + ": " + verdict + "\nThen rerun with VC_UPDATE_API_SURFACE=1.\n" + diff);
+        }
+
+        // Null when the snapshot may be rewritten: against the last release if there is one, else the snapshot itself.
+        internal static string RewriteVerdict(string released, string snapshot, string actual) =>
+            released != null ? ReleaseVerdict(released, actual)
+            : snapshot == null || FirstLine(snapshot) != FirstLine(actual) ? null
+            : "bump VirtualCrewApi.ApiVersion (minor to add, major to change or remove).";
+
+        [TestCase("ApiVersion 1.1\n\nA\n  m\n", "ApiVersion 1.2\n\nA\n  m\n  n\n", "ApiVersion 1.2\n\nA\n  m\n  n\n  o\n", true, TestName = "One bump covers every addition until the next release")]
+        [TestCase("ApiVersion 1.1\n\nA\n  m\n", "ApiVersion 1.2\n\nA\n  m\n  n\n", "ApiVersion 1.2\n\nA\n  m\n", true, TestName = "What was never released may go again")]
+        [TestCase("ApiVersion 1.2\n\nA\n  m\n", "ApiVersion 1.2\n\nA\n  m\n", "ApiVersion 1.2\n\nA\n  m\n  n\n", false, TestName = "After a release the next addition needs a bump")]
+        [TestCase(null, "ApiVersion 1.2\n\nA\n  m\n", "ApiVersion 1.2\n\nA\n  m\n  n\n", false, TestName = "With no release to go by each rewrite needs a bump")]
+        public void RewriteRules(string released, string snapshot, string actual, bool ok)
+        {
+            Assert.That(RewriteVerdict(released, snapshot, actual) == null, Is.EqualTo(ok));
         }
 
         [Test]

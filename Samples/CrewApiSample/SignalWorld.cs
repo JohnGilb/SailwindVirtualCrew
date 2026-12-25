@@ -1,9 +1,19 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace CrewApiSample
 {
-    /// <summary>The mod's own things in the world: a flag locker, flags, a buoy, a flare. Knows nothing of Virtual Crew.</summary>
+    /// <summary>A lit mark moored at sea, at a place given in the pilot books. It may have dragged since.</summary>
+    internal sealed class SeaMark
+    {
+        internal string Name;
+        internal double Latitude, Longitude;            // as charted
+        internal double DraggedNorth, DraggedEast;      // degrees
+    }
+
+    /// <summary>The mod's own things in the world: a flag locker, flags, a buoy, a flare, sea marks. Knows nothing of Virtual Crew.</summary>
     internal static class SignalWorld
     {
         private const string LockerName = "crewapisample_flag_locker";
@@ -73,6 +83,27 @@ namespace CrewApiSample
             Flare = Box("crewapisample_flare", Vector3.one, Color.white);
             Place(Flare, at);
             Object.Destroy(Flare, FlareSeconds);
+        }
+
+        /// <summary>The sea marks: places only, with nothing to see.</summary>
+        internal static readonly List<SeaMark> Marks = new List<SeaMark>();
+        internal const double MarkVisibleMiles = 20;
+        private const double MilesPerDegree = 140;      // both ways: the world is flat
+
+        internal static void MoorMark(string name, double latitude, double longitude, double draggedNorth, double draggedEast) => Marks.Add(new SeaMark
+        {
+            Name = name, Latitude = latitude, Longitude = longitude, DraggedNorth = draggedNorth, DraggedEast = draggedEast,
+        });
+
+        internal static void LiftMarks() => Marks.Clear();
+
+        /// <summary>From something to where a mark really is: degrees from true north, and miles.</summary>
+        internal static void Sight(Transform from, SeaMark mark, out double bearing, out double miles)
+        {
+            Vector3 here = FloatingOriginManager.instance.GetGlobeCoords(from);   // x: degrees east, z: degrees north
+            double north = mark.Latitude + mark.DraggedNorth - here.z, east = mark.Longitude + mark.DraggedEast - here.x;
+            bearing = (Math.Atan2(east, north) * 180 / Math.PI + 360) % 360;
+            miles = Math.Sqrt(north * north + east * east) * MilesPerDegree;
         }
 
         // Under the shifting world, so the floating origin carries it along.

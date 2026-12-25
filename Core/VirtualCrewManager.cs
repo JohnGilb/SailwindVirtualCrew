@@ -2631,7 +2631,7 @@ namespace SailwindVirtualCrew
                         HasLongitude = s.hasLongitude, Longitude = s.longitude, Navigator = s.navigator,
                         ClaimedIntelligence = s.claimedIntelligence > 0 ? s.claimedIntelligence : 5, Method = s.method,
                         Session = s.session,
-                        ErrorDegrees = s.errorDegrees > 0 ? s.errorDegrees : (float?)null,
+                        ErrorDegrees = s.errorDegrees > 0 ? s.errorDegrees : (float?)null, DialMinutes = s.dialMinutes > 0 ? s.dialMinutes : 15,
                     }));
                 else
                     NavigatorLog.RestoreIsland(kv.Key, CleanChartName(e.name), e.latitudeSum, e.latitudeCount,
@@ -2663,7 +2663,7 @@ namespace SailwindVirtualCrew
                     day = s.Day, hours = s.Hours, hasLatitude = s.HasLatitude, latitude = s.Latitude,
                     hasLongitude = s.HasLongitude, longitude = s.Longitude, navigator = s.Navigator,
                     claimedIntelligence = s.ClaimedIntelligence, method = s.Method, session = s.Session,
-                    errorDegrees = s.ErrorDegrees ?? 0f,
+                    errorDegrees = s.ErrorDegrees ?? 0f, dialMinutes = s.DialMinutes == 15 ? 0 : s.DialMinutes,
                 }).ToList(),
             });
 
@@ -3577,16 +3577,23 @@ namespace SailwindVirtualCrew
         private SightFix AddToSession(NavigationResult reading)
         {
             var maps = NavigatorMapService.Instance;
-            return NavigatorLog.Sessions.Add(reading, CrewReactions.GameHoursNow, CurrentVesselKey, IsCurrentBoatMooredOrAnchored(),
-                maps?.Reckoning.Log.Chains, maps?.Track);
+            return NavigatorLog.Sessions.Add(reading, CrewReactions.GameHoursNow, CurrentVesselKey, IsCurrentBoatMooredOrAnchored(), Aids(), maps?.Track);
         }
+
+        // What the navigator goes by besides the readings themselves.
+        private SightAids Aids() => new SightAids
+        {
+            Chains = NavigatorMapService.Instance?.Reckoning.Log.Chains,
+            Estimate = TryGetNavigatorPosition(out float latitude, out float longitude) ? (latitude, longitude) : ((double, double)?)null,
+            Knots = !IsCurrentBoatMooredOrAnchored() && TryGetLastChipLogReading(out float knots, out _) ? knots : 0,
+        };
 
         /// <summary>Puts a session's fix in every record, and tells of <paramref name="reading"/>, which it was worked out with.</summary>
         private void RecordFix(SightFix fix, NavigationResult reading)
         {
             NavigatorLog.AddFix(fix);
             RecordLastNavigatorFix(fix.Result);
-            NavigatorMapService.Instance?.Reckoning.OnFix(fix.Result);
+            NavigatorMapService.Instance?.Reckoning.OnFix(fix);
             string plotted = RecordSightFix(fix, fix.Session.moored, out string plottedKey);
             PublishNavigationReading(reading, false, null, plotted, plottedKey, fix);
         }
@@ -3603,17 +3610,18 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The navigator reads one measurement of a mod's instrument: the truth, misread as their Intelligence has it. It
-        /// joins the session; <see cref="RecordSights"/> records what that comes to when the turn is over.
+        /// joins the session; <see cref="RecordSights"/> records what that comes to when the turn is over. Null when it gave
+        /// no line; <paramref name="failed"/>: nor will another, the mod's code having failed or the ship being gone.
         /// </summary>
-        internal SightFix TakeSight(NavigateTask task, Measurement measurement, out NavigationResult reading)
+        internal SightFix TakeSight(NavigateTask task, Measurement measurement, out NavigationResult reading, out bool failed)
         {
             reading = null;
+            failed = true;
             var boat = CrewBoatContextResolver.GetActiveWorldBoat();
             if (boat == null || measurement == null)
                 return null;
             var navigator = task.Navigator;
             int intelligence = navigator?.Intelligence ?? 3;
-            double misread = (rng.NextDouble() * 2.0 - 1.0) * measurement.Precision * NavigationRules.MisreadTimes(intelligence);
             bool lost = intelligence <= 1;
             if (lost && (_lostSession == null || SessionToJoin(navigator)?.name != _lostSession))
             {
@@ -3621,13 +3629,21 @@ namespace SailwindVirtualCrew
                 _lostLongitude = (rng.NextDouble() * 2.0 - 1.0) * NavigationRules.LostDegrees;
             }
             var coords = FloatingOriginManager.instance.GetGlobeCoords(boat);
-            bool latitude = measurement.Kind == MeasurementKind.Latitude;
-            double read = (latitude ? coords.z + (lost ? _lostLatitude : 0) : coords.x + (lost ? _lostLongitude : 0)) + misread;
+            var at = ModInstruments.AtThisTime(task.Instrument, measurement);
+            if (!ModInstruments.TryRead(task.Instrument, measurement, at, coords.z, coords.x, lost ? _lostLatitude : 0, lost ? _lostLongitude : 0, out double read))
+                return null;
+            failed = false;
+            if (read < measurement.Lowest || read > measurement.Highest)
+                return null;
+            read += (rng.NextDouble() * 2.0 - 1.0) * measurement.Precision * NavigationRules.MisreadTimes(intelligence);
+            if (measurement.WrapsAt > 0)
+                read -= measurement.WrapsAt * Math.Floor(read / measurement.WrapsAt);
+            bool latitude = measurement.Kind == MeasurementKind.Latitude, longitude = measurement.Kind == MeasurementKind.Longitude;
             reading = new NavigationResult(task.Instrument, GetCurrentLocalDay(), GetCurrentLocalHour(),
-                latitude, latitude ? (float)read : 0f, !latitude, latitude ? 0f : (float)read, HasNavigationTimekeepingDevice())
+                latitude, latitude ? (float)read : 0f, longitude, longitude ? (float)read : 0f, HasNavigationTimekeepingDevice())
             {
                 TakenBy = navigator?.Name, TakerClaimedIntelligence = navigator?.EstimatedStat("I") ?? 5,
-                Precision = measurement.Precision, Measured = measurement.Name,
+                Precision = measurement.Precision, Measured = measurement.Name, Line = ApiHost.LineOf(measurement, read, at),
             };
             var fix = AddToSession(reading);
             if (lost)
@@ -3639,7 +3655,9 @@ namespace SailwindVirtualCrew
         internal void RecordSights(Instrument instrument, SightFix fix, NavigationResult last, IReadOnlyList<SightReadingSaveData> taken)
         {
             NavigatorLog.StartToolCooldown(instrument.Id, instrument.SpentHours);
-            RecordFix(fix, SightSessionLog.Average(last, taken, fix.Hours, NavigatorMapService.Instance?.Reckoning.Log.Chains, out _, out _));
+            var sum = SightSessionLog.Combine(last, taken, fix.Hours, Aids()).Result;
+            sum.Measured = string.Join(", ", taken.Select(r => r.measured).Where(m => m != null).Distinct());
+            RecordFix(fix, sum);
         }
 
         // For the navigator's calls (Speech/RoleWatch): the reading, a failure, or the island it plotted.
@@ -3651,6 +3669,8 @@ namespace SailwindVirtualCrew
                 InstrumentId = result.Instrument.Id,
                 InstrumentName = result.Instrument.Label,
                 Session = fix?.Name,
+                SessionShape = fix?.Shape ?? SightShape.None,
+                Measured = result.Measured,
                 SessionHasLatitude = fix?.Result.HasLatitude ?? false,
                 SessionLatitude = fix?.Result.Latitude ?? 0,
                 SessionHasLongitude = fix?.Result.HasLongitude ?? false,
@@ -3716,9 +3736,8 @@ namespace SailwindVirtualCrew
             reckoned = false;
             bool hasFix = TryGetLastNavigatorFix(out latitude, out longitude);
             var fix = GetCurrentVesselData()?.lastNavigatorFix;
-            double fixHours = hasFix && fix != null ? Math.Max(fix.latitudeHours, fix.longitudeHours) : double.NegativeInfinity;
             var reckoning = NavigatorMapService.Instance?.Reckoning;
-            if (reckoning != null && reckoning.TryCurrentPosition(out float lat, out float lon, out double hours) && hours > fixHours)
+            if (reckoning != null && reckoning.TryCurrentPosition(out float lat, out float lon, out double hours) && DeadReckoningLog.IsNewer(hours, fix))
             {
                 latitude = lat;
                 longitude = lon;
@@ -3803,11 +3822,14 @@ namespace SailwindVirtualCrew
         private string RecordSightFix(SightFix fix, bool moored, out string islandKey)
         {
             islandKey = null;
+            // Lines alone chart no island, and place nothing when the navigator has no idea where she is.
+            if (!fix.HasCoordinate && (moored || !fix.CanBeTracked))
+                return null;
             IslandHorizon island = null;
             var place = NavigationRules.Place(fix.Session.noon, fix.HasPosition, moored, moored && TryFindNearbyIsland(out island));
             if (place.ShipLog)
             {
-                var entry = fix.TrackEntry(fix.HasPosition ? null : ReckonedOther(fix.Result));
+                var entry = fix.TrackEntry(fix.HasPosition || !fix.HasCoordinate ? null : ReckonedOther(fix.Result));
                 var vesselData = GetCurrentVesselData();
                 if (vesselData != null)
                     NavigationRules.RecordInShipLog(vesselData.navigatorShipLog, entry);
@@ -3846,7 +3868,7 @@ namespace SailwindVirtualCrew
                 HasLatitude = result.HasLatitude, Latitude = result.Latitude,
                 HasLongitude = result.HasLongitude, Longitude = result.Longitude,
                 Navigator = result.TakenBy, ClaimedIntelligence = result.TakerClaimedIntelligence,
-                ErrorDegrees = result.OwnErrorDegrees,
+                ErrorDegrees = result.OwnErrorDegrees, DialMinutes = result.DialMinutes,
                 Method = fix.Instruments,
             });
         }

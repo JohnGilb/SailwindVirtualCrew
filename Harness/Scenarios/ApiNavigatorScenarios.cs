@@ -160,4 +160,169 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             }
         }
     }
+
+    /// <summary>
+    /// Crew API 1.2: another mod's instrument (the sample's Mark Bearings) in the navigator's hands, and one that throws.
+    /// </summary>
+    [Scenario("api.instruments", "at_sea_crewed", Tags = "api,navigation", Dirties = true, Sample = true)]
+    public sealed class ApiInstrumentsScenario : Scenario
+    {
+        public override string Description => "Crew API 1.2: the sample's instrument waits for a sea mark; bearings and a distance to two marks at known places make a fix within its own bound, said in the mod's words, that the reckoning and CrewNavigator follow; marks that dragged take the fix with them; one mark is enough; at noon the first officer orders it in place of ours, and ours when it can't be used; an instrument that throws is left out alone.";
+        public override float TimeoutSec => 300f;
+
+        private const string World = "CrewApiSample.SignalWorld", Id = "sample.mark_bearings";
+
+        private sealed class Broken : NavigationInstrument
+        {
+            public override string Id => "vc_scenario.broken";
+            public override string DisplayName => "Broken Sextant";
+            public override IReadOnlyList<InstrumentItem> Items { get; } = new[] { new InstrumentItem("anything", i => true) };
+            public override IEnumerable<Measurement> Take(SightSession session)
+            {
+                yield return Measurement.Of("nothing", 1, (lat, lon, time) => throw new InvalidOperationException("scenario: meant to throw"));
+            }
+        }
+
+        private static InstrumentInfo Info(string id) => CrewNavigator.Instruments().FirstOrDefault(i => i.Id == id);
+
+        private static void Ship(out double lat, out double lon)
+        {
+            var at = FloatingOriginManager.instance.GetGlobeCoords(CrewStations.CrewBoat);
+            lat = at.z;
+            lon = at.x;
+        }
+
+        private static void Moor(string name, double lat, double lon, double bearing, double miles, double draggedNorth = 0) => H.CallStatic(World, "MoorMark", name,
+            lat + miles / 140 * Math.Cos(bearing * Math.PI / 180), lon + miles / 140 * Math.Sin(bearing * Math.PI / 180), draggedNorth, 0.0);
+
+        // A new session, with nothing spent and no reading waiting.
+        private static void Afresh(VirtualCrewManager mgr)
+        {
+            mgr.CancelBoardTasks<NavigateTask>("scenario");
+            mgr.NavigatorLog.Sessions.End();
+            ((IDictionary)H.Get(mgr.NavigatorLog, "_toolCooldownEnd")).Clear();
+        }
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            var readings = new List<CrewNavigatorReading>();
+            var sub = VirtualCrewApi.Events.Subscribe<CrewNavigatorReading>(readings.Add);
+            var broken = new Broken();
+            TaskKit.Internal("ChatterSystem", "SetAlwaysBark", true);
+            try
+            {
+                s.Step("a navigator, and nothing to sight on");
+                yield return s.Cmd("crew", new { action = "wake", role = "Navigator", shift = "AdHoc" });
+                yield return s.WaitUntil(() => mgr.Navigator != null && Info(Id)?.Aboard == true, 15f, "the sample's instrument is registered, and a compass for it aboard");
+                Crewman nav = mgr.Navigator;
+                s.Note("navigator", nav.Name + " INT " + nav.Intelligence);
+                yield return s.WaitUntil(() => Info(Id).WhyNot == "There's no sea mark in sight.", 5f, "it waits, for the mod's own reason (" + Info(Id).WhyNot + ")");
+
+                s.Step("two marks");
+                Ship(out double lat, out double lon);
+                Afresh(mgr);
+                mgr.RecordNavigationResult(new NavigationResult(Instruments.Chronocompass, GameState.day, 10f, true, (float)lat + 0.1f, true, (float)lon - 0.1f));
+                Afresh(mgr);
+                Moor("the Oasis light", lat, lon, 0, 10);
+                Moor("the Neverdin light", lat, lon, 120, 14);
+                yield return s.WaitUntil(() => Info(Id).Ready, 5f, "ready (" + Info(Id).WhyNot + ")");
+                yield return s.Seconds(20f);   // they told us of that fix: nobody says two things close together
+                long mark = s.TraceMark();
+                yield return Take(s, readings, Id);
+                var e = readings.LastOrDefault(r => r.InstrumentId == Id);
+                s.Require(e != null && !e.Failed, "a reading (" + (e == null ? "none" : e.Reason) + ")");
+                s.Check(e.Instrument == NavigatorInstrument.Other && e.InstrumentName == "Mark Bearings", "named as the mod's (" + e.Instrument + ", " + e.InstrumentName + ")");
+                s.Check(e.Lines.Count == 3 && e.Lines.All(l => l.InstrumentId == Id && l.HasTarget && l.HasPoint) && e.Lines.Count(l => l.Kind == MeasurementKind.Bearing) == 2,
+                    "two bearings and a distance (" + string.Join("; ", e.Lines.Select(l => l.Name + " " + l.Kind + " " + l.Read.ToString("0.00")).ToArray()) + ")");
+                Close(s, e, lat, lon, "the fix");
+                s.Check(e.SessionLatitude < lat + 0.05 && e.SessionLongitude > lon - 0.05, "not where the navigator thought before");
+                var here = CrewNavigator.Position();
+                s.Check(here != null && Math.Abs(here.Latitude - e.SessionLatitude) < 1e-3 && Math.Abs(here.Longitude - e.SessionLongitude) < 1e-3, "the navigator's position, which the pilot steers by, is the fix");
+                var chain = CrewNavigator.Reckoning().LastOrDefault();
+                s.Check(chain != null && chain.Open && chain.HasStartPosition && Math.Abs(chain.StartLatitude - e.SessionLatitude) < 1e-3, "the reckoning starts from it");
+                s.Check(CrewNavigator.Fixes().Any(f => f.Label == e.SessionLabel && f.HasLatitude && f.HasLongitude), "on the voyage track as " + e.SessionLabel);
+                s.Check(Info(Id).WhyNot != null, "spent (" + Info(Id).WhyNot + ")");
+                yield return s.Seconds(1f);
+                var said = SpeechKit.Spoke(s, mark, r => r == "bark.nav.take.sample_mark_bearings");
+                s.Note("said", string.Join(" | ", said.Select(SpeechKit.Describe).ToArray()));
+                s.Check(said.Any(l => ((string)l["text"]).Contains(" light")), "said in the mod's words, with the mark's name");
+
+                s.Step("the marks have dragged");
+                H.CallStatic(World, "LiftMarks");
+                const double dragged = 0.07;
+                Moor("the Oasis light", lat, lon, 0, 10, dragged);
+                Moor("the Neverdin light", lat, lon, 120, 14, dragged);
+                Afresh(mgr);
+                yield return Take(s, readings, Id);
+                e = readings.Last(r => r.InstrumentId == Id);
+                Close(s, e, lat - dragged, lon, "a fix as far out, the other way");
+
+                s.Step("one mark");
+                H.CallStatic(World, "LiftMarks");
+                Moor("the Oasis light", lat, lon, 60, 8);
+                Afresh(mgr);
+                yield return Take(s, readings, Id);
+                e = readings.Last(r => r.InstrumentId == Id);
+                s.Check(e.Lines.Count == 2 && e.SessionShape == SightShape.Crossing, "its bearing and distance cross (" + e.SessionShape + ")");
+                Close(s, e, lat, lon, "the fix");
+
+                s.Step("the first officer's noon");
+                Afresh(mgr);
+                int before = readings.Count;
+                yield return s.Cmd("time", new { hour = 12.05f });   // the clock stands still: a hair short of noon, it never comes
+                yield return s.WaitUntil(() => readings.Skip(before).Any(r => r.InstrumentId == Id), 60f, "the first officer has it used", timeScale: 2f);
+                yield return s.WaitUntil(() => !mgr.NavigateTasks.Any(), 40f, "nothing more waiting", timeScale: 2f);
+                var taken = readings.Skip(before).Where(r => !r.HasSpeed).Select(r => r.InstrumentId).ToList();
+                s.Check(taken.SequenceEqual(new[] { Id }), "and none of ours, which it stands in for (" + string.Join(", ", taken.ToArray()) + ")");
+
+                H.CallStatic(World, "LiftMarks");
+                Afresh(mgr);
+                yield return s.Seconds(1.5f);
+                H.Call(mgr, "CommandNavigationAt", 12f);
+                var asked = mgr.NavigateTasks.Select(t => t.Instrument.Id).ToList();
+                s.Check(asked.Count > 0 && !asked.Contains(Id), "with no mark in sight, ours are ordered (" + string.Join(", ", asked.ToArray()) + ")");
+
+                s.Step("an instrument that throws");
+                Afresh(mgr);
+                Moor("the Oasis light", lat, lon, 60, 8);
+                CrewNavigator.Register(broken);
+                yield return s.WaitUntil(() => Info(broken.Id)?.Ready == true, 15f, "registered in play, and ready");
+                before = readings.Count;
+                yield return Take(s, readings, broken.Id);
+                s.Note("brokenReading", string.Join(", ", readings.Skip(before).Select(r => r.InstrumentId + " " + r.Failed + " " + r.Reason).ToArray()));
+                s.Check(!readings.Skip(before).Any(r => r.InstrumentId == broken.Id && !r.Failed), "no reading from it");
+                yield return s.WaitUntil(() => !Info(broken.Id).Ready && Info(broken.Id).WhyNot.EndsWith("isn't working."), 5f, "left out (" + Info(broken.Id).WhyNot + ")");
+                Afresh(mgr);
+                yield return s.WaitUntil(() => Info(Id).Ready, 5f, "the sample's still works (" + Info(Id).WhyNot + ")");
+                s.Check(CrewNavigator.Unregister(broken) && Info(broken.Id) == null, "and it can be taken out");
+            }
+            finally
+            {
+                sub.Dispose();
+                CrewNavigator.Unregister(broken);
+                H.CallStatic(World, "LiftMarks");
+                TaskKit.Internal("ChatterSystem", "SetAlwaysBark", false);
+            }
+        }
+
+        // The Captain's order, in play, to the end of the turn.
+        private static IEnumerator Take(ScenarioContext s, List<CrewNavigatorReading> readings, string id)
+        {
+            var mgr = s.Mgr;
+            yield return s.WaitUntil(() => !mgr.NavigateTasks.Any() && mgr.IsCrewAssignable(mgr.Navigator), 40f, "the navigator is free", timeScale: 2f);
+            bool ordered = mgr.TryAddNavigateRequest(Instruments.Find(id), out string why);
+            s.Require(ordered, "ordered " + id + " (" + why + ")");
+            var turn = mgr.NavigateTasks.Last();
+            yield return s.WaitUntil(() => turn.Status == CrewTaskStatus.Finished, 90f, "the turn ends", timeScale: 2f);
+        }
+
+        private static void Close(ScenarioContext s, CrewNavigatorReading e, double lat, double lon, string what)
+        {
+            // Rounded to the dial's minute on top of the bound.
+            double bound = e.SessionErrorDegrees + 1 / 60.0;
+            double off = e.SessionHasLatitude && e.SessionHasLongitude ? Math.Max(Math.Abs(e.SessionLatitude - lat), Math.Abs(e.SessionLongitude - lon)) : double.NaN;
+            s.Check(off <= bound && bound < 0.06, what + " is within its bound (" + off.ToString("0.000") + " of " + bound.ToString("0.000") + ", " + e.SessionShape + ")");
+        }
+    }
 }

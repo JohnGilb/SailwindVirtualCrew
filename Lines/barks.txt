@@ -1861,6 +1861,12 @@ By my reckoning we're at {lat}.
 Longitude {lon}, Captain.
 (cha>=4) {lat}, give or take a gull's feather.
 
+[bark.nav.line]
+# Sights with another mod's instrument that make no position yet. {measured}: what was measured, "Vega".
+That puts us on a line, Captain, but not where along it.
+I've a line from {measured}. It wants another to cross it.
++ No fix yet.
+
 [bark.nav.plot_island]
 # A reading taken moored or anchored by an island: it goes on the map. {island}.
 {island}'s on the chart now, Captain.

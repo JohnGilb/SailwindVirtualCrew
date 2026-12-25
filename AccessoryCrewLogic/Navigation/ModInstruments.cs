@@ -152,6 +152,59 @@ namespace SailwindVirtualCrew
                 problem => CrewDebugLog.WarnKeyed("Api", "sights:" + instrument.Id, instrument.Id + " " + problem + "."));
         }
 
+        /// <summary>
+        /// A measurement's function as it is now, guarded: it gives no number once the mod's code has thrown, and then the
+        /// instrument is left out.
+        /// </summary>
+        internal static Func<double, double, double> AtThisTime(Instrument instrument, Measurement measurement)
+        {
+            var mod = Entries.TryGetValue(instrument, out var entry) ? entry.Mod : null;
+            var time = GameHours.Now;
+            bool broken = false;
+            return (latitude, longitude) =>
+            {
+                if (broken) return double.NaN;
+                try
+                {
+                    return measurement.At(latitude, longitude, time);
+                }
+                catch (Exception ex)
+                {
+                    broken = true;
+                    if (mod != null) Hooks.Fail(mod, ex);
+                    return double.NaN;
+                }
+            };
+        }
+
+        /// <summary>
+        /// What a measurement truly reads aboard: at the ship's place, or where a navigator who is lost thinks that is. False
+        /// when it throws or gives no number, which leaves the instrument out.
+        /// </summary>
+        internal static bool TryRead(Instrument instrument, Measurement measurement, Func<double, double, double> at,
+            double latitude, double longitude, double lostNorth, double lostEast, out double read)
+        {
+            read = double.NaN;
+            if (!TryGet(instrument, out var entry))
+                return false;
+            try
+            {
+                read = measurement.Reads != null ? measurement.Reads() : at(latitude, longitude);
+            }
+            catch (Exception ex)
+            {
+                Hooks.Fail(entry.Mod, ex);
+                return false;
+            }
+            if (lostNorth != 0 || lostEast != 0)
+                read += at(latitude + lostNorth, longitude + lostEast) - at(latitude, longitude);
+            if (!double.IsNaN(read) && !double.IsInfinity(read))
+                return true;
+            if (Hooks.IsLive(entry.Mod))
+                Hooks.Fail(entry.Mod, new InvalidOperationException("the measurement '" + measurement.Name + "' gave no number"));
+            return false;
+        }
+
         /// <summary>Seconds one sight takes this navigator.</summary>
         internal static float SightSeconds(Instrument instrument, Crewman navigator)
         {

@@ -43,6 +43,8 @@ namespace SailwindVirtualCrew
         public double Precision { get; set; }
         /// <summary>What a mod's instrument measured, as the mod names it ("the pole star"); else null.</summary>
         public string Measured { get; set; }
+        /// <summary>The line it puts the ship on, when that is neither a latitude nor a longitude; else null.</summary>
+        public SightLineSaveData Line { get; set; }
         /// <summary>How far it may be off by its taker's word (degrees, either axis), when a mod's instrument had a part in it; else null.</summary>
         public float? OwnErrorDegrees { get; set; }
 

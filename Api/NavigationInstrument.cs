@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SailwindVirtualCrew.Core;
 
 namespace SailwindVirtualCrew.Api
@@ -8,7 +9,7 @@ namespace SailwindVirtualCrew.Api
     /// An instrument for the navigator, from another mod (docs/CrewApi.md, "Navigator: instruments"): pass one to
     /// <see cref="CrewNavigator.Register"/> and the navigator uses it as one of ours. It gets a button in the Navigator
     /// window and a row in Allowed Instruments, the first officer orders it, and what is read with it goes into the
-    /// session's fix, the reckoning, the charts and <see cref="CrewNavigatorReading"/>. New in API 1.3.
+    /// session's fix, the reckoning, the charts and <see cref="CrewNavigatorReading"/>. New in API 1.2.
     /// </summary>
     /// <remarks>
     /// All but <see cref="Take"/>, <see cref="CanUse"/>, <see cref="SightTime"/> and <see cref="SightSpeed"/> are read once,
@@ -69,7 +70,7 @@ namespace SailwindVirtualCrew.Api
         }
     }
 
-    /// <summary>One item an instrument needs aboard. New in API 1.3.</summary>
+    /// <summary>One item an instrument needs aboard. New in API 1.2.</summary>
     public sealed class InstrumentItem
     {
         public InstrumentItem(string name, Func<ShipItem, bool> matches)
@@ -86,7 +87,7 @@ namespace SailwindVirtualCrew.Api
         public Func<ShipItem, bool> Matches { get; }
     }
 
-    /// <summary>What an instrument may know. Never where the ship truly is, nor how good the navigator is. New in API 1.3.</summary>
+    /// <summary>What an instrument may know. Never where the ship truly is, nor how good the navigator is. New in API 1.2.</summary>
     public class InstrumentContext
     {
         internal InstrumentContext(IReadOnlyList<ShipItem> items) { Items = items; }
@@ -103,7 +104,7 @@ namespace SailwindVirtualCrew.Api
 
     /// <summary>
     /// The sight session an instrument's readings go into, up to date whenever you look. Every reading of three game hours,
-    /// with any instrument, makes one fix. New in API 1.3.
+    /// with any instrument, makes one fix. New in API 1.2.
     /// </summary>
     public sealed class SightSession : InstrumentContext
     {
@@ -114,14 +115,33 @@ namespace SailwindVirtualCrew.Api
         /// <summary>Everything read in it so far, oldest first, with other instruments too.</summary>
         public IReadOnlyList<PositionLine> Lines { get; private set; } = Array.Empty<PositionLine>();
 
+        /// <summary>
+        /// The <paramref name="count"/> of some measurements that cross best with each other and with <see cref="Lines"/>, in
+        /// the order given: fewer when some can't be read from where the navigator thinks they are. With no idea where that
+        /// is, the first ones.
+        /// </summary>
+        /// <remarks>Tries every candidate's function a few times.</remarks>
+        public IReadOnlyList<Measurement> BestOf(IEnumerable<Measurement> candidates, int count)
+        {
+            if (candidates == null) throw new ArgumentNullException(nameof(candidates));
+            var here = Estimated;
+            var all = candidates.Where(m => m != null).ToList();
+            if (here == null)
+                return all.Take(Math.Max(0, count)).ToList();
+            return ApiHost.BestOf(all, count, _session, here.Latitude, here.Longitude, GlobalTime);
+        }
+
+        private SightSessionSaveData _session;
+
         internal void Follow(SightSessionSaveData session)
         {
+            _session = session;
             Label = session?.name;
             Lines = ApiHost.LinesOf(session);
         }
     }
 
-    /// <summary>One of the navigator's instruments, ours or a mod's, as it is now (<see cref="CrewNavigator.Instruments"/>). New in API 1.3.</summary>
+    /// <summary>One of the navigator's instruments, ours or a mod's, as it is now (<see cref="CrewNavigator.Instruments"/>). New in API 1.2.</summary>
     public sealed class InstrumentInfo
     {
         internal InstrumentInfo(string id, string displayName, bool aboard, bool allowed, string whyNot)

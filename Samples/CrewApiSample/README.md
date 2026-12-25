@@ -13,6 +13,7 @@ the validation harness, and never ships with Virtual Crew.
 | Things the lookout reports, one seen instantly | `Crew/Sightings.cs` |
 | A first officer trigger and an alert, fed by those sightings | `Crew/CrewBridge.cs` |
 | An operation that holds the sails | `Crew/DressShipOperation.cs` |
+| An instrument for the navigator: bearings and a distance to sea marks | `Crew/MarkBearings.cs` |
 | Lines for the crew | `VirtualCrewLines/crew_api_sample.txt` |
 | The mod's own world, which knows nothing of the crew | `SignalWorld.cs` |
 
@@ -26,7 +27,7 @@ build on Virtual Crew's can't load, and are skipped. They do no harm. Two things
 - to avoid the warnings altogether, put the `Crew` folder in a second DLL beside the first, with no plugin class in
   it, so it is loaded only when the first calls it.
 
-The scenarios `api.sample` (with Virtual Crew) and the harness command `absent` (without it) test it:
+The scenarios `api.sample` and `api.instruments` (with Virtual Crew) and the harness command `absent` (without it) test it:
 
-    node tools/harness/vc-harness.mjs run api.sample
+    node tools/harness/vc-harness.mjs run api.sample api.instruments
     node tools/harness/vc-harness.mjs absent

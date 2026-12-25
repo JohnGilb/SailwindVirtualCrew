@@ -294,11 +294,11 @@ namespace SailwindVirtualCrew
             if (!island.HasPosition)
             {
                 bool lat = island.HasLatitude;
-                ctx.Set("position", NavigatorMapRules.SayCoordinate(lat ? island.Latitude : island.Longitude, lat, error));
+                ctx.Set("position", NavigatorMapRules.SayCoordinate(lat ? island.Latitude : island.Longitude, lat, error, island.DialMinutes));
                 return lat ? "nav.log.report.lat" : "nav.log.report.lon";
             }
-            ctx.Set("position", NavigatorMapRules.SayCoordinate(island.Latitude, true, error) + " "
-                + NavigatorMapRules.SayCoordinate(island.Longitude, false, error));
+            ctx.Set("position", NavigatorMapRules.SayCoordinate(island.Latitude, true, error, island.DialMinutes) + " "
+                + NavigatorMapRules.SayCoordinate(island.Longitude, false, error, island.DialMinutes));
             if (VirtualCrewManager.Instance.TryGetLastNavigatorFix(out float lat0, out float lon0))
             {
                 double miles = NavigatorMapRules.DistanceMiles(lat0, lon0, island.Latitude, island.Longitude);

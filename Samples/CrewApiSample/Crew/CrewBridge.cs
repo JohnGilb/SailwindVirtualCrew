@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using SailwindVirtualCrew.Api;
 using SailwindVirtualCrew.Core;
 
@@ -67,10 +68,17 @@ namespace CrewApiSample.Crew
                 Create = () => new DressShipOperation(),
             });
 
+            if (VirtualCrewApi.ApiVersion >= new Version(1, 2))
+                RegisterInstrument();
+
             VirtualCrewApi.Events.Subscribe<CrewSightingChanged>(OnSighting);
             SamplePlugin.CrewHoist = TryHoist;
             SamplePlugin.Instance.Log.LogInfo("The crew handle signals (Crew API " + VirtualCrewApi.ApiVersion + ").");
         }
+
+        // Its own method, as in SamplePlugin: before API 1.2 there is no NavigationInstrument to find.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RegisterInstrument() => CrewNavigator.Register(new MarkBearings());
 
         private static bool SignalWorldHasLocker() => CrewStations.CrewBoat && SignalWorld.Locker(CrewStations.CrewBoat);
 

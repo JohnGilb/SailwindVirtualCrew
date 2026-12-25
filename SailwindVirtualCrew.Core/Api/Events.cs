@@ -179,12 +179,12 @@ namespace SailwindVirtualCrew.Api
         Chronocompass = 3,
         /// <summary>The ship's speed, any hour: dead reckoning's legs.</summary>
         ChipLog = 4,
-        /// <summary>An instrument of another mod's: <see cref="CrewNavigatorReading.InstrumentId"/> says which. New in API 1.3.</summary>
+        /// <summary>An instrument of another mod's: <see cref="CrewNavigatorReading.InstrumentId"/> says which. New in API 1.2.</summary>
         Other = 5,
     }
 
     /// <summary>
-    /// The ids of Virtual Crew's own instruments, as <see cref="CrewNavigatorReading.InstrumentId"/> has them. New in API 1.3.
+    /// The ids of Virtual Crew's own instruments, as <see cref="CrewNavigatorReading.InstrumentId"/> has them. New in API 1.2.
     /// </summary>
     public static class NavigatorInstrumentIds
     {
@@ -227,23 +227,28 @@ namespace SailwindVirtualCrew.Api
         /// Draw the fix as the square ± this around it. 0 for a chip log reading or a failure.
         /// </summary>
         public double ErrorDegrees { get; }
-        /// <summary>The instrument's id, also one of another mod's; ours are <see cref="NavigatorInstrumentIds"/>. New in API 1.3.</summary>
+        /// <summary>The instrument's id, also one of another mod's; ours are <see cref="NavigatorInstrumentIds"/>. New in API 1.2.</summary>
         public string InstrumentId { get; }
-        /// <summary>The instrument as the crew name it: "Sun Compass". New in API 1.3.</summary>
+        /// <summary>The instrument as the crew name it: "Sun Compass". New in API 1.2.</summary>
         public string InstrumentName { get; }
         /// <summary>
         /// A fix: the sight session it belongs to, "D125-Day-1" (the Label of its <c>CrewNavigator.Fixes()</c> entry). Every
-        /// reading of three game hours makes one fix; null for a chip log reading or a failure. New in API 1.3.
+        /// reading of three game hours makes one fix; null for a chip log reading or a failure. New in API 1.2.
         /// </summary>
         public string SessionLabel { get; }
-        /// <summary>What the session comes to with this reading: the averages the navigator goes by. New in API 1.3.</summary>
+        /// <summary>What the session's lines make. New in API 1.2.</summary>
+        public SightShape SessionShape { get; }
+        /// <summary>
+        /// What the session comes to with this reading: what the navigator goes by. Neither coordinate when all it has is
+        /// lines that don't make a position (<see cref="SightShape"/>). New in API 1.2.
+        /// </summary>
         public bool SessionHasLatitude { get; }
         public double SessionLatitude { get; }
         public bool SessionHasLongitude { get; }
         public double SessionLongitude { get; }
-        /// <summary>As <see cref="ErrorDegrees"/>, for the session's fix. New in API 1.3.</summary>
+        /// <summary>As <see cref="ErrorDegrees"/>, for the session's fix. New in API 1.2.</summary>
         public double SessionErrorDegrees { get; }
-        /// <summary>Everything measured in the session so far, oldest first; empty without one. New in API 1.3.</summary>
+        /// <summary>Everything measured in the session so far, oldest first; empty without one. New in API 1.2.</summary>
         public IReadOnlyList<PositionLine> Lines { get; } = Array.Empty<PositionLine>();
 
         internal CrewNavigatorReading(NavigationReading e)
@@ -254,6 +259,7 @@ namespace SailwindVirtualCrew.Api
             if (e.InstrumentId != null) InstrumentId = e.InstrumentId;
             if (e.InstrumentName != null) InstrumentName = e.InstrumentName;
             SessionLabel = e.Session;
+            SessionShape = e.SessionShape;
             SessionHasLatitude = e.SessionHasLatitude; SessionLatitude = e.SessionLatitude;
             SessionHasLongitude = e.SessionHasLongitude; SessionLongitude = e.SessionLongitude;
             SessionErrorDegrees = e.SessionErrorDegrees;

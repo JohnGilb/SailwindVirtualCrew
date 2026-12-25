@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew.Api
         public const string PluginGuid = "com.zorkinian.virtualcrew";
 
         /// <summary>Major changes may break callers; minor ones only add. Check the major version you were built for.</summary>
-        public static readonly Version ApiVersion = new Version(1, 3);
+        public static readonly Version ApiVersion = new Version(1, 2);
 
         private static Action _ready;
 
@@ -127,6 +127,20 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>A sight session's readings, as the API gives them.</summary>
         public static System.Collections.Generic.IReadOnlyList<PositionLine> LinesOf(SightSessionSaveData session) => PositionLine.Of(session?.readings);
+
+        /// <summary>The line a measurement makes when it reads this; null for a latitude or longitude. <paramref name="at"/>: its function at the time.</summary>
+        public static SightLineSaveData LineOf(Measurement measurement, double read, Func<double, double, double> at) => measurement.Line(read, at);
+
+        /// <summary>A bearing or distance to a place the navigator may have wrong, by up to this many degrees on each axis.</summary>
+        public static Measurement Charted(Measurement measurement, double placeErrorDegrees)
+        {
+            measurement.PlaceError = placeErrorDegrees;
+            return measurement;
+        }
+
+        /// <summary>Of some measurements, those that would cross best from here (<see cref="PositionSolver.Best"/>), in their order.</summary>
+        public static System.Collections.Generic.IReadOnlyList<Measurement> BestOf(System.Collections.Generic.IReadOnlyList<Measurement> candidates, int count,
+            SightSessionSaveData session, double latitude, double longitude, GameHours time) => Measurement.BestOf(candidates, count, session, latitude, longitude, time);
 
         /// <summary>A mod's handler or filter threw. Arguments: who (the mod's assembly), the exception.</summary>
         public static event Action<string, Exception> HandlerFailed

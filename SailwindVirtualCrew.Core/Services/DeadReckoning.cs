@@ -54,9 +54,13 @@ namespace SailwindVirtualCrew.Core
         /// Degrees east and north the chains' legs carried the ship between two times, a leg cut by either counting in
         /// part. Nothing for hours no leg covers.
         /// </summary>
-        public static void Sailed(IEnumerable<DeadReckoningChainSaveData> chains, double fromHours, double toHours, out double east, out double north)
+        public static void Sailed(IEnumerable<DeadReckoningChainSaveData> chains, double fromHours, double toHours, out double east, out double north) =>
+            Sailed(chains, fromHours, toHours, out east, out north, out _);
+
+        /// <summary>As above; <paramref name="reckonedHours"/>: how many of the hours a leg covers.</summary>
+        public static void Sailed(IEnumerable<DeadReckoningChainSaveData> chains, double fromHours, double toHours, out double east, out double north, out double reckonedHours)
         {
-            east = north = 0;
+            east = north = reckonedHours = 0;
             if (chains == null || toHours <= fromHours) return;
             foreach (var chain in chains)
             {
@@ -66,6 +70,7 @@ namespace SailwindVirtualCrew.Core
                     if (leg == null) continue;
                     double hours = Math.Min(leg.endHours, toHours) - Math.Max(leg.startHours, fromHours);
                     if (hours <= 0) continue;
+                    reckonedHours += hours;
                     LegOffset(leg.point, leg.knots, hours, out double e, out double n);
                     east += e;
                     north += n;
@@ -274,7 +279,8 @@ namespace SailwindVirtualCrew.Core
             float errorDegrees = -1f)
         {
             if (PendingIsland != null || (!hasLatitude && !hasLongitude)) return false;
-            if (!hasLatitude || !hasLongitude)
+            bool corrected = !hasLatitude || !hasLongitude;
+            if (corrected)
             {
                 if (!DeadReckoningRules.TryPosition(Open, out float lat, out float lon)) return false;
                 if (errorDegrees >= 0f) errorDegrees = Math.Max(errorDegrees, DeadReckoningRules.ErrorDegrees(Open));
@@ -286,10 +292,45 @@ namespace SailwindVirtualCrew.Core
             Start(new DeadReckoningChainSaveData
             {
                 vessel = vessel, startHours = hours, anchorAbsolute = true, anchorLatitude = latitude, anchorLongitude = longitude,
-                anchorErrorKnown = errorDegrees >= 0f, anchorErrorDegrees = Math.Max(0f, errorDegrees),
+                anchorErrorKnown = errorDegrees >= 0f, anchorErrorDegrees = Math.Max(0f, errorDegrees), corrected = corrected,
             });
             return true;
         }
+
+        /// <summary>
+        /// A line of position that makes no fix: a new chain from the nearest point on it, when the open chain is absolute.
+        /// It says nothing of where along it the ship is, so the reckoning's own error counts too. Ignored while moored.
+        /// </summary>
+        public bool OnLine(double hours, float latitude, float longitude, string vessel, float errorDegrees)
+        {
+            if (PendingIsland != null || !DeadReckoningRules.TryPosition(Open, out _, out _)) return false;
+            errorDegrees = Math.Max(errorDegrees, DeadReckoningRules.ErrorDegrees(Open));
+            Start(new DeadReckoningChainSaveData
+            {
+                vessel = vessel, startHours = hours, anchorAbsolute = true, anchorLatitude = latitude, anchorLongitude = longitude,
+                anchorErrorKnown = true, anchorErrorDegrees = errorDegrees, corrected = true,
+            });
+            return true;
+        }
+
+        /// <summary>
+        /// Where the open chain puts the ship, and when that dates from. False with no chain, or one that has no more to
+        /// say than the fix or island it starts from.
+        /// </summary>
+        public bool TryNow(out float latitude, out float longitude, out double hours)
+        {
+            latitude = longitude = 0f;
+            hours = DeadReckoningRules.EndHours(Open);
+            return Open != null && (Open.legs.Count > 0 || Open.corrected) && DeadReckoningRules.TryPosition(Open, out latitude, out longitude);
+        }
+
+        /// <summary>
+        /// Whether that is newer than the last fix. A latitude alone goes in the fix too, at the same hour, but beside a
+        /// longitude from before: then the reckoning is the better.
+        /// </summary>
+        public static bool IsNewer(double reckonedHours, NavigatorFixSaveData fix) =>
+            fix == null || !fix.hasLatitude || !fix.hasLongitude || reckonedHours > Math.Max(fix.latitudeHours, fix.longitudeHours)
+            || (reckonedHours >= Math.Max(fix.latitudeHours, fix.longitudeHours) && fix.latitudeHours != fix.longitudeHours);
 
         /// <summary>Moored or anchored at an island: the open chain ends there, and is returned (with its legs) for charting.</summary>
         public DeadReckoningChainSaveData ArriveAt(string islandKey)

@@ -34,7 +34,8 @@ stores and trade. This guide shows how. Your mod keeps working for players who d
 18. [Advanced crew (e.g. posing, attaching, raycasting)](#18-advanced-crew-eg-posing-attaching-raycasting)
 19. [The navigator's records and the pilot's orders](#19-the-navigators-records-and-the-pilots-orders)
 20. [Downtime: furniture and pastimes](#20-downtime-furniture-and-pastimes)
-21. [Not possible yet](#21-not-possible-yet)
+21. [An instrument for the navigator](#21-an-instrument-for-the-navigator)
+22. [Not possible yet](#22-not-possible-yet)
 
 ## 1. Setting up
 
@@ -247,6 +248,7 @@ Put `.txt` files in a `VirtualCrewLines` folder beside your DLL. The format is d
 | Section | Said when |
 |---|---|
 | `bark.task.<label>` | A crewman starts your task ("Serve gun": `bark.task.serve_gun`) |
+| `bark.nav.take.<id>` | The navigator takes a sight with your [instrument](#21-an-instrument-for-the-navigator) ("mymod.star_fix": `bark.nav.take.mymod_star_fix`). `{measured}` is what they sight on, `{instrument}` its name |
 | `bark.downtime.<activity id>` | A crewman begins your [pastime](#20-downtime-furniture-and-pastimes) ("shanty.sing": `bark.downtime.shanty.sing`) |
 | `bark.browse.<class>`, else `bark.browse` | A crewman stops to look something over: `art`, `model`, `tool` or `furniture`, for your Browse places by the `ShipItem`'s shop category. `{item}` is its name; `(price_band=dear)` tests its worth (cheap, fair, dear, fortune) |
 | `bark.lookout.sight.<kind>`, and `.identified`, `.lost` | The lookout calls your sighting |
@@ -818,9 +820,11 @@ private void Redraw()
   A fix carries `ErrorDegrees`, how far it may be off by its taker's word (their Intelligence as the crew believe it,
   less any bluster the First Officer has seen through), and `Position()` gives the same for a plain fix: draw the fix
   with the square ± that around it.
-  Since API 1.3 it also names its instrument (`InstrumentId`, `InstrumentName`; ours are in `NavigatorInstrumentIds`) and its
-  session (`SessionLabel`, what that comes to so far, and every line in it). An instrument of another mod's has
+  Since API 1.2 it also names its instrument (`InstrumentId`, `InstrumentName`; ours are in `NavigatorInstrumentIds`) and its
+  session (`SessionLabel`, what that comes to so far, the shape its lines make in `SessionShape`, and every line in it). Lines
+  that make no position yet come with no latitude or longitude, and no failure. An instrument of another mod's has
   `Instrument == NavigatorInstrument.Other`: tell those apart by id.
+- **Your own instrument** (since API 1.2): [section 21](#21-an-instrument-for-the-navigator).
 - **The chart.** `CrewNavigator.Islands()` is every island with a sight, by name; `Island(key)` one of them. Its
   position averages its sights, the newest counting most; `Sights` lists them, `TrustDegrees` says how far it may be off,
   and `SightsDisagree` that some navigator is worse than they claim. Island keys are stable and are what every event
@@ -992,11 +996,107 @@ all yours. Holds aren't saved.
 `Activities()`, and the event `CrewDowntimeChanged` (began or ended, with the place). Beds aren't downtime: crew sleep
 in `ShipItemBed`s as before, and a lying place is a nap with no rest in it.
 
-## 21. Not possible yet
+## 21. An instrument for the navigator
+
+New in API 1.2: check `VirtualCrewApi.ApiVersion >= new Version(1, 2)` first, and register from a method of its own. On an
+older Virtual Crew there is no `NavigationInstrument` to find.
+
+You say what to measure. The navigator measures it, misreads it a little by their skill, and works out where the ship is.
+In return your instrument gets a button in the Navigator window, a row in Allowed Instruments, the first officer's orders, and a
+place in the fix, the reckoning, the charts and the logs.
+
+```csharp
+internal sealed class StarFix : NavigationInstrument
+{
+    public override string Id => "mymod.star_fix";       // saved, so never change it
+    public override string DisplayName => "Star Fix";
+    public override IReadOnlyList<InstrumentItem> Items { get; } = new[]   // all must be aboard; the navigator holds the first
+    {
+        new InstrumentItem("quintant", item => item.GetComponent<Quintant>()),
+        new InstrumentItem("almanac", item => item.name == "almanac"),
+    };
+
+    public override float FromLocalHour => 18;           // by night
+    public override float UntilLocalHour => 6;
+    public override IReadOnlyList<float> OrderedAt => new[] { 0f };        // by the first officer; never by default
+    public override IReadOnlyList<string> Supersedes => new[] { NavigatorInstrumentIds.Quadrant };   // left alone then
+    public override int DialMinutes => 1;                // positions to the nearest 1'; ours are to 15'
+
+    public override IEnumerable<Measurement> Take(SightSession session)
+    {
+        // The three of them that cross best.
+        foreach (var sight in session.BestOf(Sky.Stars.Select(Sight), 3))
+            yield return sight;                          // read before we carry on: session.Lines has it now
+    }
+
+    private static Measurement Sight(Star star)
+    {
+        // How high it would stand, seen from any latitude and longitude at any time: your own formula.
+        var sight = Measurement.Of(star.Name, 1.5 / 60, (lat, lon, time) => Sky.HeightOf(star, lat, lon, time.Value));
+        sight.Lowest = 5;                                // out of reach below and above these
+        sight.Highest = 72;
+        return sight;
+    }
+}
+
+// in Ready, once
+CrewNavigator.Register(new StarFix());
+```
+
+**What can be measured:** any number that depends on where the ship is.
+
+| Measurement | Its line on the chart |
+|---|---|
+| `Measurement.Latitude(precision)`, `Longitude(precision)` | Along the parallel or the meridian |
+| `Measurement.BearingTo(name, lat, lon, precision)` | From that place, through the ship |
+| `Measurement.MilesTo(name, lat, lon, precision)` | A circle round that place |
+| `CrewNavigator.BearingToIsland(key, precision)`, `MilesToIsland` | The same, for an island on the navigator's chart. Null when they have no position for it |
+| `Measurement.Of(name, precision, at)` | Any other: you give the function |
+
+The world is flat: a degree is 140 miles both ways. Bearings are from true north, latitude is degrees north, longitude degrees east.
+
+- **`Precision` is the most the best navigator misreads it by,** in its own units. Lesser ones misread it by more, so give the
+  instrument's own worth and leave their skill to us.
+- **`At` is what the navigator believes; `Reads` is the world.** Leave `Reads` unset and it reads what `At` gives where the ship
+  truly is. Set it when the two can differ: a buoy that has dragged, a crooked compass. The fix is then off too, and nobody aboard knows.
+- **`At` is arithmetic only.** It may be called some thousands of times for one sight, and goes on being called until the session
+  ends. It must change steadily with latitude or longitude.
+- **You never learn the true position or anyone's skill from us.** `session.Estimated` is where the navigator thinks the ship is, and
+  null when they have no idea. Choose what to measure from that.
+
+**What the sights make.** Every reading of three game hours, with any instrument, goes into one session and makes one fix.
+
+| The session's lines | Comes to |
+|---|---|
+| One | No position. The dead reckoning, if there is one, moves to the nearest point on it |
+| Two that cross at 30° or more | A fix |
+| Three | A fix inside their triangle, which shows how good it is |
+| More, or a thin triangle | A fix, and a ring that touches them all |
+
+Lines within 10° of each other count as one. Give a bearing with a distance where you can: they always cross. Two distances fit two
+places, and the navigator takes the nearer to where they thought they were.
+
+**A turn.**
+- Sights are taken one at a time, 12 at most, each for `SightTime` scaled by `SightSpeed` (by default 9 to 5 seconds, by Dexterity).
+- Rain, or the navigator called away, may end a turn early. What was read counts.
+- A sight outside `Lowest` and `Highest` takes its time and gives no line: `session.Lines` hasn't grown, so offer another.
+- `CanUse` is asked last, about once a second while the window is open. Say why not in a sentence for the player.
+- `NeedsSky => false` for one that works in the rain. `SpentFor` is how long before it can be used again (2 hours by default).
+- An instrument that throws, or gives no number, is logged and left out until the next load.
+
+**Traps.**
+- All but `Take`, `CanUse`, `SightTime` and `SightSpeed` are read once, at `Register`.
+- `Items` is asked of every item aboard: a component or name check, no more.
+- Speed, heading and depth can't be measured: they don't change steadily with position.
+
+`CrewNavigator.Instruments()` says what is aboard, allowed and ready, and why not. A finished turn comes as a `CrewNavigatorReading`
+([section 19](#19-the-navigators-records-and-the-pilots-orders)) with your id. The sample's
+[MarkBearings.cs](https://github.com/JohnGilb/SailwindVirtualCrew/blob/main/Samples/CrewApiSample/Crew/MarkBearings.cs) is a whole one,
+with sea marks in place of stars.
+
+## 22. Not possible yet
 
 - Sending the pilot to a sighting (`CanBeMarked` has no effect yet).
-- Navigator's instruments that measure bearings, distances or the heights of stars. One that gives a latitude or longitude
-  works since API 1.3: derive from `NavigationInstrument` and pass it to `CrewNavigator.Register`.
 - Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read, but for that.
 - Keeping data on a crewman in our save. Keep it in yours, by `CrewMemberInfo.Id`.
 - **Hot reload** of Virtual Crew, a developer feature: your mod stays bound to the copy it first met. Restart the game.
