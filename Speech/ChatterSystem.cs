@@ -74,8 +74,8 @@ namespace SailwindVirtualCrew
                 case NavigateTask n:
                     // The quadrant reads the stars (its window is the night); the others read the sun.
                     ctx.Set("time", RoleWatch.TimeOfDay());
-                    if (n.Method == NavigationMethod.ChipLog) return "bark.nav.heave_log";
-                    return n.Method == NavigationMethod.Quadrant ? "bark.nav.star_sight" : "bark.nav.noon_sight";
+                    if (n.Instrument == Instruments.ChipLog) return "bark.nav.heave_log";
+                    return n.Instrument == Instruments.Quadrant ? "bark.nav.star_sight" : "bark.nav.noon_sight";
                 case SleepTask _:
                     return "status.sleep";
                 case StewardWaterTask _:

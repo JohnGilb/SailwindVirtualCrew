@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
 
@@ -16,22 +17,10 @@ namespace SailwindVirtualCrew
         private const float ButtonHeight      = 28f;
         private const float BaseContentHeight = 300f;
 
-        private static readonly NavigationMethod[] Methods =
-        {
-            NavigationMethod.Quadrant, NavigationMethod.SunCompass,
-            NavigationMethod.Chronometer, NavigationMethod.Chronocompass,
-            NavigationMethod.ChipLog,
-        };
+        private static IReadOnlyList<Instrument> Shown => Instruments.All;
 
         private static readonly Color ProgressColor = Color.green;
         private static readonly Color CooldownColor = new Color(1f, 0.6f, 0f);
-
-        // Time windows for each method
-        // Quadrant: local 20:00–04:00 (wraps midnight)
-        // Sun Compass: local 11:00–13:00
-        // Chronometer: local 11:00–13:00
-        // Chronocompass: local 08:00–16:00
-        // Chip Log: any time
 
         private bool overrideTimeWindows = false;
 
@@ -43,54 +32,28 @@ namespace SailwindVirtualCrew
         private KitLabel _name, _stats, _globalTime, _weather, _pendingLabel;
         private KitToggle _override;
         private KitBar _pendingBar;
-        private readonly KitButton[] _toolButtons = new KitButton[5];
-        private readonly KitBar[] _cooldownBars = new KitBar[5];
+        private readonly KitButton[] _toolButtons = new KitButton[Instruments.All.Count];
+        private readonly KitBar[] _cooldownBars = new KitBar[Instruments.All.Count];
         private readonly List<KitLabel> _results = new List<KitLabel>();
 
         private bool EffectiveOverride    => DeveloperMode.IsEnabled && overrideTimeWindows;
 
-        private bool CanUseMethod(NavigationMethod method)
+        private bool CanUse(Instrument instrument)
         {
-            return HasTool(method)
-                && (EffectiveOverride || (VirtualCrewManager.Instance.IsNavigationMethodInTimeWindow(method) && !IsOnCooldown(method)));
+            return Tools.Has(instrument)
+                && (EffectiveOverride || (VirtualCrewManager.Instance.IsInstrumentInTimeWindow(instrument) && !IsOnCooldown(instrument)));
         }
 
-        private static bool HasTool(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant: return Tools.HasQuadrant;
-                case NavigationMethod.SunCompass: return Tools.HasSunCompass;
-                case NavigationMethod.Chronometer: return Tools.HasChronometer;
-                case NavigationMethod.Chronocompass: return Tools.HasChronocompass;
-                case NavigationMethod.ChipLog: return Tools.HasChipLog;
-                default: return false;
-            }
-        }
-
-        private static string MethodLabel(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant: return "Quadrant";
-                case NavigationMethod.SunCompass: return "Sun Compass";
-                case NavigationMethod.Chronometer: return "Chronometer";
-                case NavigationMethod.Chronocompass: return "Chronocompass";
-                case NavigationMethod.ChipLog: return "Chip Log";
-                default: return method.ToString();
-            }
-        }
-
-        private bool IsOnCooldown(NavigationMethod m) =>
-            VirtualCrewManager.Instance.IsNavigationToolOnCooldown(m);
+        private bool IsOnCooldown(Instrument instrument) =>
+            VirtualCrewManager.Instance.IsNavigationToolOnCooldown(instrument);
 
         // ------------------------------------------------------------------ structure
 
         private static int PendingState(NavigateTask pending)
         {
             if (pending == null) return 0;
-            if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Open) return 1;
-            if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working) return 2;
+            if (pending.Status == CrewTaskStatus.Open) return 1;
+            if (pending.Status == CrewTaskStatus.Working) return 2;
             return 3;
         }
 
@@ -100,8 +63,8 @@ namespace SailwindVirtualCrew
             key = key * 2 + (DeveloperMode.IsEnabled ? 1 : 0);
             key = key * 2 + (ShouldShowGlobalTime(manager, navigator) ? 1 : 0);
             key = key * 4 + PendingState(pending);
-            for (int i = 0; i < Methods.Length; i++)
-                key = key * 2 + (IsOnCooldown(Methods[i]) ? 1 : 0);
+            for (int i = 0; i < Shown.Count; i++)
+                key = key * 2 + (IsOnCooldown(Shown[i]) ? 1 : 0);
             var results = manager.RecentNavigationResults;
             key = key * 31 + results.Count;
             for (int i = 0; i < results.Count; i++)
@@ -120,16 +83,16 @@ namespace SailwindVirtualCrew
                                 + 4f + ButtonHeight                              // space + weather label
                                 + 4f                                             // space
                                 + (DeveloperMode.IsEnabled ? ButtonHeight : 0f) // override toggle
-                                + Methods.Length * ButtonHeight;                 // instrument buttons
+                                + Shown.Count * ButtonHeight;                 // instrument buttons
 
             if (pending != null)
-                contentHeight += pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working
+                contentHeight += pending.Status == CrewTaskStatus.Working
                     ? 14f + ButtonHeight   // progress bar + label
                     : ButtonHeight;        // status label
 
-            foreach (NavigationMethod m in Methods)
+            foreach (var instrument in Shown)
             {
-                if (IsOnCooldown(m))
+                if (IsOnCooldown(instrument))
                     contentHeight += ButtonHeight + 14f; // label + cooldown bar
             }
 
@@ -157,7 +120,7 @@ namespace SailwindVirtualCrew
             _override = null;
             _pendingBar = null;
             _results.Clear();
-            for (int i = 0; i < Methods.Length; i++)
+            for (int i = 0; i < Shown.Count; i++)
             {
                 _toolButtons[i] = null;
                 _cooldownBars[i] = null;
@@ -200,10 +163,10 @@ namespace SailwindVirtualCrew
             if (DeveloperMode.IsEnabled)
                 _override = body.Toggle("Override time windows", overrideTimeWindows, v => overrideTimeWindows = v);
 
-            for (int i = 0; i < Methods.Length; i++)
+            for (int i = 0; i < Shown.Count; i++)
             {
-                var method = Methods[i];
-                _toolButtons[i] = body.Button("", () => QueueNavigation(VirtualCrewManager.Instance, method));
+                var instrument = Shown[i];
+                _toolButtons[i] = body.Button("", () => QueueNavigation(VirtualCrewManager.Instance, instrument));
             }
 
             // ── Pending task indicator ──────────────────────────────────────
@@ -217,11 +180,11 @@ namespace SailwindVirtualCrew
             }
 
             // ── Tool cooldowns ──────────────────────────────────────────────
-            for (int i = 0; i < Methods.Length; i++)
+            for (int i = 0; i < Shown.Count; i++)
             {
-                if (!IsOnCooldown(Methods[i]))
+                if (!IsOnCooldown(Shown[i]))
                     continue;
-                body.Label(VirtualCrewManager.GetNavigationToolLabel(Methods[i]) + " exhausted for now");
+                body.Label(Shown[i].Label + " exhausted for now");
                 _cooldownBars[i] = body.Bar(14f);
                 _cooldownBars[i].Color = CooldownColor;
             }
@@ -264,18 +227,18 @@ namespace SailwindVirtualCrew
                 _override.Value = overrideTimeWindows;
 
             bool navFree = !navigator.IsOccupied && pending == null;
-            for (int i = 0; i < Methods.Length; i++)
+            for (int i = 0; i < Shown.Count; i++)
             {
-                var method = Methods[i];
-                _toolButtons[i].Set(ToolButtonLabel(HasTool(method), MethodLabel(method)));
-                _toolButtons[i].Interactable = navFree && CanUseMethod(method);
+                var instrument = Shown[i];
+                _toolButtons[i].Set(ToolButtonLabel(Tools.Has(instrument), instrument.Label));
+                _toolButtons[i].Interactable = navFree && CanUse(instrument);
             }
 
             if (pending != null)
             {
-                if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Open)
+                if (pending.Status == CrewTaskStatus.Open)
                     _pendingLabel?.Set("Waiting for navigator...");
-                else if (pending.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Working)
+                else if (pending.Status == CrewTaskStatus.Working)
                 {
                     _pendingLabel?.Set($"[{pending.Navigator?.Name}] plotting...");
                     if (_pendingBar != null)
@@ -283,9 +246,9 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            for (int i = 0; i < Methods.Length; i++)
+            for (int i = 0; i < Shown.Count; i++)
                 if (_cooldownBars[i] != null)
-                    _cooldownBars[i].Value = manager.GetNavigationToolCooldownProgress(Methods[i]);
+                    _cooldownBars[i].Value = manager.GetNavigationToolCooldownProgress(Shown[i]);
 
             var results = manager.RecentNavigationResults;
             for (int i = 0; i < _results.Count && i < results.Count; i++)
@@ -299,7 +262,7 @@ namespace SailwindVirtualCrew
 
         private bool ShouldShowGlobalTime(VirtualCrewManager manager, Crewman navigator)
         {
-            return manager.IsCrewAvailable(navigator) && Tools.HasChronometer;
+            return manager.IsCrewAvailable(navigator) && Tools.Has(Instruments.Chronometer);
         }
 
         private static string FormatGlobalTimeMinute()
@@ -314,9 +277,9 @@ namespace SailwindVirtualCrew
             return $"{hour:00}:{minute:00}";
         }
 
-        private void QueueNavigation(VirtualCrewManager manager, NavigationMethod method)
+        private void QueueNavigation(VirtualCrewManager manager, Instrument instrument)
         {
-            if (!manager.TryAddNavigateRequest(method, out string reason, requireTimeWindow: !EffectiveOverride))
+            if (!manager.TryAddNavigateRequest(instrument, out string reason, requireTimeWindow: !EffectiveOverride))
                 manager.AddNavigationMessage(reason);
         }
     }

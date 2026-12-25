@@ -29,7 +29,7 @@ namespace SailwindVirtualCrew
         private Crewman _navigator;
         private Policy? _policy;
         // The instruments to hand when the topic was opened: finding them searches the whole scene.
-        private List<NavigationMethod> _instruments = new List<NavigationMethod>();
+        private List<Instrument> _instruments = new List<Instrument>();
         private bool _changed;
         private int _choice;
         private readonly ConversationRules.Controls _controls = new ConversationRules.Controls(Phase);
@@ -162,8 +162,8 @@ namespace SailwindVirtualCrew
             {
                 if (_policy == null)
                     return Policies.Select(PolicyName).ToList();
-                var rows = _instruments.Select(m => NavigationRules.ToolLabel(m) + ":  "
-                    + (Settings.IsAllowed(m) ? "allowed" : "only on your order")).ToList();
+                var rows = _instruments.Select(i => i.Label + ":  "
+                    + (Settings.IsAllowed(i) ? "allowed" : "only on your order")).ToList();
                 rows.Add(Done);
                 return rows;
             }
@@ -177,7 +177,7 @@ namespace SailwindVirtualCrew
             {
                 _policy = Policies[choice];
                 var mgr = VirtualCrewManager.Instance;
-                _instruments = ((NavigationMethod[])Enum.GetValues(typeof(NavigationMethod))).Where(mgr.HasNavigationTool).ToList();
+                _instruments = Instruments.All.Where(mgr.HasNavigationTool).ToList();
                 Show(0);
                 Say(_navigator, _instruments.Count == 0 ? "nav.policy.tools.none" : "nav.policy.tools.ask");
                 return;
@@ -187,11 +187,11 @@ namespace SailwindVirtualCrew
                 Finish();
                 return;
             }
-            var method = _instruments[choice];
-            bool allowed = !Settings.IsAllowed(method);
-            Settings.SetAllowed(method, allowed);
+            var instrument = _instruments[choice];
+            bool allowed = !Settings.IsAllowed(instrument);
+            Settings.SetAllowed(instrument, allowed);
             _changed = true;
-            CrewDebugLog.Info(Phase, _navigator.Name + ": " + NavigationRules.ToolLabel(method) + " -> "
+            CrewDebugLog.Info(Phase, _navigator.Name + ": " + instrument.Label + " -> "
                 + (allowed ? "allowed" : "only on the Captain's order") + ".");
             Show(choice);
         }

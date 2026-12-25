@@ -91,13 +91,13 @@ namespace SailwindVirtualCrew
             var tools = NavigatorTools.Instance;
             if (tools == null)
                 return false;
-            if (tools.HasCompass || tools.HasChronocompass || tools.HasSunCompass)
+            if (tools.HasCompass || tools.Has(Instruments.Chronocompass) || tools.Has(Instruments.SunCompass))
                 return true;
             if (Time.realtimeSinceStartup < _nextToolRescan)
                 return false;
             _nextToolRescan = Time.realtimeSinceStartup + ToolRescanSeconds;
             tools.ScanForTools();
-            return tools.HasCompass || tools.HasChronocompass || tools.HasSunCompass;
+            return tools.HasCompass || tools.Has(Instruments.Chronocompass) || tools.Has(Instruments.SunCompass);
         }
     }
 }

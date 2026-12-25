@@ -11,7 +11,7 @@ namespace SailwindVirtualCrew
     {
         /// <summary>Game hours (day * 24 + global hour) when it was taken.</summary>
         public double hours;
-        /// <summary>The instrument, as NavigationRules.ToolLabel names it.</summary>
+        /// <summary>The instrument, as Instrument.Label has it.</summary>
         public string method;
         public bool hasLatitude;
         public float latitude;

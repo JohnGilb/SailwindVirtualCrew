@@ -50,7 +50,7 @@ namespace SailwindVirtualCrew
         private float _tickTimer, _sweepTimer, _portTimer;
         /// <summary>The track gained or reworked a fix: offered to the maps once no reading is waiting.</summary>
         private bool _trackChanged;
-        private NavigationMethod? _pendingIslandMethod;
+        private Instrument _pendingIslandInstrument;
         /// <summary>
         /// A new leg or fix waits for maps that were busy when it came (their update had already listed what to ink): offered
         /// again every <see cref="UpdateRetrySeconds"/> until no map on display is at work.
@@ -144,7 +144,7 @@ namespace SailwindVirtualCrew
             Restore(new VirtualCrewSaveData());
             _updateRetry.Clear();
             _redrawDone.Clear();
-            _pendingIslandMethod = null;
+            _pendingIslandInstrument = null;
         }
 
         // ------------------------------------------------------------------ island surveys (depth charts)
@@ -203,15 +203,15 @@ namespace SailwindVirtualCrew
         }
 
         private static bool ReadingWaiting() =>
-            VirtualCrewManager.Instance?.NavigateTasks.Any(t => !NavigationRules.MeasuresSpeed(t.Method)) ?? false;
+            VirtualCrewManager.Instance?.NavigateTasks.Any(t => !t.Instrument.MeasuresSpeed) ?? false;
 
         /// <summary>The open session's name while another reading is waiting or being taken: its fix isn't drawn half-taken.</summary>
         private static string SessionUnderWay() =>
             ReadingWaiting() ? VirtualCrewManager.Instance.NavigatorLog.Sessions.Open?.name : null;
 
-        internal void OnIslandCharted(IslandHorizon island, NavigationMethod method)
+        internal void OnIslandCharted(IslandHorizon island, Instrument instrument)
         {
-            _pendingIslandMethod = method;
+            _pendingIslandInstrument = instrument;
             if (island != null && IslandNaming.TryGetPort(island, out var port))
                 MarkInPort(port.GetPortName());
             Coastlines.RequestBake(island);
@@ -600,12 +600,12 @@ namespace SailwindVirtualCrew
             }
 
             // An island charted: once its instrument's window is over.
-            if (_pendingIslandMethod.HasValue)
+            if (_pendingIslandInstrument != null)
             {
                 var mgr = VirtualCrewManager.Instance;
-                if (!mgr.IsNavigationMethodInTimeWindow(_pendingIslandMethod.Value) && !mgr.NavigateTasks.Any())
+                if (!mgr.IsInstrumentInTimeWindow(_pendingIslandInstrument) && !mgr.NavigateTasks.Any())
                 {
-                    _pendingIslandMethod = null;
+                    _pendingIslandInstrument = null;
                     QueueUpdates("island charted");
                 }
             }

@@ -37,7 +37,7 @@ namespace SailwindVirtualCrew
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds", "supercargoStandFirstLayer",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
                     "supercargoTradeOrder", "supercargoTradeAutomatic",
-                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments",
+                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -171,6 +171,7 @@ namespace SailwindVirtualCrew
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
                 lookoutSightingPolicies = mgr.Settings.Lookout.SaveSightingPolicies(),
+                navigatorDisallowedInstrumentIds = mgr.Settings.Navigator.SaveDisallowed(),
                 navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
                 quartermasterSettingsVersion = QuartermasterSettings.CurrentVersion,
                 quartermasterKeptMask = mgr.Settings.Quartermaster.KeptMask,
@@ -278,7 +279,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints, data.firstOfficerDestinationWindPoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Lookout.RestoreSightingPolicies(data.lookoutSightingPolicies);
-            VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstruments);
+            VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstrumentIds, data.navigatorDisallowedInstruments);
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,
                 data.quartermasterFoodDays, data.quartermasterFirewood, data.quartermasterHooks, data.quartermasterAutomatic);
             VirtualCrewManager.Instance.Settings.Quartermaster.RestoreModAmounts(data.quartermasterModStores);

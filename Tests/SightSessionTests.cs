@@ -9,13 +9,13 @@ namespace SailwindVirtualCrew.Tests
     public class SightSessionTests
     {
         private static NavigationResult Lat(float value, float localTime = 12f, int day = 5, string by = "Eadric", int claimed = 5) =>
-            new NavigationResult(NavigationMethod.SunCompass, day, localTime, true, value, false, 0f) { TakenBy = by, TakerClaimedIntelligence = claimed };
+            new NavigationResult(Instruments.SunCompass, day, localTime, true, value, false, 0f) { TakenBy = by, TakerClaimedIntelligence = claimed };
 
         private static NavigationResult Lon(float value, float localTime = 12f, int day = 5, int claimed = 5) =>
-            new NavigationResult(NavigationMethod.Chronometer, day, localTime, false, 0f, true, value) { TakenBy = "Eadric", TakerClaimedIntelligence = claimed };
+            new NavigationResult(Instruments.Chronometer, day, localTime, false, 0f, true, value) { TakenBy = "Eadric", TakerClaimedIntelligence = claimed };
 
         private static NavigationResult Both(float lat, float lon, float localTime = 12f, int day = 5) =>
-            new NavigationResult(NavigationMethod.Chronocompass, day, localTime, true, lat, true, lon) { TakenBy = "Eadric" };
+            new NavigationResult(Instruments.Chronocompass, day, localTime, true, lat, true, lon) { TakenBy = "Eadric" };
 
         [TestCase(5, 5.98f, "D4-Night-1")]
         [TestCase(5, 6f, "D5-Day-1")]
@@ -82,7 +82,7 @@ namespace SailwindVirtualCrew.Tests
         public void WhatIsNoPositionStartsNothing()
         {
             var log = new SightSessionLog();
-            Assert.That(log.Add(NavigationResult.Failure(NavigationMethod.Quadrant, "the rain"), 1, "ship", false), Is.Null);
+            Assert.That(log.Add(NavigationResult.Failure(Instruments.Quadrant, "the rain"), 1, "ship", false), Is.Null);
             Assert.That(log.Add(NavigationResult.Speed(5, 12f, 6f, false), 1, "ship", false), Is.Null);
             Assert.That(log.Open, Is.Null);
         }

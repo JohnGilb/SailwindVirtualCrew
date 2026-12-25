@@ -193,21 +193,20 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void NavigatorInstrumentsAreAllAllowedByDefaultAndToggleAlone()
         {
-            var methods = (NavigationMethod[])System.Enum.GetValues(typeof(NavigationMethod));
+            var methods = Instruments.All;
             var n = new NavigatorSettings();
             Assert.That(methods.All(n.IsAllowed), Is.True);
-            n.SetAllowed(NavigationMethod.Quadrant, false);
-            n.SetAllowed(NavigationMethod.ChipLog, false);
-            n.SetAllowed(NavigationMethod.ChipLog, false);
-            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EquivalentTo(new[] { NavigationMethod.Quadrant, NavigationMethod.ChipLog }));
-            n.SetAllowed(NavigationMethod.Quadrant, true);
-            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EqualTo(new[] { NavigationMethod.ChipLog }));
+            n.SetAllowed(Instruments.Quadrant, false);
+            n.SetAllowed(Instruments.ChipLog, false);
+            n.SetAllowed(Instruments.ChipLog, false);
+            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EquivalentTo(new[] { Instruments.Quadrant, Instruments.ChipLog }));
+            n.SetAllowed(Instruments.Quadrant, true);
+            Assert.That(methods.Where(m => !n.IsAllowed(m)), Is.EqualTo(new[] { Instruments.ChipLog }));
 
-            string json = ModSaveIO.ToJson(new VirtualCrewSaveData { navigatorDisallowedInstruments = n.DisallowedMask });
             var restored = new NavigatorSettings();
-            restored.RestorePolicies(ModSaveIO.FromJson(json).navigatorDisallowedInstruments);
-            Assert.That(methods.Where(m => !restored.IsAllowed(m)), Is.EqualTo(new[] { NavigationMethod.ChipLog }));
-            restored.RestorePolicies(0);
+            restored.RestorePolicies(n.SaveDisallowed(), n.DisallowedMask);
+            Assert.That(methods.Where(m => !restored.IsAllowed(m)), Is.EqualTo(new[] { Instruments.ChipLog }));
+            restored.RestorePolicies(null, 0);
             Assert.That(methods.All(restored.IsAllowed), Is.True, "saves from before the policy");
         }
 
@@ -340,8 +339,8 @@ namespace SailwindVirtualCrew.Tests
         public void ASessionsReadingsShareALine()
         {
             var log = NewLog();
-            NavigationResult Lon() => new NavigationResult(NavigationMethod.Chronometer, 2, 12f, false, 0f, true, -6f) { TakenBy = "Eadric" };
-            NavigationResult Lat() => new NavigationResult(NavigationMethod.SunCompass, 2, 12.4f, true, 42.25f, false, 0f, true) { TakenBy = "Eadric" };
+            NavigationResult Lon() => new NavigationResult(Instruments.Chronometer, 2, 12f, false, 0f, true, -6f) { TakenBy = "Eadric" };
+            NavigationResult Lat() => new NavigationResult(Instruments.SunCompass, 2, 12.4f, true, 42.25f, false, 0f, true) { TakenBy = "Eadric" };
             void Take(NavigationResult r, double hours) => log.AddFix(log.Sessions.Add(r, hours, "ship", false));
             Take(Lon(), 60);
             log.AddResult("chip log");

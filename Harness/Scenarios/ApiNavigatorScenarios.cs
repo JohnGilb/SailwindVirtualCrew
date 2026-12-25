@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 mgr.CancelBoardTasks<NavigateTask>("scenario setup");
                 int day = GameState.day;
                 const float lat = 31.25f, lon = -1.5f;
-                mgr.RecordNavigationResult(new NavigationResult(NavigationMethod.Chronocompass, day, 12f, true, lat, true, lon) { TakerClaimedIntelligence = 3 });
+                mgr.RecordNavigationResult(new NavigationResult(Instruments.Chronocompass, day, 12f, true, lat, true, lon) { TakerClaimedIntelligence = 3 });
                 var fix = readings.LastOrDefault();
                 s.Require(fix != null, "CrewNavigatorReading for the fix");
                 s.Check(fix.Instrument == NavigatorInstrument.Chronocompass && fix.HasLatitude && fix.HasLongitude

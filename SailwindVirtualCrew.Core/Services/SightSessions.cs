@@ -70,7 +70,7 @@ namespace SailwindVirtualCrew.Core
             Open.noon |= NavigatorLog.IsNearLocalNoon(reading.LocalTime);
             Open.readings.Add(new SightReadingSaveData
             {
-                hours = hours, method = NavigationRules.ToolLabel(reading.Method), claimedIntelligence = reading.TakerClaimedIntelligence,
+                hours = hours, method = reading.Instrument.Label, claimedIntelligence = reading.TakerClaimedIntelligence,
                 hasLatitude = reading.HasLatitude, latitude = reading.Latitude, hasLongitude = reading.HasLongitude, longitude = reading.Longitude,
             });
             return WorkOut(Open, reading, hours, chains?.ToList());
@@ -106,7 +106,7 @@ namespace SailwindVirtualCrew.Core
                 if (r.hasLongitude) { longitude += r.longitude + east; longitudes++; }
                 claimed = Math.Min(claimed, r.claimedIntelligence);
             }
-            var result = new NavigationResult(newest.Method, newest.Day, newest.LocalTime,
+            var result = new NavigationResult(newest.Instrument, newest.Day, newest.LocalTime,
                 latitudes > 0, latitudes > 0 ? (float)(latitude / latitudes) : 0f,
                 longitudes > 0, longitudes > 0 ? (float)(longitude / longitudes) : 0f)
             {

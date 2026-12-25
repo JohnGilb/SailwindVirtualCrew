@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -11,25 +15,17 @@ namespace SailwindVirtualCrew
     {
         internal static NavigatorTools Instance => CrewRuntime.Current?.NavigatorTools;
 
-        private static readonly string[] ToolItemNames =
-        {
-            "chronocompass",
-            "chronometer",
-            "compass",
-            "quadrant",
-            "sun compass",
-            "chip log",
-        };
+        /// <summary>The game's compass takes no readings, but gives the lookout's bearings.</summary>
+        private const string CompassItemName = "compass";
 
         private const float WeatherPollInterval = 30f;
         private const float ToolScanIntervalSeconds = 30f * 60f;
 
-        internal bool HasChronocompass { get; private set; }
-        internal bool HasChronometer { get; private set; }
+        // Ids of the instruments found aboard.
+        private readonly HashSet<string> _aboard = new HashSet<string>();
+
+        internal bool Has(Instrument instrument) => _aboard.Contains(instrument.Id);
         internal bool HasCompass { get; private set; }
-        internal bool HasQuadrant { get; private set; }
-        internal bool HasSunCompass { get; private set; }
-        internal bool HasChipLog { get; private set; }
         internal WeatherState CurrentWeather { get; private set; } = WeatherState.Clear;
 
         private float _weatherPollTimer;
@@ -50,13 +46,13 @@ namespace SailwindVirtualCrew
 
         internal void ScanForTools()
         {
-            bool[] found = LocatorUtils.FindItemsOnCurrentVessel(ToolItemNames);
-            HasChronocompass = found[0];
-            HasChronometer = found[1];
-            HasCompass = found[2];
-            HasQuadrant = found[3];
-            HasSunCompass = found[4];
-            HasChipLog = found[5];
+            var instruments = Instruments.All;
+            bool[] found = LocatorUtils.FindItemsOnCurrentVessel(instruments.Select(i => i.ItemName).Concat(new[] { CompassItemName }).ToArray());
+            _aboard.Clear();
+            for (int i = 0; i < instruments.Count; i++)
+                if (found[i])
+                    _aboard.Add(instruments[i].Id);
+            HasCompass = found[instruments.Count];
             _lastToolScanRealTime = Time.realtimeSinceStartup;
         }
 
@@ -64,12 +60,14 @@ namespace SailwindVirtualCrew
         {
             return new NavigatorToolScanSaveData
             {
-                hasChronocompass = HasChronocompass,
-                hasChronometer = HasChronometer,
+                instrumentsAboard = _aboard.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+                // As builds from before the list read it.
+                hasChronocompass = Has(Instruments.Chronocompass),
+                hasChronometer = Has(Instruments.Chronometer),
                 hasCompass = HasCompass,
-                hasQuadrant = HasQuadrant,
-                hasSunCompass = HasSunCompass,
-                hasChipLog = HasChipLog
+                hasQuadrant = Has(Instruments.Quadrant),
+                hasSunCompass = Has(Instruments.SunCompass),
+                hasChipLog = Has(Instruments.ChipLog)
             };
         }
 
@@ -78,12 +76,9 @@ namespace SailwindVirtualCrew
             if (data == null)
                 return;
 
-            HasChronocompass = data.hasChronocompass;
-            HasChronometer = data.hasChronometer;
+            _aboard.Clear();
+            _aboard.UnionWith(data.InstrumentIds());
             HasCompass = data.hasCompass;
-            HasQuadrant = data.hasQuadrant;
-            HasSunCompass = data.hasSunCompass;
-            HasChipLog = data.hasChipLog;
             _lastToolScanRealTime = Time.realtimeSinceStartup;
         }
     }

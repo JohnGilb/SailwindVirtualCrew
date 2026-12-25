@@ -14,24 +14,10 @@ namespace SailwindVirtualCrew.Core
     }
 
     /// <summary>
-    /// The navigator's rules (architecture step 6): when each instrument may be used and what it measures, how long
-    /// it is spent for, how far off a reading can be, which local day it is, and where a reading is charted.
+    /// The navigator's rules (architecture step 6): how far off a reading can be, which local day it is, and where a reading is charted.
     /// </summary>
     public static class NavigationRules
     {
-        public static string ToolLabel(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:      return "Quadrant";
-                case NavigationMethod.SunCompass:    return "Sun Compass";
-                case NavigationMethod.Chronometer:   return "Chronometer";
-                case NavigationMethod.Chronocompass: return "Chronocompass";
-                case NavigationMethod.ChipLog:       return "Chip Log";
-                default: return method.ToString();
-            }
-        }
-
         /// <summary>A session's name, as charts, reports and logs give it: "D125-Day-1".</summary>
         public static string SessionName(int day, bool night, int number) => "D" + day + (night ? "-Night-" : "-Day-") + number;
 
@@ -67,57 +53,10 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public static bool IsPair(string labelA, double hoursA, string takerA, string labelB, double hoursB, string takerB)
         {
-            string sun = ToolLabel(NavigationMethod.SunCompass), chronometer = ToolLabel(NavigationMethod.Chronometer);
+            string sun = Instruments.SunCompass.Label, chronometer = Instruments.Chronometer.Label;
             return ((labelA == sun && labelB == chronometer) || (labelA == chronometer && labelB == sun))
                 && Math.Abs(hoursA - hoursB) <= PairedHours + 1e-6 && takerA == takerB;
         }
-
-        /// <summary>The game item the instrument is.</summary>
-        public static string ToolItemName(NavigationMethod method)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:      return "quadrant";
-                case NavigationMethod.SunCompass:    return "sun compass";
-                case NavigationMethod.Chronometer:   return "chronometer";
-                case NavigationMethod.Chronocompass: return "chronocompass";
-                case NavigationMethod.ChipLog:       return "chip log";
-                default: return method.ToString().ToLowerInvariant();
-            }
-        }
-
-        public static bool MeasuresLatitude(NavigationMethod method) =>
-            method == NavigationMethod.Quadrant || method == NavigationMethod.SunCompass || method == NavigationMethod.Chronocompass;
-
-        public static bool MeasuresLongitude(NavigationMethod method) =>
-            method == NavigationMethod.Chronometer || method == NavigationMethod.Chronocompass;
-
-        /// <summary>The chip log measures the ship's speed, not where it is.</summary>
-        public static bool MeasuresSpeed(NavigationMethod method) => method == NavigationMethod.ChipLog;
-
-        /// <summary>Whether the instrument needs a clear sky: all but the chip log, which reads the water.</summary>
-        public static bool NeedsSky(NavigationMethod method) => method != NavigationMethod.ChipLog;
-
-        /// <summary>
-        /// The local hours the instrument works in: the quadrant by the stars (18:00-06:00), the sun compass and
-        /// chronometer around noon (11:00-13:00), the chronocompass by day (08:00-16:00), the chip log at any hour.
-        /// </summary>
-        public static bool IsInTimeWindow(NavigationMethod method, float localHour)
-        {
-            switch (method)
-            {
-                case NavigationMethod.Quadrant:      return WatchClock.IsHourInWindow(localHour, 18f, 6f);
-                case NavigationMethod.SunCompass:    return WatchClock.IsHourInWindow(localHour, 11f, 13f);
-                case NavigationMethod.Chronometer:   return WatchClock.IsHourInWindow(localHour, 11f, 13f);
-                case NavigationMethod.Chronocompass: return WatchClock.IsHourInWindow(localHour, 8f, 16f);
-                case NavigationMethod.ChipLog:       return true;
-                default: return false;
-            }
-        }
-
-        /// <summary>Game hours an instrument is spent for after a reading: the quadrant 8, the chip log none, the others 2.</summary>
-        public static float CooldownHours(NavigationMethod method) =>
-            method == NavigationMethod.Quadrant ? 8f : method == NavigationMethod.ChipLog ? 0f : 2f;
 
         /// <summary>
         /// The worst error of a reading in degrees: 5 at intelligence 1, 1 at 2, then shrinking by a quarter per point to
@@ -136,10 +75,6 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>A fix's bound when its taker wasn't recorded (saves from before): an Intelligence 5 navigator's, as old sights load.</summary>
         public static float UnknownFixErrorDegrees => MaxErrorDegrees(5);
-
-        /// <summary>The noon readings, best first, that the first officer orders with whatever instruments are aboard and allowed (<see cref="NavigatorSettings"/>).</summary>
-        public static readonly NavigationMethod[] NoonMethods =
-            { NavigationMethod.Chronocompass, NavigationMethod.Chronometer, NavigationMethod.SunCompass };
 
         /// <summary>The day by the local clock: a local time far ahead of or behind the global one is the next or previous day.</summary>
         public static int LocalDay(int globalDay, float globalHour, float localHour)

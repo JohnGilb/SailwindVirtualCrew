@@ -16,24 +16,24 @@ namespace SailwindVirtualCrew
         private float startTime;
         private float duration;
 
-        public NavigateTask(NavigationMethod method, Action<NavigationResult> onComplete, bool requireTimeWindow = true)
+        public NavigateTask(Instrument instrument, Action<NavigationResult> onComplete, bool requireTimeWindow = true)
         {
-            Method = method;
+            Instrument = instrument;
             RequireTimeWindow = requireTimeWindow;
             OnComplete = onComplete;
         }
 
-        public NavigationMethod Method { get; }
+        public Instrument Instrument { get; }
         public bool RequireTimeWindow { get; }
-        public bool CanEstimateLatitude => NavigationRules.MeasuresLatitude(Method);
-        public bool CanEstimateLongitude => NavigationRules.MeasuresLongitude(Method);
+        public bool CanEstimateLatitude => Instrument.MeasuresLatitude;
+        public bool CanEstimateLongitude => Instrument.MeasuresLongitude;
         public Action<NavigationResult> OnComplete { get; }
         public Crewman Navigator => Assigned.Count > 0 ? Assigned[0] as Crewman : null;
         public float DurationTotal => duration;
 
-        public override string Label => NavigationRules.MeasuresSpeed(Method)
-            ? "Heaving the " + VirtualCrewManager.GetNavigationToolLabel(Method)
-            : "Plotting Vessel (" + VirtualCrewManager.GetNavigationToolLabel(Method) + ")";
+        public override string Label => Instrument.MeasuresSpeed
+            ? "Heaving the " + Instrument.Label
+            : "Plotting Vessel (" + Instrument.Label + ")";
 
         /// <summary>A reading has its time window: it takes the navigator off chart work rather than wait for it.</summary>
         public override bool PreemptsAtAnyPriority => true;
@@ -49,10 +49,10 @@ namespace SailwindVirtualCrew
         {
             var mgr = VirtualCrewManager.Instance;
             var navigator = mgr.Navigator;
-            if (navigator == null || navigator.IsOccupied || !RequireTimeWindow || mgr.IsNavigationMethodInTimeWindow(Method))
+            if (navigator == null || navigator.IsOccupied || !RequireTimeWindow || mgr.IsInstrumentInTimeWindow(Instrument))
                 return;
-            mgr.AddNavigationMessage(VirtualCrewManager.GetNavigationToolLabel(Method) + " missed its time window.");
-            CrewRuntime.Publish(new NavigationReading { CrewId = navigator.Id, Method = Method.ToString(), Failed = true, Reason = "time", Hours = CrewReactions.GameHoursNow });
+            mgr.AddNavigationMessage(Instrument.Label + " missed its time window.");
+            CrewRuntime.Publish(new NavigationReading { CrewId = navigator.Id, Method = Instrument.EventName, Failed = true, Reason = "time", Hours = CrewReactions.GameHoursNow });
             Fail("missed its time window");
         }
 
@@ -71,9 +71,9 @@ namespace SailwindVirtualCrew
             }
 
             // Take the reading with a copy of the ship's own instrument; it goes when the task does.
-            var tool = LocatorUtils.FindItemOnCurrentVessel(VirtualCrewManager.GetNavigationToolItemName(Method));
+            var tool = LocatorUtils.FindItemOnCurrentVessel(Instrument.ItemName);
             CrewNavigationCoordinator.Instance.HoldTemporaryItem(
-                navigator, this, CrewTemporaryItems.PrefabFor(tool), VirtualCrewManager.GetNavigationToolItemName(Method));
+                navigator, this, CrewTemporaryItems.PrefabFor(tool), Instrument.ItemName);
         }
 
         protected override void OnTick(double dtSeconds)

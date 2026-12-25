@@ -3,13 +3,16 @@ using SailwindVirtualCrew.Core;
 
 namespace SailwindVirtualCrew
 {
-    // The values are the bits of the saved NavigatorSettings.DisallowedMask: add new ones at the end.
+    /// <summary>
+    /// Our instruments, as saves from before <see cref="Core.Instrument.Id"/>s number them: the bits of
+    /// NavigatorSettings.DisallowedMask. Closed: an instrument now is an <see cref="Core.Instrument"/>.
+    /// </summary>
     public enum NavigationMethod { Quadrant, SunCompass, Chronometer, Chronocompass, ChipLog }
 
     /// <summary>What the navigator reports from one reading (architecture step 6: model in the core).</summary>
     public class NavigationResult
     {
-        public NavigationMethod Method  { get; }
+        public Instrument Instrument { get; }
         public int Day { get; }
         public float LocalTime { get; }
         public bool HasLatitude   { get; }
@@ -32,24 +35,24 @@ namespace SailwindVirtualCrew
         /// <summary>The taker's advertised Intelligence (exhaustion not counted): what an island sight is trusted to.</summary>
         public int TakerClaimedIntelligence { get; set; } = 5;
 
-        public NavigationResult(NavigationMethod method, int day, float localTime,
+        public NavigationResult(Instrument instrument, int day, float localTime,
             bool hasLat, float lat, bool hasLon, float lon)
-            : this(method, day, localTime, hasLat, lat, hasLon, lon, false)
+            : this(instrument, day, localTime, hasLat, lat, hasLon, lon, false)
         {
         }
 
-        public NavigationResult(NavigationMethod method, int day, float localTime,
+        public NavigationResult(Instrument instrument, int day, float localTime,
             bool hasLat, float lat, bool hasLon, float lon, bool hasPreciseTime)
-            : this(method, day, localTime, hasLat, lat, hasLon, lon, hasPreciseTime, false, 0f)
+            : this(instrument, day, localTime, hasLat, lat, hasLon, lon, hasPreciseTime, false, 0f)
         {
         }
 
-        private NavigationResult(NavigationMethod method, int day, float localTime,
+        private NavigationResult(Instrument instrument, int day, float localTime,
             bool hasLat, float lat, bool hasLon, float lon, bool hasPreciseTime, bool hasSpeed, float knots)
         {
             HasSpeed      = hasSpeed;
             Knots         = knots;
-            Method        = method;
+            Instrument    = instrument;
             Day           = day;
             LocalTime     = localTime;
             HasLatitude   = hasLat;
@@ -58,34 +61,34 @@ namespace SailwindVirtualCrew
             Longitude     = lon;
             LatitudeText  = hasLat ? FormatLat(lat) : null;
             LongitudeText = hasLon ? FormatLon(lon) : null;
-            TimeText = FormatTime(method, localTime, hasPreciseTime);
-            Header = $"D{day} {TimeText} {NavigationRules.ToolLabel(method)}";
+            TimeText = FormatTime(instrument, localTime, hasPreciseTime);
+            Header = $"D{day} {TimeText} {instrument.Label}";
         }
 
         /// <summary>A chip log reading: a speed, no position.</summary>
         public static NavigationResult Speed(int day, float localTime, float knots, bool hasPreciseTime)
         {
-            return new NavigationResult(NavigationMethod.ChipLog, day, localTime, false, 0f, false, 0f, hasPreciseTime, true, knots);
+            return new NavigationResult(Instruments.ChipLog, day, localTime, false, 0f, false, 0f, hasPreciseTime, true, knots);
         }
 
         /// <summary>A reading the weather prevented; <paramref name="conditions"/> as in "the rain".</summary>
-        public static NavigationResult Failure(NavigationMethod method, string conditions)
+        public static NavigationResult Failure(Instrument instrument, string conditions)
         {
-            string tool = NavigationRules.ToolLabel(method);
-            return new NavigationResult(method, $"I can't use the {tool}; I can't see through {conditions}!");
+            string tool = instrument.Label;
+            return new NavigationResult(instrument, $"I can't use the {tool}; I can't see through {conditions}!");
         }
 
-        private NavigationResult(NavigationMethod method, string failureMessage)
+        private NavigationResult(Instrument instrument, string failureMessage)
         {
-            Method = method;
+            Instrument = instrument;
             FailureMessage = failureMessage;
         }
 
-        private static string FormatTime(NavigationMethod method, float localTime, bool hasPreciseTime)
+        private static string FormatTime(Instrument instrument, float localTime, bool hasPreciseTime)
         {
             bool preciseTime = hasPreciseTime
-                            || method == NavigationMethod.Chronometer
-                            || method == NavigationMethod.Chronocompass;
+                            || instrument == Instruments.Chronometer
+                            || instrument == Instruments.Chronocompass;
             return preciseTime ? FormatPreciseTime(localTime) : GetTimePeriod(localTime);
         }
 

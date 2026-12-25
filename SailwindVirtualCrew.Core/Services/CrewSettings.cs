@@ -404,21 +404,36 @@ namespace SailwindVirtualCrew.Core
 
     public sealed class NavigatorSettings
     {
+        // By instrument id. Those of mods that are gone stay, for when they are back.
+        private readonly HashSet<string> _disallowed = new HashSet<string>();
+
         /// <summary>
-        /// Allowed Instruments (the Navigator's Policies conversation): one bit per <see cref="NavigationMethod"/>, set for
-        /// an instrument the navigator leaves alone when the First Officer asks for a reading. The Captain's own orders
-        /// use it all the same. 0 (the default, and in saves from before the policy) allows them all.
+        /// Allowed Instruments (the Navigator's Policies conversation): whether the navigator uses it when the First Officer
+        /// asks for a reading. The Captain's own orders use it all the same. All are, by default.
         /// </summary>
-        public int DisallowedMask { get; private set; }
+        public bool IsAllowed(Instrument instrument) => !_disallowed.Contains(instrument.Id);
 
-        public bool IsAllowed(NavigationMethod method) => (DisallowedMask & Bit(method)) == 0;
+        public void SetAllowed(Instrument instrument, bool allowed)
+        {
+            if (allowed) _disallowed.Remove(instrument.Id);
+            else _disallowed.Add(instrument.Id);
+        }
 
-        public void SetAllowed(NavigationMethod method, bool allowed) =>
-            DisallowedMask = allowed ? DisallowedMask & ~Bit(method) : DisallowedMask | Bit(method);
+        /// <summary>For the save: the ids of those not allowed.</summary>
+        public List<string> SaveDisallowed() => _disallowed.OrderBy(id => id, StringComparer.Ordinal).ToList();
 
-        public void RestorePolicies(int disallowedMask) => DisallowedMask = disallowedMask;
+        /// <summary>For the save, as builds from before ids read it: a bit per <see cref="NavigationMethod"/>.</summary>
+        public int DisallowedMask => Instruments.All.Where(i => i.OldMethod.HasValue && !IsAllowed(i)).Sum(i => Bit(i));
 
-        private static int Bit(NavigationMethod method) => 1 << (int)method;
+        /// <summary>From a save. The ids are null in one from before them, and the bits say it (0, all allowed, from before the policy).</summary>
+        public void RestorePolicies(IEnumerable<string> disallowedIds, int disallowedMask)
+        {
+            _disallowed.Clear();
+            _disallowed.UnionWith(disallowedIds?.Where(id => !string.IsNullOrEmpty(id))
+                ?? Instruments.All.Where(i => i.OldMethod.HasValue && (disallowedMask & Bit(i)) != 0).Select(i => i.Id));
+        }
+
+        private static int Bit(Instrument ours) => 1 << (int)ours.OldMethod.Value;
     }
 
     /// <summary>Supplies the quartermaster keeps full, or leaves alone. The values are the bits of the saved mask.</summary>

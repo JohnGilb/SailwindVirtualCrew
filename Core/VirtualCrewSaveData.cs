@@ -130,6 +130,22 @@ namespace SailwindVirtualCrew
         public bool hasQuadrant;
         public bool hasSunCompass;
         public bool hasChipLog;
+        // Ids of the instruments aboard (null in older saves, which have only the bools above; they are still written for older builds).
+        [System.Runtime.Serialization.OptionalField] public List<string> instrumentsAboard;
+
+        /// <summary>The instruments aboard, by id, from the list or an older save's bools. The compass isn't one.</summary>
+        internal IEnumerable<string> InstrumentIds()
+        {
+            if (instrumentsAboard != null)
+                return instrumentsAboard;
+            var ids = new List<string>();
+            if (hasQuadrant) ids.Add(SailwindVirtualCrew.Core.Instruments.Quadrant.Id);
+            if (hasSunCompass) ids.Add(SailwindVirtualCrew.Core.Instruments.SunCompass.Id);
+            if (hasChronometer) ids.Add(SailwindVirtualCrew.Core.Instruments.Chronometer.Id);
+            if (hasChronocompass) ids.Add(SailwindVirtualCrew.Core.Instruments.Chronocompass.Id);
+            if (hasChipLog) ids.Add(SailwindVirtualCrew.Core.Instruments.ChipLog.Id);
+            return ids;
+        }
     }
 
     [Serializable]
@@ -272,7 +288,9 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
         // Lookout policies for mods' kinds of sighting: "dw.pirate=Bell" (none, every kind on its default, in older saves).
         [System.Runtime.Serialization.OptionalField] public List<string> lookoutSightingPolicies;
-        // Navigator policies: the instruments not used for the First Officer, a bit per NavigationMethod (0, all allowed, in older saves).
+        // Navigator policies: the ids of the instruments not used for the First Officer, those of missing mods kept (null in older
+        // saves, which have only the bits: one per NavigationMethod, 0 for all allowed; still written for older builds).
+        [System.Runtime.Serialization.OptionalField] public List<string> navigatorDisallowedInstrumentIds;
         [System.Runtime.Serialization.OptionalField] public int navigatorDisallowedInstruments;
         // Quartermaster policies: what a resupply buys (settings version 1; the defaults in older saves).
         [System.Runtime.Serialization.OptionalField] public int quartermasterSettingsVersion;

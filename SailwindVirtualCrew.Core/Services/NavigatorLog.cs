@@ -18,7 +18,7 @@ namespace SailwindVirtualCrew.Core
         public string Navigator;
         /// <summary>The taker's advertised Intelligence (exhaustion not counted): what the sight is trusted to.</summary>
         public int ClaimedIntelligence = 5;
-        /// <summary>The tool, as <see cref="NavigationRules.ToolLabel"/> names it; null when not known.</summary>
+        /// <summary>The tool, as <see cref="Instrument.Label"/> has it; null when not known.</summary>
         public string Method;
         /// <summary>The session whose fix it is (<see cref="SightSessionLog"/>); null for any other.</summary>
         public string Session;

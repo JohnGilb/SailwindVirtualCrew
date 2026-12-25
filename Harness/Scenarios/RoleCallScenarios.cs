@@ -77,10 +77,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var nav = mgr.Navigator;
             s.Require(nav != null, "a navigator aboard");
             yield return SpeechKit.Expect(s, "bark.nav.fix", () =>
-                mgr.RecordNavigationResult(new NavigationResult(NavigationMethod.Quadrant, GameState.day, 23f, true, 34.4f, false, 0f)),
+                mgr.RecordNavigationResult(new NavigationResult(Instruments.Quadrant, GameState.day, 23f, true, 34.4f, false, 0f)),
                 line => { if (line != null) s.Check(((string)line["text"]).Contains("34 degrees north"), "the latitude in words"); }, by: nav.Name);
             yield return SpeechKit.Expect(s, "bark.nav.blocked", () =>
-                mgr.RecordNavigationResult(NavigationResult.Failure(NavigationMethod.Quadrant, "the rain")), null, by: nav.Name);
+                mgr.RecordNavigationResult(NavigationResult.Failure(Instruments.Quadrant, "the rain")), null, by: nav.Name);
 
             // ------------------------------------------------------------ lookout
             s.Step("the lookout");

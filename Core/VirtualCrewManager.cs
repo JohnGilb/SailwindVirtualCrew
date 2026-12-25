@@ -3465,7 +3465,7 @@ namespace SailwindVirtualCrew
             Vessels.RemoveStowed(sailIdentifier);
         }
 
-        public bool TryAddNavigateRequest(NavigationMethod method, out string reason, bool requireTool = true, bool allowQueue = false, bool requireTimeWindow = true)
+        public bool TryAddNavigateRequest(Instrument instrument, out string reason, bool requireTool = true, bool allowQueue = false, bool requireTimeWindow = true)
         {
             reason = null;
             if (Tasks == null)
@@ -3489,45 +3489,45 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            if (requireTimeWindow && !IsNavigationMethodInTimeWindow(method))
+            if (requireTimeWindow && !IsInstrumentInTimeWindow(instrument))
             {
-                reason = GetNavigationToolLabel(method) + " can't be used at this time.";
+                reason = instrument.Label + " can't be used at this time.";
                 return false;
             }
 
-            if (IsNavigationToolOnCooldown(method))
+            if (IsNavigationToolOnCooldown(instrument))
             {
-                reason = GetNavigationToolLabel(method) + " exhausted for now.";
+                reason = instrument.Label + " exhausted for now.";
                 return false;
             }
 
-            if (requireTool && !HasNavigationTool(method))
+            if (requireTool && !HasNavigationTool(instrument))
             {
-                reason = "Can't find " + GetNavigationToolLabel(method).ToLowerInvariant() + " nearby!";
+                reason = "Can't find " + instrument.Label.ToLowerInvariant() + " nearby!";
                 return false;
             }
 
-            Tasks.Submit(new NavigateTask(method, RecordNavigationResult, requireTimeWindow));
+            Tasks.Submit(new NavigateTask(instrument, RecordNavigationResult, requireTimeWindow));
             return true;
         }
 
-        // The navigator's rules are the core's (step 6: NavigationRules); this reads the game for them.
-        public bool IsNavigationMethodInTimeWindow(NavigationMethod method) =>
-            Sun.sun != null && NavigationRules.IsInTimeWindow(method, Sun.sun.localTime);
+        // What each instrument does is the core's (Instruments); this reads the game for it.
+        public bool IsInstrumentInTimeWindow(Instrument instrument) =>
+            Sun.sun != null && instrument.WorksAt(Sun.sun.localTime);
 
-        public bool HasNavigationTool(NavigationMethod method)
+        public bool HasNavigationTool(Instrument instrument)
         {
-            return LocatorUtils.findItem(new[] { GetNavigationToolItemName(method) })[0];
+            return LocatorUtils.findItem(new[] { instrument.ItemName })[0];
         }
 
-        public bool IsNavigationToolOnCooldown(NavigationMethod method) => NavigatorLog.IsToolOnCooldown(method.ToString());
+        public bool IsNavigationToolOnCooldown(Instrument instrument) => NavigatorLog.IsToolOnCooldown(instrument.Id);
 
-        public float GetNavigationToolCooldownProgress(NavigationMethod method) =>
-            NavigatorLog.ToolCooldownProgress(method.ToString());
+        public float GetNavigationToolCooldownProgress(Instrument instrument) =>
+            NavigatorLog.ToolCooldownProgress(instrument.Id);
 
         public void RecordNavigationResult(NavigationResult result)
         {
-            StartNavigationToolCooldown(result.Method);
+            NavigatorLog.StartToolCooldown(result.Instrument.Id, result.Instrument.SpentHours);
 
             if (result.IsFailure)
             {
@@ -3539,7 +3539,7 @@ namespace SailwindVirtualCrew
 
             if (result.HasSpeed)
             {
-                string label = " " + NavigationRules.ToolLabel(result.Method) + "\n";
+                string label = " " + result.Instrument.Label + "\n";
                 NavigatorLog.AddResultReplacing(result.Header + "\n" + result.SpeedText, r => r.Contains(label));
                 RecordChipLogReading(result);
                 // Dead reckoning (docs/DeadReckoning.md): the leg since the last reading, on the ship's head.
@@ -3566,7 +3566,7 @@ namespace SailwindVirtualCrew
             CrewRuntime.Publish(new NavigationReading
             {
                 CrewId = Navigator?.Id,
-                Method = result.Method.ToString(),
+                Method = result.Instrument.EventName,
                 Failed = failed,
                 Reason = reason,
                 HasLatitude = !failed && result.HasLatitude,
@@ -3727,7 +3727,7 @@ namespace SailwindVirtualCrew
             if (place.Island && island != null)
             {
                 AddIslandMapMeasurement(island, fix);
-                NavigatorMapService.Instance?.OnIslandCharted(island, fix.Result.Method);
+                NavigatorMapService.Instance?.OnIslandCharted(island, fix.Result.Instrument);
                 islandKey = LookoutVisibility.GetIslandKey(island);
                 return GetNavigatorMapIslandName(island);
             }
@@ -3817,14 +3817,7 @@ namespace SailwindVirtualCrew
             AddNavigationResult(text);
         }
 
-        public static string GetNavigationToolLabel(NavigationMethod method) => NavigationRules.ToolLabel(method);
-
-        private void StartNavigationToolCooldown(NavigationMethod method) =>
-            NavigatorLog.StartToolCooldown(method.ToString(), NavigationRules.CooldownHours(method));
-
         private void AddNavigationResult(string text) => NavigatorLog.AddResult(text);
-
-        internal static string GetNavigationToolItemName(NavigationMethod method) => NavigationRules.ToolItemName(method);
 
         /// <summary>A reading is done: work out what the navigator found, with an error that shrinks with intelligence.</summary>
         internal void ReportNavigationReading(NavigateTask nav)
@@ -3837,7 +3830,7 @@ namespace SailwindVirtualCrew
             float trueLat = coords.z;
             float trueLon = coords.x;
 
-            if (NavigationRules.MeasuresSpeed(nav.Method))
+            if (nav.Instrument.MeasuresSpeed)
             {
                 // The chip log reads the water, so weather doesn't stop it; the game has no currents, so speed
                 // through the water is speed over the ground.
@@ -3852,9 +3845,9 @@ namespace SailwindVirtualCrew
 
             var weatherState = WeatherUtils.GetWeatherState();
 
-            if (weatherState >= WeatherState.Rain)
+            if (nav.Instrument.NeedsSky && weatherState >= WeatherState.Rain)
             {
-                nav.OnComplete?.Invoke(NavigationResult.Failure(nav.Method,
+                nav.OnComplete?.Invoke(NavigationResult.Failure(nav.Instrument,
                     weatherState == WeatherState.Rain ? "the rain" : weatherState == WeatherState.Storm ? "the storm" : "the weather"));
                 return;
             }
@@ -3865,7 +3858,7 @@ namespace SailwindVirtualCrew
             float lonErr = (float)(rng.NextDouble() * 2.0 - 1.0) * maxErr;
 
             var result = new NavigationResult(
-                nav.Method,
+                nav.Instrument,
                 GetCurrentLocalDay(), GetCurrentLocalHour(),
                 nav.CanEstimateLatitude,  trueLat + (nav.CanEstimateLatitude  ? latErr : 0f),
                 nav.CanEstimateLongitude, trueLon + (nav.CanEstimateLongitude ? lonErr : 0f),
@@ -5013,8 +5006,8 @@ namespace SailwindVirtualCrew
             {
                 switch (order)
                 {
-                    case FirstOfficerOrder.MidnightReading: CommandMidnightNavigation(); break;
-                    case FirstOfficerOrder.NoonReading: CommandNoonNavigation(); break;
+                    case FirstOfficerOrder.MidnightReading: CommandNavigationAt(0f); break;
+                    case FirstOfficerOrder.NoonReading: CommandNavigationAt(12f); break;
                     case FirstOfficerOrder.NavigatorToBed: SendNavigatorToSleep(); break;
                     case FirstOfficerOrder.WakeNavigator: WakeNavigatorIfRested(); break;
                     case FirstOfficerOrder.ChipLogReading: CommandChipLogReading(); break;
@@ -5556,20 +5549,15 @@ namespace SailwindVirtualCrew
 
         // The navigator's Allowed Instruments policy binds the First Officer's readings only: the Captain's own orders
         // (the Navigator window) go straight to TryAddNavigateRequest.
-        private bool MayFirstOfficerUse(NavigationMethod method) =>
-            Settings.Navigator.IsAllowed(method) && HasNavigationTool(method);
+        private bool MayFirstOfficerUse(Instrument instrument) =>
+            Settings.Navigator.IsAllowed(instrument) && HasNavigationTool(instrument);
 
-        private void CommandMidnightNavigation()
+        // The readings instruments are asked for at a set hour (Instrument.OrderedAt): midnight and noon.
+        private void CommandNavigationAt(float localHour)
         {
-            if (MayFirstOfficerUse(NavigationMethod.Quadrant))
-                TryAddNavigateRequest(NavigationMethod.Quadrant, out _, requireTool: true, allowQueue: true);
-        }
-
-        private void CommandNoonNavigation()
-        {
-            foreach (var method in NavigationRules.NoonMethods)
-                if (MayFirstOfficerUse(method))
-                    TryAddNavigateRequest(method, out _, requireTool: true, allowQueue: true);
+            foreach (var instrument in Instruments.OrderedAt(localHour))
+                if (MayFirstOfficerUse(instrument))
+                    TryAddNavigateRequest(instrument, out _, requireTool: true, allowQueue: true);
         }
 
         // Hourly, while the navigator is free: not while asleep or off watch (the request is refused), not over
@@ -5577,10 +5565,10 @@ namespace SailwindVirtualCrew
         private void CommandChipLogReading()
         {
             var navigator = Navigator;
-            if (!MayFirstOfficerUse(NavigationMethod.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
-                || NavigateTasks.Any(t => t.Method == NavigationMethod.ChipLog))
+            if (!MayFirstOfficerUse(Instruments.ChipLog) || navigator?.CurrentTask is NavigatorMapTask
+                || NavigateTasks.Any(t => t.Instrument == Instruments.ChipLog))
                 return;
-            TryAddNavigateRequest(NavigationMethod.ChipLog, out _, requireTool: true, allowQueue: true);
+            TryAddNavigateRequest(Instruments.ChipLog, out _, requireTool: true, allowQueue: true);
         }
 
         // The navigator's own bed times (04:00, 14:00) and wake-ups (10:00, 20:00) keep a navigator without a shift
@@ -5866,8 +5854,8 @@ namespace SailwindVirtualCrew
 
         private bool HasNavigationTimekeepingDevice()
         {
-            return HasNavigationTool(NavigationMethod.Chronometer)
-                || HasNavigationTool(NavigationMethod.Chronocompass);
+            return HasNavigationTool(Instruments.Chronometer)
+                || HasNavigationTool(Instruments.Chronocompass);
         }
 
         private static int GetCurrentLocalDay() =>

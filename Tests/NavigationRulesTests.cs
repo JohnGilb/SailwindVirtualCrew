@@ -9,22 +9,22 @@ namespace SailwindVirtualCrew.Tests
     public class NavigationRulesTests
     {
         private static NavigationResult Reading(float localTime, bool lat = true, bool lon = true, float latV = 10f, float lonV = -20f, int day = 3) =>
-            new NavigationResult(NavigationMethod.Chronocompass, day, localTime, lat, latV, lon, lonV);
+            new NavigationResult(Instruments.Chronocompass, day, localTime, lat, latV, lon, lonV);
 
         [Test]
         public void InstrumentsWorkInTheirHoursAndMeasureTheirCoordinates()
         {
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.Quadrant, 2f), Is.True);
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.Quadrant, 12f), Is.False);
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.SunCompass, 12.5f), Is.True);
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.Chronometer, 13f), Is.False, "end excluded");
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.Chronocompass, 8f), Is.True);
-            Assert.That(NavigationRules.MeasuresLatitude(NavigationMethod.Chronometer), Is.False);
-            Assert.That(NavigationRules.MeasuresLongitude(NavigationMethod.Chronometer), Is.True);
-            Assert.That(NavigationRules.MeasuresLongitude(NavigationMethod.SunCompass), Is.False);
-            Assert.That(NavigationRules.CooldownHours(NavigationMethod.Quadrant), Is.EqualTo(8f));
-            Assert.That(NavigationRules.CooldownHours(NavigationMethod.SunCompass), Is.EqualTo(2f));
-            Assert.That(NavigationRules.ToolItemName(NavigationMethod.SunCompass), Is.EqualTo("sun compass"));
+            Assert.That(Instruments.Quadrant.WorksAt(2f), Is.True);
+            Assert.That(Instruments.Quadrant.WorksAt(12f), Is.False);
+            Assert.That(Instruments.SunCompass.WorksAt(12.5f), Is.True);
+            Assert.That(Instruments.Chronometer.WorksAt(13f), Is.False, "end excluded");
+            Assert.That(Instruments.Chronocompass.WorksAt(8f), Is.True);
+            Assert.That(Instruments.Chronometer.MeasuresLatitude, Is.False);
+            Assert.That(Instruments.Chronometer.MeasuresLongitude, Is.True);
+            Assert.That(Instruments.SunCompass.MeasuresLongitude, Is.False);
+            Assert.That(Instruments.Quadrant.SpentHours, Is.EqualTo(8f));
+            Assert.That(Instruments.SunCompass.SpentHours, Is.EqualTo(2f));
+            Assert.That(Instruments.SunCompass.ItemName, Is.EqualTo("sun compass"));
         }
 
         [Test]
@@ -41,16 +41,16 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void ChipLogReadsSpeedAtAnyHourInAnyWeather()
         {
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.ChipLog, 3f), Is.True);
-            Assert.That(NavigationRules.IsInTimeWindow(NavigationMethod.ChipLog, 15f), Is.True);
-            Assert.That(NavigationRules.MeasuresLatitude(NavigationMethod.ChipLog), Is.False);
-            Assert.That(NavigationRules.MeasuresLongitude(NavigationMethod.ChipLog), Is.False);
-            Assert.That(NavigationRules.MeasuresSpeed(NavigationMethod.ChipLog), Is.True);
-            Assert.That(NavigationRules.MeasuresSpeed(NavigationMethod.Quadrant), Is.False);
-            Assert.That(NavigationRules.NeedsSky(NavigationMethod.ChipLog), Is.False);
-            Assert.That(NavigationRules.NeedsSky(NavigationMethod.Quadrant), Is.True);
-            Assert.That(NavigationRules.CooldownHours(NavigationMethod.ChipLog), Is.EqualTo(0f));
-            Assert.That(NavigationRules.ToolItemName(NavigationMethod.ChipLog), Is.EqualTo("chip log"));
+            Assert.That(Instruments.ChipLog.WorksAt(3f), Is.True);
+            Assert.That(Instruments.ChipLog.WorksAt(15f), Is.True);
+            Assert.That(Instruments.ChipLog.MeasuresLatitude, Is.False);
+            Assert.That(Instruments.ChipLog.MeasuresLongitude, Is.False);
+            Assert.That(Instruments.ChipLog.MeasuresSpeed, Is.True);
+            Assert.That(Instruments.Quadrant.MeasuresSpeed, Is.False);
+            Assert.That(Instruments.ChipLog.NeedsSky, Is.False);
+            Assert.That(Instruments.Quadrant.NeedsSky, Is.True);
+            Assert.That(Instruments.ChipLog.SpentHours, Is.EqualTo(0f));
+            Assert.That(Instruments.ChipLog.ItemName, Is.EqualTo("chip log"));
         }
 
         [Test]
@@ -75,7 +75,7 @@ namespace SailwindVirtualCrew.Tests
         public void ChipLogResultCarriesASpeedAndNoPosition()
         {
             var r = NavigationResult.Speed(4, 9.5f, 5.6f, false);
-            Assert.That(r.Method, Is.EqualTo(NavigationMethod.ChipLog));
+            Assert.That(r.Instrument, Is.EqualTo(Instruments.ChipLog));
             Assert.That(r.HasSpeed, Is.True);
             Assert.That(r.HasLatitude || r.HasLongitude, Is.False);
             Assert.That(r.SpeedText, Is.EqualTo("about 5½ knots"));
@@ -113,7 +113,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((fix.hasLatitude, fix.hasLongitude, fix.latitude), Is.EqualTo((true, false, 5f)));
             fix = NavigationRules.RecordFix(fix, Reading(12f, lat: false, lonV: -7f));
             Assert.That((fix.hasLatitude, fix.latitude, fix.hasLongitude, fix.longitude), Is.EqualTo((true, 5f, true, -7f)));
-            Assert.That(NavigationRules.RecordFix(fix, NavigationResult.Failure(NavigationMethod.Quadrant, "the rain")), Is.SameAs(fix));
+            Assert.That(NavigationRules.RecordFix(fix, NavigationResult.Failure(Instruments.Quadrant, "the rain")), Is.SameAs(fix));
         }
 
         [Test]
@@ -138,7 +138,7 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void FailuresSayWhy()
         {
-            var r = NavigationResult.Failure(NavigationMethod.SunCompass, "the storm");
+            var r = NavigationResult.Failure(Instruments.SunCompass, "the storm");
             Assert.That(r.IsFailure, Is.True);
             Assert.That(r.FailureMessage, Is.EqualTo("I can't use the Sun Compass; I can't see through the storm!"));
             Assert.That(Reading(12.25f).Header, Is.EqualTo("D3 H12:15 Chronocompass"));

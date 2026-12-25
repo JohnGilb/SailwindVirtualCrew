@@ -1092,8 +1092,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         public override string Description => "At sea, a navigation reading (NavigatorWindow: TryAddNavigateRequest, a NavigateTask on the board) is taken by the navigator, produces a new result line, starts the tool's cooldown and, for a chronocompass, records a fix near the true position.";
         public override float TimeoutSec => 200f;
 
-        private static readonly NavigationMethod[] Preference =
-            { NavigationMethod.Chronocompass, NavigationMethod.Quadrant, NavigationMethod.SunCompass, NavigationMethod.Chronometer };
+        private static readonly Instrument[] Preference =
+            { Instruments.Chronocompass, Instruments.Quadrant, Instruments.SunCompass, Instruments.Chronometer };
 
         public override IEnumerator Run(ScenarioContext s)
         {
@@ -1117,20 +1117,20 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("choose a tool");
             var tools = Preference.ToDictionary(m => m, m => mgr.HasNavigationTool(m) + (mgr.IsNavigationToolOnCooldown(m) ? " (cooldown)" : ""));
             s.Note("tools", tools.ToDictionary(kv => kv.Key.ToString(), kv => (object)kv.Value));
-            NavigationMethod[] usable = Preference.Where(m => mgr.HasNavigationTool(m) && !mgr.IsNavigationToolOnCooldown(m)).ToArray();
+            Instrument[] usable = Preference.Where(m => mgr.HasNavigationTool(m) && !mgr.IsNavigationToolOnCooldown(m)).ToArray();
             s.Require(usable.Length > 0, "a navigation tool aboard and off cooldown (chronocompass, quadrant, sun compass or chronometer)");
-            NavigationMethod method = usable[0];
-            bool inWindow = mgr.IsNavigationMethodInTimeWindow(method);
-            s.Note("method", method.ToString());
+            Instrument instrument = usable[0];
+            bool inWindow = mgr.IsInstrumentInTimeWindow(instrument);
+            s.Note("method", instrument.ToString());
             s.Note("inTimeWindow", inWindow);
 
-            s.Step("take a reading with the " + method);
+            s.Step("take a reading with the " + instrument);
             string lastBefore = mgr.RecentNavigationResults.Count > 0 ? mgr.RecentNavigationResults[0] : null;
             // Out of its window the window's override path is the only way to queue it; in window, the normal path.
-            bool queued = mgr.TryAddNavigateRequest(method, out string reason, requireTimeWindow: inWindow);
-            s.Require(queued, "TryAddNavigateRequest(" + method + ") queued (" + reason + ")");
+            bool queued = mgr.TryAddNavigateRequest(instrument, out string reason, requireTimeWindow: inWindow);
+            s.Require(queued, "TryAddNavigateRequest(" + instrument + ") queued (" + reason + ")");
             var req = mgr.NavigateTasks.LastOrDefault();
-            s.Require(req != null && req.Method == method, "the navigate task is on the board");
+            s.Require(req != null && req.Instrument == instrument, "the navigate task is on the board");
 
             yield return s.WaitUntil(() => req.Navigator != null || req.Status == CrewTaskStatus.Finished, 20f, "navigator assigned", timeScale: 3f);
             s.Check(req.Navigator == nav, "the reading went to the ship's navigator");
@@ -1143,13 +1143,13 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Note("result", latest);
             s.Check(latest != null && !ReferenceEquals(latest, lastBefore), "a new navigation result was recorded");
             s.Check(latest != null && latest.IndexOf("missed its time window", StringComparison.OrdinalIgnoreCase) < 0, "the reading was taken, not skipped");
-            s.Check(mgr.IsNavigationToolOnCooldown(method), method + " is on cooldown after the reading");
+            s.Check(mgr.IsNavigationToolOnCooldown(instrument), instrument + " is on cooldown after the reading");
             s.Check(req.Result.HasValue && req.Result.Value.Outcome == CrewTaskOutcome.Completed, "reading completed (" + req.Result + ")");
             yield return s.Seconds(1.5f);
             s.Check(!mgr.Tasks.Tasks.Contains(req), "finished reading pruned from the board");
             s.Check(!ReferenceEquals(nav.CurrentTask, req), "navigator released");
 
-            if (method == NavigationMethod.Chronocompass && GameState.currentBoat && FloatingOriginManager.instance)
+            if (instrument == Instruments.Chronocompass && GameState.currentBoat && FloatingOriginManager.instance)
             {
                 Vector3 truth = FloatingOriginManager.instance.GetGlobeCoords(GameState.currentBoat);
                 bool hasFix = mgr.TryGetLastNavigatorFix(out float lat, out float lon);
