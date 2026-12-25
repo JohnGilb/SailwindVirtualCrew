@@ -183,13 +183,13 @@ namespace SailwindVirtualCrew
                 "DiagnosticLog",
                 "Enabled",
                 false,
-                "Record a diagnostic session log (VirtualCrew.log, next to the game's Player.log) for bug reports. Toggled from the Diagnostics window.");
+                "Also write the vessel record (ship, sails, orders and crew actions) to VirtualCrew.log, next to the game's Player.log. Reports have the recent part of it already, so this is only for recordings longer than they hold.");
             DiagnosticSnapshotIntervalSeconds = Config.Bind(
                 "DiagnosticLog",
                 "SnapshotIntervalSeconds",
                 1f,
                 new ConfigDescription(
-                    "Real seconds between ship and sail snapshots, fewer when sleep or waiting speeds the game up. Orders and crew actions are always logged when they happen.",
+                    "Real seconds between ship and sail snapshots, fewer when sleep or waiting speeds the game up. This applies to problem reports as well as the log file. Orders and crew actions are always logged when they happen.",
                     new AcceptableValueRange<float>(0.25f, 30f)));
             DiagnosticMaxFileSizeMb = Config.Bind(
                 "DiagnosticLog",

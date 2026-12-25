@@ -40,9 +40,7 @@ namespace SailwindVirtualCrew
         internal static void EndRecording() => _recording = false;
         internal static string Directory { get; private set; }
         internal static string LogPath { get; private set; }
-        internal static long LinesWritten { get; private set; }
-        internal static long CurrentFileBytes => Interlocked.Read(ref _bytesInFile);
-        internal static string LastError { get; private set; }
+        private static string _lastError;
 
         internal static void Start(int maxFileSizeMb, int maxFiles)
         {
@@ -55,8 +53,7 @@ namespace SailwindVirtualCrew
                 LogPath = Path.Combine(Directory, BaseName + ".log");
                 _maxBytes = Math.Max(1, maxFileSizeMb) * 1024L * 1024L;
                 _maxFiles = Mathf.Clamp(maxFiles, 1, 9);
-                LinesWritten = 0;
-                LastError = null;
+                _lastError = null;
 
                 // Keep the previous session's log as VirtualCrew.1.log.
                 RotateFiles();
@@ -70,7 +67,6 @@ namespace SailwindVirtualCrew
             }
             catch (Exception ex)
             {
-                LastError = ex.Message;
                 CrewDebugLog.Error("Diagnostics", "Could not start diagnostic log: " + ex);
                 CloseWriter();
                 _running = false;
@@ -139,7 +135,10 @@ namespace SailwindVirtualCrew
                 }
                 catch (Exception ex)
                 {
-                    LastError = ex.Message;
+                    // Tried again every second, so the same trouble is only said once.
+                    if (ex.Message != _lastError)
+                        CrewDebugLog.Error("Diagnostics", "Could not write the diagnostic log: " + ex);
+                    _lastError = ex.Message;
                 }
             }
         }
@@ -179,7 +178,6 @@ namespace SailwindVirtualCrew
             _writer.Write(line);
             _writer.Write('\n');
             Interlocked.Add(ref _bytesInFile, size);
-            LinesWritten++;
         }
 
         private static void OpenWriter()
@@ -204,7 +202,7 @@ namespace SailwindVirtualCrew
             }
             catch (Exception ex)
             {
-                LastError = ex.Message;
+                CrewDebugLog.Error("Diagnostics", "Could not close the diagnostic log: " + ex);
             }
             _writer = null;
         }

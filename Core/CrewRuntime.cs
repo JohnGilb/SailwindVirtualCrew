@@ -260,7 +260,6 @@ namespace SailwindVirtualCrew
             Host.AddComponent<WorkstationCustomizerWindow>();
             Host.AddComponent<DockingChartWindow>();
             Host.AddComponent<FavoriteActionsWindow>();
-            Host.AddComponent<DiagnosticsWindow>();
         }
 
         private void Add(string name, Action tick, Func<bool> enabled = null)

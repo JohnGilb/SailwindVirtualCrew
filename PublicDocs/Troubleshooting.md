@@ -23,9 +23,6 @@ keep, are in `BepInEx/config/com.johngilb.blackbox.cfg`.
 
 Reports made by Virtual Crew 0.4.1 and older are still in `VirtualCrewReports` in your save folder. You can delete them.
 
-The **Diagnostics** window (DG in the launcher) can also record a longer log, and drop a mark in it at the moment something goes
-wrong. You don't normally need it.
-
 ## Common questions
 
 - **Windows won't take clicks.** Hold **B** to free the mouse. Press **\\** if a window has gone off screen.

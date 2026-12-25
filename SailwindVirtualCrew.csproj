@@ -384,7 +384,6 @@
     <Compile Include="Utilities\WeatherUtils.cs" />
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
-    <Compile Include="Windows\DiagnosticsWindow.cs" />
     <Compile Include="Windows\FlotillaWindow.cs" />
     <Compile Include="Windows\ShipManagementWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
