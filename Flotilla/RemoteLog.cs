@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// What the Captain's other ships did, for Report Issue and the session archive (docs/Flotilla.md, Logs): a vessel record for
+    /// What the Captain's other ships did, for problem reports (docs/Flotilla.md, Logs): a vessel record for
     /// each in the diagnostic log's own format (see <see cref="DiagnosticRecorder"/>; CrewLogReplay reads it), with how she is run
     /// beside it; every log line about her; and the last times they went alongside or put out, route and all.
     /// Added to each snapshot: md mode, do what she is doing, st the heading she steers for, sp the speed wanted, pa pushed ahead,
@@ -23,7 +23,7 @@ namespace SailwindVirtualCrew
         private sealed class Record
         {
             internal string Key, Name;
-            internal readonly LogRing Ring = new LogRing(0);
+            internal ReportBuffer Ring;
             internal List<ICommonSailActions> Sails = new List<ICommonSailActions>();
             internal float NextHeader;
             // Real seconds at normal speed, fewer when time is sped up (RecorderPace).
@@ -48,8 +48,6 @@ namespace SailwindVirtualCrew
         // Half of what the flagship's record may take, for each ship.
         private static long Capacity => ReportBuffers.Vessel.Capacity / 2;
 
-        internal static long Size { get { lock (Lock) return Records.Values.Sum(r => r.Ring.Size); } }
-
         private static Record Of(string key)
         {
             lock (Lock)
@@ -71,7 +69,8 @@ namespace SailwindVirtualCrew
             var r = Of(captain.Key);
             if (r == null)
             {
-                r = new Record { Key = captain.Key };
+                string name = VirtualCrewManager.Instance.Vessels.DisplayName(captain.Key) ?? captain.Top.name;
+                r = new Record { Key = captain.Key, Ring = new ReportBuffer(ReportBuffers.Box, FileName(name, captain.Key), capacity) };
                 lock (Lock)
                     Records[captain.Key] = r;
             }
@@ -240,7 +239,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ for the report
 
         /// <summary>A ship's record (tests, the harness): the first whose key or name has this in it; null: none.</summary>
-        internal static LogRing Ring(string ship)
+        internal static ReportBuffer Ring(string ship)
         {
             lock (Lock)
                 return Records.Values.FirstOrDefault(r => string.IsNullOrEmpty(ship) || Has(r.Key, ship) || Has(r.Name, ship))?.Ring;
@@ -248,20 +247,14 @@ namespace SailwindVirtualCrew
 
         private static bool Has(string text, string part) => text != null && text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
 
-        /// <summary>Each ship's record, by the name of its file.</summary>
-        internal static List<KeyValuePair<string, List<string>>> Files()
+        // Her key makes it hers alone; her name is for whoever reads it.
+        private static string FileName(string name, string key)
         {
-            List<Record> all;
-            lock (Lock)
-                all = Records.Values.ToList();
-            var files = new List<KeyValuePair<string, List<string>>>();
-            foreach (var r in all.Where(r => r.Ring.Count > 0))
-            {
-                string bare = new string(((r.Name ?? "") + "-" + r.Key).Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
-                files.Add(new KeyValuePair<string, List<string>>("flotilla/" + (bare.Length > 60 ? bare.Substring(0, 60) : bare) + "-" + (files.Count + 1) + ".jsonl", r.Ring.Snapshot()));
-            }
-            return files;
+            string bare = Bare(name);
+            return "flotilla/" + (bare.Length > 30 ? bare.Substring(0, 30) : bare) + "-" + Bare(key) + ".jsonl";
         }
+
+        private static string Bare(string text) => new string((text ?? "").Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
 
         /// <summary>The last times they went alongside or put out; null: none did.</summary>
         internal static string PassagesText()

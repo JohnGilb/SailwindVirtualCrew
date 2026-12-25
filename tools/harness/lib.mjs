@@ -81,6 +81,21 @@ function run(cmd, args, opts = {}) {
   return output;
 }
 
+/** Black Box, which writes the problem reports and comes with the mod: a peer repository. */
+export const BLACKBOX_REPO = process.env.SAILWINDBLACKBOX_DIR || path.resolve(REPO, '..', 'SailwindBlackBox');
+
+/** Builds Black Box into .harness/stage/blackbox. Null, with a warning, without its repository: Crew runs without it. */
+export function buildBlackBox() {
+  const project = path.join(BLACKBOX_REPO, 'BlackBox.csproj');
+  if (!fs.existsSync(project)) {
+    log(`Black Box not found at ${BLACKBOX_REPO} (set SAILWINDBLACKBOX_DIR): no problem reports or buffers in this build.`);
+    return null;
+  }
+  const out = path.join(STAGE, 'blackbox');
+  run('dotnet', ['build', project, '-c', 'Release', '-o', out, '-v:minimal', '-nologo']);
+  return path.join(out, 'BlackBox.dll');
+}
+
 /** Builds the mod and the harness into .harness/stage without touching the game folder. */
 export function build({ mod = true, harness = true } = {}) {
   const results = {};
@@ -92,6 +107,7 @@ export function build({ mod = true, harness = true } = {}) {
     run(findMsBuild(), [path.join(REPO, 'SailwindVirtualCrew.csproj'), '-restore', '-t:CoreBuild', '-p:Configuration=Debug',
       `-p:OutDir=${out}`, '-p:PostBuildEvent=', '-v:minimal', '-nologo']);
     results.mod = path.join(out, 'SailwindVirtualCrew.dll');
+    results.blackBox = buildBlackBox();
   }
   if (harness) {
     const out = path.join(STAGE, 'harness');
@@ -182,6 +198,8 @@ export function deploy({ mod = true, harness = true, plugins = PLUGINS } = {}) {
   if (mod) {
     copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew', path.join(plugins, 'SailwindVirtualCrew'));
     copy(path.join(STAGE, 'mod'), 'SailwindVirtualCrew.Core', path.join(plugins, 'SailwindVirtualCrew'));
+    // In the mod's own folder, as in the release zip.
+    copy(path.join(STAGE, 'blackbox'), 'BlackBox', path.join(plugins, 'SailwindVirtualCrew', 'BlackBox'));
     copied.push(...deployData(plugins));
   }
   if (harness) {

@@ -77,20 +77,23 @@ namespace SailwindVirtualCrew
 
         internal void SetRotationOverride(Quaternion localRotation, bool quiet = false)
         {
+            bool started = !_hasRotationOverride;
             _rotationOverride = localRotation;
             _hasRotationOverride = true;
-            if (!quiet)
+            if (started && !quiet)
                 CrewDebugLog.Debug(Phase, "Applied visual rotation override.");
         }
 
-        /// <param name="quiet">Set every frame (a crewman keeping his place at a moving gun): no log line.</param>
+        /// <summary>Often called every frame, so only the start of an override is logged, not each new pose.</summary>
+        /// <param name="quiet">Not even the start is logged.</param>
         internal void SetPoseOverride(Vector3 localPosition, Quaternion localRotation, bool quiet = false)
         {
+            bool started = !_hasPoseOverride;
             _positionOverride = localPosition;
             _rotationOverride = localRotation;
             _hasPoseOverride = true;
             _hasRotationOverride = true;
-            if (!quiet)
+            if (started && !quiet)
                 CrewDebugLog.Debug(Phase, "Applied visual pose override.");
         }
 

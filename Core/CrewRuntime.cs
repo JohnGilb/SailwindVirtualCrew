@@ -164,8 +164,6 @@ namespace SailwindVirtualCrew
             Add("CrewNameTags.Tick", CrewNameTags.Tick);
             Add("CrewLookHint.Tick", CrewLookHint.Tick);
             Add("DiagnosticRecorder.Tick", DiagnosticRecorder.Tick);
-            Add("ShipRecorder.Tick", ShipRecorder.Tick);
-            Add("SleepRecorder.Tick", SleepRecorder.Tick);
             Add("FreeMouseMode.Tick", FreeMouseMode.Tick);
             Add("CommandWheel.Tick", UI.CommandWheelController.Tick);
             Add("Hotkeys", TickHotkeys);
@@ -263,7 +261,6 @@ namespace SailwindVirtualCrew
             Host.AddComponent<DockingChartWindow>();
             Host.AddComponent<FavoriteActionsWindow>();
             Host.AddComponent<DiagnosticsWindow>();
-            Host.AddComponent<ReportIssueWindow>();
         }
 
         private void Add(string name, Action tick, Func<bool> enabled = null)
@@ -311,11 +308,8 @@ namespace SailwindVirtualCrew
             if (!typing && Plugin.ResetWindowPositions.Value.IsDown())
                 ResetAllWindowPositions();
 
-            CrewReport.Poll();
+            CrewReport.Tick();
             BlueprintWatcher.Tick();
-            if (!typing && Plugin.ReportKey.Value.IsDown())
-                ReportIssueWindow.WriteReport("hotkey");
-
             if (!typing && Plugin.PanicAllHands.Value.IsDown())
                 VirtualCrewManager.Instance.ActivatePanic();
 
@@ -459,6 +453,7 @@ namespace SailwindVirtualCrew
             Step(report, "stop buying by the trade plan", TradeErrand.Clear);
             Step(report, "end shore leave", ShoreLeave.Shutdown);
             Step(report, "stop diagnostic session", DiagnosticRecorder.Shutdown);
+            Step(report, "take this copy's blueprints out of the reports", ReportBuffers.Blueprints.Clear);
             Step(report, "stop lateen trim planning (restores nothing: sandboxes end within a frame)", LateenTrimPlanner.Clear);
             Step(report, "stop profiling session", PerformanceInstrumentation.StopSession);
             Step(report, "leave the wheels and winches of the Captain's other ships", () => { FlotillaService.Reset(); RemoteWinches.Clear(); });

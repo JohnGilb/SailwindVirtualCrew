@@ -26,9 +26,12 @@ namespace SailwindVirtualCrew
             public int JsonLength;
             public byte[] Gzip;
 
-            /// <summary>The name it goes by in a zip: when first taken, and the hash.</summary>
-            public string FileName => FirstLocal.ToString("yyyyMMdd-HHmmss") + "-" + Hash + ".json";
+            /// <summary>Its file in a report: when first taken, and the hash.</summary>
+            public string FileName => "blueprints/" + FirstLocal.ToString("yyyyMMdd-HHmmss") + "-" + Hash + ".json.gz";
         }
+
+        /// <summary>Called as an entry is kept, and as it goes, on whichever thread did it.</summary>
+        internal Action<Entry> Added, Dropped;
 
         private readonly object _lock = new object();
         private readonly LinkedList<Entry> _entries = new LinkedList<Entry>();
@@ -84,12 +87,12 @@ namespace SailwindVirtualCrew
                 for (var node = _entries.First; node != null; node = node.Next)
                     if (node.Value.Hash == entry.Hash)
                     {
-                        _size -= node.Value.Gzip.Length;
-                        _entries.Remove(node);
+                        Drop(node);
                         break;
                     }
                 _entries.AddLast(entry);
                 _size += entry.Gzip.Length;
+                Added?.Invoke(entry);
                 Trim();
             }
         }
@@ -103,26 +106,22 @@ namespace SailwindVirtualCrew
         internal void Clear()
         {
             lock (_lock)
-            {
-                _entries.Clear();
-                _size = 0;
-            }
+                while (_entries.Count > 0)
+                    Drop(_entries.First);
         }
 
         // Oldest first, always keeping the newest (a blueprint over the whole budget is still worth one copy).
         private void Trim()
         {
-            if (_capacity <= 0)
-            {
-                _entries.Clear();
-                _size = 0;
-                return;
-            }
-            while (_size > _capacity && _entries.Count > 1)
-            {
-                _size -= _entries.First.Value.Gzip.Length;
-                _entries.RemoveFirst();
-            }
+            while (_entries.Count > 0 && (_capacity <= 0 || _size > _capacity && _entries.Count > 1))
+                Drop(_entries.First);
+        }
+
+        private void Drop(LinkedListNode<Entry> node)
+        {
+            _size -= node.Value.Gzip.Length;
+            _entries.Remove(node);
+            Dropped?.Invoke(node.Value);
         }
 
         internal static byte[] Compress(string text)

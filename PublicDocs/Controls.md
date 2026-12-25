@@ -18,7 +18,7 @@ configuration manager). The setting name is in brackets.
 | **X** (`SupercargoSellAtPort`) | Looking at cargo aboard, empty-handed: mark it to sell at port, or unmark it. Looking at your cargo on the dock: mark it to load aboard. Needs a Supercargo. See [Cargo](Features/Cargo.md). |
 | **;** (`CargoPaintCycleMode`) | Cycle the cargo-area brush: Paint, Erase, Off. |
 | **Z** (`CargoControllerGrabPortCargo`) | With Cargo Controller: grab the next cargo from the port while aboard, or from the ship while ashore, straight into your empty hands. Skips Keep and nailed-down cargo. |
-| **Ctrl+F12** (`DiagnosticLog.ReportKey`) | Write a problem report. See [Troubleshooting](Troubleshooting.md). |
+| **Ctrl+F12** (`ReportKey` in Black Box's settings) | Open the problem report window. See [Troubleshooting](Troubleshooting.md). |
 | Your own keys | Set in the Favorite Actions window. They work whenever the game has focus. See [Sails](Features/Sails.md#favorite-actions). |
 
 J, K and L are shared slots: what they do depends on what you're looking at, so a bed and a crewman can both use K. If a crewman stands in

@@ -19,6 +19,8 @@ namespace SailwindVirtualCrew
     // would never learn why the crew is gone. Soft still loads ModSaveBackups first when it is there.
     [BepInDependency(MissingDependencyNotice.ModSaveBackupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(MissingDependencyNotice.ModSaveBackupsLegacyGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    // Problem reports. It comes with this mod, and everything else works without it.
+    [BepInDependency("com.johngilb.blackbox", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PLUGIN_ID = "com.zorkinian.virtualcrew";
@@ -54,14 +56,10 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<int> DiagnosticMaxFiles;
         internal static ConfigEntry<bool> DiagnosticSkipUnchangedSnapshots;
         internal static ConfigEntry<KeyboardShortcut> DiagnosticMarkKey;
-        internal static ConfigEntry<KeyboardShortcut> ReportKey;
         internal static ConfigEntry<bool> VerboseLogging;
         internal static ConfigEntry<int> ReportLogBufferMb;
         internal static ConfigEntry<int> ReportVesselBufferMb;
-        internal static ConfigEntry<int> ReportShipBufferMb;
-        internal static ConfigEntry<int> ReportSleepBufferMb;
         internal static ConfigEntry<int> ReportBlueprintBufferMb;
-        internal static ConfigEntry<int> ReportSessionsKept;
 
         internal static ConfigEntry<KeyboardShortcut> PanicAllHands;
         internal static ConfigEntry<bool> SailPicturesEnabled;
@@ -215,11 +213,6 @@ namespace SailwindVirtualCrew
                 "MarkKey",
                 KeyboardShortcut.Empty,
                 "Optional hotkey that drops a player mark into the diagnostic log.");
-            ReportKey = Config.Bind(
-                "DiagnosticLog",
-                "ReportKey",
-                new KeyboardShortcut(KeyCode.F12, KeyCode.LeftControl),
-                "Writes a problem report (the same as the Report Issue button in the Virtual Crew launcher) to a zip in the save folder's VirtualCrewReports, for sending with a bug report.");
             VerboseLogging = Config.Bind(
                 "Logging",
                 "Verbose",
@@ -231,59 +224,32 @@ namespace SailwindVirtualCrew
                 "LogBufferMB",
                 10,
                 new ConfigDescription(
-                    "How much of Virtual Crew's recent detailed log to keep in memory for the Report Issue button, whether or not Verbose is on. "
-                    + "The oldest lines are dropped first. Uses about twice this much memory. 0 keeps none.",
+                    "How much of Virtual Crew's recent detailed log to keep in memory for problem reports, whether or not Verbose is on. "
+                    + "The oldest lines are dropped first. 0 keeps none. Like all of these, it needs Black Box, whose own limits come first.",
                     new AcceptableValueRange<int>(0, 100)));
             ReportVesselBufferMb = Config.Bind(
                 "Report",
                 "VesselBufferMB",
                 5,
                 new ConfigDescription(
-                    "How much of the recent vessel record (ship, sails, wind, orders and crew actions; about 1 MB an hour) to keep in memory for the Report Issue button. "
+                    "How much of the recent vessel record (ship, sails, wind, orders and crew actions; about 1 MB an hour) to keep in memory for problem reports. "
                     + "Each of your other ships under orders gets a record of her own, of up to half this size. "
                     + "The oldest records are dropped first. 0 keeps none, and the recorder then runs only while the diagnostic log is on.",
                     new AcceptableValueRange<int>(0, 100)));
-            ReportShipBufferMb = Config.Bind(
-                "Report",
-                "ShipBufferMB",
-                5,
-                new ConfigDescription(
-                    "How much of the recent ship motion record (place, heading, speed, heel, rudder, sails and water over the rail twice a second, more often in real time while sleep or waiting speeds the game up; about 3 MB an hour under way) "
-                    + "to keep in memory for the Report Issue button. The oldest records are dropped first. 0 keeps none and stops the recording.",
-                    new AcceptableValueRange<int>(0, 100)));
-            ReportSleepBufferMb = Config.Bind(
-                "Report",
-                "SleepBufferMB",
-                32,
-                new ConfigDescription(
-                    "How much of the detailed sleep record (the ship's motion and the water around her in every frame and physics step, only while you sleep aboard) "
-                    + "to keep in memory for the Report Issue button. Eight game hours asleep take about 5 MB, up to 10 at very high frame rates. "
-                    + "The oldest records are dropped first. 0 keeps none and stops the recording.",
-                    new AcceptableValueRange<int>(0, 200)));
             ReportBlueprintBufferMb = Config.Bind(
                 "Report",
                 "BlueprintBufferMB",
-                20,
+                5,
                 new ConfigDescription(
-                    "How much room (compressed) to keep for vessel blueprints: the layout of each boat you sail this session (decks, controls, rigging, "
-                    + "not its look), taken when you change boat or leave a shipyard, for the Report Issue button. About 0.3 MB each. "
+                    "How much room (compressed) to keep for vessel blueprints: where the crew walk and work on each boat you sail this session, "
+                    + "taken when you change boat or leave a shipyard, for problem reports. A few KB each. "
                     + "The oldest are dropped first. 0 keeps none (a report still includes the current boat).",
-                    new AcceptableValueRange<int>(0, 200)));
-            ReportSessionsKept = Config.Bind(
-                "Report",
-                "SessionsKept",
-                3,
-                new ConfigDescription(
-                    "How many earlier play sessions to keep on disk, so a problem from a session that has ended can still be reported. "
-                    + "Each is the buffers above plus the game's logs, written when you quit (and when the game saves, in case it crashes); "
-                    + "up to about 30 MB each. 0 keeps none.",
-                    new AcceptableValueRange<int>(0, 10)));
+                    new AcceptableValueRange<int>(0, 50)));
             ReportLogBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportVesselBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
-            ReportShipBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
-            ReportSleepBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBlueprintBufferMb.SettingChanged += (s, e) => ReportBuffers.ApplyConfig();
             ReportBuffers.ApplyConfig();
+            CrewReport.Register(Config);
             TrimTraderSails = Config.Bind(
                 "Experimental",
                 "TrimTraderSails",
@@ -445,8 +411,6 @@ namespace SailwindVirtualCrew
             if (Disabled)
                 return;
             DiagnosticRecorder.Shutdown();
-            // Last, so the archive has everything logged on the way out.
-            SessionArchive.Flush(final: true);
         }
 
         private void Start()

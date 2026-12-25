@@ -112,7 +112,7 @@ namespace SailwindVirtualCrew.Harness
             { "texture", "{target, material:0, property?, name, maxSize:2048} save a renderer's texture (or a camera's RenderTexture) as PNG" },
             { "placement", "{target, probeDown:5} -> ground under the object (gap, slope) and solid colliders it overlaps" },
             { "scenarios", "{} -> registered scenarios with fixture, tags, fresh, description" },
-            { "buffers", "{which:'log'|'vessel'|'flotilla'='log', ship (flotilla: part of her key or name; the first ship without it), tail:200, contains, kinds:'s,o,r,a,f,m,mk,hdr' (vessel record kinds)} the Report Issue buffers in memory, newest last, without writing a report -> {total, matched, sizeKB, capacityMB, lines}. The log buffer holds every CrewDebugLog line (Debug included) as 'HH:mm:ss.fff L [Phase] text'; the vessel buffer holds the DiagnosticRecorder records (the header is long: leave 'hdr' out of kinds unless needed)" },
+            { "buffers", "{which:'log'|'vessel'|'flotilla'|'ship'|'sleep'|'player'|'events'='log' (the last four are Black Box's own), ship (flotilla: part of her key or name; the first ship without it), tail:200, contains, kinds:'s,o,r,a,f,m,mk,hdr' (vessel record kinds)} the Report Issue buffers in memory, newest last, without writing a report -> {total, matched, sizeKB, capacityMB, lines}. The log buffer holds every CrewDebugLog line (Debug included) as 'HH:mm:ss.fff L [Phase] text'; the vessel buffer holds the DiagnosticRecorder records (the header is long: leave 'hdr' out of kinds unless needed)" },
             { "blueprint", "{dir?} take the active vessel's blueprint (what Report Issue puts in vessel-blueprint.json: walk colliders, NavMesh, station verdicts, object tree with component fields, physics, origin plugins) and write it with its OBJ preview -> {summary, hash, ms, jsonKB, objKB, json, obj}" },
             { "trace", "{since:0, max:500, type?:'CrewFired'} the core's trace: events and commands the mod recorded -> {lastSeq, dropped, records:[{seq,g,t,cmd,kind,type,text,data}]}" },
             { "reload", "{mod:'crew'|'zorkfixes'|'lanterntweaks'|'sailwindperformance'='crew', path?: staged build, settleSec:3, ignore:'windowPositions,windowVisibility'} hot reload: capture state, tear the running generation down, load the build renamed per generation, restore state -> teardown report, leftovers, state diff. mod=zorkfixes or lanterntweaks reloads that peer plugin (no state to carry; staged at .harness/stage/<mod>)" },
@@ -768,7 +768,14 @@ namespace SailwindVirtualCrew.Harness
         {
             string which = (a.Str("which", "log") ?? "log").ToLowerInvariant();
             Type buffers = ModAssembly.GetType("SailwindVirtualCrew.ReportBuffers");
-            string fieldName = which == "vessel" ? "Vessel" : which == "ship" ? "Ship" : which == "sleep" ? "Sleep" : "Log";
+            string fieldName = which == "vessel" ? "Vessel" : "Log";
+            if (which == "ship" || which == "sleep" || which == "player" || which == "events")
+            {
+                object game = Scenarios.BlackBoxKit.GameBuffer(which);
+                if (game == null) { r.Error = "no Black Box that records the game is loaded"; yield break; }
+                BufferLines(a, r, which, (List<string>)H.Call(game, "Lines"), (long)H.Get(game, "Size"), (long)H.Get(game, "Ring.Capacity"));
+                yield break;
+            }
             var field = buffers?.GetField(fieldName,
                 System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
             object ring = which == "flotilla" ? H.CallStatic("SailwindVirtualCrew.RemoteLog", "Ring", a.Str("ship", "")) : field?.GetValue(null);
@@ -779,7 +786,11 @@ namespace SailwindVirtualCrew.Harness
             var all = (List<string>)ringType.GetMethod("Snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Invoke(ring, null);
             long size = (long)ringType.GetProperty("Size", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(ring, null);
             long capacity = (long)ringType.GetProperty("Capacity", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(ring, null);
+            BufferLines(a, r, which, all, size, capacity);
+        }
 
+        private static void BufferLines(Args a, Reply r, string which, List<string> all, long size, long capacity)
+        {
             IEnumerable<string> lines = all;
             string contains = a.Str("contains");
             if (!string.IsNullOrEmpty(contains))
@@ -802,7 +813,6 @@ namespace SailwindVirtualCrew.Harness
                 { "capacityMB", capacity / (1024 * 1024) },
                 { "lines", matched.Skip(Math.Max(0, matched.Count - tail)).Cast<object>().ToList() },
             };
-            yield break;
         }
 
         private static IEnumerator Blueprint(Args a, Reply r)

@@ -78,19 +78,6 @@ namespace SailwindVirtualCrew
 
         internal static string Quat(Quaternion q) => "[" + Num(q.x, 4) + "," + Num(q.y, 4) + "," + Num(q.z, 4) + "," + Num(q.w, 4) + "]";
 
-        /// <summary>A transform as the 12 numbers of a 3x4 matrix, row by row.</summary>
-        internal static string Matrix(Matrix4x4 m)
-        {
-            var sb = new StringBuilder(96).Append('[');
-            for (int row = 0; row < 3; row++)
-                for (int col = 0; col < 4; col++)
-                {
-                    if (row + col > 0) sb.Append(',');
-                    AppendNum(sb, m[row, col], col == 3 ? 3 : 4);
-                }
-            return sb.Append(']').ToString();
-        }
-
         internal static string Num(double value, int decimals = 3)
         {
             var sb = new StringBuilder(12);

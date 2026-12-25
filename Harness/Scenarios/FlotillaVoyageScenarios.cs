@@ -628,15 +628,15 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Screenshot("alongside", new { target = H.Path(Ship.Top.gameObject), distance = 45, elevation = 35, azimuth = 220 });
 
             s.Step("the report");
-            string path = (string)TaskKit.Internal("CrewReport", "Write", "flotilla scenario");
-            s.Require(path != null && System.IO.File.Exists(path), "report written");
+            string path = null;
+            yield return BlackBoxKit.Write(s, "flotilla scenario", p => path = p);
             using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
             {
                 string Read(System.IO.Compression.ZipArchiveEntry e)
                 {
                     using (var reader = new System.IO.StreamReader(e.Open())) return reader.ReadToEnd();
                 }
-                var hers = zip.Entries.FirstOrDefault(e => e.FullName.StartsWith("flotilla/") && e.FullName.EndsWith(".jsonl"));
+                var hers = zip.Entries.FirstOrDefault(e => e.FullName.StartsWith(BlackBoxKit.Ours + "flotilla/") && e.FullName.EndsWith(".jsonl"));
                 s.Check(hers != null, "her record is in it");
                 var lines = hers == null ? new string[0] : Read(hers).Split('\n').Where(l => l.Length > 0).ToArray();
                 s.Note("record", lines.Length + " lines");
@@ -644,7 +644,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Check(lines.Any(l => l.Contains("\"md\":\"Live\"")) && lines.Any(l => l.Contains("\"md\":\"Reckoned\"")), "with snapshots near and far");
                 s.Check(lines.Any(l => l.Contains("set down alongside")), "and what befell her");
                 s.Check(lines.All(l => { try { Core.Json.JsonData.Parse(l); return true; } catch { return false; } }), "every line is JSON");
-                string summary = Read(zip.GetEntry("summary.txt"));
+                string summary = Read(zip.GetEntry(BlackBoxKit.Ours + "summary.txt"));
                 s.Check(summary.Contains(Ship.Key) && summary.Contains("order: "), "the summary lists her");
                 s.Note("summary", summary.Substring(Mathf.Max(0, summary.IndexOf("flotilla ("))).Split('\n').Take(8).ToArray());
             }

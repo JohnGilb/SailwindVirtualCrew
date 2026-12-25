@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { GAME_DIR, HARNESS_ROOT, PLUGINS, REPO, SANDBOX } from './lib.mjs';
 
 // Functions, not constants: lib.mjs imports this module too, so its values are not there yet while this one loads.
@@ -23,7 +24,8 @@ const packsRoot = () => path.join(HARNESS_ROOT, 'packs');
 const catalogFile = () => process.env.SAILWIND_MODLIST || path.resolve(REPO, '..', 'SailwindModSynchronizer', 'catalog', 'ModList.json');
 
 const CREW_GUID = 'com.zorkinian.virtualcrew';
-const OWN_GUIDS = new Set([CREW_GUID, 'com.zorkinian.virtualcrew.harness']);
+// Black Box is deployed with Virtual Crew.
+const OWN_GUIDS = new Set([CREW_GUID, 'com.zorkinian.virtualcrew.harness', 'com.johngilb.blackbox']);
 const log = (...a) => process.stderr.write(a.join(' ') + '\n');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const isDir = p => fs.existsSync(p) && fs.statSync(p).isDirectory();
@@ -149,10 +151,30 @@ export function parseSummary(text) {
   return { mod: field('mod')?.split(',')[0] || null, game: field('game')?.split(',')[0] || null, note: field('note'), plugins };
 }
 
-/** Reads an unpacked report. A report on an earlier session lists that session's plugins in session/session.json. */
+/**
+ * Where a file of Virtual Crew's is in an unpacked report, or null. Black Box's reports (SailwindReport-*.zip) have them
+ * under mods/<guid>/, those Virtual Crew wrote itself up to 0.4.1 (VirtualCrewReport-*.zip) at the top. A report on an
+ * earlier session has that session's in session/.
+ */
+export function crewFile(dir, name) {
+  return [`mods/${CREW_GUID}/${name}`, name, `session/mods/${CREW_GUID}/${name}`, `session/${name}`]
+    .map(f => path.join(dir, f)).find(f => fs.existsSync(f)) || null;
+}
+
+/** Unzips the blueprints of a Black Box report beside their .json.gz, for whoever reads them. */
+function unzipBlueprints(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!e.isFile() || !/\.json\.gz$/i.test(e.name)) continue;
+    const file = path.join(e.parentPath, e.name);
+    fs.writeFileSync(file.slice(0, -3), zlib.gunzipSync(fs.readFileSync(file), { maxOutputLength: 64 * 1024 * 1024 }));
+    fs.rmSync(file);
+  }
+}
+
+/** Reads an unpacked report, of either layout. One on an earlier session has that session's plugins in session/. */
 function readReport(dir) {
   const summary = path.join(dir, 'summary.txt');
-  if (!fs.existsSync(summary)) throw new Error('not a Virtual Crew report: it holds no summary.txt');
+  if (!fs.existsSync(summary)) throw new Error('not a problem report: it holds no summary.txt');
   const r = parseSummary(fs.readFileSync(summary, 'utf8'));
   const session = path.join(dir, 'session', 'session.json');
   if (fs.existsSync(session)) {
@@ -164,6 +186,13 @@ function readReport(dir) {
       r.earlierSession = true;
     }
   }
+  const earlier = path.join(dir, 'session', 'summary.txt');
+  if (fs.existsSync(earlier)) {
+    const s = parseSummary(fs.readFileSync(earlier, 'utf8'));
+    if (s.plugins.length) Object.assign(r, { plugins: s.plugins, game: s.game || r.game, earlierSession: true });
+  }
+  // Black Box's summary has no line of its own for Virtual Crew.
+  r.mod ||= r.plugins.find(p => same(p.guid, CREW_GUID))?.version || null;
   if (!r.plugins.length) throw new Error('the report lists no plugins');
   return r;
 }
@@ -391,10 +420,11 @@ export async function createPack(reportZip, { name = null, exactOnly = false } =
     throw new Error(`${dir} exists and is not a pack`);
   fs.rmSync(dir, { recursive: true, force: true });
   unpack(reportZip, path.join(dir, 'report'));
+  unzipBlueprints(path.join(dir, 'report'));
   const report = readReport(path.join(dir, 'report'));
   const catalog = loadCatalog();
   const wanted = report.plugins.filter(p => !OWN_GUIDS.has(p.guid.toLowerCase()));
-  log(`${path.basename(reportZip)}: ${wanted.length} mods besides Virtual Crew ${report.mod}, game ${report.game}`);
+  log(`${path.basename(reportZip)}: ${wanted.length} mods besides Virtual Crew ${report.mod || '(not installed)'}, game ${report.game}`);
 
   fs.mkdirSync(localLibrary(), { recursive: true });
   const byHand = localPlugins(localLibrary(), 'local library');
@@ -452,7 +482,7 @@ export function listPacks() {
 export function formatPack(p) {
   const of = s => p.mods.filter(m => m.status === s);
   const lines = [`pack ${p.name}: ${of('exact').length} of ${p.mods.length} mods at the reported version, ${of('other version').length} at another, ${of('missing').length} missing`,
-    `  reported with Virtual Crew ${p.mod}, game ${p.game}${p.note ? `: "${p.note}"` : ''}`];
+    `  reported with Virtual Crew ${p.mod || '(not installed)'}, game ${p.game}${p.note ? `: "${p.note}"` : ''}`];
   for (const m of of('other version')) lines.push(`  other version  ${m.name} ${m.version} -> ${m.have}  (${m.source})`);
   for (const m of of('missing')) lines.push(`  missing        ${m.name} ${m.version}  ${m.guid}  (${m.why})`);
   if (of('missing').length) lines.push(`  To add a missing mod, put its DLL or folder in ${localLibrary()} and build the pack again.`);
@@ -463,8 +493,8 @@ export function formatPack(p) {
 
 /**
  * Lays out the pack's BepInEx folder for a launch: BepInEx itself from the game folder, the plugins afresh, and
- * settings kept from the pack's last launch (at first only the reporter's Virtual Crew settings, the ones a report
- * holds). install(source, dest) puts in overrides: { "<folder in the pack, or GUID>": source | null }.
+ * settings kept from the pack's last launch (at first the reporter's, of the mods whose settings the report
+ * holds: Virtual Crew, and others that chose to). install(source, dest) puts in overrides: { "<folder in the pack, or GUID>": source | null }.
  * Returns { root, plugins, preloader }.
  */
 export function preparePack(name, { overrides = null, install } = {}) {
@@ -478,6 +508,10 @@ export function preparePack(name, { overrides = null, install } = {}) {
   fs.cpSync(path.join(game, 'core'), path.join(root, 'core'), { recursive: true });
   const seed = (src, file) => { if (fs.existsSync(src) && !fs.existsSync(path.join(config, file))) fs.copyFileSync(src, path.join(config, file)); };
   seed(path.join(game, 'config', 'BepInEx.cfg'), 'BepInEx.cfg');
+  for (const from of ['config', 'session/config']) {
+    const settings = path.join(dir, 'report', from);
+    if (isDir(settings)) for (const f of fs.readdirSync(settings)) if (/\.cfg$/i.test(f)) seed(path.join(settings, f), f);
+  }
   seed(path.join(dir, 'report', 'logs', `${CREW_GUID}.cfg`), `${CREW_GUID}.cfg`);
 
   const left = new Map(Object.entries(overrides || {}));
@@ -561,8 +595,13 @@ export function installReportSave(name, slot = 1) {
   if (!Number.isInteger(slot) || slot < 0) throw new Error(`Bad save slot: ${slot}`);
   const pack = readPack(name);
   const report = path.join(packsRoot(), pack.name, 'report');
-  const saves = path.join(report, 'gamesave');
-  const save = isDir(saves) ? fs.readdirSync(saves).find(f => /\.save$/i.test(f)) : null;
+  // The last save of the reported session, or if it made none the one it was loaded from.
+  let saves, save;
+  for (const from of ['gamesave', 'gamesave/start', 'session/gamesave/start']) {
+    saves = path.join(report, from);
+    save = isDir(saves) ? fs.readdirSync(saves).find(f => /\.save$/i.test(f)) : null;
+    if (save) break;
+  }
   if (!save) throw new Error(`The report of pack ${pack.name} holds no game save.`);
   fs.mkdirSync(SANDBOX, { recursive: true });
   for (const f of fs.readdirSync(SANDBOX))
@@ -574,8 +613,8 @@ export function installReportSave(name, slot = 1) {
 
   // modsave.json is the save's members without the envelope the mod stores them in; version 1 of it held them flat.
   let crew = 'none in the report';
-  const modsave = path.join(report, 'modsave.json');
-  if (fs.existsSync(modsave)) {
+  const modsave = crewFile(report, 'modsave.json');
+  if (modsave) {
     const data = JSON.parse(fs.readFileSync(modsave, 'utf8').replace(/^\ufeff/, ''));
     if (data.error) crew = `not usable: ${data.error}`;
     else {
@@ -583,5 +622,5 @@ export function installReportSave(name, slot = 1) {
       crew = 'restored';
     }
   }
-  return { pack: pack.name, save, slot, crewSave: crew, ...(pack.earlierSession ? { warning: 'the save is from when the report was written, not from the session it is about' } : {}) };
+  return { pack: pack.name, save, slot, crewSave: crew, ...(pack.earlierSession && !isDir(path.join(report, 'session', 'mods')) ? { warning: 'the save is from when the report was written, not from the session it is about' } : {}) };
 }

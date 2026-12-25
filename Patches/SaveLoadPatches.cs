@@ -32,8 +32,6 @@ namespace SailwindVirtualCrew
         {
             // JSON names no assembly, so a hot-reloaded generation saves like any other (step 8).
             ModSave.Save(Plugin.Instance.Info, ModSaveIO.ToJson(ModSaveIO.Capture()));
-            // A checkpoint of this session's buffers, in case the game later closes without quitting.
-            SessionArchive.Checkpoint();
         }
 
         [HarmonyPostfix]

@@ -11,14 +11,14 @@ namespace SailwindVirtualCrew
     ///    and work spots it uses), or a while longer without one for a boat the crew never walk on. Never forces a bake.
     ///  - Takes it a few milliseconds a frame (<see cref="VesselBlueprint.Job"/>), so changing boat doesn't hitch, and
     ///    compresses it on a worker thread.
-    /// The Captain's other ships under orders are taken once each, the first time the game sails them.
+    /// Black Box takes the boat herself, and the player's other boats, on its own.
     /// </summary>
     internal static class BlueprintWatcher
     {
         private const float CheckIntervalSeconds = 2f;
         private const float SettleSeconds = 8f;
         private const float MaxWaitForBakeSeconds = 25f;
-        private const double SliceMs = 4.0;
+        private const double SliceMs = 2.0;
 
         private static float _nextCheck;
         private static int _capturedBoat;
@@ -30,8 +30,6 @@ namespace SailwindVirtualCrew
         private static string _jobReason;
         private static int _jobBoat;
         private static string _capturedFit, _jobFit;
-        private static readonly System.Collections.Generic.HashSet<int> Remote = new System.Collections.Generic.HashSet<int>();
-        private static bool _remoteJob;
 
         /// <summary>True while a blueprint is being taken a slice a frame.</summary>
         internal static bool Busy => _job != null;
@@ -68,10 +66,7 @@ namespace SailwindVirtualCrew
             string fit = FitSignature(top);
             bool refit = id == _capturedBoat && fit != _capturedFit;
             if (id == _capturedBoat && !_shipyardSeen && !refit)
-            {
-                TakeRemote();
                 return;
-            }
 
             if (id != _pendingBoat || _pendingSince < 0f)
             {
@@ -99,20 +94,6 @@ namespace SailwindVirtualCrew
             }
         }
 
-        // One of the other ships, while there is nothing to take of the Captain's own.
-        private static void TakeRemote()
-        {
-            foreach (var captain in FlotillaService.All)
-            {
-                if (!captain.Live || !captain.Top || !Remote.Add(captain.Top.GetInstanceID()))
-                    continue;
-                _job = VesselBlueprint.BeginFor(captain.Top, "flotilla", SliceMs);
-                _jobReason = "flotilla";
-                _remoteJob = _job != null;
-                return;
-            }
-        }
-
         private static string FitSignature(Transform top)
         {
             var parts = top.GetComponent<BoatCustomParts>();
@@ -130,12 +111,8 @@ namespace SailwindVirtualCrew
                 return;
             var result = _job.Result;
             _job = null;
-            if (!_remoteJob)
-            {
-                _capturedBoat = _jobBoat;
-                _capturedFit = _jobFit;
-            }
-            _remoteJob = false;
+            _capturedBoat = _jobBoat;
+            _capturedFit = _jobFit;
             if (result != null)
                 Keep(result, _jobReason);
         }
@@ -183,8 +160,6 @@ namespace SailwindVirtualCrew
             _shipyardSeen = false;
             _nextCheck = 0f;
             _job = null;
-            _remoteJob = false;
-            Remote.Clear();
         }
     }
 }

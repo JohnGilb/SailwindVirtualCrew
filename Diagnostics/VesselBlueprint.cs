@@ -1,8 +1,6 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using UnityEngine;
 using UnityEngine.AI;
@@ -10,36 +8,24 @@ using UnityEngine.AI;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// What the mod reads from the active boat, in the form it reads it, so a problem on a modded vessel can be
-    /// looked at (and rebuilt in the harness) without that mod:
-    ///  - walk: every collider under the walk collider, its transform and shape (mesh triangles when readable), and
-    ///    why the proxy left it out, if it did;
+    /// What the mod makes of the active boat, so a problem on a modded vessel can be looked at without that mod. The boat
+    /// herself (objects, colliders with their shapes, joints, components and the mods they are from) is in Black Box's own
+    /// blueprint, in a report's game/blueprints/; paths here are the same as there. This has:
+    ///  - walk: every collider under the walk collider, and why the proxy left it out, if it did;
     ///  - proxy and nav: the proxy's counts and the baked NavMesh's triangles, which is what the crew walk on;
-    ///  - stations: every control the station scan looks at, the verdict, and where the crew stand to work it;
-    ///  - tree: the boat's objects with their components and those components' plain fields (physics, rudder,
-    ///    sails, mod components we don't know about);
-    ///  - physics: the hull's rigidbody and every joint, also in the tree, gathered for convenience;
-    ///  - origin: which assemblies (and so which plugins) the boat's components come from.
-    /// Collision and navigation geometry only: never the visual meshes or textures.
+    ///  - stations: every control the station scan looks at, the verdict, and where the crew stand to work it.
     ///
-    /// Frames: walk colliders, NavMesh and stand spots are in the walk collider's frame (the proxy mirrors it);
-    /// anchors, requested spots and the tree are boat-local (the world boat). The two match on every vanilla boat.
-    /// "hash" covers the structure (walk collider paths, types and verdicts, station verdicts, object paths and
-    /// component types), not transforms or live values, so the same boat gives the same hash whenever it is taken.
-    /// Switching a boat part option changes it (different colliders are active).
+    /// Frames: NavMesh and stand spots are in the walk collider's frame (the proxy mirrors it); anchors and requested spots
+    /// are boat-local (the world boat). The two match on every vanilla boat.
+    /// "hash" covers the walk collider paths, types and verdicts and the station verdicts, not transforms or live values,
+    /// so the same boat gives the same hash whenever it is taken. Switching a boat part option changes it.
     /// </summary>
     internal sealed class VesselBlueprint
     {
-        internal const int FormatVersion = 1;
+        internal const int FormatVersion = 2;
 
-        // Budgets: past these a section stops and says so ("truncated": true).
-        private const int MaxWalkTriangles = 60000;
+        // Past this the NavMesh is left out and says so ("truncated": true).
         private const int MaxNavTriangles = 40000;
-        private const int MaxTreeNodes = 4000;
-        private const int MaxTreeChars = 1500000;
-        private const int MaxFieldsPerComponent = 48;
-        private const int MaxArrayItems = 16;
-        private const int MaxStringLength = 96;
 
         internal string Json;
         internal string Obj;
@@ -48,13 +34,12 @@ namespace SailwindVirtualCrew
         internal string VesselKey;
         internal string TimingJson;
         internal DateTime CapturedLocal;
-        internal int WalkColliders, WalkSkipped, WalkTriangles, NavTriangles, Stations, StationsRejected, TreeNodes;
+        internal int WalkColliders, WalkSkipped, NavTriangles, Stations, StationsRejected;
         internal bool NavBaked;
 
         internal string Summary =>
-            "vessel blueprint " + Hash + ": " + VesselName + ", walk colliders " + WalkColliders + " (" + WalkSkipped + " left out, "
-            + WalkTriangles + " mesh triangles), NavMesh " + (NavBaked ? NavTriangles + " triangles" : "not baked")
-            + ", stations " + Stations + " (" + StationsRejected + " rejected), " + TreeNodes + " objects";
+            "vessel blueprint " + Hash + ": " + VesselName + ", walk colliders " + WalkColliders + " (" + WalkSkipped + " left out), NavMesh " + (NavBaked ? NavTriangles + " triangles" : "not baked")
+            + ", stations " + Stations + " (" + StationsRejected + " rejected)";
 
         /// <summary>Takes the active vessel's blueprint for a report, or null (with the reason logged) when there is no vessel.</summary>
         internal static VesselBlueprint Capture() => Capture("report", prepare: true, withPreview: true);
@@ -77,31 +62,17 @@ namespace SailwindVirtualCrew
         /// Starts taking the active vessel's blueprint a slice at a time (<see cref="Job.Step"/>, one call per frame),
         /// each slice stopping once it has run <paramref name="sliceMs"/> (0: all in one). Null when there is no vessel.
         /// </summary>
-        internal static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs) => Begin(reason, prepare, withPreview, sliceMs, null);
-
-        /// <summary>The same for one of the Captain's other ships: no crew walk on her, so there is no NavMesh and there are no work spots.</summary>
-        internal static Job BeginFor(Transform topBoat, string reason, double sliceMs)
-        {
-            var context = CrewBoatContextResolver.ResolveFor(topBoat);
-            return context == null ? null : Begin(reason, false, false, sliceMs, context);
-        }
-
-        private static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs, CrewBoatContext other)
+        internal static Job Begin(string reason, bool prepare, bool withPreview, double sliceMs)
         {
             try
             {
-                var context = other;
-                ProxyBoat proxy = null;
-                ProxyNavMeshNavigationProvider nav = null;
-                IReadOnlyList<CrewStation> stations = null;
-                if (other == null)
-                    CrewNavigationCoordinator.Instance.GetBlueprintInputs(prepare, out context, out proxy, out nav, out stations);
+                CrewNavigationCoordinator.Instance.GetBlueprintInputs(prepare, out var context, out var proxy, out var nav, out var stations);
                 if (context == null || !context.TopBoat)
                 {
                     CrewDebugLog.Info("Blueprint", "No active vessel to take a blueprint of.");
                     return null;
                 }
-                string key = other != null ? VesselIdentity.KeyFor(other.TopBoat) : VirtualCrewManager.Instance?.CurrentVesselKey;
+                string key = VirtualCrewManager.Instance?.CurrentVesselKey;
                 return new Job(new Builder(context, proxy, nav, stations, reason, withPreview, key), sliceMs);
             }
             catch (Exception e)
@@ -174,7 +145,7 @@ namespace SailwindVirtualCrew
             internal readonly System.Diagnostics.Stopwatch Slice = new System.Diagnostics.Stopwatch();
             internal double SliceMs = double.MaxValue;
             private bool OverSlice => Slice.Elapsed.TotalMilliseconds > SliceMs;
-            private string _vesselJson, _walkJson, _proxyJson, _navJson, _stationsJson, _treeJson, _physicsJson, _originJson;
+            private string _vesselJson, _walkJson, _proxyJson, _navJson, _stationsJson;
             private readonly CrewBoatContext _ctx;
             private readonly ProxyBoat _proxy;
             private readonly ProxyNavMeshNavigationProvider _nav;
@@ -183,7 +154,6 @@ namespace SailwindVirtualCrew
             private readonly StringBuilder _structure = new StringBuilder(64 * 1024);
             private readonly StringBuilder _obj = new StringBuilder(256 * 1024);
             private int _objVertex = 1;
-            private readonly Dictionary<Assembly, int> _assemblies = new Dictionary<Assembly, int>();
 
             private readonly string _reason, _key;
             private readonly bool _preview;
@@ -217,28 +187,22 @@ namespace SailwindVirtualCrew
                 _proxyJson = Proxy();
                 _navJson = Nav();
                 yield return "nav";
-                _stationsJson = Stations();
+                foreach (var _ in Stations())
+                    yield return "stations";
                 yield return "stations";
-                foreach (var _ in Tree())
-                    yield return "tree";
-                yield return "tree";
-                _physicsJson = Physics();
-                _originJson = Origin();
             }
 
             internal VesselBlueprint Finish(string timingJson)
             {
                 _bp.TimingJson = timingJson;
-                string vessel = _vesselJson, walk = _walkJson, proxy = _proxyJson, nav = _navJson, stations = _stationsJson,
-                    tree = _treeJson, physics = _physicsJson, origin = _originJson;
                 _bp.Hash = BlueprintGeometry.Hash(_structure.ToString());
                 _bp.Json = DiagJson.Object()
                     .Int("v", FormatVersion).Str("hash", _bp.Hash)
                     .Str("mod", Plugin.PLUGIN_VERSION).Str("game", Application.version)
                     .Str("captured", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")).Str("reason", _reason)
                     .Raw("ms", _bp.TimingJson)
-                    .Raw("vessel", vessel).Raw("origin", origin).Raw("walk", walk).Raw("proxy", proxy).Raw("nav", nav)
-                    .Raw("stations", stations).Raw("physics", physics).Raw("tree", tree)
+                    .Raw("vessel", _vesselJson).Raw("walk", _walkJson).Raw("proxy", _proxyJson).Raw("nav", _navJson)
+                    .Raw("stations", _stationsJson)
                     .ToString();
                 _bp.Obj = _preview ? _obj.ToString() : null;
                 return _bp;
@@ -270,12 +234,8 @@ namespace SailwindVirtualCrew
                     yield break;
 
                 var colliders = root.GetComponentsInChildren<Collider>(true);
-                var meshIds = new Dictionary<Mesh, int>();
-                var meshes = new List<Mesh>();
-                var meshesWanted = new HashSet<int>();
                 var list = new StringBuilder(colliders.Length * 160).Append('[');
-                int shipItems = 0, notBoat = 0, triangles = 0, written = 0;
-                bool truncated = false;
+                int shipItems = 0, notBoat = 0, written = 0;
                 Matrix4x4 toRoot = root.worldToLocalMatrix;
 
                 foreach (var c in colliders)
@@ -297,58 +257,15 @@ namespace SailwindVirtualCrew
                         shipItems++;
                         continue;
                     }
-                    // Switched-off parts (the other options of a boat part) keep their entry but not their triangles.
-                    bool wantTriangles = skip != "inactive" && skip != "disabled";
-
-                    Matrix4x4 m = toRoot * c.transform.localToWorldMatrix;
                     string path = CrewStationScanner.GetPath(c.transform, root);
-                    var json = DiagJson.Object().Str("p", path).Str("t", c.GetType().Name).Int("l", c.gameObject.layer);
+                    var json = DiagJson.Object().Str("p", path).Str("t", c.GetType().Name);
                     if (skip != null)
                         json.Str("skip", skip);
-                    json.Raw("m", BlueprintGeometry.Matrix(m));
                     // Not the transform: doors and other moving parts would change the hash.
                     _structure.Append("W|").Append(path).Append('|').Append(c.GetType().Name).Append('|').Append(skip).Append('\n');
 
-                    switch (c)
-                    {
-                        case BoxCollider box:
-                            json.Raw("c", BlueprintGeometry.Vec(box.center)).Raw("size", BlueprintGeometry.Vec(box.size));
-                            if (skip == null)
-                                AddBoxToObj("box " + path, box.center, box.size, m);
-                            break;
-                        case SphereCollider sphere:
-                            json.Raw("c", BlueprintGeometry.Vec(sphere.center)).Num("r", sphere.radius, 3);
-                            if (skip == null)
-                                AddBoxToObj("sphere " + path, sphere.center, Vector3.one * sphere.radius * 2f, m);
-                            break;
-                        case CapsuleCollider capsule:
-                            json.Raw("c", BlueprintGeometry.Vec(capsule.center)).Num("r", capsule.radius, 3).Num("h", capsule.height, 3).Int("dir", capsule.direction);
-                            if (skip == null)
-                            {
-                                Vector3 size = Vector3.one * capsule.radius * 2f;
-                                size[capsule.direction] = Mathf.Max(capsule.height, capsule.radius * 2f);
-                                AddBoxToObj("capsule " + path, capsule.center, size, m);
-                            }
-                            break;
-                        case MeshCollider meshCollider:
-                            json.Bool("convex", meshCollider.convex);
-                            var mesh = meshCollider.sharedMesh;
-                            if (mesh)
-                            {
-                                if (!meshIds.TryGetValue(mesh, out int id))
-                                {
-                                    id = meshes.Count;
-                                    meshIds[mesh] = id;
-                                    meshes.Add(mesh);
-                                }
-                                if (wantTriangles)
-                                    meshesWanted.Add(id);
-                                json.Int("mesh", id);
-                                if (skip == null && mesh.isReadable)
-                                    AddMeshToObj("mesh " + path, mesh, m);
-                            }
-                            break;
-                    }
+                    if (_preview && skip == null)
+                        AddToObj(c, path, toRoot * c.transform.localToWorldMatrix);
 
                     if (written++ > 0)
                         list.Append(',');
@@ -357,20 +274,10 @@ namespace SailwindVirtualCrew
                         _bp.WalkSkipped++;
                 }
 
-                var meshJson = new List<string>(meshes.Count);
-                for (int i = 0; i < meshes.Count; i++)
-                {
-                    if (OverSlice)
-                        yield return true;
-                    meshJson.Add(meshes[i] ? MeshJson(meshes[i], meshesWanted.Contains(i), ref triangles, ref truncated) : "null");
-                }
-
                 _bp.WalkColliders = written;
-                _bp.WalkTriangles = triangles;
                 _walkJson = DiagJson.Object()
-                    .Str("root", root.name).Int("shipItemColliders", shipItems).Int("notBoatColliders", notBoat).Bool("truncated", truncated)
+                    .Str("root", root.name).Int("shipItemColliders", shipItems).Int("notBoatColliders", notBoat)
                     .Raw("colliders", list.Append(']').ToString())
-                    .Raw("meshes", "[" + string.Join(",", meshJson.ToArray()) + "]")
                     .ToString();
             }
 
@@ -383,36 +290,35 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
-            private static string MeshJson(Mesh mesh, bool wanted, ref int triangles, ref bool truncated)
+            private void AddToObj(Collider c, string path, Matrix4x4 m)
             {
-                var json = DiagJson.Object().Str("n", mesh.name).Int("vc", mesh.vertexCount).Bool("readable", mesh.isReadable);
-                // An unreadable mesh can't be read back (Unity logs an error if we try); the NavMesh still shows its walkable part.
-                if (!mesh.isReadable || !wanted)
-                    return json.ToString();
-
-                int[] indices = mesh.triangles;
-                json.Int("tc", indices.Length / 3);
-                if (triangles + indices.Length / 3 > MaxWalkTriangles)
+                switch (c)
                 {
-                    truncated = true;
-                    return json.Bool("omitted", true).ToString();
+                    case BoxCollider box:
+                        AddBoxToObj("box " + path, box.center, box.size, m);
+                        break;
+                    case SphereCollider sphere:
+                        AddBoxToObj("sphere " + path, sphere.center, Vector3.one * sphere.radius * 2f, m);
+                        break;
+                    case CapsuleCollider capsule:
+                        Vector3 size = Vector3.one * capsule.radius * 2f;
+                        size[capsule.direction] = Mathf.Max(capsule.height, capsule.radius * 2f);
+                        AddBoxToObj("capsule " + path, capsule.center, size, m);
+                        break;
+                    case MeshCollider mesh when mesh.sharedMesh && mesh.sharedMesh.isReadable:
+                        AddMeshToObj("mesh " + path, mesh.sharedMesh, m);
+                        break;
                 }
-                triangles += indices.Length / 3;
-                return json.Raw("v", BlueprintGeometry.FlatVectors(mesh.vertices)).Raw("t", BlueprintGeometry.Ints(indices)).ToString();
             }
 
             private void AddBoxToObj(string name, Vector3 center, Vector3 size, Matrix4x4 m)
             {
-                if (!_preview)
-                    return;
                 BlueprintGeometry.Box(center, size, m, out var vertices, out var indices);
                 BlueprintGeometry.AppendObjGroup(_obj, "walk " + name, vertices, indices, ref _objVertex);
             }
 
             private void AddMeshToObj(string name, Mesh mesh, Matrix4x4 m)
             {
-                if (!_preview)
-                    return;
                 var vertices = mesh.vertices.Select(v => m.MultiplyPoint3x4(v)).ToList();
                 BlueprintGeometry.AppendObjGroup(_obj, "walk " + name, vertices, mesh.triangles, ref _objVertex);
             }
@@ -464,11 +370,12 @@ namespace SailwindVirtualCrew
 
             // ---------- stations ----------
 
-            private string Stations()
+            private IEnumerable<bool> Stations()
             {
+                _stationsJson = "[]";
                 var boat = _ctx.WorldBoat;
                 if (!boat)
-                    return "[]";
+                    yield break;
 
                 var byControl = new Dictionary<Component, CrewStation>();
                 foreach (var s in _stations)
@@ -479,7 +386,11 @@ namespace SailwindVirtualCrew
                 var seen = new HashSet<CrewStation>();
                 foreach (var candidate in CrewStationScanner.Candidates(boat))
                 {
+                    if (OverSlice)
+                        yield return true;
                     Component control = candidate.Key;
+                    if (!control)
+                        continue;
                     string reject = CrewStationScanner.RejectReason(control);
                     string path = CrewStationScanner.GetPath(control.transform, boat);
                     var json = DiagJson.Object().Str("type", candidate.Value).Str("p", path).Str("comp", control.GetType().FullName);
@@ -514,7 +425,7 @@ namespace SailwindVirtualCrew
                     }
 
                 _bp.Stations = _stations.Count;
-                return "[" + string.Join(",", items.ToArray()) + "]";
+                _stationsJson = "[" + string.Join(",", items.ToArray()) + "]";
             }
 
             private static void AppendStation(DiagJson json, CrewStation s)
@@ -525,303 +436,6 @@ namespace SailwindVirtualCrew
                     .Raw("facing", BlueprintGeometry.Quat(s.LocalRotation))
                     .Bool("projected", s.Projected).Bool("custom", s.HasCustomLocation);
             }
-
-            // ---------- object tree ----------
-
-            private IEnumerable<bool> Tree()
-            {
-                var sb = new StringBuilder(256 * 1024).Append('[');
-                int nodes = 0, items = 0;
-                bool truncated = false;
-                var stack = new Stack<Transform>();
-                stack.Push(_ctx.TopBoat);
-                while (stack.Count > 0)
-                {
-                    if (OverSlice)
-                        yield return true;
-                    var t = stack.Pop();
-                    if (!t)
-                        continue;
-                    // Our own objects, and the player's rig (which rides along while they are aboard), are not the boat.
-                    if (t.name.StartsWith("VC_", StringComparison.Ordinal) || t.name.StartsWith("OVRPlayerController", StringComparison.Ordinal)
-                        || t.GetComponent<Camera>() != null || t.GetComponent<CharacterController>() != null)
-                        continue;
-                    if (t != _ctx.TopBoat && (t.GetComponent<ShipItem>() != null || t.GetComponent<ItemRigidbody>() != null))
-                    {
-                        items++;
-                        continue;
-                    }
-                    if (nodes >= MaxTreeNodes || sb.Length > MaxTreeChars)
-                    {
-                        truncated = true;
-                        break;
-                    }
-
-                    if (nodes++ > 0)
-                        sb.Append(',');
-                    AppendNode(sb, t);
-                    for (int i = t.childCount - 1; i >= 0; i--)
-                        stack.Push(t.GetChild(i));
-                }
-                _bp.TreeNodes = nodes;
-                _treeJson = DiagJson.Object().Int("nodes", nodes).Int("shipItems", items).Bool("truncated", truncated)
-                    .Raw("objects", sb.Append(']').ToString()).ToString();
-            }
-
-            private void AppendNode(StringBuilder sb, Transform t)
-            {
-                string path = t == _ctx.TopBoat ? "" : CrewStationScanner.GetPath(t, _ctx.TopBoat);
-                var comps = new List<string>();
-                _structure.Append("T|").Append(path);
-                foreach (var c in t.GetComponents<Component>())
-                {
-                    if (c == null)
-                    {
-                        // A missing script: its type is gone, which is itself worth knowing.
-                        comps.Add("{\"t\":\"(missing script)\"}");
-                        _structure.Append("|?");
-                        continue;
-                    }
-                    if (c is Transform)
-                        continue;
-                    Type type = c.GetType();
-                    _structure.Append('|').Append(type.FullName);
-                    Count(type.Assembly);
-                    comps.Add(ComponentJson(c, type));
-                }
-                _structure.Append('\n');
-
-                var json = DiagJson.Object().Str("p", path);
-                if (!t.gameObject.activeSelf)
-                    json.Bool("off", true);
-                json.Int("l", t.gameObject.layer);
-                if (!t.CompareTag("Untagged"))
-                    json.Str("tag", t.tag);
-                json.Raw("x", "[" + BlueprintGeometry.Vec(t.localPosition) + "," + BlueprintGeometry.Quat(t.localRotation) + ","
-                               + BlueprintGeometry.Vec(t.localScale) + "]");
-                json.Raw("c", "[" + string.Join(",", comps.ToArray()) + "]");
-                sb.Append(json.ToString());
-            }
-
-            private void Count(Assembly assembly)
-            {
-                _assemblies.TryGetValue(assembly, out int n);
-                _assemblies[assembly] = n + 1;
-            }
-
-            private static string ComponentJson(Component c, Type type)
-            {
-                var json = DiagJson.Object().Str("t", IsGameOrUnity(type.Assembly) ? type.Name : type.FullName);
-                if (c is Behaviour behaviour && !behaviour.enabled)
-                    json.Bool("off", true);
-
-                switch (c)
-                {
-                    case Rigidbody rb:
-                        return RigidbodyFields(json, rb).ToString();
-                    case Joint joint:
-                        return JointFields(json, joint).ToString();
-                    case Collider collider:
-                        if (!collider.enabled) json.Bool("off", true);
-                        if (collider.isTrigger) json.Bool("trigger", true);
-                        return json.ToString();
-                }
-
-                Assembly asm = type.Assembly;
-                if (IsUnity(asm) || asm == typeof(VesselBlueprint).Assembly)
-                    return json.ToString();
-                if (!IsGameOrUnity(asm))
-                    json.Str("asm", asm.GetName().Name);
-                string fields = Fields(c, type);
-                if (fields != null)
-                    json.Raw("f", fields);
-                return json.ToString();
-            }
-
-            private static DiagJson RigidbodyFields(DiagJson json, Rigidbody rb) =>
-                json.Num("mass", rb.mass, 3).Raw("com", BlueprintGeometry.Vec(rb.centerOfMass))
-                    .Raw("inertia", BlueprintGeometry.Vec(rb.inertiaTensor)).Raw("inertiaRot", BlueprintGeometry.Quat(rb.inertiaTensorRotation))
-                    .Num("drag", rb.drag, 4).Num("angularDrag", rb.angularDrag, 4).Num("maxAngularVelocity", rb.maxAngularVelocity, 3)
-                    .Bool("kinematic", rb.isKinematic).Bool("gravity", rb.useGravity).Str("interp", rb.interpolation.ToString())
-                    .Str("constraints", rb.constraints.ToString());
-
-            private static DiagJson JointFields(DiagJson json, Joint joint)
-            {
-                json.Str("connected", joint.connectedBody ? joint.connectedBody.name : null)
-                    .Raw("anchor", BlueprintGeometry.Vec(joint.anchor)).Raw("axis", BlueprintGeometry.Vec(joint.axis))
-                    .Num("breakForce", joint.breakForce, 1);
-                if (joint is HingeJoint hinge)
-                {
-                    json.Bool("useLimits", hinge.useLimits).Num("min", hinge.limits.min, 2).Num("max", hinge.limits.max, 2)
-                        .Bool("useSpring", hinge.useSpring).Num("spring", hinge.spring.spring, 3).Num("damper", hinge.spring.damper, 3)
-                        .Num("target", hinge.spring.targetPosition, 2)
-                        .Bool("useMotor", hinge.useMotor).Num("motorForce", hinge.motor.force, 2).Num("motorVelocity", hinge.motor.targetVelocity, 2);
-                }
-                else if (joint is ConfigurableJoint cj)
-                {
-                    json.Str("motion", cj.xMotion + "," + cj.yMotion + "," + cj.zMotion)
-                        .Str("angular", cj.angularXMotion + "," + cj.angularYMotion + "," + cj.angularZMotion)
-                        .Num("lowX", cj.lowAngularXLimit.limit, 2).Num("highX", cj.highAngularXLimit.limit, 2)
-                        .Num("y", cj.angularYLimit.limit, 2).Num("z", cj.angularZLimit.limit, 2);
-                }
-                return json;
-            }
-
-            // ---------- plain fields of game and mod components ----------
-
-            private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new Dictionary<Type, FieldInfo[]>();
-
-            private static string Fields(Component c, Type type)
-            {
-                var fields = SerializedFields(type);
-                if (fields.Length == 0)
-                    return null;
-                var json = DiagJson.Object();
-                int written = 0;
-                foreach (var f in fields)
-                {
-                    if (written >= MaxFieldsPerComponent)
-                        break;
-                    object value;
-                    try { value = f.GetValue(c); }
-                    catch { continue; }
-                    string raw = Value(value, f.FieldType, 0);
-                    if (raw == null)
-                        continue;
-                    json.Raw(f.Name, raw);
-                    written++;
-                }
-                return written == 0 ? null : json.ToString();
-            }
-
-            // What Unity serializes: public fields and [SerializeField] ones, up to the first Unity base class.
-            private static FieldInfo[] SerializedFields(Type type)
-            {
-                if (FieldCache.TryGetValue(type, out var cached))
-                    return cached;
-                var list = new List<FieldInfo>();
-                var seen = new HashSet<string>();
-                for (Type t = type; t != null && !IsUnity(t.Assembly) && t != typeof(object); t = t.BaseType)
-                    foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                    {
-                        if (f.IsNotSerialized || (!f.IsPublic && !f.IsDefined(typeof(SerializeField), false)))
-                            continue;
-                        if (seen.Add(f.Name))
-                            list.Add(f);
-                    }
-                return FieldCache[type] = list.ToArray();
-            }
-
-            // A field's value as JSON, or null to leave the field out (types we don't describe).
-            private static string Value(object value, Type type, int depth)
-            {
-                if (typeof(UnityEngine.Object).IsAssignableFrom(type))
-                {
-                    var obj = value as UnityEngine.Object;
-                    if (!obj)
-                        return "null";
-                    return Quote(obj.name + " (" + obj.GetType().Name + ")");
-                }
-                if (value == null)
-                    return "null";
-                switch (value)
-                {
-                    case bool b: return b ? "true" : "false";
-                    case float f: return BlueprintGeometry.Num(f, 4);
-                    case double d: return BlueprintGeometry.Num(d, 4);
-                    case int i: return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    case long l: return l.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    case short s: return s.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    case byte by: return by.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    case string str: return Quote(str.Length > MaxStringLength ? str.Substring(0, MaxStringLength) + "…" : str);
-                    case Enum e: return Quote(e.ToString());
-                    case Vector3 v3: return BlueprintGeometry.Vec(v3);
-                    case Vector2 v2: return "[" + BlueprintGeometry.Num(v2.x) + "," + BlueprintGeometry.Num(v2.y) + "]";
-                    case Quaternion q: return BlueprintGeometry.Quat(q);
-                    case AnimationCurve curve: return CurveJson(curve);
-                }
-                if (depth == 0 && value is IList list && !(value is string))
-                {
-                    Type element = type.IsArray ? type.GetElementType() : type.IsGenericType ? type.GetGenericArguments()[0] : typeof(object);
-                    var parts = new List<string>();
-                    for (int i = 0; i < list.Count && i < MaxArrayItems; i++)
-                    {
-                        string part = Value(list[i], element, 1);
-                        if (part == null)
-                            return null;
-                        parts.Add(part);
-                    }
-                    return "{\"n\":" + list.Count + ",\"items\":[" + string.Join(",", parts.ToArray()) + "]}";
-                }
-                return null;
-            }
-
-            private static string CurveJson(AnimationCurve curve)
-            {
-                var keys = curve.keys;
-                var parts = new List<string>();
-                for (int i = 0; i < keys.Length && i < MaxArrayItems; i++)
-                    parts.Add("[" + BlueprintGeometry.Num(keys[i].time, 4) + "," + BlueprintGeometry.Num(keys[i].value, 4) + "]");
-                return "{\"curve\":[" + string.Join(",", parts.ToArray()) + "]}";
-            }
-
-            private static string Quote(string s)
-            {
-                var sb = new StringBuilder(s.Length + 2);
-                DiagJson.AppendString(sb, s);
-                return sb.ToString();
-            }
-
-            // ---------- physics ----------
-
-            private string Physics()
-            {
-                var top = _ctx.TopBoat;
-                var rb = top.GetComponent<Rigidbody>();
-                var joints = top.GetComponentsInChildren<Joint>(true)
-                    .Where(j => !j.name.StartsWith("VC_", StringComparison.Ordinal) && j.GetComponentInParent<ShipItem>() == null)
-                    .Select(j => JointFields(DiagJson.Object().Str("p", CrewStationScanner.GetPath(j.transform, top)).Str("t", j.GetType().Name), j).ToString())
-                    .ToArray();
-                return DiagJson.Object()
-                    .Raw("rigidbody", rb != null ? RigidbodyFields(DiagJson.Object(), rb).ToString() : "null")
-                    .Raw("joints", "[" + string.Join(",", joints) + "]")
-                    .ToString();
-            }
-
-            // ---------- origin ----------
-
-            private string Origin()
-            {
-                var plugins = new Dictionary<Assembly, BepInEx.PluginInfo>();
-                foreach (var info in BepInEx.Bootstrap.Chainloader.PluginInfos.Values)
-                    if (info.Instance != null)
-                        plugins[info.Instance.GetType().Assembly] = info;
-
-                var items = new List<string>();
-                foreach (var pair in _assemblies.OrderByDescending(p => p.Value))
-                {
-                    var asm = pair.Key;
-                    if (IsUnity(asm))
-                        continue;
-                    var name = asm.GetName();
-                    var json = DiagJson.Object().Str("asm", name.Name).Str("ver", name.Version?.ToString()).Int("components", pair.Value);
-                    if (plugins.TryGetValue(asm, out var plugin))
-                        json.Str("plugin", plugin.Metadata.Name).Str("guid", plugin.Metadata.GUID).Str("pluginVer", plugin.Metadata.Version.ToString());
-                    else if (asm.GetName().Name == "Assembly-CSharp")
-                        json.Str("plugin", "(game)");
-                    items.Add(json.ToString());
-                }
-                return "[" + string.Join(",", items.ToArray()) + "]";
-            }
-
-            private static bool IsUnity(Assembly asm)
-            {
-                string name = asm.GetName().Name;
-                return name.StartsWith("UnityEngine", StringComparison.Ordinal) || name.StartsWith("Unity.", StringComparison.Ordinal)
-                       || name == "mscorlib" || name == "System" || name.StartsWith("System.", StringComparison.Ordinal);
-            }
-
-            private static bool IsGameOrUnity(Assembly asm) => IsUnity(asm) || asm.GetName().Name == "Assembly-CSharp";
         }
     }
 }

@@ -1,28 +1,32 @@
 using System;
+using BlackBoxReports;
 
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// The in-memory buffers a problem report (<see cref="CrewReport"/>) and the session archive
-    /// (<see cref="SessionArchive"/>) dump:
+    /// What the mod records for problem reports, which Black Box writes (<see cref="CrewReport"/> has the rest of our part):
     ///  - <see cref="Log"/>: every line the mod logs, Debug included, whether or not Verbose logging is on.
     ///  - <see cref="Vessel"/>: the vessel recorder's records (boat, sails and crew header, snapshots, orders, crew
     ///    actions), in the diagnostic log's format, whether or not the diagnostic log file is being written.
-    ///  - <see cref="Ship"/>: the ship's own motion twice a second (of game time in sleep), rudders, sails and water over the rail included (<see cref="ShipRecorder"/>).
-    ///  - <see cref="Sleep"/>: every frame and physics step of the ship while the player sleeps aboard (<see cref="SleepRecorder"/>).
-    ///  - <see cref="Blueprints"/>: each distinct vessel blueprint this session (boat changes, shipyard visits), gzipped.
-    /// Each keeps the newest data up to its size setting in [Report].
+    ///  - <see cref="Blueprints"/>: what the crew made of each distinct boat this session (where they walk and work), gzipped.
+    /// Each keeps the newest data up to its size setting in [Report]. Without Black Box nothing is recorded.
+    /// The ship's motion and build, the sleep record and the player are recorded by Black Box itself (game/ in a report).
     /// </summary>
     internal static class ReportBuffers
     {
         private const long Megabyte = 1024L * 1024L;
 
+        /// <summary>Our part of the reports. It does nothing when Black Box is not installed.</summary>
+        internal static readonly BlackBoxClient.Mod Box = BlackBoxClient.Register(Plugin.PLUGIN_ID);
+
         // Sized before the config is read so lines logged during start-up are kept.
-        internal static readonly LogRing Log = new LogRing(10 * Megabyte);
-        internal static readonly LogRing Vessel = new LogRing(5 * Megabyte);
-        internal static readonly LogRing Ship = new LogRing(5 * Megabyte);
-        internal static readonly LogRing Sleep = new LogRing(32 * Megabyte);
-        internal static readonly BlueprintRing Blueprints = new BlueprintRing(20 * Megabyte);
+        internal static readonly ReportBuffer Log = new ReportBuffer(Box, "crew-log.txt", 10 * Megabyte);
+        internal static readonly ReportBuffer Vessel = new ReportBuffer(Box, "vessel.jsonl", 5 * Megabyte);
+        internal static readonly BlueprintRing Blueprints = new BlueprintRing(Box.Installed ? 5 * Megabyte : 0)
+        {
+            Added = entry => Box.AddBinaryFile(entry.FileName, () => entry.Gzip, inSessions: true),
+            Dropped = entry => Box.AddBinaryFile(entry.FileName, null),
+        };
 
         /// <summary>True when the vessel recorder should run for the buffer alone.</summary>
         internal static bool VesselEnabled => Vessel.Capacity > 0;
@@ -31,9 +35,7 @@ namespace SailwindVirtualCrew
         {
             Log.Capacity = Megabytes(Plugin.ReportLogBufferMb);
             Vessel.Capacity = Megabytes(Plugin.ReportVesselBufferMb);
-            Ship.Capacity = Megabytes(Plugin.ReportShipBufferMb);
-            Sleep.Capacity = Megabytes(Plugin.ReportSleepBufferMb);
-            Blueprints.Capacity = Megabytes(Plugin.ReportBlueprintBufferMb);
+            Blueprints.Capacity = Box.Installed ? Megabytes(Plugin.ReportBlueprintBufferMb) : 0;
         }
 
         private static long Megabytes(BepInEx.Configuration.ConfigEntry<int> entry)

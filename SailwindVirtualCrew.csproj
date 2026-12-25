@@ -274,17 +274,13 @@
     <Compile Include="Diagnostics\DiagnosticLog.cs" />
     <Compile Include="Diagnostics\CrewReport.cs" />
     <Compile Include="Diagnostics\DiagnosticRecorder.cs" />
-    <Compile Include="Diagnostics\ShipRecorder.cs" />
-    <Compile Include="Diagnostics\LogRing.cs" />
+    <Compile Include="Diagnostics\BlackBoxClient.cs" />
+    <Compile Include="Diagnostics\ReportBuffer.cs" />
     <Compile Include="Diagnostics\BlueprintGeometry.cs" />
     <Compile Include="Diagnostics\VesselBlueprint.cs" />
     <Compile Include="Diagnostics\BlueprintRing.cs" />
     <Compile Include="Diagnostics\BlueprintWatcher.cs" />
-    <Compile Include="Diagnostics\SessionArchive.cs" />
     <Compile Include="Diagnostics\ReportBuffers.cs" />
-    <Compile Include="Diagnostics\RailPlace.cs" />
-    <Compile Include="Diagnostics\SleepRecorder.cs" />
-    <Compile Include="Patches\SleepRecorderPatches.cs" />
     <Compile Include="Mooring\MooringDebugVisualizer.cs" />
     <Compile Include="Mooring\HeaveInOperation.cs" />
     <Compile Include="Mooring\HeaveInSurvey.cs" />
@@ -389,7 +385,6 @@
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
     <Compile Include="Windows\DiagnosticsWindow.cs" />
-    <Compile Include="Windows\ReportIssueWindow.cs" />
     <Compile Include="Windows\FlotillaWindow.cs" />
     <Compile Include="Windows\ShipManagementWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
@@ -541,6 +536,7 @@
   <PropertyGroup>
     <PostBuildEvent>xcopy "$(TargetDir)$(TargetName).dll" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\" /Y
 xcopy "$(TargetDir)SailwindVirtualCrew.Core.dll" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\" /Y
+if exist "$(ProjectDir)..\SailwindBlackBox\bin\Release\BlackBox.dll" xcopy "$(ProjectDir)..\SailwindBlackBox\bin\Release\BlackBox.dll" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\BlackBox\" /Y /I
 xcopy "$(ProjectDir)audio\shipbell.wav" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\" /Y
 xcopy "$(ProjectDir)audio\fourbells.wav" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\" /Y
 xcopy "$(ProjectDir)audio\Animalese" "D:\Program Files (x86)\Steam\steamapps\common\Sailwind\BepInEx\plugins\SailwindVirtualCrew\Sounds\Animalese\" /Y /E /I

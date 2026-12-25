@@ -21,7 +21,8 @@ namespace SailwindVirtualCrew
 
         private const string LockTooltip = "Lock window positions. Windows can still be shown, hidden, and resized.";
         private const string UnlockTooltip = "Unlock window positions so Virtual Crew windows can be moved again.";
-        private const string ReportTooltip = "Save a zip of recent crew logs, the game's logs and this save to attach to a bug report.";
+        private const string ReportTooltip = "Save a zip of recent logs and this save, to post with a bug report.";
+        private const string NoReportTooltip = "Reports need the Black Box mod. It comes with Virtual Crew, but isn't in your plugins folder.";
 
         private LauncherEntry[] entries =
         {
@@ -116,10 +117,11 @@ namespace SailwindVirtualCrew
             _lockButton.Size(height: LockButtonHeight);
             AddHover(_lockButton, LockButtonTooltip);
 
-            var report = body.Button("Report Issue", () => ToggleEntry(new LauncherEntry("ReportIssueWindow", "Report Issue", "")));
+            var report = body.Button("Report Issue", () => ReportBuffers.Box.OpenWindow());
+            report.Interactable = ReportBuffers.Box.Installed;
             report.Size(height: LockButtonHeight);
             report.Set("Report Issue", "Report");
-            AddHover(report, () => ReportTooltip);
+            AddHover(report, () => ReportBuffers.Box.Installed ? ReportTooltip : NoReportTooltip);
 
             _buttons = new KitButton[entries.Length];
             _shown = new int[entries.Length];

@@ -34,11 +34,10 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void FlatVectorsAndMatrixAreCompactJson()
+        public void FlatVectorsAreCompactJson()
         {
             Assert.That(BlueprintGeometry.FlatVectors(new[] { new Vector3(1.23456f, -2f, 0f), new Vector3(0.5f, 0f, 3f) }),
                 Is.EqualTo("[1.235,-2,0,0.5,0,3]"));
-            Assert.That(BlueprintGeometry.Matrix(Matrix4x4.identity), Is.EqualTo("[1,0,0,0,0,1,0,0,0,0,1,0]"));
         }
 
         [Test]

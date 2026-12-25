@@ -88,7 +88,8 @@ What every crewman has in common (stats and bluster, pay, sleep, shore leave, Al
 
 ## Reporting a problem
 
-Press **Ctrl+F12**, or **Report Issue** in the launcher, to save a report zip, and attach it to an
+Press **Ctrl+F12**, or **Report Issue** in the launcher, to write a report with
+[Black Box](https://github.com/JohnGilb/SailwindBlackBox), which comes with this mod, and attach it to an
 [issue](https://github.com/JohnGilb/SailwindVirtualCrew/issues). See [Troubleshooting](PublicDocs/Troubleshooting.md) for more,
 and for known issues.
 

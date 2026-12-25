@@ -43,7 +43,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(list.Select(e => e.Hash), Is.EqualTo(new[] { "b", "a" }));
             Assert.That(list[1].Seen, Is.EqualTo(2));
             Assert.That(list[1].LastLocal, Is.EqualTo(later));
-            Assert.That(list[1].FileName, Is.EqualTo("20261203-140000-a.json"));
+            Assert.That(list[1].FileName, Is.EqualTo("blueprints/20261203-140000-a.json.gz"));
         }
 
         [Test]
@@ -54,6 +54,21 @@ namespace SailwindVirtualCrew.Tests
             ring.Add(Entry("a", 30));
             Assert.That(ring.Count, Is.EqualTo(1));
             Assert.That(ring.Size, Is.EqualTo(30));
+        }
+
+        [Test]
+        public void TellsOfWhatIsKeptAndWhatGoes()
+        {
+            string told = "";
+            var ring = new BlueprintRing(25) { Added = e => told += "+" + e.Hash, Dropped = e => told += "-" + e.Hash };
+            ring.Add(Entry("a", 10));
+            ring.Add(Entry("a", 10));
+            ring.Add(Entry("b", 10));
+            ring.Add(Entry("c", 10));
+            Assert.That(told, Is.EqualTo("+a-a+a+b+c-a"));
+            ring.Clear();
+            Assert.That(told, Is.EqualTo("+a-a+a+b+c-a-b-c"));
+            Assert.That(ring.Size, Is.EqualTo(0));
         }
 
         [Test]
@@ -73,24 +88,6 @@ namespace SailwindVirtualCrew.Tests
             byte[] gz = BlueprintRing.Compress(json);
             Assert.That(gz.Length, Is.LessThan(json.Length / 4));
             Assert.That(BlueprintRing.Decompress(gz), Is.EqualTo(json));
-        }
-    }
-
-    public class SessionLabelTests
-    {
-        [Test]
-        public void LabelShowsTimesAndAnUncleanEnd()
-        {
-            var info = new SessionArchive.Info
-            {
-                Start = new DateTime(2026, 12, 3, 14, 2, 0),
-                End = new DateTime(2026, 12, 3, 16, 40, 0),
-                Ended = true,
-            };
-            Assert.That(info.Label, Is.EqualTo("Thu 3 Dec, 14:02 – 16:40"));
-            info.Ended = false;
-            info.End = new DateTime(2026, 12, 4, 1, 5, 0);
-            Assert.That(info.Label, Is.EqualTo("Thu 3 Dec, 14:02 – Fri 4 Dec, 01:05 (didn't close normally)"));
         }
     }
 }
