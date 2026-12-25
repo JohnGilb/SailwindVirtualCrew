@@ -114,11 +114,26 @@ namespace SailwindVirtualCrew
         public bool outline;
     }
 
-    /// <summary>A day's fix as it was drawn on a map.</summary>
+    /// <summary>What a drawn fix is.</summary>
+    public enum NavigatorMapFixKind
+    {
+        Position,
+        /// <summary>A latitude alone: a short line east and west.</summary>
+        Latitude,
+        /// <summary>A longitude alone: a short line north and south.</summary>
+        Longitude,
+    }
+
+    /// <summary>A session's fix as it was drawn on a map (a day's, on maps from before sessions).</summary>
     [Serializable]
     public class NavigatorMapDrawnFix
     {
         public int localDay;
+        /// <summary>The session's name; null on a day's fix from before sessions, which is lettered "D125".</summary>
+        [System.Runtime.Serialization.OptionalField] public string name;
+        [System.Runtime.Serialization.OptionalField] public NavigatorMapFixKind kind;
+        /// <summary>A lone latitude or longitude with no idea of the other: marked at the sheet's edge.</summary>
+        [System.Runtime.Serialization.OptionalField] public bool atEdge;
         /// <summary>Game hours of the day's last reading (NavigationRules.FixHours); 0 on fixes drawn before it was kept.</summary>
         [System.Runtime.Serialization.OptionalField] public double hours;
         public float latitude;
@@ -146,6 +161,8 @@ namespace SailwindVirtualCrew
         public List<NavigatorMapDrawnReckoning> reckoning = new List<NavigatorMapDrawnReckoning>();
         /// <summary>Voyage-track days up to this one have been considered (drawn, or outside the frame).</summary>
         public int trackHandledThroughDay = int.MinValue;
+        /// <summary>The same for sessions, by the game hours of their newest reading: one reworked since is drawn again.</summary>
+        [System.Runtime.Serialization.OptionalField] public double trackHandledThroughHours;
         /// <summary>Game hours of the last full drawing (commission or redraw).</summary>
         public double drawnHours;
         /// <summary>Who drew it last, for the cartouche.</summary>

@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew.Core
 
     /// <summary>
     /// What an update adds to a map: fixes and islands not on it yet, dead-reckoning chains new or grown since drawn
-    /// (each one item, however long), and the last track day it considered.
+    /// (each one item, however long), and how far along the track it looked.
     /// </summary>
     public sealed class MapAdditions
     {
@@ -28,6 +28,8 @@ namespace SailwindVirtualCrew.Core
         public readonly List<NavigatorMapDrawnIsland> Islands = new List<NavigatorMapDrawnIsland>();
         public readonly List<NavigatorMapDrawnReckoning> Reckonings = new List<NavigatorMapDrawnReckoning>();
         public int HandledThroughDay = int.MinValue;
+        /// <summary>And the last session, by its newest reading's game hours.</summary>
+        public double HandledThroughHours;
         public int Count => Fixes.Count + Islands.Count + Reckonings.Count;
     }
 
@@ -154,13 +156,13 @@ namespace SailwindVirtualCrew.Core
         // ------------------------------------------------------------------ drawing
 
         /// <summary>
-        /// Everything a full drawing (commission or redraw) puts on a map: every settled track day in the history
-        /// window inside the frame, and every known island inside it. Replaces what the map had.
-        /// <paramref name="openDay"/> is a day whose noon readings are still coming in (the noon window is open): it
-        /// and later days are left for the update when the window closes, as are days with no full position yet.
+        /// Everything a full drawing (commission or redraw) puts on a map: every settled fix on the track in the
+        /// history window inside the frame, and every known island inside it. Replaces what the map had.
+        /// <paramref name="underWay"/> names a session whose readings are still coming in: it is left for the update
+        /// when they are done.
         /// </summary>
         public static void DrawFully(NavigatorMapSaveData map, IReadOnlyList<NavigatorShipLogEntrySaveData> track,
-                                     IEnumerable<KnownIsland> islands, double lastPortHours, int openDay = int.MaxValue,
+                                     IEnumerable<KnownIsland> islands, double lastPortHours, string underWay = null,
                                      Func<NavigatorMapSaveData, IEnumerable<NavigatorMapDrawnReckoning>> reckoning = null)
         {
             if (IsDepthChart(map))
@@ -172,7 +174,7 @@ namespace SailwindVirtualCrew.Core
                 map.crowdedMentioned = false;
                 return;
             }
-            DrawFullyInner(map, track, islands, lastPortHours, openDay);
+            DrawFullyInner(map, track, islands, lastPortHours, underWay);
             // Last: where a chain can start may depend on what else is on the map (a sketch has no ink).
             map.reckoning = new List<NavigatorMapDrawnReckoning>();
             if (reckoning != null && map.settings.reckoning != NavigatorMapReckoning.None)
@@ -180,23 +182,30 @@ namespace SailwindVirtualCrew.Core
         }
 
         private static void DrawFullyInner(NavigatorMapSaveData map, IReadOnlyList<NavigatorShipLogEntrySaveData> track,
-                                           IEnumerable<KnownIsland> islands, double lastPortHours, int openDay)
+                                           IEnumerable<KnownIsland> islands, double lastPortHours, string underWay)
         {
             map.fixes.Clear();
             map.islands.Clear();
             map.crowdedMentioned = false;
             int newest = NewestDay(track);
             int handled = int.MinValue;
+            double handledHours = 0;
             if (track != null)
                 foreach (var e in track.OrderBy(t => t.localDay))
                 {
-                    if (e == null || !e.HasPosition || e.localDay >= openDay)
+                    if (!Drawable(e) || (underWay != null && e.name == underWay))
                         continue;
                     handled = Math.Max(handled, e.localDay);
-                    if (map.settings.track && InHistory(e, map.settings.history, newest, lastPortHours) && InFrame(map, e.Latitude, e.Longitude, 0.02f))
-                        map.fixes.Add(new NavigatorMapDrawnFix { localDay = e.localDay, hours = NavigationRules.FixHours(e), latitude = e.Latitude, longitude = e.Longitude });
+                    handledHours = Math.Max(handledHours, NavigationRules.FixHours(e));
+                    if (map.settings.track && InHistory(e, map.settings.history, newest, lastPortHours))
+                    {
+                        var fix = DrawnAs(e);
+                        if (InFrame(map, fix))
+                            map.fixes.Add(fix);
+                    }
                 }
             map.trackHandledThroughDay = handled;
+            map.trackHandledThroughHours = handledHours;
             if (map.settings.islands && islands != null)
                 foreach (var i in islands)
                     if (i != null && InFrame(map, i.Latitude, i.Longitude, 0.05f))
@@ -204,17 +213,17 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>
-        /// What an update would add: with the track on and kept current, the track days after the last one handled
-        /// that fall in the frame; with islands on, the known islands in the frame not yet drawn. Updates only add:
+        /// What an update would add: with the track on and kept current, the fixes since the last one handled that fall
+        /// in the frame, and one drawn before if its session has had a reading since; with islands on, the known islands in the frame not yet drawn. Updates only add:
         /// islands already drawn are not moved, old track days are not removed.
         /// </summary>
         public static MapAdditions PendingAdditions(NavigatorMapSaveData map, IReadOnlyList<NavigatorShipLogEntrySaveData> track,
-                                                    IEnumerable<KnownIsland> islands, int openDay = int.MaxValue,
+                                                    IEnumerable<KnownIsland> islands, string underWay = null,
                                                     IEnumerable<NavigatorMapDrawnReckoning> reckoning = null)
         {
             if (IsDepthChart(map))
-                return new MapAdditions { HandledThroughDay = map.trackHandledThroughDay }; // never updated
-            var add = PendingAdditionsInner(map, track, islands, openDay);
+                return Handled(map); // never updated
+            var add = PendingAdditionsInner(map, track, islands, underWay);
             if (reckoning != null && map.settings.reckoning != NavigatorMapReckoning.None && map.settings.keepCurrent)
                 foreach (var r in reckoning)
                 {
@@ -230,18 +239,24 @@ namespace SailwindVirtualCrew.Core
         }
 
         private static MapAdditions PendingAdditionsInner(NavigatorMapSaveData map, IReadOnlyList<NavigatorShipLogEntrySaveData> track,
-                                                          IEnumerable<KnownIsland> islands, int openDay)
+                                                          IEnumerable<KnownIsland> islands, string underWay)
         {
-            var add = new MapAdditions { HandledThroughDay = map.trackHandledThroughDay };
+            var add = Handled(map);
             if (map.settings.track && map.settings.keepCurrent && track != null)
             {
                 foreach (var e in track.OrderBy(t => t.localDay))
                 {
-                    if (e == null || !e.HasPosition || e.localDay <= map.trackHandledThroughDay || e.localDay >= openDay)
+                    if (!Drawable(e) || (underWay != null && e.name == underWay))
                         continue;
-                    if (InFrame(map, e.Latitude, e.Longitude, 0.02f))
-                        add.Fixes.Add(new NavigatorMapDrawnFix { localDay = e.localDay, hours = NavigationRules.FixHours(e), latitude = e.Latitude, longitude = e.Longitude });
+                    // A day's entry from before sessions goes by its day, as when the map handled it.
+                    double hours = NavigationRules.FixHours(e);
+                    if (e.name == null ? e.localDay <= map.trackHandledThroughDay : hours <= map.trackHandledThroughHours + 1e-6)
+                        continue;
+                    var fix = DrawnAs(e);
+                    if (InFrame(map, fix) || map.fixes.Any(f => SameFix(f, fix)))
+                        add.Fixes.Add(fix);
                     add.HandledThroughDay = Math.Max(add.HandledThroughDay, e.localDay);
+                    add.HandledThroughHours = Math.Max(add.HandledThroughHours, hours);
                 }
             }
             if (map.settings.islands && islands != null)
@@ -254,11 +269,40 @@ namespace SailwindVirtualCrew.Core
             return add;
         }
 
-        /// <summary>Puts one addition on the map (as an update task inks it).</summary>
+        private static MapAdditions Handled(NavigatorMapSaveData map) =>
+            new MapAdditions { HandledThroughDay = map.trackHandledThroughDay, HandledThroughHours = map.trackHandledThroughHours };
+
+        // A lone latitude or longitude is drawn if it is a session's; before sessions it waited for the other.
+        private static bool Drawable(NavigatorShipLogEntrySaveData e) =>
+            e != null && (e.HasPosition || (e.name != null && (e.HasLatitude || e.HasLongitude)));
+
+        private static NavigatorMapDrawnFix DrawnAs(NavigatorShipLogEntrySaveData e) => new NavigatorMapDrawnFix
+        {
+            localDay = e.localDay, name = e.name, hours = NavigationRules.FixHours(e),
+            kind = e.HasPosition ? NavigatorMapFixKind.Position : e.HasLatitude ? NavigatorMapFixKind.Latitude : NavigatorMapFixKind.Longitude,
+            atEdge = !e.HasPosition && !e.hasReckoned,
+            latitude = e.HasLatitude ? e.Latitude : e.reckoned,
+            longitude = e.HasLongitude ? e.Longitude : e.reckoned,
+        };
+
+        // At the edge the other coordinate isn't known, so only its own counts.
+        private static bool InFrame(NavigatorMapSaveData map, NavigatorMapDrawnFix f) => InFrame(map,
+            f.atEdge && f.kind == NavigatorMapFixKind.Longitude ? map.centerLatitude : f.latitude,
+            f.atEdge && f.kind == NavigatorMapFixKind.Latitude ? map.centerLongitude : f.longitude, 0.02f);
+
+        private static bool SameFix(NavigatorMapDrawnFix a, NavigatorMapDrawnFix b) =>
+            a.name == b.name && a.localDay == b.localDay;
+
+        /// <summary>Puts one addition on the map (as an update task inks it), in place of the same session's fix before.</summary>
         public static void Apply(NavigatorMapSaveData map, NavigatorMapDrawnFix fix)
         {
-            if (fix != null && !map.fixes.Any(f => f.localDay == fix.localDay))
+            if (fix == null)
+                return;
+            int at = map.fixes.FindIndex(f => SameFix(f, fix));
+            if (at < 0)
                 map.fixes.Add(fix);
+            else if (fix.name != null)
+                map.fixes[at] = fix;
         }
 
         public static void Apply(NavigatorMapSaveData map, NavigatorMapDrawnIsland island)
@@ -323,16 +367,15 @@ namespace SailwindVirtualCrew.Core
             return false;
         }
 
-        /// <summary>Track days on the map from before its history window: clutter only a redraw clears.</summary>
+        /// <summary>Fixes on the map from before its history window: clutter only a redraw clears.</summary>
         public static int StaleFixes(NavigatorMapSaveData map, IReadOnlyList<NavigatorShipLogEntrySaveData> track, double lastPortHours)
         {
             int newest = NewestDay(track);
-            var byDay = (track ?? new List<NavigatorShipLogEntrySaveData>()).Where(e => e != null).GroupBy(e => e.localDay).ToDictionary(g => g.Key, g => g.First());
             int stale = 0;
             foreach (var f in map.fixes)
             {
-                byDay.TryGetValue(f.localDay, out var entry);
-                var probe = entry ?? new NavigatorShipLogEntrySaveData { localDay = f.localDay };
+                var probe = track?.FirstOrDefault(e => e != null && e.localDay == f.localDay && e.name == f.name)
+                    ?? new NavigatorShipLogEntrySaveData { localDay = f.localDay };
                 if (!InHistory(probe, map.settings.history, newest, lastPortHours))
                     stale++;
             }

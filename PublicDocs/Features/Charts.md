@@ -51,7 +51,10 @@ A scroll case holds eight of the Navigator's charts, sorted by how close each is
 
 ## Where the positions come from
 
-- **Fixes:** sights of latitude and longitude, taken within an hour of local noon, go onto the chart.
+- **Fixes:** every fix taken at sea goes onto the chart, with its name (`D125-Day-1`). [Sights within three
+  hours](../Roles/Navigator.md#sights-add-up) make one fix, and it's inked again if another joins it.
+- **A latitude or longitude alone** is a short line. A quadrant's crosses the track where the dead reckoning started again, which
+  is why the track jumps there. If the navigator has no idea of the other coordinate, it's marked at the edge of the sheet.
 - **Islands:** a fix taken moored or anchored at an island charts that island. The more sights, the surer its place. Use the
   **Island Log** (K on the Navigator) to see an island's sights and strike out ones you don't trust.
 - **Dead reckoning:** chip log speed and compass heading give an estimated position between fixes, for up to 30 days. Without a

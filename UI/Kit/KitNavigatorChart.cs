@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew.UI
         {
             public float Lon;
             public float Lat;
-            public int Day;
+            public string Label;
         }
 
         public struct IslandPoint
@@ -240,7 +240,7 @@ namespace SailwindVirtualCrew.UI
                     continue;
                 bool isLatest = i == _ships.Count - 1;
                 AddX(point, 6f, isLatest ? latestColor : shipColor, 2f);
-                PlaceLabel(new Rect(point.x + 8f, point.y - 10f, 80f, 20f), "D" + fix.Day, TextAnchor.MiddleLeft, true,
+                PlaceLabel(new Rect(point.x + 8f, point.y - 10f, 110f, 20f), fix.Label, TextAnchor.MiddleLeft, true,
                            isLatest ? latestColor : text);
             }
 

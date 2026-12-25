@@ -257,13 +257,14 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void HonestFixesAtEverySkillLeaveNoCantSolve()
         {
-            foreach (int intel in new[] { 6, 5, 4, 3, 2 })
+            foreach (int intel in new[] { 7, 6, 5, 4, 3, 2 })
             {
                 double b = NavigationRules.MaxErrorDegrees(intel) * Mpd;
+                double half = b + 8; // as the game asks: a port may stand off its island's middle (PortOffsetMiles)
                 var input = Input(true, false, "gr", "ac", "nv");
-                Fix(input, "gr", b, -b, b);
-                Fix(input, "ac", b, b, b);
-                Fix(input, "nv", b, b, -b);
+                Fix(input, "gr", half, -b, b);
+                Fix(input, "ac", half, b, b);
+                Fix(input, "nv", half, b, -b);
                 var sol = ChartSolver.Solve(input);
                 // Intelligence 2 (±140 mi) can spread a port over most of the sheet: that is "could be anywhere".
                 if (intel >= 3)
@@ -322,7 +323,7 @@ namespace SailwindVirtualCrew.Tests
         public void TwoFixesLeaveTheMirror()
         {
             var input = Input(true, false, "gr", "ac", "nv");
-            Fix(input, "gr", 4);    // a navigator of Intelligence 6: fixes to the cell
+            Fix(input, "gr", 4);    // a navigator of Intelligence 7: fixes to the cell
             Fix(input, "nv", 4);
             var sol = ChartSolver.Solve(input);
             Assert.That(sol.NorthKnown && !sol.HandednessKnown, Is.True);

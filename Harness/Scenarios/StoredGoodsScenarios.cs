@@ -76,6 +76,153 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    /// <summary>Loads forty oblong crates from the dock in one go, and compares where each was stowed with where it settled.</summary>
+    public abstract class LayerLoadScenario : Scenario
+    {
+        protected const int Crates = 40;
+
+        public override float TimeoutSec => 1000f;
+
+        protected sealed class Stowed
+        {
+            public ShipItem Item;
+            public Vector3 At, Across;
+            public Quaternion Turned;
+            public bool OnCargo;
+            public float Moved, Tilted;
+            public float Height => Across.y * 2f;
+            public float Bottom => At.y - Across.y;
+        }
+
+        protected readonly List<Stowed> Load = new List<Stowed>();
+        protected float Shortest;
+
+        private static bool RestsOn(Stowed upper, Stowed lower) =>
+            Mathf.Abs(upper.At.x - lower.At.x) < upper.Across.x + lower.Across.x - 0.05f
+            && Mathf.Abs(upper.At.z - lower.At.z) < upper.Across.z + lower.Across.z - 0.05f
+            && upper.Bottom > lower.Bottom + 0.15f;
+
+        protected IEnumerator LoadBatch(ScenarioContext s, bool stand)
+        {
+            Load.Clear();
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 4);
+            PortDude dude = TaskKit.NearestPortDude(GameState.currentBoat.position, out _);
+            s.Require(dude != null, "a port trader near the boat");
+
+            // The smallest clearly oblong crate, so that it can stand in the dhow's hold.
+            var sizeOf = AccessTools.Method(AccessTools.TypeByName("SailwindVirtualCrew.CargoPackingSolver"), "TryGetPrefabSize");
+            var directory = PrefabsDirectory.instance.directory;
+            int prefab = -1;
+            Vector3 size = Vector3.zero, middle = Vector3.zero;
+            float longest = float.MaxValue;
+            for (int i = 0; i < directory.Length; i++)
+            {
+                var candidate = directory[i] ? directory[i].GetComponent<ShipItem>() : null;
+                if (!candidate || !candidate.big || !candidate.GetComponent<Good>())
+                    continue;
+                var args = new object[] { candidate, null, null, null };
+                if (!(bool)sizeOf.Invoke(null, args) || (bool)args[3])
+                    continue;
+                var v = (Vector3)args[1];
+                float max = Mathf.Max(v.x, v.y, v.z), min = Mathf.Min(v.x, v.y, v.z);
+                if (min < 0.2f || max < min * 1.3f || max >= longest)
+                    continue;
+                prefab = i; size = v; longest = max; Shortest = min;
+            }
+            s.Require(prefab >= 0, "an oblong crate among the goods");
+            // The crate's origin isn't its middle.
+            var boundsOf = new object[] { directory[prefab].GetComponent<ShipItem>(), null };
+            if ((bool)AccessTools.Method(AccessTools.TypeByName("SailwindVirtualCrew.CargoPackingSolver"), "TryGetPrefabBounds").Invoke(null, boundsOf))
+                middle = ((Bounds)boundsOf[1]).center;
+            s.Note("crate", directory[prefab].name + " " + size.ToString("F2"));
+
+            s.Step("crates on the dock");
+            var items = new List<ShipItem>();
+            for (int i = 0; i < Crates; i++)
+            {
+                Vector3 spot = dude.transform.position + dude.transform.rotation * new Vector3(1f + 1.2f * (i % 4), 1.2f + 0.8f * (i / 16), 2.5f + 1.2f * (i / 4 % 4));
+                if (i > 0 && i % 16 == 0)
+                    yield return s.Seconds(1.5f); // Let one layer on the dock settle before the next is put on it.
+                yield return s.Cmd("spawnItem", new { item = prefab.ToString(), position = spot });
+                var item = TaskKit.FindSpawned(prefab, spot, 1f);
+                s.Require(item != null, "crate " + i + " spawned");
+                item.GetComponent<Good>().RegisterAsMissionless();
+                items.Add(item);
+            }
+            yield return s.Seconds(2f);
+
+            s.Step("loaded in one go");
+            s.Mgr.Settings.Supercargo.StandFirstLayer = stand;
+            foreach (var item in items)
+                s.Require((bool)TaskKit.Internal("CargoLoadService", "TryToggleLoad", item), "TryToggleLoad queued a crate");
+            var loads = s.Mgr.HaulLoadTasks.Where(r => items.Contains(r.Item)).ToList();
+            var boat = GameState.currentBoat;
+            int mostFrozen = 0;
+            yield return s.WaitUntil(() =>
+            {
+                // Stowed crates are frozen where they're put until the last one is in, so each is seen just as it was stowed.
+                int frozen = Convert.ToInt32(H.Get("SailwindVirtualCrew.FrozenCargo.Count"));
+                mostFrozen = Mathf.Max(mostFrozen, frozen);
+                foreach (var r in loads)
+                {
+                    var item = r.Item;
+                    if (r.Status != CrewTaskStatus.Finished || !item || item.currentActualBoat != boat || Load.Any(o => o.Item == item))
+                        continue;
+                    var turned = Quaternion.Inverse(boat.rotation) * item.transform.rotation;
+                    Vector3 x = turned * Vector3.right * size.x, y = turned * Vector3.up * size.y, z = turned * Vector3.forward * size.z;
+                    Load.Add(new Stowed
+                    {
+                        Item = item,
+                        At = boat.InverseTransformPoint(item.transform.position) + turned * middle,
+                        Turned = turned,
+                        Across = new Vector3(Mathf.Abs(x.x) + Mathf.Abs(y.x) + Mathf.Abs(z.x), Mathf.Abs(x.y) + Mathf.Abs(y.y) + Mathf.Abs(z.y),
+                            Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z)) * 0.5f
+                    });
+                }
+                return frozen == 0 && loads.All(r => r.Status == CrewTaskStatus.Finished);
+            }, 800f, "everything loaded and released", 3f);
+            s.Note("mostFrozen", mostFrozen);
+            s.Check(Load.Count == Crates, "every crate is aboard (" + Load.Count + ")");
+            s.Check(mostFrozen >= Crates - 1, "they were held until the last was in (" + mostFrozen + ")");
+
+            s.Step("released");
+            yield return s.Seconds(6f);
+            int n = 0;
+            foreach (var o in Load)
+            {
+                o.OnCargo = Load.Any(other => other != o && RestsOn(o, other));
+                var now = Quaternion.Inverse(boat.rotation) * o.Item.transform.rotation;
+                o.Moved = Vector3.Distance(boat.InverseTransformPoint(o.Item.transform.position) + now * middle, o.At);
+                o.Tilted = Quaternion.Angle(now, o.Turned);
+                s.Note("crate" + n++, (o.OnCargo ? "on cargo " : "on the floor ") + o.Height.ToString("F2") + " m tall at " + o.At.ToString("F2")
+                    + ", moved " + o.Moved.ToString("F2") + " m, turned " + o.Tilted.ToString("F0") + " deg");
+            }
+            s.Note("standing", Load.Count(Stands));
+            s.Note("onCargo", Load.Count(o => o.OnCargo));
+            s.Note("turnedOver10", Load.Count(o => o.Tilted > 10f));
+            s.Note("turnedOver45", Load.Count(o => o.Tilted > 45f));
+            s.Note("standingTurnedOver10", Load.Count(o => Stands(o) && o.Tilted > 10f));
+            s.Mgr.Settings.Supercargo.StandFirstLayer = false;
+        }
+
+        protected bool Stands(Stowed o) => !o.OnCargo && o.Height > Shortest + 0.05f;
+    }
+
+    [Scenario("cargo.first_layer_on_end", "goldrock_dhow_moored", Tags = "cargo", Dirties = true)]
+    public sealed class FirstLayerOnEndScenario : LayerLoadScenario
+    {
+        public override string Description => "Stand first layer on end: forty oblong crates are loaded in one go. Many stand on the floor, and few topple once they're all released to physics (those in the curve of the bow lean).";
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return LoadBatch(s, true);
+            int standing = Load.Count(Stands);
+            s.Check(standing >= 15, "many stand on the floor (" + standing + ")");
+            int toppled = Load.Count(o => o.Tilted > 45f);
+            s.Check(toppled <= 4, "few topple (" + toppled + ")");
+        }
+    }
+
     [Scenario("stores.hung_food", "goldrock_dhow_crewed", Tags = "steward,mods", Dirties = true)]
     public sealed class HungFoodScenario : Scenario
     {

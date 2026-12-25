@@ -141,6 +141,7 @@
     <Compile Include="Cargo\BarrelKinds.cs" />
     <Compile Include="Cargo\CrateOwners.cs" />
     <Compile Include="Cargo\Dockhands.cs" />
+    <Compile Include="Cargo\CargoFirstLayer.cs" />
     <Compile Include="Cargo\CrateSlots.cs" />
     <Compile Include="Cargo\SuppliesMarket.cs" />
     <Compile Include="Cargo\SuppliesService.cs" />

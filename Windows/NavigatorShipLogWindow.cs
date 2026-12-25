@@ -10,19 +10,20 @@ namespace SailwindVirtualCrew
     {
         public override string WindowKey => "NavigatorShipLogWindow";
         protected override string Title => "Ship Log";
-        protected override Rect DefaultRect => new Rect(1140, 80, 360, 420);
+        protected override Rect DefaultRect => new Rect(1140, 80, 450, 420);
         protected override float RefreshSeconds => 0.5f;
         // A table of fixed-width columns: only its height is worth changing.
         protected override KitResize Resizable => KitResize.Vertical;
 
-        private const float DayWidth = 54f;
-        private const float LatitudeWidth = 80f;
+        private const float NameWidth = 114f;
+        private const float LatitudeWidth = 96f;
         private const float LongitudeWidth = 104f;
-        private const float SamplesWidth = 78f;
+        private const float SamplesWidth = 92f;
 
-        private static readonly Comparison<NavigatorShipLogEntrySaveData> NewestFirst = (a, b) => b.localDay.CompareTo(a.localDay);
+        private static readonly Comparison<NavigatorShipLogEntrySaveData> NewestFirst = (a, b) =>
+            Core.NavigationRules.FixHours(b).CompareTo(Core.NavigationRules.FixHours(a));
 
-        // The positioned entries, newest day first; refreshed from the manager each refresh.
+        // The positioned entries, newest first; refreshed from the manager each refresh.
         private readonly List<NavigatorShipLogEntrySaveData> _entries = new List<NavigatorShipLogEntrySaveData>();
         private readonly List<KitLabel[]> _rows = new List<KitLabel[]>();
         private int _builtCount = -1;
@@ -43,7 +44,7 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            Row(body, "Day", "Latitude", "Longitude", "Samples");
+            Row(body, "Sight", "Latitude", "Longitude", "Samples");
             for (int i = 0; i < _entries.Count; i++)
                 _rows.Add(Row(body, "", "", "", ""));
             ShowEntries();
@@ -95,7 +96,7 @@ namespace SailwindVirtualCrew
             {
                 var entry = _entries[i];
                 var row = _rows[i];
-                row[0].Set("D" + entry.localDay);
+                row[0].Set(Core.NavigationRules.TrackLabel(entry));
                 row[1].Set(FormatLatitude(entry.Latitude));
                 row[2].Set(FormatLongitude(entry.Longitude));
                 row[3].Set(entry.latitudeCount + "/" + entry.longitudeCount);
@@ -108,7 +109,7 @@ namespace SailwindVirtualCrew
             row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             return new[]
             {
-                Cell(row, day, DayWidth),
+                Cell(row, day, NameWidth),
                 Cell(row, latitude, LatitudeWidth),
                 Cell(row, longitude, LongitudeWidth),
                 Cell(row, samples, SamplesWidth),

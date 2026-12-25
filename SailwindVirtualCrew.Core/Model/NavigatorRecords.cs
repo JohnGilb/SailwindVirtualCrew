@@ -25,10 +25,23 @@ namespace SailwindVirtualCrew
     [Serializable]
     public class NavigatorShipLogEntrySaveData : NavigatorMapCoordinateAverageSaveData
     {
+        // A sight session's day (a night's is the day it began on); in entries from before sessions, the local day
+        // whose readings around noon it averages.
         public int localDay;
+        // The session (SightSessionLog): its name, and what the name is made of. Null, false and 0 before sessions.
+        [OptionalField] public string name;
+        [OptionalField] public bool night;
+        [OptionalField] public int number;
+        // One of the session's readings was taken near local noon (NavigationRules.NoonOfEachDay).
+        [OptionalField] public bool noon;
+        // A latitude or longitude alone: the other coordinate as the navigator reckoned it, if they had any idea.
+        [OptionalField] public bool hasReckoned;
+        [OptionalField] public float reckoned;
         // Game hours (day * 24 + global hour) of the latest reading in the day's average; 0 in entries from before
         // the field existed, which read as local noon of their day (NavigationRules.FixHours).
         [OptionalField] public double lastReadingHours;
+
+        public NavigatorShipLogEntrySaveData Clone() => (NavigatorShipLogEntrySaveData)MemberwiseClone();
     }
 
     [Serializable]
@@ -53,6 +66,8 @@ namespace SailwindVirtualCrew
         public string navigator;
         public int claimedIntelligence;
         public string method;
+        /// <summary>The session it came from; null for one from before sessions, or not from an instrument.</summary>
+        [OptionalField] public string session;
         /// <summary>The sight's own error bound in degrees (a reckoned sight's, from its run); 0: from <see cref="claimedIntelligence"/>.</summary>
         [OptionalField] public float errorDegrees;
     }

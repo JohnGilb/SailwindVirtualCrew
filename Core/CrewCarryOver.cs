@@ -151,6 +151,7 @@ namespace SailwindVirtualCrew
             carried.navigatorVoyageTrack = live.navigatorVoyageTrack;
             carried.navigatorLastPort = live.navigatorLastPort;
             carried.navigatorReckoning = live.navigatorReckoning;
+            carried.navigatorSessions = live.navigatorSessions;
             carried.navigatorMaps = live.navigatorMaps;
             carried.scrollCases = live.scrollCases;
             carried.coastlines = live.coastlines;
@@ -235,6 +236,7 @@ namespace SailwindVirtualCrew
             data.navigatorVoyageTrack = new List<NavigatorShipLogEntrySaveData>();
             data.navigatorLastPort = null;
             data.navigatorReckoning = null;
+            data.navigatorSessions = null;
             // The new game may place, turn or scale its islands differently: it bakes its own.
             data.coastlines = null;
 
@@ -266,6 +268,7 @@ namespace SailwindVirtualCrew
                 {
                     sight.day = 0;
                     sight.hours = 0;
+                    sight.session = null;
                 }
             data.navigatorBoardLedger = data.navigatorBoardLedger?.Where(b => b != null && Known(b.originIsland) && Known(b.destinationIsland)).ToList();
             if (data.navigatorBoardLedger != null)
@@ -277,6 +280,7 @@ namespace SailwindVirtualCrew
                 foreach (var map in data.navigatorMaps)
                 {
                     map.trackHandledThroughDay = int.MinValue;
+                    map.trackHandledThroughHours = 0;
                     if (!request.modIslands)
                         map.islands?.RemoveAll(i => i != null && !Known(i.key));
                     // Its days are the old game's, and would be taken for this one's as the new voyage is added: it

@@ -28,6 +28,9 @@ The area is saved per ship. Another ship of yours needs her own, painted aboard 
 - **Open decks** are laid in layers, lowest first, so the deck stays flat and you can walk on it.
 - **Closed holds** are packed tight from the starting end. With **Layer cargo in closed holds** on (off by default), holds are
   layered too, as long as you could still crouch over the cargo (about 1.35 m of headroom), and the rest is packed tight.
+- **Stand first layer on end** (off by default): crates on the floor stand as tall as they fit, and crates on top of other cargo
+  lie flat as usual. With [Economy Overhaul](../Integrations.md), cargo is only damaged by water deep enough for its height, so
+  tall crates stay sound in more bilge water. Barrels stand on end either way. It applies to cargo loaded from then on.
 - With [Economy Overhaul](../Integrations.md), crates go into the slots of pallets nailed down in the cargo area first, and cargo
   waiting to be loaded is set out on the dock in tidy blocks.
 

@@ -34,7 +34,7 @@ namespace SailwindVirtualCrew
                     "stewardSettingsVersion", "stewardThirstLimitPercent", "stewardHungerLimitPercent", "stewardTuckInEnabled",
                     "stewardSoupEnabled", "stewardHailMask", "stewardRouseEnabled", "stewardRouseHour", "stewardThrowOutRotten",
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
-                    "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds",
+                    "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds", "supercargoStandFirstLayer",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
                     "supercargoTradeOrder", "supercargoTradeAutomatic",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments",
@@ -49,7 +49,7 @@ namespace SailwindVirtualCrew
             { "ports", new[] { "portCrewPools", "lastPortCrewRefreshDay" } },
             { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords", "payUnpaidDays", "payLastShareDay" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
-            { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning" } },
+            { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning", "navigatorSessions" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterModStores", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "trade", new[] { "tradePriceBook" } },
@@ -161,6 +161,7 @@ namespace SailwindVirtualCrew
                 supercargoLoadDirection = (int)mgr.Settings.Supercargo.LoadDirection,
                 supercargoHireDockhands = mgr.Settings.Supercargo.HireDockhands,
                 supercargoLayerEnclosedHolds = mgr.Settings.Supercargo.LayerEnclosedHolds,
+                supercargoStandFirstLayer = mgr.Settings.Supercargo.StandFirstLayer,
                 supercargoTradeWeightLimit = mgr.Settings.Supercargo.TradeWeightLimit,
                 supercargoTradeHoldShare = mgr.Settings.Supercargo.TradeHoldShare,
                 supercargoTradeNote = mgr.Settings.Supercargo.TradeNote,
@@ -269,6 +270,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Supercargo.RestorePolicies(data.supercargoLoadDirection);
             VirtualCrewManager.Instance.Settings.Supercargo.HireDockhands = data.supercargoHireDockhands;
             VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds = data.supercargoLayerEnclosedHolds;
+            VirtualCrewManager.Instance.Settings.Supercargo.StandFirstLayer = data.supercargoStandFirstLayer;
             VirtualCrewManager.Instance.Settings.Supercargo.RestoreTrade(data.supercargoTradeWeightLimit, data.supercargoTradeHoldShare, data.supercargoTradeNote,
                 data.supercargoTradeOrder, data.supercargoTradeAutomatic);
             TradeErrand.Clear();

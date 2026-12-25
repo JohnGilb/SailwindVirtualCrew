@@ -1,4 +1,4 @@
-ApiVersion 1.1
+ApiVersion 1.2
 
 enum SailwindVirtualCrew.Api.AimResult : System.IComparable, System.IConvertible, System.IFormattable
   GaveUp = 1
@@ -207,6 +207,7 @@ static class SailwindVirtualCrew.Api.CrewNavigator
   static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.NavigatorIsland> Islands()
   static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.NavigatorReckoningChain> Reckoning()
   static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.NavigatorTrackDay> Track()
+  static System.Collections.Generic.IReadOnlyList<SailwindVirtualCrew.Api.NavigatorTrackFix> Fixes()
   static System.String MooredAtIslandKey { get }
 
 sealed class SailwindVirtualCrew.Api.CrewNavigatorReading : SailwindVirtualCrew.Api.CrewApiEvent
@@ -700,6 +701,19 @@ sealed class SailwindVirtualCrew.Api.NavigatorTrackDay
   System.Int32 Day { get }
   System.Int32 LatitudeReadings { get }
   System.Int32 LongitudeReadings { get }
+
+sealed class SailwindVirtualCrew.Api.NavigatorTrackFix
+  SailwindVirtualCrew.Api.GameHours LastReadingAt { get }
+  System.Boolean HasLatitude { get }
+  System.Boolean HasLongitude { get }
+  System.Boolean Night { get }
+  System.Double Latitude { get }
+  System.Double Longitude { get }
+  System.Int32 Day { get }
+  System.Int32 LatitudeReadings { get }
+  System.Int32 LongitudeReadings { get }
+  System.Int32 Number { get }
+  System.String Label { get }
 
 sealed class SailwindVirtualCrew.Api.NotPublicApiAttribute : System.Attribute, System.Runtime.InteropServices._Attribute
   .ctor()

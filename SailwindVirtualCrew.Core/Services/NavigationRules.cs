@@ -7,7 +7,7 @@ namespace SailwindVirtualCrew.Core
     /// <summary>Where a reading goes on the chart.</summary>
     public struct ChartPlacement
     {
-        /// <summary>Kept in the ship's log for its day (a reading near local noon).</summary>
+        /// <summary>Kept in the ship's log and on the voyage track.</summary>
         public bool ShipLog;
         /// <summary>Added to the island the ship is moored at.</summary>
         public bool Island;
@@ -32,13 +32,37 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
-        /// <summary>How a chronometer's longitude and a sun compass' latitude taken together are entered.</summary>
+        /// <summary>A session's name, as charts, reports and logs give it: "D125-Day-1".</summary>
+        public static string SessionName(int day, bool night, int number) => "D" + day + (night ? "-Night-" : "-Day-") + number;
+
+        /// <summary>What a track entry goes by; a day's entry from before sessions is that day's first.</summary>
+        public static string TrackLabel(NavigatorShipLogEntrySaveData entry) => entry.name ?? SessionName(entry.localDay, entry.night, Math.Max(1, entry.number));
+
+        /// <summary>
+        /// The day or night a session started at this local time belongs to: day from 6:00 up to 18:00, and a night to
+        /// the day it began on, so before 6:00 it is still the day before's.
+        /// </summary>
+        public static void SessionDay(int localDay, float localHour, out int day, out bool night)
+        {
+            float hour = WatchClock.NormalizeHour(localHour);
+            night = hour < 6f || hour >= 18f;
+            day = hour < 6f ? Math.Max(0, localDay - 1) : localDay;
+        }
+
+        /// <summary>
+        /// A track entry the navigator reports as the last fix: a position, or a noon latitude or longitude alone. A
+        /// night's lone latitude corrects the reckoning, but isn't where the ship is.
+        /// </summary>
+        public static bool CountsAsFix(NavigatorShipLogEntrySaveData entry) =>
+            entry != null && (entry.HasPosition || (!entry.night && (entry.HasLatitude || entry.HasLongitude)));
+
+        /// <summary>How a chronometer's longitude and a sun compass' latitude taken together were entered before sessions.</summary>
         public const string PairedLabel = "Chronometer+Sun Compass";
         /// <summary>Game hours a chronometer and a sun compass reading may be apart to count as one sight.</summary>
         public const double PairedHours = 0.5;
 
         /// <summary>
-        /// Whether two readings (by tool label, game hours and taker) make one sight: a chronometer's and a sun
+        /// Whether two sights from before sessions (by tool label, game hours and taker) make one: a chronometer's and a sun
         /// compass', in either order, within <see cref="PairedHours"/>, by the same navigator.
         /// </summary>
         public static bool IsPair(string labelA, double hoursA, string takerA, string labelB, double hoursB, string takerB)
@@ -95,9 +119,12 @@ namespace SailwindVirtualCrew.Core
         public static float CooldownHours(NavigationMethod method) =>
             method == NavigationMethod.Quadrant ? 8f : method == NavigationMethod.ChipLog ? 0f : 2f;
 
-        /// <summary>The worst error of a reading in degrees: 5 at intelligence 1, then shrinking by a quarter per point to none at 6.</summary>
+        /// <summary>
+        /// The worst error of a reading in degrees: 5 at intelligence 1, 1 at 2, then shrinking by a quarter per point to
+        /// a quarter at 5; an eighth at 6, and none at 7.
+        /// </summary>
         public static float MaxErrorDegrees(int intelligence) =>
-            intelligence == 1 ? 5f : Math.Max(0f, (6 - intelligence) * 0.25f);
+            intelligence == 1 ? 5f : intelligence == 6 ? 0.125f : Math.Max(0f, (6 - intelligence) * 0.25f);
 
         /// <summary>
         /// How far (degrees, either axis) a fix may be off: as far as its taker claims, the same bound the Island Log gives
@@ -105,7 +132,7 @@ namespace SailwindVirtualCrew.Core
         /// believe it when it was taken (advertised, less any bluster a First Officer has seen through), never more.
         /// </summary>
         public static float FixErrorDegrees(NavigationResult result) =>
-            MaxErrorDegrees(Math.Max(1, Math.Min(6, result?.TakerClaimedIntelligence ?? 5)));
+            MaxErrorDegrees(Math.Max(1, Math.Min(7, result?.TakerClaimedIntelligence ?? 5)));
 
         /// <summary>A fix's bound when its taker wasn't recorded (saves from before): an Intelligence 5 navigator's, as old sights load.</summary>
         public static float UnknownFixErrorDegrees => MaxErrorDegrees(5);
@@ -126,38 +153,44 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>
-        /// A reading near local noon goes in the ship's log; moored at an island it also charts the island. Under
-        /// way, only the noon reading counts; moored away from any island, nothing does.
+        /// Under way every session goes in the ship's log. Moored at an island it charts the island, and goes in the log
+        /// only with a position from around noon, or each night in port would add a line. Moored away from any island,
+        /// it goes nowhere.
         /// </summary>
-        public static ChartPlacement Place(float localHour, bool mooredOrAnchored, bool nearIsland)
+        public static ChartPlacement Place(bool noon, bool hasPosition, bool mooredOrAnchored, bool nearIsland)
         {
-            bool noon = NavigatorLog.IsNearLocalNoon(localHour);
             if (!mooredOrAnchored)
-                return new ChartPlacement { ShipLog = noon };
+                return new ChartPlacement { ShipLog = true };
             if (!nearIsland)
                 return new ChartPlacement();
-            return new ChartPlacement { ShipLog = noon, Island = true };
+            return new ChartPlacement { ShipLog = noon && hasPosition, Island = true };
         }
 
-        /// <summary>
-        /// Adds a reading to the log entry for its day (made if missing). <paramref name="gameHours"/> (day * 24 +
-        /// global hour; 0 when unknown) becomes the entry's latest reading time.
-        /// </summary>
-        public static void RecordInShipLog(List<NavigatorShipLogEntrySaveData> log, int localDay, NavigationResult result, double gameHours = 0)
+        /// <summary>Puts a session's entry in the log, in place of what it came to before.</summary>
+        public static void RecordInShipLog(List<NavigatorShipLogEntrySaveData> log, NavigatorShipLogEntrySaveData entry)
         {
-            if (log == null || result == null)
+            if (log == null || entry == null)
                 return;
-            var entry = log.FirstOrDefault(e => e.localDay == localDay);
-            if (entry == null)
-                log.Add(entry = new NavigatorShipLogEntrySaveData { localDay = localDay });
-            AddMeasurement(entry, result);
-            if (gameHours > entry.lastReadingHours)
-                entry.lastReadingHours = gameHours;
+            int at = log.FindIndex(e => e != null && e.name != null && e.name == entry.name);
+            if (at >= 0)
+                log[at] = entry;
+            else
+                log.Add(entry);
         }
 
-        /// <summary>When a day's fix was taken: its latest reading, or local noon of its day for entries from before that was kept.</summary>
+        /// <summary>When a session's or day's fix was taken: its latest reading, or local noon of its day for entries from before that was kept.</summary>
         public static double FixHours(NavigatorShipLogEntrySaveData entry) =>
             entry == null ? 0 : entry.lastReadingHours > 0 ? entry.lastReadingHours : entry.localDay * 24.0 + 12.0;
+
+        /// <summary>
+        /// The track as API 1.1 promised it: one entry a day, from that day's noon sights, oldest first. Of two noon
+        /// sessions the one with a position counts, else the later. The rest of the track is in the API's Fixes().
+        /// </summary>
+        public static List<NavigatorShipLogEntrySaveData> NoonOfEachDay(IEnumerable<NavigatorShipLogEntrySaveData> track) =>
+            track.Where(e => e != null && (e.HasLatitude || e.HasLongitude) && (e.noon || string.IsNullOrEmpty(e.name)))
+                .GroupBy(e => e.localDay)
+                .Select(day => day.OrderBy(e => e.HasPosition).ThenBy(FixHours).Last())
+                .OrderBy(e => e.localDay).ToList();
 
         /// <summary>
         /// The voyage track from the per-vessel ship logs of a save from before it was kept: every day once, in day
@@ -177,21 +210,11 @@ namespace SailwindVirtualCrew.Core
                             continue;
                         if (!byDay.TryGetValue(e.localDay, out var have)
                             || e.latitudeCount + e.longitudeCount > have.latitudeCount + have.longitudeCount)
-                            byDay[e.localDay] = Copy(e);
+                            byDay[e.localDay] = e.Clone();
                     }
                 }
             return byDay.Values.OrderBy(e => e.localDay).ToList();
         }
-
-        private static NavigatorShipLogEntrySaveData Copy(NavigatorShipLogEntrySaveData e) => new NavigatorShipLogEntrySaveData
-        {
-            localDay = e.localDay,
-            latitudeSum = e.latitudeSum,
-            latitudeCount = e.latitudeCount,
-            longitudeSum = e.longitudeSum,
-            longitudeCount = e.longitudeCount,
-            lastReadingHours = e.lastReadingHours,
-        };
 
         /// <summary>Keeps the latest reading of each coordinate separately, since some instruments measure only one.</summary>
         public static NavigatorFixSaveData RecordFix(NavigatorFixSaveData fix, NavigationResult result, double gameHours = 0)
@@ -221,22 +244,6 @@ namespace SailwindVirtualCrew.Core
                 fix.longitudeErrorDegrees = error;
             }
             return fix;
-        }
-
-        public static void AddMeasurement(NavigatorMapCoordinateAverageSaveData entry, NavigationResult result)
-        {
-            if (entry == null || result == null)
-                return;
-            if (result.HasLatitude)
-            {
-                entry.latitudeSum += result.Latitude;
-                entry.latitudeCount++;
-            }
-            if (result.HasLongitude)
-            {
-                entry.longitudeSum += result.Longitude;
-                entry.longitudeCount++;
-            }
         }
     }
 }

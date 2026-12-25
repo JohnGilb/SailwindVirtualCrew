@@ -127,7 +127,7 @@ namespace SailwindVirtualCrew.Harness
             HarmonyLib.Harmony.GetAllPatchedMethods().Count(m =>
             {
                 var info = HarmonyLib.Harmony.GetPatchInfo(m);
-                return info != null && info.Owners.Contains(owner);
+                return info != null && info.Owners.Any(o => o == owner || o.StartsWith(owner + ".")); // a mod may use an id per feature
             });
     }
 }

@@ -109,7 +109,9 @@ namespace SailwindVirtualCrew
             }
             _vessel = vessel;
 
-            if (VirtualCrewManager.IsCurrentBoatMooredOrAnchored())
+            bool moored = VirtualCrewManager.IsCurrentBoatMooredOrAnchored();
+            mgr.NavigatorLog.Sessions.Watch(vessel, moored);
+            if (moored)
             {
                 if (VirtualCrewManager.TryFindNearbyIsland(out var island) && island != null)
                 {

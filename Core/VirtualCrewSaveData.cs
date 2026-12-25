@@ -255,6 +255,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public bool supercargoHireDockhands;
         // Layer cargo in closed holds: off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool supercargoLayerEnclosedHolds;
+        // Stand first layer on end: off in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool supercargoStandFirstLayer;
         // Trading Opportunities (docs/TradingOpportunities.md): the last limits given (0 in older saves: the defaults),
         // the plan noted down, and the price book; null in older saves.
         [System.Runtime.Serialization.OptionalField] public int supercargoTradeWeightLimit;
@@ -334,6 +336,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, string> islandSurveys;
         // Baked island coastlines (docs/NavigatorMaps.md 5.4), this game's own; null in older saves.
         [System.Runtime.Serialization.OptionalField] public List<CoastlineSaveData> coastlines;
+        // The open sight session and the last name given (SightSessionLog); null in older saves.
+        [System.Runtime.Serialization.OptionalField] public SightSessionsSaveData navigatorSessions;
         // The navigators' dead reckoning (docs/DeadReckoning.md); null in older saves.
         [System.Runtime.Serialization.OptionalField] public DeadReckoningSaveData navigatorReckoning;
         // Real-time seconds left on an active All Hands on Deck panic; 0 when inactive.

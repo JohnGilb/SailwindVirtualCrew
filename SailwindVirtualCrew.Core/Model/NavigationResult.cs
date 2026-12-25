@@ -19,6 +19,8 @@ namespace SailwindVirtualCrew
         public string LatitudeText  { get; }
         public string LongitudeText { get; }
         public string Header        { get; }
+        /// <summary>When it was taken, as the navigator writes it: "H12:24" with a timepiece aboard, else "Day".</summary>
+        public string TimeText      { get; }
         public string FailureMessage { get; }
         public bool IsFailure => FailureMessage != null;
         /// <summary>A chip log reading: the ship's speed in knots as the navigator read the dial.</summary>
@@ -56,7 +58,8 @@ namespace SailwindVirtualCrew
             Longitude     = lon;
             LatitudeText  = hasLat ? FormatLat(lat) : null;
             LongitudeText = hasLon ? FormatLon(lon) : null;
-            Header = FormatHeader(method, day, localTime, hasPreciseTime);
+            TimeText = FormatTime(method, localTime, hasPreciseTime);
+            Header = $"D{day} {TimeText} {NavigationRules.ToolLabel(method)}";
         }
 
         /// <summary>A chip log reading: a speed, no position.</summary>
@@ -78,13 +81,12 @@ namespace SailwindVirtualCrew
             FailureMessage = failureMessage;
         }
 
-        private static string FormatHeader(NavigationMethod method, int day, float localTime, bool hasPreciseTime)
+        private static string FormatTime(NavigationMethod method, float localTime, bool hasPreciseTime)
         {
             bool preciseTime = hasPreciseTime
                             || method == NavigationMethod.Chronometer
                             || method == NavigationMethod.Chronocompass;
-            string timeStr  = preciseTime ? FormatPreciseTime(localTime) : GetTimePeriod(localTime);
-            return $"D{day} {timeStr} {NavigationRules.ToolLabel(method)}";
+            return preciseTime ? FormatPreciseTime(localTime) : GetTimePeriod(localTime);
         }
 
         private static string FormatPreciseTime(float localTime)

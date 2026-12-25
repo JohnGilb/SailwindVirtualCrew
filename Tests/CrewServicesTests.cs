@@ -229,6 +229,10 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(new SupercargoSettings().LayerEnclosedHolds, Is.False, "older saves keep packing tight from one end");
 
         [Test]
+        public void StandingTheFirstLayerOnEndIsOffByDefault() =>
+            Assert.That(new SupercargoSettings().StandFirstLayer, Is.False, "older saves keep laying crates flat");
+
+        [Test]
         public void HiringDockhandsIsOffByDefault() =>
             Assert.That(new SupercargoSettings().HireDockhands, Is.False, "it costs money: the Captain's choice");
 
@@ -333,22 +337,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void ChronometerAndSunCompassFixesShareALine()
+        public void ASessionsReadingsShareALine()
         {
             var log = NewLog();
             NavigationResult Lon() => new NavigationResult(NavigationMethod.Chronometer, 2, 12f, false, 0f, true, -6f) { TakenBy = "Eadric" };
             NavigationResult Lat() => new NavigationResult(NavigationMethod.SunCompass, 2, 12.4f, true, 42.25f, false, 0f, true) { TakenBy = "Eadric" };
-            log.AddFix(Lon());
+            void Take(NavigationResult r, double hours) => log.AddFix(log.Sessions.Add(r, hours, "ship", false));
+            Take(Lon(), 60);
             log.AddResult("chip log");
-            _hours += 0.4f;
-            log.AddFix(Lat());
-            Assert.That(log.RecentResults, Is.EqualTo(new[] { "D2 H12:24 Chronometer+Sun Compass\n42° 15' N  6° 00' W", "chip log" }));
-            _hours += 0.4f;
-            log.AddFix(Lon());
-            Assert.That(log.RecentResults.Count, Is.EqualTo(3), "the pair is complete: a new line");
-            _hours += 0.6f;
-            log.AddFix(Lat());
-            Assert.That(log.RecentResults[0], Is.EqualTo("D2 H12:24 Sun Compass\n42° 15' N"), "too long after");
+            Take(Lat(), 60.4);
+            Assert.That(log.RecentResults, Is.EqualTo(new[] { "D2-Day-1 H12:24 Chronometer+Sun Compass\n42° 15' N  6° 00' W", "chip log" }));
+            Take(Lat(), 63.1);
+            Assert.That(log.RecentResults[0], Is.EqualTo("D2-Day-2 H12:24 Sun Compass\n42° 15' N"), "over three hours after the first");
+            Assert.That(log.RecentResults.Count, Is.EqualTo(3));
         }
 
         [Test]

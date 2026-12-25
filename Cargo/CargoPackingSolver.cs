@@ -35,7 +35,8 @@ namespace SailwindVirtualCrew
     ///    (shortest side up) with its longest side along the ship before it is turned across, and flat before it is stood
     ///    on a side or end. A barrel only lies down once there is no spot to stand it anywhere (it could roll). A box-like
     ///    item is also turned to use space wholly ahead of the best spot in the poses before, which nothing laid
-    ///    neatly could use: a narrow bow, the gap beside a stack. See CargoSpotSearch.
+    ///    neatly could use: a narrow bow, the gap beside a stack. See CargoSpotSearch. With the Supercargo's Stand First
+    ///    Layer on End setting, a box-like item on the floor itself stands as tall as it fits instead: CargoFirstLayer.
     ///  - The hold fills from bow to stern, or stern to bow when the Supercargo's Cargo Load Direction policy is aft to
     ///    fore (SupercargoSettings.LoadDirection): spots are grouped into bands along the ship by where the item's front
     ///    (its face towards the starting end) would be, and the band nearest the starting end wins. Within a band the
@@ -160,6 +161,7 @@ namespace SailwindVirtualCrew
             public int Level;
             // The level's layer or tight packing, from the estimate; set at the start of each solve (StageOf).
             public int Stage;
+            // The preference of its pose here, also set at the start of each solve (TierOf).
             public int Tier;
             public int Band;
             // Some column of the spot is under structure rather than open to the sky.
@@ -200,6 +202,8 @@ namespace SailwindVirtualCrew
             public Quaternion Rotation;
             // Preference: 0 is the item's preferred pose; higher tiers are only tried when lower ones find nothing.
             public int Tier;
+            // Box-like: the longer of its horizontal sides runs along the ship.
+            public bool Lengthwise;
             // The shape's bounds min corner (x, z) relative to the origin; candidates put it on a cell boundary.
             public float MinX;
             public float MinZ;
@@ -338,6 +342,8 @@ namespace SailwindVirtualCrew
         private static ItemRigidbody selectedBody;
         private static ShipItem selectedItem;
         private static ShapeProbe probe;
+        // The current solve's room for each pose on the floor; null unless the first layer stands on end (and for barrels).
+        private static CargoFirstLayer firstLayer;
         private static GameObject ghost;
         private static Material ghostMaterial;
 
@@ -609,9 +615,11 @@ namespace SailwindVirtualCrew
 
                 // Staged against this solve's estimates and settings: the level's layers, then tight packing.
                 bool layerRoofed = LayerRoofedSpots;
+                FindFirstLayerRoom(cache);
                 for (int i = 0; i < Candidates.Count; i++)
                 {
                     var staged = Candidates[i];
+                    staged.Tier = TierOf(staged, staged.EstimatedRest);
                     staged.Stage = StageOf(staged, staged.EstimatedRest, layerRoofed, staged.LikelyBlocked);
                     Candidates[i] = staged;
                 }
@@ -638,6 +646,9 @@ namespace SailwindVirtualCrew
                 float bestScore = float.MaxValue;
                 var best = default(Placement);
                 var search = new CargoSpotSearch(turnToFill: !probe.IsRound);
+                // The first stable spot whose pose turned out less preferred than estimated (see below).
+                var fallback = default(Placement);
+                bool haveFallback = false;
                 for (int i = 0; i < Candidates.Count; i++)
                 {
                     if (SliceExpired)
@@ -673,6 +684,9 @@ namespace SailwindVirtualCrew
                             continue;
                     }
 
+                    if (!HasPlacement && haveFallback && candidate.Stage > fallback.Stage)
+                        break;
+
                     if (PhysicsEvaluated >= MaxPhysicsCandidates)
                     {
                         BudgetExhausted = true;
@@ -703,6 +717,22 @@ namespace SailwindVirtualCrew
                     placement.Stage = StageOf(candidate, placement.Position.y, layerRoofed, likelyBlocked: false);
                     placement.Tier = candidate.Tier;
                     placement.Band = candidate.Band;
+
+                    // Standing the first layer on end, the pose suits where the estimate had it rest. If it really rests
+                    // on the floor instead of cargo, or the other way round, it may be the wrong one: only for want of
+                    // anything better.
+                    int restTier = TierOf(candidate, placement.Position.y);
+                    if (restTier > candidate.Tier)
+                    {
+                        if (!haveFallback)
+                        {
+                            placement.Tier = restTier;
+                            fallback = placement;
+                            haveFallback = true;
+                        }
+                        continue;
+                    }
+
                     float score = -placement.Band * 1000000f
                         + Mathf.Floor(placement.RestBottomY / LevelBucket) * 1000f
                         - placement.SideContacts * 10f
@@ -718,6 +748,12 @@ namespace SailwindVirtualCrew
                         search.Found(placement.Stage, placement.Tier, placement.Band,
                             FrontFace(candidateProfile, candidateOrigin.x, candidateOrigin.y));
                     }
+                }
+
+                if (!HasPlacement && haveFallback)
+                {
+                    best = fallback;
+                    HasPlacement = true;
                 }
 
                 // Nothing in an enclosed hold below the best spot fits by the rules above: try letting physics settle the
@@ -839,6 +875,7 @@ namespace SailwindVirtualCrew
                 LeavePhysics();
                 ClearSettleStatics();
                 ReleaseProbe();
+                firstLayer = null;
             }
 
             float total = ActiveMilliseconds;
@@ -886,7 +923,8 @@ namespace SailwindVirtualCrew
                 "Solve item='" + name + "'"
                 + " best origin=" + Format(best.Position)
                 + " level=" + best.Level + " stage=" + CargoStowLayers.Describe(best.Stage)
-                + (LayerRoofedSpots ? " (layering closed holds)" : "") + " pose='" + best.PoseLabel + "' tier=" + best.Tier
+                + (LayerRoofedSpots ? " (layering closed holds)" : "")
+                + (StandFirstLayer ? " (first layer on end)" : "") + " pose='" + best.PoseLabel + "' tier=" + best.Tier
                 + " band=" + best.Band + " (bow " + AxisLabel(bowAxis) + ", fill from " + (fillAxis == bowAxis ? "bow" : "stern") + ")"
                 + " restBottom=" + best.RestBottomY.ToString("0.000")
                 + " support=" + best.SupportHits + "/" + best.SupportSamples + " flat=" + best.FlatHits
@@ -1430,7 +1468,8 @@ namespace SailwindVirtualCrew
         }
 
         // Preference tiers. A round item: on end (0), then lying (1). A box-like item: shortest side up with its longest
-        // side along the ship (0), shortest side up the other way round (1), then any other pose (2).
+        // side along the ship (0), shortest side up the other way round (1), then any other pose (2). On the floor,
+        // TierOf may prefer a taller pose.
         private static void AssignTiers()
         {
             Vector3 size = probe.LocalBounds.size;
@@ -1454,6 +1493,9 @@ namespace SailwindVirtualCrew
                 Vector3 alongShip = Quaternion.Inverse(pose.Rotation) * shipLength;
                 bool lengthwise = Mathf.Abs(Mathf.Abs(Vector3.Dot(size, alongShip)) - longestLength) < 0.01f;
                 profile.Tier = flat ? (lengthwise ? 0 : 1) : 2;
+                float along = Mathf.Abs(Vector3.Dot(size, alongShip));
+                float across = size.x + size.y + size.z - Mathf.Abs(Vector3.Dot(size, pose.LocalUp)) - along;
+                profile.Lengthwise = along > across - 0.01f;
             }
         }
 
@@ -1897,16 +1939,63 @@ namespace SailwindVirtualCrew
         private static bool LayerRoofedSpots =>
             VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.Settings.Supercargo.LayerEnclosedHolds;
 
+        // Whether box-like cargo on the floor stands as tall as it fits (the Supercargo's setting).
+        private static bool StandFirstLayer =>
+            VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.Settings.Supercargo.StandFirstLayer;
+
+        // Finds which poses still have a spot on the floor of each level: not under cargo, and not known to fail.
+        private static void FindFirstLayerRoom(PlanCache cache)
+        {
+            firstLayer = null;
+            if (probe.IsRound || !StandFirstLayer)
+                return;
+
+            firstLayer = new CargoFirstLayer();
+            foreach (var candidate in Candidates)
+                if (!candidate.LikelyBlocked && CargoFirstLayer.IsOnFloor(candidate.EstimatedRest, candidate.FloorRest)
+                    && (cache == null || !cache.Failed.ContainsKey(candidate.Key)))
+                    firstLayer.AddRoom(candidate.Level, probe.Profiles[candidate.PoseIndex].Height);
+        }
+
+        // The item's height lying flat.
+        private static float ShortestSide
+        {
+            get
+            {
+                Vector3 size = probe.LocalBounds.size;
+                return Mathf.Min(size.x, size.y, size.z);
+            }
+        }
+
+        private static bool IsFirstLayer(Candidate candidate, float rest)
+        {
+            return firstLayer != null && CargoFirstLayer.IsOnFloor(rest, candidate.FloorRest);
+        }
+
+        // The preference of the candidate's pose with its origin resting at rest: the pose's own tier, except on the floor
+        // when the first layer stands on end (CargoFirstLayer).
+        private static int TierOf(Candidate candidate, float rest)
+        {
+            var profile = probe.Profiles[candidate.PoseIndex];
+            return IsFirstLayer(candidate, rest)
+                ? firstLayer.Tier(candidate.Level, profile.Height, profile.Lengthwise)
+                : profile.Tier;
+        }
+
         // The candidate's stage with its origin resting at rest: the layer (in the item's own heights above the lowest
         // floor of its level) while it leaves the player room to cross it, else tight packing. Only preferred poses are layered:
-        // lying flat (a box) or standing (a barrel). See CargoStowLayers.
+        // lying flat (a box; or as tall as it fits, see TierOf) or standing (a barrel). See CargoStowLayers.
         private static int StageOf(Candidate candidate, float rest, bool layerRoofed, bool likelyBlocked)
         {
             var profile = probe.Profiles[candidate.PoseIndex];
-            bool preferredPose = probe.IsRound ? profile.Tier == 0 : profile.Tier <= 1;
+            int tier = TierOf(candidate, rest);
+            bool preferredPose = probe.IsRound ? tier == 0 : tier <= 1;
             bool layered = !likelyBlocked
                 && CargoStowLayers.IsLayered(preferredPose, candidate.Roofed, layerRoofed, rest, candidate.WalkLimit);
-            int layer = CargoStowLayers.Layer(rest + profile.BaseY - candidate.LevelFloor, profile.Height);
+            // On the floor, layers are counted in the item's lying height whichever way it stands, so that every pose there
+            // is in the same layer.
+            float height = IsFirstLayer(candidate, rest) ? ShortestSide : profile.Height;
+            int layer = CargoStowLayers.Layer(rest + profile.BaseY - candidate.LevelFloor, height);
             return CargoStowLayers.Stage(candidate.Level, layered, layer);
         }
 

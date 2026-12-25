@@ -33,7 +33,8 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(NavigationRules.MaxErrorDegrees(1), Is.EqualTo(5f));
             Assert.That(NavigationRules.MaxErrorDegrees(2), Is.EqualTo(1f));
             Assert.That(NavigationRules.MaxErrorDegrees(5), Is.EqualTo(0.25f));
-            Assert.That(NavigationRules.MaxErrorDegrees(6), Is.EqualTo(0f));
+            Assert.That(NavigationRules.MaxErrorDegrees(6), Is.EqualTo(0.125f));
+            Assert.That(NavigationRules.MaxErrorDegrees(7), Is.EqualTo(0f), "perfect only at 7");
             Assert.That(NavigationRules.MaxErrorDegrees(8), Is.EqualTo(0f));
         }
 
@@ -61,8 +62,9 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(ChipLogRules.MaxErrorFraction(1), Is.EqualTo(0.5));
             Assert.That(ChipLogRules.MaxErrorFraction(3), Is.EqualTo(0.15).Within(1e-9));
             Assert.That(ChipLogRules.MaxErrorFraction(5), Is.EqualTo(0.05).Within(1e-9));
-            Assert.That(ChipLogRules.MaxErrorFraction(6), Is.EqualTo(0.0));
-            Assert.That(ChipLogRules.Reading(3.0, 6, 1.0), Is.EqualTo(5.6).Within(1e-9), "a perfect reader reads the dial");
+            Assert.That(ChipLogRules.MaxErrorFraction(6), Is.EqualTo(0.025));
+            Assert.That(ChipLogRules.MaxErrorFraction(7), Is.EqualTo(0.0));
+            Assert.That(ChipLogRules.Reading(3.0, 7, 1.0), Is.EqualTo(5.6).Within(1e-9), "a perfect reader reads the dial");
             Assert.That(ChipLogRules.Reading(3.0, 3, 1.0), Is.EqualTo(5.6 * 1.15).Within(1e-9));
             Assert.That(ChipLogRules.Reading(3.0, 3, -1.0), Is.EqualTo(5.6 * 0.85).Within(1e-9));
             Assert.That(ChipLogRules.Reading(20.0, 6, 0.0), Is.EqualTo(24.0), "the dial stops at 24");
@@ -92,25 +94,16 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void ReadingsArePlacedByNoonAndMooring()
         {
-            var underWayNoon = NavigationRules.Place(12.5f, false, false);
-            Assert.That((underWayNoon.ShipLog, underWayNoon.Island), Is.EqualTo((true, false)));
-            var underWayNight = NavigationRules.Place(2f, false, false);
-            Assert.That((underWayNight.ShipLog, underWayNight.Island), Is.EqualTo((false, false)));
-            var mooredNoIsland = NavigationRules.Place(12f, true, false);
+            var underWay = NavigationRules.Place(false, false, false, false);
+            Assert.That((underWay.ShipLog, underWay.Island), Is.EqualTo((true, false)), "any hour, a lone latitude too");
+            var mooredNoIsland = NavigationRules.Place(true, true, true, false);
             Assert.That((mooredNoIsland.ShipLog, mooredNoIsland.Island), Is.EqualTo((false, false)));
-            var mooredAtIsland = NavigationRules.Place(20f, true, true);
-            Assert.That((mooredAtIsland.ShipLog, mooredAtIsland.Island), Is.EqualTo((false, true)));
-        }
-
-        [Test]
-        public void TheShipLogAveragesADaysReadings()
-        {
-            var log = new List<NavigatorShipLogEntrySaveData>();
-            NavigationRules.RecordInShipLog(log, 3, Reading(12f, latV: 10f));
-            NavigationRules.RecordInShipLog(log, 3, Reading(12.5f, lon: false, latV: 12f));
-            NavigationRules.RecordInShipLog(log, 4, Reading(12f));
-            Assert.That(log.Count, Is.EqualTo(2));
-            Assert.That((log[0].Latitude, log[0].latitudeCount, log[0].longitudeCount), Is.EqualTo((11f, 2, 1)));
+            var night = NavigationRules.Place(false, true, true, true);
+            Assert.That((night.ShipLog, night.Island), Is.EqualTo((false, true)));
+            var noonLatitude = NavigationRules.Place(true, false, true, true);
+            Assert.That((noonLatitude.ShipLog, noonLatitude.Island), Is.EqualTo((false, true)));
+            var noon = NavigationRules.Place(true, true, true, true);
+            Assert.That((noon.ShipLog, noon.Island), Is.EqualTo((true, true)));
         }
 
         [Test]
@@ -132,7 +125,7 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(fix.errorsKnown, Is.True);
             Assert.That(fix.latitudeErrorDegrees, Is.EqualTo(NavigationRules.MaxErrorDegrees(2)));
             var sharp = Reading(12f, lat: false, lonV: -7f);
-            sharp.TakerClaimedIntelligence = 6;
+            sharp.TakerClaimedIntelligence = 7;
             fix = NavigationRules.RecordFix(fix, sharp);
             Assert.That((fix.latitudeErrorDegrees, fix.longitudeErrorDegrees), Is.EqualTo((1f, 0f)), "each coordinate keeps its own taker's bound");
 

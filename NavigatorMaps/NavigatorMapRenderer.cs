@@ -133,12 +133,15 @@ namespace SailwindVirtualCrew
         /// A chart of boards alone (no fix, nothing inked) is a sketch about its reference island, drawn at the centre;
         /// <paramref name="reference"/> is that island's key.
         /// </summary>
+        // Something inked says where the chart lies. A lone coordinate marked at the edge doesn't.
+        private static bool HasInk(NavigatorMapSaveData map) => map.islands.Count > 0 || map.fixes.Any(f => !f.atEdge);
+
         internal static bool IsSketch(NavigatorMapSaveData map, out string reference)
         {
             reference = null;
             var pencil = map?.settings != null && map.settings.speculative ? ScrambledSeasCharting.Pencil(map) : null;
             bool sketch = pencil != null && !pencil.Placed && pencil.Solution?.Reference != null
-                && map.islands.Count == 0 && map.fixes.Count == 0;
+                && !HasInk(map);
             if (sketch)
                 reference = pencil.Solution.Reference;
             return sketch;
@@ -193,7 +196,7 @@ namespace SailwindVirtualCrew
                 // The pencil first: a chart of boards alone (no fix, nothing inked) is a sketch, with no graticule.
                 var pencil = map.settings != null && map.settings.speculative ? ScrambledSeasCharting.Pencil(map) : null;
                 bool sketch = pencil != null && !pencil.Placed && pencil.Solution?.Reference != null
-                    && map.islands.Count == 0 && map.fixes.Count == 0;
+                    && !HasInk(map);
                 if (!sketch)
                     DrawGrid(map, toPx, texts);
 
@@ -207,7 +210,8 @@ namespace SailwindVirtualCrew
                 int reckoningShown = Math.Max(0, shown - map.islands.Count - map.fixes.Count);
                 // The track and the reckoning under the islands, so marks and coasts stay readable.
                 DrawReckoning(map, reckoning, reckoningShown, sketch, toPx, inner);
-                DrawTrack(map, fixesShown, ReckonedHours(reckoning, reckoningShown, sketch), toPx, texts);
+                if (!sketch)
+                    DrawTrack(map, fixesShown, ReckonedHours(reckoning, reckoningShown, sketch), toPx, texts);
                 for (int i = 0; i < islandsShown; i++)
                     DrawIsland(map, map.islands[i], toPx, inner, texts);
 
@@ -428,13 +432,16 @@ namespace SailwindVirtualCrew
             return hours;
         }
 
+        /// <summary>Half the length, in pixels, of a latitude or longitude alone.</summary>
+        private const float LoneLineHalf = 20f;
+
         private static void DrawTrack(NavigatorMapSaveData map, int count, List<double> reckoned, Func<float, float, Vector2> toPx, List<TextDraw> texts)
         {
             if (count <= 0)
                 return;
-            var fixes = map.fixes.Take(count).OrderBy(f => f.localDay).ToList();
             // Fixes drawn before their time was kept: local noon of their day.
             double When(NavigatorMapDrawnFix f) => f.hours > 0 ? f.hours : f.localDay * 24.0 + 12.0;
+            var fixes = map.fixes.Take(count).OrderBy(When).ToList();
             bool Reckoned(NavigatorMapDrawnFix a, NavigatorMapDrawnFix b)
             {
                 double t0 = When(a), t1 = When(b);
@@ -443,38 +450,60 @@ namespace SailwindVirtualCrew
                     if (h > t0 && h < t1 && ++n >= ReckonedLegPoints) return true;
                 return false;
             }
-            // A long track: smaller dots, fewer day names.
+            // A long track: smaller dots, fewer names.
             bool dense = fixes.Count > 30;
-            float labelSpacing = dense ? 140f : 70f;
+            float labelSpacing = dense ? 200f : 130f;
             Vector2? last = null;
-            int lastDay = int.MinValue;
+            NavigatorMapDrawnFix before = null;
             Vector2 lastLabel = new Vector2(-1000f, -1000f);
             for (int i = 0; i < fixes.Count; i++)
             {
                 var f = fixes[i];
+                if (f.kind != NavigatorMapFixKind.Position)
+                    continue;
                 Vector2 p = toPx(f.latitude, f.longitude);
                 // Consecutive days joined by a dashed course line; a gap in the days leaves a gap, and so does a stretch
                 // the blue reckoning already shows (three readings or more), which would only crowd it.
-                if (last.HasValue && f.localDay - lastDay <= 2 && !Reckoned(fixes[i - 1], f))
+                if (last.HasValue && f.localDay - before.localDay <= 2 && !Reckoned(before, f))
                     DashedLine(last.Value, p, 2f, TrackInk, 10f, 7f);
                 last = p;
-                lastDay = f.localDay;
+                before = f;
             }
             for (int i = 0; i < fixes.Count; i++)
             {
                 var f = fixes[i];
                 Vector2 p = toPx(f.latitude, f.longitude);
-                GL.Begin(GL.TRIANGLES);
-                FanUnclosed(p, dense ? 3.5f : 5f, TrackInk, 12);
-                GL.End();
-                if (!dense)
-                    Circle(p, 8.5f, 1.5f, TrackInk);
-                // Day names keep clear of the dots; island names may cross them.
-                _trackOccupied.Add(new Rect(p.x - 7f, p.y - 7f, 14f, 14f));
+                Rect box;
+                if (f.kind == NavigatorMapFixKind.Position)
+                {
+                    GL.Begin(GL.TRIANGLES);
+                    FanUnclosed(p, dense ? 3.5f : 5f, TrackInk, 12);
+                    GL.End();
+                    if (!dense)
+                        Circle(p, 8.5f, 1.5f, TrackInk);
+                    box = new Rect(p.x - 9f, p.y - 9f, 18f, 18f);
+                    // Names keep clear of the dots; island names may cross them.
+                    _trackOccupied.Add(new Rect(p.x - 7f, p.y - 7f, 14f, 14f));
+                }
+                else
+                {
+                    // A latitude or longitude alone: a short line where the reckoning started again, else at the
+                    // sheet's edge.
+                    bool across = f.kind == NavigatorMapFixKind.Latitude;
+                    if (f.atEdge && across) p.x = Margin + LoneLineHalf;
+                    else if (f.atEdge) p.y = Margin + LoneLineHalf;
+                    // On whole pixels: two wide wherever it falls (one, and it looks grey).
+                    p = new Vector2(Mathf.Round(p.x), Mathf.Round(p.y));
+                    Vector2 half = across ? new Vector2(LoneLineHalf, 0f) : new Vector2(0f, LoneLineHalf);
+                    Line(p - half, p + half, 2f, TrackInk);
+                    Vector2 around = half + new Vector2(3f, 3f);
+                    box = new Rect(p - around, around * 2f);
+                    _trackOccupied.Add(box);
+                }
                 bool lastOne = i == fixes.Count - 1;
                 if (lastOne || (p - lastLabel).magnitude > labelSpacing)
                 {
-                    _labels.Add(new Label { Text = "D" + f.localDay, Size = dense ? 16 : 18, Anchor = p, Box = new Rect(p.x - 9f, p.y - 9f, 18f, 18f), Color = TrackInk, IsTrack = true });
+                    _labels.Add(new Label { Text = f.name ?? "D" + f.localDay, Size = dense ? 16 : 18, Anchor = p, Box = box, Color = TrackInk, IsTrack = true });
                     lastLabel = p;
                 }
             }

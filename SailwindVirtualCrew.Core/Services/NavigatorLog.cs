@@ -20,6 +20,8 @@ namespace SailwindVirtualCrew.Core
         public int ClaimedIntelligence = 5;
         /// <summary>The tool, as <see cref="NavigationRules.ToolLabel"/> names it; null when not known.</summary>
         public string Method;
+        /// <summary>The session whose fix it is (<see cref="SightSessionLog"/>); null for any other.</summary>
+        public string Session;
         /// <summary>
         /// The sight's own error bound (degrees, either axis), when it has one: a reckoned sight's, from the fix it ran
         /// from and the miles run. Null: as good as <see cref="ClaimedIntelligence"/> says.
@@ -27,7 +29,7 @@ namespace SailwindVirtualCrew.Core
         public float? ErrorDegrees;
 
         /// <summary>How far (degrees) this sight may be off: its own bound, else its taker's claimed Intelligence's.</summary>
-        public float BoundDegrees => ErrorDegrees ?? NavigationRules.MaxErrorDegrees(Math.Max(1, Math.Min(6, ClaimedIntelligence)));
+        public float BoundDegrees => ErrorDegrees ?? NavigationRules.MaxErrorDegrees(Math.Max(1, Math.Min(7, ClaimedIntelligence)));
 
         public bool Has(bool latitude) => latitude ? HasLatitude : HasLongitude;
         public float Value(bool latitude) => latitude ? Latitude : Longitude;
@@ -141,14 +143,18 @@ namespace SailwindVirtualCrew.Core
         public bool SightsDisagree => IslandSightRules.Disagree(_sights);
 
         /// <summary>
-        /// Adds a sight as the newest (or in order of its hours, for a restore), keeping the newest few. A chronometer
-        /// and a sun compass sight taken together (<see cref="NavigationRules.IsPair"/>) are kept as one.
+        /// Adds a sight as the newest (or in order of its hours, for a restore), keeping the newest few. A
+        /// session's sight takes the place of what it came to before. From before sessions, a chronometer and a sun
+        /// compass sight taken together (<see cref="NavigationRules.IsPair"/>) are kept as one.
         /// </summary>
         public void Add(IslandSight sight)
         {
             if (sight == null || (!sight.HasLatitude && !sight.HasLongitude))
                 return;
-            int pair = _sights.FindIndex(s => NavigationRules.IsPair(s.Method, s.Hours, s.Navigator, sight.Method, sight.Hours, sight.Navigator));
+            // The hours too: a name comes round again if the calendar starts over.
+            if (sight.Session != null)
+                _sights.RemoveAll(s => s.Session == sight.Session && Math.Abs(s.Hours - sight.Hours) <= SightSessionLog.LengthHours + 1e-3);
+            int pair = _sights.FindIndex(s => s.Session == null && sight.Session == null && NavigationRules.IsPair(s.Method, s.Hours, s.Navigator, sight.Method, sight.Hours, sight.Navigator));
             if (pair >= 0)
             {
                 sight = Combine(_sights[pair], sight);
@@ -252,34 +258,21 @@ namespace SailwindVirtualCrew.Core
             AddResult(text);
         }
 
-        // The last position fix in the results and its line, for pairing the next one with it.
-        private NavigationResult _lastFix;
-        private double _lastFixHours;
-        private string _lastFixText;
+        // The newest session in the results and its line, which its next reading replaces.
+        private string _lastSession, _lastSessionText;
 
-        /// <summary>
-        /// Adds a position fix. A chronometer and a sun compass reading taken together
-        /// (<see cref="NavigationRules.IsPair"/>) share one line, with both coordinates.
-        /// </summary>
-        public void AddFix(NavigationResult fix)
+        /// <summary>The sight sessions: what makes a fix of the position readings.</summary>
+        public SightSessionLog Sessions { get; } = new SightSessionLog();
+
+        /// <summary>A session's fix: one line, with its instruments, in place of what it came to before.</summary>
+        public void AddFix(SightFix fix)
         {
-            double hours = _gameHours();
-            string label = NavigationRules.ToolLabel(fix.Method);
-            var last = _lastFix;
-            string replaced = null, header = fix.Header, lat = fix.LatitudeText, lon = fix.LongitudeText;
-            if (last != null && _recent.Contains(_lastFixText)
-                && NavigationRules.IsPair(NavigationRules.ToolLabel(last.Method), _lastFixHours, last.TakenBy, label, hours, fix.TakenBy))
-            {
-                replaced = _lastFixText;
-                header = header.Substring(0, header.Length - label.Length) + NavigationRules.PairedLabel;
-                lat = lat ?? last.LatitudeText;
-                lon = lon ?? last.LongitudeText;
-            }
-            string text = header + "\n" + string.Join("  ", new[] { lat, lon }.Where(c => c != null));
+            string text = fix.Name + " " + fix.TimeText + " " + fix.Instruments + "\n"
+                + string.Join("  ", new[] { fix.Result.LatitudeText, fix.Result.LongitudeText }.Where(c => c != null));
+            string replaced = _lastSession == fix.Name ? _lastSessionText : null;
             AddResultReplacing(text, r => r == replaced);
-            _lastFix = replaced == null ? fix : null; // a pair is complete
-            _lastFixHours = hours;
-            _lastFixText = text;
+            _lastSession = fix.Name;
+            _lastSessionText = text;
         }
 
         // ------------------------------------------------------------------ tools
@@ -461,8 +454,13 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The Captain strikes a sight out of the Island Log (newest first). An island left with none stays known by name.</summary>
         public bool StrikeSight(string key, int index)
         {
-            if (string.IsNullOrEmpty(key) || !_islands.TryGetValue(key, out var island) || !island.Strike(index))
+            if (string.IsNullOrEmpty(key) || !_islands.TryGetValue(key, out var island) || index < 0 || index >= island.Sights.Count)
                 return false;
+            // Struck while its session is open: the next reading must not bring it back.
+            string session = island.Sights[index].Session;
+            island.Strike(index);
+            if (session != null && session == Sessions.Open?.name)
+                Sessions.End();
             IslandChanged?.Invoke(key, false);
             return true;
         }
@@ -471,7 +469,7 @@ namespace SailwindVirtualCrew.Core
 
         // ------------------------------------------------------------------ hours
 
-        /// <summary>Within an hour of local noon: a reading the ship's log keeps for the day.</summary>
+        /// <summary>Within an hour of local noon.</summary>
         public static bool IsNearLocalNoon(float localHour)
         {
             float delta = Math.Abs(WatchClock.NormalizeHour(localHour) - 12f);

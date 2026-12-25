@@ -2629,6 +2629,7 @@ namespace SailwindVirtualCrew
                         Day = s.day, Hours = s.hours, HasLatitude = s.hasLatitude, Latitude = s.latitude,
                         HasLongitude = s.hasLongitude, Longitude = s.longitude, Navigator = s.navigator,
                         ClaimedIntelligence = s.claimedIntelligence > 0 ? s.claimedIntelligence : 5, Method = s.method,
+                        Session = s.session,
                         ErrorDegrees = s.errorDegrees > 0 ? s.errorDegrees : (float?)null,
                     }));
                 else
@@ -2660,7 +2661,7 @@ namespace SailwindVirtualCrew
                 {
                     day = s.Day, hours = s.Hours, hasLatitude = s.HasLatitude, latitude = s.Latitude,
                     hasLongitude = s.HasLongitude, longitude = s.Longitude, navigator = s.Navigator,
-                    claimedIntelligence = s.ClaimedIntelligence, method = s.Method,
+                    claimedIntelligence = s.ClaimedIntelligence, method = s.Method, session = s.Session,
                     errorDegrees = s.ErrorDegrees ?? 0f,
                 }).ToList(),
             });
@@ -3547,10 +3548,16 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            NavigatorLog.AddFix(result);
-            string plotted = RecordNavigatorMapMeasurement(result, out string plottedKey);
-            RecordLastNavigatorFix(result);
-            NavigatorMapService.Instance?.Reckoning.OnFix(result);
+            // The reading joins its session, and what the session comes to is the fix everything keeps.
+            var maps = NavigatorMapService.Instance;
+            bool moored = IsCurrentBoatMooredOrAnchored();
+            var fix = NavigatorLog.Sessions.Add(result, CrewReactions.GameHoursNow, CurrentVesselKey, moored, maps?.Reckoning.Log.Chains, maps?.Track);
+            if (fix == null)
+                return;
+            NavigatorLog.AddFix(fix);
+            RecordLastNavigatorFix(fix.Result);
+            maps?.Reckoning.OnFix(fix.Result);
+            string plotted = RecordSightFix(fix, moored, out string plottedKey);
             PublishNavigationReading(result, false, null, plotted, plottedKey);
         }
 
@@ -3701,47 +3708,55 @@ namespace SailwindVirtualCrew
             return true;
         }
 
-        // Returns the island's name when the reading plotted one (moored or anchored by it), else null.
-        private string RecordNavigatorMapMeasurement(NavigationResult result, out string islandKey)
+        // Puts the fix on the track and the chart of the island she lies at. Returns the island's name when it charted
+        // one (moored or anchored by it), else null.
+        private string RecordSightFix(SightFix fix, bool moored, out string islandKey)
         {
             islandKey = null;
-            if (result == null || result.IsFailure || (!result.HasLatitude && !result.HasLongitude))
-                return null;
-
-            bool moored = IsCurrentBoatMooredOrAnchored();
             IslandHorizon island = null;
-            var place = NavigationRules.Place(result.LocalTime, moored, moored && TryFindNearbyIsland(out island));
-            double hours = CrewReactions.GameHoursNow;
+            var place = NavigationRules.Place(fix.Session.noon, fix.HasPosition, moored, moored && TryFindNearbyIsland(out island));
             if (place.ShipLog)
             {
+                var entry = fix.TrackEntry(fix.HasPosition ? null : ReckonedOther(fix.Result));
                 var vesselData = GetCurrentVesselData();
                 if (vesselData != null)
-                    NavigationRules.RecordInShipLog(vesselData.navigatorShipLog, result.Day, result, hours);
+                    NavigationRules.RecordInShipLog(vesselData.navigatorShipLog, entry);
                 // The voyage track follows the Captain across vessels (navigator maps, fix reports).
-                NavigatorMapService.Instance?.RecordTrackReading(result, hours);
+                NavigatorMapService.Instance?.RecordOnTrack(entry.Clone());
             }
             if (place.Island && island != null)
             {
-                AddIslandMapMeasurement(island, result);
-                NavigatorMapService.Instance?.OnIslandCharted(island, result.Method);
+                AddIslandMapMeasurement(island, fix);
+                NavigatorMapService.Instance?.OnIslandCharted(island, fix.Result.Method);
                 islandKey = LookoutVisibility.GetIslandKey(island);
                 return GetNavigatorMapIslandName(island);
             }
             return null;
         }
 
-        private void AddIslandMapMeasurement(IslandHorizon island, NavigationResult result)
+        // The coordinate a lone latitude or longitude leaves out, as the navigator puts it now: where the reckoning it
+        // just corrected starts again, else the last fix's. Null when they have no idea.
+        private float? ReckonedOther(NavigationResult lone)
         {
-            if (island == null || result == null)
-                return;
-            double hours = CrewReactions.GameHoursNow;
+            var open = NavigatorMapService.Instance?.Reckoning.Log.Open;
+            if (open != null && open.anchorAbsolute && DeadReckoningRules.TryPosition(open, out float latitude, out float longitude))
+                return lone.HasLatitude ? longitude : latitude;
+            var last = GetCurrentVesselData()?.lastNavigatorFix;
+            if (last == null || !(lone.HasLatitude ? last.hasLongitude : last.hasLatitude))
+                return null;
+            return lone.HasLatitude ? last.longitude : last.latitude;
+        }
+
+        private void AddIslandMapMeasurement(IslandHorizon island, SightFix fix)
+        {
+            var result = fix.Result;
             NavigatorLog.AddIslandSight(LookoutVisibility.GetIslandKey(island), GetNavigatorMapIslandName(island), new IslandSight
             {
-                Day = result.Day, Hours = hours,
+                Day = result.Day, Hours = fix.Hours, Session = fix.Name,
                 HasLatitude = result.HasLatitude, Latitude = result.Latitude,
                 HasLongitude = result.HasLongitude, Longitude = result.Longitude,
                 Navigator = result.TakenBy, ClaimedIntelligence = result.TakerClaimedIntelligence,
-                Method = NavigationRules.ToolLabel(result.Method),
+                Method = fix.Instruments,
             });
         }
 

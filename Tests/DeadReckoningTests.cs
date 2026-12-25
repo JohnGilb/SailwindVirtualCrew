@@ -291,23 +291,23 @@ namespace SailwindVirtualCrew.Tests
             log.OnFix(0, true, 20f, true, 30f, "v");
             log.AddLeg(1, 0, 5, null);
             var map = Map(NavigatorMapReckoning.ThreeDays);
-            NavigatorMapRules.DrawFully(map, null, null, 0, int.MaxValue, m => NavigatorMapRules.ReckoningFor(m, log.Chains, 1, AtAnchor));
+            NavigatorMapRules.DrawFully(map, null, null, 0, null, m => NavigatorMapRules.ReckoningFor(m, log.Chains, 1, AtAnchor));
             Assert.That(map.reckoning.Count, Is.EqualTo(1));
 
             var placed = NavigatorMapRules.ReckoningFor(map, log.Chains, 1, AtAnchor);
-            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, int.MaxValue, placed).Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, null, placed).Count, Is.EqualTo(0));
 
             log.AddLeg(2, 8, 5, null);
             log.AddLeg(3, 16, 5, null);
             placed = NavigatorMapRules.ReckoningFor(map, log.Chains, 3, AtAnchor);
-            var add = NavigatorMapRules.PendingAdditions(map, null, null, int.MaxValue, placed);
+            var add = NavigatorMapRules.PendingAdditions(map, null, null, null, placed);
             Assert.That(add.Reckonings.Count, Is.EqualTo(1), "one item however many legs");
             NavigatorMapRules.Apply(map, add.Reckonings[0]);
             Assert.That(map.reckoning.Count, Is.EqualTo(1));
             Assert.That(map.reckoning[0].points.Length, Is.EqualTo(6));
 
             var fixedMap = Map(NavigatorMapReckoning.ThreeDays, keepCurrent: false);
-            Assert.That(NavigatorMapRules.PendingAdditions(fixedMap, null, null, int.MaxValue, placed).Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.PendingAdditions(fixedMap, null, null, null, placed).Count, Is.EqualTo(0));
         }
 
         [Test]
@@ -318,18 +318,18 @@ namespace SailwindVirtualCrew.Tests
             log.AddLeg(1, 0, 5, null);
             log.AddLeg(2, 0, 5, null);
             var map = Map(NavigatorMapReckoning.ThreeDays);
-            NavigatorMapRules.DrawFully(map, null, null, 0, int.MaxValue, m => NavigatorMapRules.ReckoningFor(m, log.Chains, 2, AtAnchor));
+            NavigatorMapRules.DrawFully(map, null, null, 0, null, m => NavigatorMapRules.ReckoningFor(m, log.Chains, 2, AtAnchor));
             var placed = NavigatorMapRules.ReckoningFor(map, log.Chains, 2, AtAnchor);
             Assert.That(placed[0].tickCounts, Is.EqualTo(new[] { 1 }));
-            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, int.MaxValue, placed).Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, null, placed).Count, Is.EqualTo(0));
 
             // As a save from before leg marks were kept loads it.
             map.reckoning[0].ticks = new float[0];
             map.reckoning[0].tickCounts = new int[0];
-            var add = NavigatorMapRules.PendingAdditions(map, null, null, int.MaxValue, placed);
+            var add = NavigatorMapRules.PendingAdditions(map, null, null, null, placed);
             Assert.That(add.Reckonings.Count, Is.EqualTo(1));
             NavigatorMapRules.Apply(map, add.Reckonings[0]);
-            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, int.MaxValue, placed).Count, Is.EqualTo(0));
+            Assert.That(NavigatorMapRules.PendingAdditions(map, null, null, null, placed).Count, Is.EqualTo(0));
         }
 
         [Test]

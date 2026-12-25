@@ -814,6 +814,7 @@ private void Redraw()
 
 - **Readings.** `CrewNavigatorReading` comes for every reading, a failed one too (rain, storm, a missed noon). The
   chip log gives `Knots` and no position. A fix taken moored at an island charts it and names it in `IslandKey`.
+  The reading is what that instrument showed; `Position()` has what its session came to.
   A fix carries `ErrorDegrees`, how far it may be off by its taker's word (their Intelligence as the crew believe it,
   less any bluster the First Officer has seen through), and `Position()` gives the same for a plain fix: draw the fix
   with the square ± that around it.
@@ -821,7 +822,10 @@ private void Redraw()
   position averages its sights, the newest counting most; `Sights` lists them, `TrustDegrees` says how far it may be off,
   and `SightsDisagree` that some navigator is worse than they claim. Island keys are stable and are what every event
   and order names islands by. `Name` is the Island Log's: "Island #5" until the Captain sets foot on a portless island.
-- **The voyage track.** `CrewNavigator.Track()`: each day's fixes at sea, averaged.
+- **The voyage track.** `CrewNavigator.Track()`: each day's noon sights at sea, averaged, one entry a day.
+  `CrewNavigator.Fixes()` (new in API 1.2: check the version first) has every hour's: one fix for each sight session. A
+  session takes in every position reading for three game hours from its first, and its fix changes as they join, so
+  replace what you drew for the same `Label` ("D125-Day-1"). Either may have a latitude or longitude alone.
 - **Dead reckoning.** `CrewNavigator.Reckoning()`: chains of chip log legs, each run from a fix or from the island the
   ship cast off from, for the last 30 days. A chain from an uncharted island has no latitude and longitude: use the
   legs' `EndEastDegrees` and `EndNorthDegrees` from wherever you put that island. `BlindSince` on the open chain says

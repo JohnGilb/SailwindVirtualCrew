@@ -94,7 +94,7 @@ namespace SailwindVirtualCrew.Api
         public IReadOnlyList<NavigatorIslandSight> Sights { get; }
     }
 
-    /// <summary>One day of the voyage track: that day's position fixes at sea, averaged (<see cref="CrewNavigator.Track"/>).</summary>
+    /// <summary>One day of the voyage track: that day's noon sights at sea, averaged (<see cref="CrewNavigator.Track"/>).</summary>
     public sealed class NavigatorTrackDay
     {
         internal NavigatorTrackDay(NavigatorShipLogEntrySaveData e)
@@ -114,6 +114,40 @@ namespace SailwindVirtualCrew.Api
         public double Longitude { get; }
         public int LongitudeReadings { get; }
         /// <summary>The day's latest reading (local noon of the day for old saves).</summary>
+        public GameHours LastReadingAt { get; }
+    }
+
+    /// <summary>
+    /// One fix on the voyage track (<see cref="CrewNavigator.Fixes"/>): what one sight session came to, its readings
+    /// averaged. A session takes in every position reading for three game hours from its first. It may have a latitude or
+    /// a longitude alone.
+    /// </summary>
+    public sealed class NavigatorTrackFix
+    {
+        internal NavigatorTrackFix(NavigatorShipLogEntrySaveData e)
+        {
+            Label = NavigationRules.TrackLabel(e);
+            Day = e.localDay; Night = e.night; Number = Math.Max(1, e.number);
+            HasLatitude = e.HasLatitude; Latitude = e.Latitude; LatitudeReadings = e.latitudeCount;
+            HasLongitude = e.HasLongitude; Longitude = e.Longitude; LongitudeReadings = e.longitudeCount;
+            LastReadingAt = new GameHours(NavigationRules.FixHours(e));
+        }
+
+        /// <summary>The session's name, as the charts letter it: "D125-Day-1". Its fix keeps it as more readings join.</summary>
+        public string Label { get; }
+        /// <summary>The ship's local day; a night's is the day it began on.</summary>
+        public int Day { get; }
+        /// <summary>Started between 18:00 and 6:00 local time.</summary>
+        public bool Night { get; }
+        /// <summary>Which of that day's or night's sessions, from 1.</summary>
+        public int Number { get; }
+        public bool HasLatitude { get; }
+        public double Latitude { get; }
+        public int LatitudeReadings { get; }
+        public bool HasLongitude { get; }
+        public double Longitude { get; }
+        public int LongitudeReadings { get; }
+        /// <summary>The newest reading (local noon of the day for old saves).</summary>
         public GameHours LastReadingAt { get; }
     }
 
@@ -253,14 +287,30 @@ namespace SailwindVirtualCrew.Api
             return new NavigatorIsland(chart, mgr.NavigatorLog.HasLanded(chart.Key), index);
         }
 
-        /// <summary>The voyage track: a day's position fixes taken at sea, one entry a day, oldest first. It follows the Captain across vessels.</summary>
+        /// <summary>
+        /// The voyage track by day: each day's noon sights taken at sea, one entry a day, oldest first. It follows the
+        /// Captain across vessels. <see cref="Fixes"/> has the sights of every hour.
+        /// </summary>
         /// <remarks>Cost: builds a new list.</remarks>
         public static IReadOnlyList<NavigatorTrackDay> Track()
         {
             var service = NavigatorMapService.Instance;
             if (service == null)
                 return Array.Empty<NavigatorTrackDay>();
-            return service.Track.Where(e => e != null && (e.HasLatitude || e.HasLongitude)).Select(e => new NavigatorTrackDay(e)).ToList();
+            return NavigationRules.NoonOfEachDay(service.Track).Select(e => new NavigatorTrackDay(e)).ToList();
+        }
+
+        /// <summary>
+        /// The voyage track in full, as the charts draw it: one fix for each sight session at sea, and for noon positions
+        /// in port, oldest first. It follows the Captain across vessels. New in API 1.2.
+        /// </summary>
+        /// <remarks>Cost: builds a new list.</remarks>
+        public static IReadOnlyList<NavigatorTrackFix> Fixes()
+        {
+            var service = NavigatorMapService.Instance;
+            if (service == null)
+                return Array.Empty<NavigatorTrackFix>();
+            return service.Track.Where(e => e != null && (e.HasLatitude || e.HasLongitude)).Select(e => new NavigatorTrackFix(e)).ToList();
         }
 
         /// <summary>

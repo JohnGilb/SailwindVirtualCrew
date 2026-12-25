@@ -149,7 +149,7 @@ namespace SailwindVirtualCrew
                        .Set("fixage", NavigatorMapRules.SayAge(Math.Max(0, CrewReactions.GameHoursNow - lastHours)));
                 return Say(c, "look.nav.dr.nocompass", ctx, report);
             }
-            // Dead reckoning newer than the last day's fix (docs/DeadReckoning.md 7): where the reckoning puts us.
+            // Dead reckoning newer than the last fix (docs/DeadReckoning.md 7): where the reckoning puts us.
             if (TryReckoning(fix, out float drLat, out float drLon, out double drHours))
             {
                 double since = Math.Max(0, CrewReactions.GameHoursNow - drHours);
@@ -225,7 +225,7 @@ namespace SailwindVirtualCrew
                 for (int i = track.Count - 1; i >= 0; i--)
                 {
                     var e = track[i];
-                    if (e == null || !e.HasLatitude) continue;
+                    if (!NavigationRules.CountsAsFix(e) || !e.HasLatitude) continue;
                     if (latest == null) latest = e;
                     else if (e.localDay < latest.localDay) { before = e; break; }
                 }
@@ -269,7 +269,7 @@ namespace SailwindVirtualCrew
             return Say(c, reckoned ? "look.nav.dest.dr" : "look.nav.dest", ctx, report);
         }
 
-        /// <summary>The reckoned position, when the reckoning runs later than <paramref name="fix"/> (the last day's fix, if any).</summary>
+        /// <summary>The reckoned position, when the reckoning runs later than <paramref name="fix"/> (the last one, if any).</summary>
         private static bool TryReckoning(NavigatorShipLogEntrySaveData fix, out float lat, out float lon, out double hours)
         {
             var reckoning = NavigatorMapService.Instance?.Reckoning;

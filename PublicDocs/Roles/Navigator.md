@@ -6,7 +6,7 @@ Works the navigation instruments, keeps a record of where you've been, and draws
 [First Officer](FirstOfficer.md#destinations) can send the ship to an island by herself.
 
 **What makes them good:** Intelligence. Better navigators take more precise sights. A navigator with Intelligence 1 has really no
-idea how these instruments work.
+idea how these instruments work, and only one with Intelligence 7 reads them perfectly.
 
 ## Instruments
 
@@ -25,6 +25,13 @@ Most instruments can be used once a day: that's their best effort. Rain and stor
 A [First Officer](FirstOfficer.md) has them take sights at the right times. Otherwise press the instrument's button in the
 Navigator window.
 
+### Sights add up
+
+Every sight of your position within three hours of the first makes **one fix**: the readings are averaged, and earlier ones are
+moved along by the dead reckoning. It doesn't matter whether you or the First Officer asked for them, so taking a second instrument
+to a sight makes it better. A fix is named for when it began, like `D125-Day-1` or `D125-Night-2`; the hours after midnight belong
+to the night before. Mooring, anchoring, casting off, or another navigator taking over starts a new one.
+
 ## Charts and records
 
 - **Charts (look at them, J):** a navigation chart, a depth chart of one island, or a scroll case to keep charts in. See
@@ -33,8 +40,8 @@ Navigator window.
   - Land you've set foot on that needs a name comes first. Give it one.
   - Then the **Island Log**: pick an island, and the navigator tells you where it lies and reads back its sights. You can strike
     out a sight you think is wrong.
-- Sights taken within an hour of local noon, with both latitude and longitude, go onto their charts. Sights taken moored or anchored
-  at an island chart that island.
+- Fixes taken at sea go onto their charts: a dot for a latitude and longitude, and a short line for one alone, such as the quadrant's
+  latitude. Fixes taken moored or anchored at an island chart that island.
 
 ## Policies (L)
 

@@ -73,7 +73,8 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Whether a spot is layered.
         /// </summary>
-        /// <param name="preferredPose">The item lies flat (a box) or stands on end (a barrel); other poses only go
+        /// <param name="preferredPose">The item lies flat (a box; on the floor, as tall as it fits when the first layer
+        /// stands on end, see CargoFirstLayer) or stands on end (a barrel); other poses only go
         /// where tight packing puts them.</param>
         /// <param name="roofed">Some of the spot is under structure rather than open to the sky.</param>
         /// <param name="layerRoofed">The setting: layer spots under a deck too.</param>

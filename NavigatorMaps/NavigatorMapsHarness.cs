@@ -21,10 +21,10 @@ namespace SailwindVirtualCrew
             var mgr = VirtualCrewManager.Instance;
             if (s == null || mgr == null) return "no service";
             var sb = new StringBuilder();
-            sb.AppendLine("track " + s.Track.Count + " day(s); last port " + (s.LastPortName ?? "-") + " @" + s.LastPortHours.ToString("0.0")
+            sb.AppendLine("track " + s.Track.Count + " fix(es); last port " + (s.LastPortName ?? "-") + " @" + s.LastPortHours.ToString("0.0")
                 + "; now " + CrewReactions.GameHoursNow.ToString("0.0") + " h, local " + (Sun.sun ? Sun.sun.localTime.ToString("0.00") : "?"));
             foreach (var e in s.Track.Skip(Math.Max(0, s.Track.Count - 5)))
-                sb.AppendLine("  D" + e.localDay + " " + (e.HasLatitude ? e.Latitude.ToString("0.00") : "-") + "," + (e.HasLongitude ? e.Longitude.ToString("0.00") : "-") + " h=" + e.lastReadingHours.ToString("0.0"));
+                sb.AppendLine("  " + NavigationRules.TrackLabel(e) + " " + (e.HasLatitude ? e.Latitude.ToString("0.00") : "-") + "," + (e.HasLongitude ? e.Longitude.ToString("0.00") : "-") + " h=" + e.lastReadingHours.ToString("0.0"));
             sb.AppendLine("navigators: " + string.Join(", ", NavigatorMapService.Navigators().Select(c => c.Name + (c.CurrentTask != null ? "[" + c.CurrentTask.Label + "]" : "")).ToArray())
                 + "; posted " + (mgr.Navigator?.Name ?? "-"));
             sb.AppendLine("charting kit aboard: " + NavigatorMapService.HasChartingKitAboard());
@@ -157,8 +157,11 @@ namespace SailwindVirtualCrew
         /// <summary>Adds a voyage-track day (for scenarios without real noon readings).</summary>
         public static string AddTrackDay(int localDay, float lat, float lon, double hours)
         {
-            var r = new NavigationResult(NavigationMethod.Chronocompass, localDay, 12f, true, lat, true, lon);
-            Service.RecordTrackReading(r, hours);
+            Service.RecordOnTrack(new NavigatorShipLogEntrySaveData
+            {
+                name = NavigationRules.SessionName(localDay, false, 1), localDay = localDay, number = 1, noon = true, lastReadingHours = hours,
+                latitudeSum = lat, latitudeCount = 1, longitudeSum = lon, longitudeCount = 1,
+            });
             return "track " + Service.Track.Count;
         }
 

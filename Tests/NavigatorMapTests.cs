@@ -99,15 +99,9 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void ShipLogKeepsTheLatestReadingTime()
+        public void AFixDatesFromItsNewestReading()
         {
-            var log = new List<NavigatorShipLogEntrySaveData>();
-            var r = new NavigationResult(NavigationMethod.Chronocompass, 4, 12f, true, 10f, true, -20f);
-            NavigationRules.RecordInShipLog(log, 4, r, 4 * 24 + 11.5);
-            NavigationRules.RecordInShipLog(log, 4, r, 4 * 24 + 12.25);
-            NavigationRules.RecordInShipLog(log, 4, r, 4 * 24 + 12.0);
-            Assert.That(log[0].lastReadingHours, Is.EqualTo(4 * 24 + 12.25));
-            Assert.That(NavigationRules.FixHours(log[0]), Is.EqualTo(4 * 24 + 12.25));
+            Assert.That(NavigationRules.FixHours(new NavigatorShipLogEntrySaveData { localDay = 4, lastReadingHours = 108.25 }), Is.EqualTo(108.25));
             Assert.That(NavigationRules.FixHours(new NavigatorShipLogEntrySaveData { localDay = 2 }), Is.EqualTo(60.0), "old entries read as local noon");
         }
 
@@ -227,24 +221,76 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(map.fixes.Count, Is.EqualTo(10));
         }
 
-        [Test]
-        public void AnUnsettledDayIsLeftForTheUpdate()
-        {
-            var track = new List<NavigatorShipLogEntrySaveData> { Day(1, 20f, 10f), Day(2, 20.2f, 10.2f) };
-            // Day 3: only a latitude so far (the noon window is still open).
-            track.Add(new NavigatorShipLogEntrySaveData { localDay = 3, latitudeSum = 20.4f, latitudeCount = 1 });
-            var map = Map(20f, 10f, 4f);
-            NavigatorMapRules.DrawFully(map, track, null, 0, openDay: 3);
-            Assert.That(map.trackHandledThroughDay, Is.EqualTo(2), "day 3 not handled yet");
-            Assert.That(NavigatorMapRules.PendingAdditions(map, track, null, openDay: 3).Fixes, Is.Empty, "still open");
-            track[2].longitudeSum = 10.4f; track[2].longitudeCount = 1;
-            Assert.That(NavigatorMapRules.PendingAdditions(map, track, null).Fixes.Select(f => f.localDay), Is.EqualTo(new[] { 3 }), "drawn once the window closes");
+        private static NavigatorShipLogEntrySaveData Session(string name, int day, double hours, float? lat, float? lon, float? reckoned = null, bool night = false) =>
+            new NavigatorShipLogEntrySaveData
+            {
+                name = name, localDay = day, night = night, number = 1, lastReadingHours = hours,
+                latitudeSum = lat ?? 0f, latitudeCount = lat.HasValue ? 1 : 0, longitudeSum = lon ?? 0f, longitudeCount = lon.HasValue ? 1 : 0,
+                hasReckoned = reckoned.HasValue, reckoned = reckoned ?? 0f,
+            };
 
-            // A day with no position at all is not handled either.
-            var map2 = Map(20f, 10f, 4f);
-            track.Add(new NavigatorShipLogEntrySaveData { localDay = 4, latitudeSum = 20.6f, latitudeCount = 1 });
-            NavigatorMapRules.DrawFully(map2, track, null, 0);
-            Assert.That(map2.trackHandledThroughDay, Is.EqualTo(3));
+        private static void Ink(NavigatorMapSaveData map, MapAdditions add)
+        {
+            foreach (var f in add.Fixes) NavigatorMapRules.Apply(map, f);
+            map.trackHandledThroughDay = add.HandledThroughDay;
+            map.trackHandledThroughHours = add.HandledThroughHours;
+        }
+
+        [Test]
+        public void ASessionIsInkedWhenItsReadingsAreInAndAgainWhenOneJoins()
+        {
+            var track = new List<NavigatorShipLogEntrySaveData> { Session("D3-Day-1", 3, 81, 20f, 10f) };
+            var map = Map(20f, 10f, 4f);
+            NavigatorMapRules.DrawFully(map, track, null, 0);
+            Assert.That(map.fixes.Single().name, Is.EqualTo("D3-Day-1"));
+
+            track.Add(Session("D3-Day-2", 3, 84, 20.4f, null, 10.4f));
+            Assert.That(NavigatorMapRules.PendingAdditions(map, track, null, "D3-Day-2").Fixes, Is.Empty, "a reading is still waiting");
+            Ink(map, NavigatorMapRules.PendingAdditions(map, track, null));
+            Assert.That(map.fixes.Select(f => (f.name, f.kind)), Is.EqualTo(new[] { ("D3-Day-1", NavigatorMapFixKind.Position), ("D3-Day-2", NavigatorMapFixKind.Latitude) }));
+            Assert.That((map.fixes[1].latitude, map.fixes[1].longitude, map.fixes[1].atEdge), Is.EqualTo((20.4f, 10.4f, false)), "where the reckoning puts it");
+            Assert.That(NavigatorMapRules.PendingAdditions(map, track, null).Count, Is.EqualTo(0));
+
+            track[1] = Session("D3-Day-2", 3, 85, 20.4f, 10.6f);
+            Ink(map, NavigatorMapRules.PendingAdditions(map, track, null));
+            Assert.That(map.fixes.Count, Is.EqualTo(2), "in place of the line");
+            Assert.That((map.fixes[1].kind, map.fixes[1].longitude), Is.EqualTo((NavigatorMapFixKind.Position, 10.6f)));
+        }
+
+        [Test]
+        public void ALoneLatitudeWithNoIdeaOfTheLongitudeGoesAtTheEdge()
+        {
+            var track = new List<NavigatorShipLogEntrySaveData>
+            {
+                Session("D3-Night-1", 3, 95, 20.4f, null, night: true),
+                Session("D4-Night-1", 4, 119, 30f, null, night: true), // off the sheet
+                Session("D5-Day-1", 5, 132, null, 10.2f),
+            };
+            var map = Map(20f, 10f, 4f);
+            NavigatorMapRules.DrawFully(map, track, null, 0);
+            Assert.That(map.fixes.Select(f => (f.name, f.kind, f.atEdge)), Is.EqualTo(new[]
+                { ("D3-Night-1", NavigatorMapFixKind.Latitude, true), ("D5-Day-1", NavigatorMapFixKind.Longitude, true) }));
+        }
+
+        [Test]
+        public void AMapFromBeforeSessionsGainsOnlyTheNewOnes()
+        {
+            var track = new List<NavigatorShipLogEntrySaveData> { Day(1, 20f, 10f, hours: 36), Day(2, 20.1f, 10f, hours: 60) };
+            var map = Map(20f, 10f, 4f);
+            map.trackHandledThroughDay = 2; // as saved by an older build: no hours
+            map.fixes.Add(new NavigatorMapDrawnFix { localDay = 2, hours = 60, latitude = 20.1f, longitude = 10f });
+            Assert.That(NavigatorMapRules.PendingAdditions(map, track, null).Count, Is.EqualTo(0));
+            track.Add(Session("D2-Day-2", 2, 63, 20.2f, 10.1f));
+            Ink(map, NavigatorMapRules.PendingAdditions(map, track, null));
+            Assert.That(map.fixes.Select(f => f.name), Is.EqualTo(new[] { null, "D2-Day-2" }), "the same day, later");
+        }
+
+        [Test]
+        public void OnlyANightsLoneLatitudeIsNoFixToReport()
+        {
+            Assert.That(NavigationRules.CountsAsFix(Session("D3-Night-1", 3, 95, 20f, null, night: true)), Is.False);
+            Assert.That(NavigationRules.CountsAsFix(Session("D3-Night-1", 3, 95, 20f, 10f, night: true)), Is.True);
+            Assert.That(NavigationRules.CountsAsFix(Session("D3-Day-1", 3, 84, 20f, null)), Is.True);
         }
 
         [TestCase(0.0, "north")]

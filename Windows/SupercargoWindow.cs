@@ -34,7 +34,7 @@ namespace SailwindVirtualCrew
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
         private KitSlider _brush, _stack;
-        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _buyUnasked;
+        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _standFirstLayer, _buyUnasked;
         private KitLabel _dockhands;
 
         private static Core.SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
@@ -112,6 +112,8 @@ namespace SailwindVirtualCrew
             // Cargo open to the sky is always stowed in layers; this does it under a deck too, while there's crouching
             // room above the cargo (CargoStowLayers).
             _layerHolds = _areaPanel.Toggle("Layer cargo in closed holds", Settings.LayerEnclosedHolds, v => Settings.LayerEnclosedHolds = v);
+            // Crates on the floor stand as tall as they fit, to keep them clear of bilge water (CargoFirstLayer).
+            _standFirstLayer = _areaPanel.Toggle("Stand first layer on end", Settings.StandFirstLayer, v => Settings.StandFirstLayer = v);
             _stack = _areaPanel.Slider("", CargoArea.MinStackHeight, CargoArea.MaxStackHeight, CargoArea.MinStackHeight,
                 v =>
                 {
@@ -232,6 +234,7 @@ namespace SailwindVirtualCrew
             _brush.Value = CargoAreaPainter.BrushRadius;
             _stack.Value = area.StackHeight;
             _layerHolds.Value = Settings.LayerEnclosedHolds;
+            _standFirstLayer.Value = Settings.StandFirstLayer;
             _overlay.Value = CargoAreaPainter.ShowOverlay;
 
             _clear.Interactable = area.RunCount > 0;

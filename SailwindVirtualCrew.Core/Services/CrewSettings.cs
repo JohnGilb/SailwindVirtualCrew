@@ -274,6 +274,13 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public bool LayerEnclosedHolds { get; set; }
 
+        /// <summary>
+        /// Stand first layer on end: crates resting on the floor are stood as tall as they fit, those on other cargo lie
+        /// flat (CargoFirstLayer). With Economy Overhaul, tall cargo takes deeper water to damage. Off by default, and in
+        /// saves from before it.
+        /// </summary>
+        public bool StandFirstLayer { get; set; }
+
         // ---- the Trading Opportunities conversation (docs/TradingOpportunities.md): the Captain's last answers
 
         private const int DefaultTradeWeight = 1000, DefaultTradeShare = 50;

@@ -177,8 +177,18 @@ namespace SailwindVirtualCrew.Tests
                 navigatorVoyageTrack = new List<NavigatorShipLogEntrySaveData>
                 {
                     new NavigatorShipLogEntrySaveData { localDay = 3, latitudeSum = 20f, latitudeCount = 1, longitudeSum = -4f, longitudeCount = 1, lastReadingHours = 84.5 },
+                    new NavigatorShipLogEntrySaveData { name = "D3-Night-1", localDay = 3, night = true, number = 1, latitudeSum = 20.5f, latitudeCount = 1, lastReadingHours = 95, hasReckoned = true, reckoned = -4.5f },
                 },
                 navigatorLastPort = new NavigatorLastPortSaveData { portName = "Gold Rock City", gameHours = 80.25 },
+                navigatorSessions = new SightSessionsSaveData
+                {
+                    lastDay = 3, lastNight = true, lastNumber = 1,
+                    open = new SightSessionSaveData
+                    {
+                        name = "D3-Night-1", day = 3, night = true, number = 1, startHours = 95, vessel = "vessel#80", navigator = "Pytheas",
+                        readings = { new SightReadingSaveData { hours = 95, method = "Quadrant", hasLatitude = true, latitude = 20.5f, claimedIntelligence = 5 } },
+                    },
+                },
                 navigatorMaps = new List<NavigatorMapSaveData>
                 {
                     new NavigatorMapSaveData
@@ -201,6 +211,8 @@ namespace SailwindVirtualCrew.Tests
             var back = ModSaveIO.FromJson(json);
             Assert.That(ModSaveIO.ToJson(back), Is.EqualTo(json), "lossless");
             Assert.That(back.navigatorVoyageTrack[0].lastReadingHours, Is.EqualTo(84.5));
+            Assert.That((back.navigatorVoyageTrack[1].name, back.navigatorVoyageTrack[1].reckoned), Is.EqualTo(("D3-Night-1", -4.5f)));
+            Assert.That(back.navigatorSessions.open.readings.Single().latitude, Is.EqualTo(20.5f));
             Assert.That(back.navigatorLastPort.portName, Is.EqualTo("Gold Rock City"));
             var map = back.navigatorMaps.Single();
             Assert.That((map.instanceId, map.settings.names, map.settings.history, map.settings.grid, map.settings.coastlines),

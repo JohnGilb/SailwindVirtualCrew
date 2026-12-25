@@ -50,6 +50,29 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
+        /// <summary>
+        /// Degrees east and north the chains' legs carried the ship between two times, a leg cut by either counting in
+        /// part. Nothing for hours no leg covers.
+        /// </summary>
+        public static void Sailed(IEnumerable<DeadReckoningChainSaveData> chains, double fromHours, double toHours, out double east, out double north)
+        {
+            east = north = 0;
+            if (chains == null || toHours <= fromHours) return;
+            foreach (var chain in chains)
+            {
+                if (chain?.legs == null) continue;
+                foreach (var leg in chain.legs)
+                {
+                    if (leg == null) continue;
+                    double hours = Math.Min(leg.endHours, toHours) - Math.Max(leg.startHours, fromHours);
+                    if (hours <= 0) continue;
+                    LegOffset(leg.point, leg.knots, hours, out double e, out double n);
+                    east += e;
+                    north += n;
+                }
+            }
+        }
+
         /// <summary>When the chain's reckoning runs to: its last leg's end, else its start.</summary>
         public static double EndHours(DeadReckoningChainSaveData chain)
         {

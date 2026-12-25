@@ -14,8 +14,8 @@ namespace SailwindVirtualCrew
     /// record here is keyed by the item's <c>SaveablePrefab.instanceId</c> and a <see cref="NavigatorMapItem"/> on
     /// the item draws its face. Without the mod the save simply holds a blank ocean map.
     ///
-    /// When the noon window closes (or an island is charted and its instrument's window closes) every map on display
-    /// aboard with something new in its frame gets an update task; a redraw is asked for from the map's look text.
+    /// When a sight session has a fix and no reading is waiting (or an island is charted and its instrument's window
+    /// closes) every map on display aboard with something new in its frame gets an update task; a redraw is asked for from the map's look text.
     /// </summary>
     internal sealed class NavigatorMapService
     {
@@ -48,16 +48,16 @@ namespace SailwindVirtualCrew
         private const float PruneAfterSeconds = 60f;
 
         private float _tickTimer, _sweepTimer, _portTimer;
-        private bool _wasInNoonWindow;
-        private bool _noonKnown;
+        /// <summary>The track gained or reworked a fix: offered to the maps once no reading is waiting.</summary>
+        private bool _trackChanged;
         private NavigationMethod? _pendingIslandMethod;
         /// <summary>
-        /// A new leg waits for maps that were busy when it came (their update had already listed what to ink): offered
-        /// again every <see cref="ReckoningRetrySeconds"/> until no map on display is at work.
+        /// A new leg or fix waits for maps that were busy when it came (their update had already listed what to ink): offered
+        /// again every <see cref="UpdateRetrySeconds"/> until no map on display is at work.
         /// </summary>
-        private bool _reckoningLegWaiting;
-        private float _reckoningRetryTimer;
-        private const float ReckoningRetrySeconds = 10f;
+        private bool _updateWaiting;
+        private float _updateRetryTimer;
+        private const float UpdateRetrySeconds = 10f;
 
         /// <summary>The navigators' dead reckoning (docs/DeadReckoning.md), which follows the Captain like the track.</summary>
         internal readonly DeadReckoningService Reckoning = new DeadReckoningService();
@@ -78,11 +78,12 @@ namespace SailwindVirtualCrew
 
         internal void Capture(VirtualCrewSaveData data)
         {
-            data.navigatorVoyageTrack = _track.Select(Copy).ToList();
+            data.navigatorVoyageTrack = _track.Select(t => t.Clone()).ToList();
             data.navigatorLastPort = _lastPort == null ? null : new NavigatorLastPortSaveData { portName = _lastPort.portName, gameHours = _lastPort.gameHours };
             data.navigatorMaps = _maps.Values.ToList();
             data.islandSurveys = _surveys.Count > 0 ? new Dictionary<string, string>(_surveys) : null;
             data.coastlines = Coastlines.Capture();
+            data.navigatorSessions = VirtualCrewManager.Instance?.NavigatorLog.Sessions.Snapshot();
             Reckoning.Capture(data);
             Cases.Capture(data);
         }
@@ -108,7 +109,9 @@ namespace SailwindVirtualCrew
                         _surveys[kv.Key] = kv.Value;
             Coastlines.Restore(data.coastlines);
             Reckoning.Restore(data);
-            _reckoningLegWaiting = false;
+            VirtualCrewManager.Instance?.NavigatorLog.Sessions.Restore(data.navigatorSessions);
+            _updateWaiting = false;
+            _trackChanged = false;
             _maps.Clear();
             if (data.navigatorMaps != null)
                 foreach (var m in data.navigatorMaps)
@@ -142,7 +145,6 @@ namespace SailwindVirtualCrew
             _updateRetry.Clear();
             _redrawDone.Clear();
             _pendingIslandMethod = null;
-            _noonKnown = false;
         }
 
         // ------------------------------------------------------------------ island surveys (depth charts)
@@ -192,16 +194,20 @@ namespace SailwindVirtualCrew
                 + survey.TownW + "x" + survey.TownH + " px, " + text.Length + " characters.");
         }
 
-        private static NavigatorShipLogEntrySaveData Copy(NavigatorShipLogEntrySaveData e) => new NavigatorShipLogEntrySaveData
-        {
-            localDay = e.localDay, latitudeSum = e.latitudeSum, latitudeCount = e.latitudeCount,
-            longitudeSum = e.longitudeSum, longitudeCount = e.longitudeCount, lastReadingHours = e.lastReadingHours,
-        };
-
         // ------------------------------------------------------------------ knowledge
 
-        internal void RecordTrackReading(NavigationResult result, double gameHours) =>
-            NavigationRules.RecordInShipLog(_track, result.Day, result, gameHours);
+        internal void RecordOnTrack(NavigatorShipLogEntrySaveData entry)
+        {
+            NavigationRules.RecordInShipLog(_track, entry);
+            _trackChanged = true;
+        }
+
+        private static bool ReadingWaiting() =>
+            VirtualCrewManager.Instance?.NavigateTasks.Any(t => !NavigationRules.MeasuresSpeed(t.Method)) ?? false;
+
+        /// <summary>The open session's name while another reading is waiting or being taken: its fix isn't drawn half-taken.</summary>
+        private static string SessionUnderWay() =>
+            ReadingWaiting() ? VirtualCrewManager.Instance.NavigatorLog.Sessions.Open?.name : null;
 
         internal void OnIslandCharted(IslandHorizon island, NavigationMethod method)
         {
@@ -218,13 +224,13 @@ namespace SailwindVirtualCrew
             _lastPort = new NavigatorLastPortSaveData { portName = portName, gameHours = CrewReactions.GameHoursNow };
         }
 
-        /// <summary>The latest day of the voyage track with a position, or null.</summary>
+        /// <summary>The latest fix on the voyage track (<see cref="NavigationRules.CountsAsFix"/>), or null.</summary>
         internal NavigatorShipLogEntrySaveData LatestFix(bool needPosition = false)
         {
             for (int i = _track.Count - 1; i >= 0; i--)
             {
                 var e = _track[i];
-                if (e != null && (needPosition ? e.HasPosition : e.HasLatitude || e.HasLongitude))
+                if (needPosition ? e != null && e.HasPosition : NavigationRules.CountsAsFix(e))
                     return e;
             }
             return null;
@@ -269,7 +275,7 @@ namespace SailwindVirtualCrew
         /// <summary>A full drawing of a map from what is known now (commission, redraw).</summary>
         internal void DrawFully(NavigatorMapSaveData map, string by)
         {
-            NavigatorMapRules.DrawFully(map, _track, KnownIslands(map.settings), LastPortHours, OpenDay(), ReckoningFor);
+            NavigatorMapRules.DrawFully(map, _track, KnownIslands(map.settings), LastPortHours, SessionUnderWay(), ReckoningFor);
             map.drawnHours = CrewReactions.GameHoursNow;
             if (string.IsNullOrEmpty(map.sketchReference) && map.settings != null && map.settings.speculative)
                 map.sketchReference = ScrambledSeasCharting.SketchReferenceHere();
@@ -278,7 +284,7 @@ namespace SailwindVirtualCrew
         }
 
         internal MapAdditions PendingAdditions(NavigatorMapSaveData map) =>
-            NavigatorMapRules.PendingAdditions(map, _track, KnownIslands(map.settings), OpenDay(), ReckoningFor(map));
+            NavigatorMapRules.PendingAdditions(map, _track, KnownIslands(map.settings), SessionUnderWay(), ReckoningFor(map));
 
         /// <summary>The dead-reckoning chains <paramref name="map"/> shows, placed as it would draw them now.</summary>
         internal List<NavigatorMapDrawnReckoning> ReckoningFor(NavigatorMapSaveData map)
@@ -317,17 +323,6 @@ namespace SailwindVirtualCrew
             lat = chain.anchorLatitude;
             lon = chain.anchorLongitude;
             return true;
-        }
-
-        /// <summary>
-        /// The local day whose noon readings are still coming in (the noon window is open), else none: that day's
-        /// fix is drawn when the window closes, not half-taken.
-        /// </summary>
-        internal static int OpenDay()
-        {
-            if (Sun.sun == null || !NavigatorLog.IsNearLocalNoon(Sun.sun.localTime))
-                return int.MaxValue;
-            return NavigationRules.LocalDay(GameState.day, Sun.sun.globalTime, Sun.sun.localTime);
         }
 
         // ------------------------------------------------------------------ items
@@ -510,8 +505,9 @@ namespace SailwindVirtualCrew
             var add = PendingAdditions(item.Record);
             if (add.Count == 0)
             {
-                // Track days that fell outside the frame are handled too.
+                // Fixes that fell outside the frame are handled too.
                 item.Record.trackHandledThroughDay = Math.Max(item.Record.trackHandledThroughDay, add.HandledThroughDay);
+                item.Record.trackHandledThroughHours = Math.Max(item.Record.trackHandledThroughHours, add.HandledThroughHours);
                 return false;
             }
             board.Submit(new NavigatorMapTask(item, redraw: false), CommandSource.System("navigator maps"));
@@ -587,23 +583,20 @@ namespace SailwindVirtualCrew
                 string why = Reckoning.ChainEnded ? "reckoning chain ended" : "reckoning leg";
                 Reckoning.ChainEnded = false;
                 Reckoning.LegAdded = false;
-                OfferReckoning(why);
+                OfferUpdates(why);
             }
-            else if (_reckoningLegWaiting)
+            else if (_updateWaiting)
             {
-                _reckoningRetryTimer += TickInterval;
-                if (_reckoningRetryTimer >= ReckoningRetrySeconds)
-                    OfferReckoning("reckoning (after other chart work)");
+                _updateRetryTimer += TickInterval;
+                if (_updateRetryTimer >= UpdateRetrySeconds)
+                    OfferUpdates("after other chart work");
             }
 
-            // The noon window closing: the day's fix is settled.
-            if (Sun.sun != null)
+            // A fix, once every reading ordered with it is in: a later one inks it again.
+            if (_trackChanged && !ReadingWaiting())
             {
-                bool inNoon = NavigatorLog.IsNearLocalNoon(Sun.sun.localTime);
-                if (_noonKnown && _wasInNoonWindow && !inNoon)
-                    QueueUpdates("noon window closed");
-                _wasInNoonWindow = inNoon;
-                _noonKnown = true;
+                _trackChanged = false;
+                OfferUpdates("a fix worked out");
             }
 
             // An island charted: once its instrument's window is over.
@@ -651,15 +644,15 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// Offers the maps the reckoning as it now is. A map already at work listed its ink before the new leg, so the
-        /// leg waits for it and is offered again once its work is done.
+        /// Offers the maps the track and reckoning as they now are. A map already at work listed its ink before the new
+        /// leg or fix, so that waits and is offered again once its work is done.
         /// </summary>
-        private void OfferReckoning(string why)
+        private void OfferUpdates(string why)
         {
-            _reckoningRetryTimer = 0f;
+            _updateRetryTimer = 0f;
             bool busy = Items.Any(i => i.IsOnDisplay && TaskFor(i) != null);
             QueueUpdates(why);
-            _reckoningLegWaiting = busy && Navigators().Any();
+            _updateWaiting = busy && Navigators().Any();
         }
 
         // Items whose component went missing (loaded before the record, or a hot reload) get one.

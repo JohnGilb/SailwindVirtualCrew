@@ -1154,7 +1154,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 Vector3 truth = FloatingOriginManager.instance.GetGlobeCoords(GameState.currentBoat);
                 bool hasFix = mgr.TryGetLastNavigatorFix(out float lat, out float lon);
                 int intel = nav.Intelligence;
-                float maxErr = intel == 1 ? 5f : Mathf.Max(0f, (6 - intel) * 0.25f);
+                float maxErr = SailwindVirtualCrew.Core.NavigationRules.MaxErrorDegrees(intel);
                 s.Note("fix", hasFix ? lat.ToString("F3") + ", " + lon.ToString("F3") : "none");
                 s.Note("truth", truth.z.ToString("F3") + ", " + truth.x.ToString("F3"));
                 if (s.Check(hasFix, "a chronocompass reading leaves a full fix (TryGetLastNavigatorFix)"))

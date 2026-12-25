@@ -33,6 +33,7 @@ namespace SailwindVirtualCrew
         private int _inked;
         private float _perItem;
         private int _handledThroughDay;
+        private double _handledThroughHours;
         // Redraw: the new drawing, revealed as the time passes.
         private NavigatorMapSaveData _newDrawing;
         private float _redrawTotal, _redrawDone, _workStart, _nextPreview;
@@ -154,6 +155,7 @@ namespace SailwindVirtualCrew
             {
                 var add = service.PendingAdditions(_map.Record);
                 _handledThroughDay = add.HandledThroughDay;
+                _handledThroughHours = add.HandledThroughHours;
                 _toInk = new List<object>();
                 _toInk.AddRange(add.Islands.Cast<object>());
                 _toInk.AddRange(add.Fixes.Cast<object>());
@@ -164,6 +166,7 @@ namespace SailwindVirtualCrew
                 if (_toInk.Count == 0)
                 {
                     _map.Record.trackHandledThroughDay = System.Math.Max(_map.Record.trackHandledThroughDay, _handledThroughDay);
+                    _map.Record.trackHandledThroughHours = System.Math.Max(_map.Record.trackHandledThroughHours, _handledThroughHours);
                     Complete();
                     return;
                 }
@@ -230,6 +233,7 @@ namespace SailwindVirtualCrew
         {
             var record = _map.Record;
             int maxDay = record.trackHandledThroughDay;
+            double maxHours = record.trackHandledThroughHours;
             for (int i = 0; i < _inked && i < _toInk.Count; i++)
             {
                 if (_toInk[i] is NavigatorMapDrawnIsland island) NavigatorMapRules.Apply(record, island);
@@ -238,10 +242,12 @@ namespace SailwindVirtualCrew
                 {
                     NavigatorMapRules.Apply(record, fix);
                     maxDay = System.Math.Max(maxDay, fix.localDay);
+                    maxHours = System.Math.Max(maxHours, fix.hours);
                 }
             }
-            // Finished: every day considered is handled; interrupted: only up to what was inked.
+            // Finished: every fix considered is handled; interrupted: only up to what was inked.
             record.trackHandledThroughDay = _inked >= _toInk.Count ? System.Math.Max(maxDay, _handledThroughDay) : maxDay;
+            record.trackHandledThroughHours = _inked >= _toInk.Count ? System.Math.Max(maxHours, _handledThroughHours) : maxHours;
             _map.MarkDirty();
         }
 
@@ -253,6 +259,7 @@ namespace SailwindVirtualCrew
             centerLongitude = r.centerLongitude,
             spanDegrees = r.spanDegrees,
             trackHandledThroughDay = r.trackHandledThroughDay,
+            trackHandledThroughHours = r.trackHandledThroughHours,
             drawnBy = r.drawnBy,
             drawnHours = r.drawnHours,
             sketchReference = r.sketchReference,

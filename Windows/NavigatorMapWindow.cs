@@ -146,7 +146,7 @@ namespace SailwindVirtualCrew
         private void RebuildData(IReadOnlyList<NavigatorShipLogEntrySaveData> shipLog,
                                  IReadOnlyDictionary<string, Core.ChartIsland> islands)
         {
-            // Every fix with a position, by day (a stable sort, as OrderBy was).
+            // Every fix with a position, oldest first (a stable sort, as OrderBy was).
             _allShipFixes.Clear();
             for (int i = 0; i < shipLog.Count; i++)
             {
@@ -158,7 +158,7 @@ namespace SailwindVirtualCrew
             {
                 var item = _allShipFixes[i];
                 int j = i - 1;
-                while (j >= 0 && _allShipFixes[j].localDay > item.localDay)
+                while (j >= 0 && Core.NavigationRules.FixHours(_allShipFixes[j]) > Core.NavigationRules.FixHours(item))
                 {
                     _allShipFixes[j + 1] = _allShipFixes[j];
                     j--;
@@ -174,7 +174,7 @@ namespace SailwindVirtualCrew
                 int earliestDay = newestDay - _recentShipDays + 1;
                 foreach (var fix in _allShipFixes)
                     if (fix.localDay >= earliestDay)
-                        _shipPoints.Add(new KitNavigatorChart.ShipPoint { Lon = fix.Longitude, Lat = fix.Latitude, Day = fix.localDay });
+                        _shipPoints.Add(new KitNavigatorChart.ShipPoint { Lon = fix.Longitude, Lat = fix.Latitude, Label = Core.NavigationRules.TrackLabel(fix) });
             }
 
             // Charted islands with a position, by name.

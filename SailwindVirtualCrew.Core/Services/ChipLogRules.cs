@@ -23,11 +23,11 @@ namespace SailwindVirtualCrew.Core
             Math.Max(0.0, metresPerSecond) * NeedleDegreesPerMetrePerSecond / DialDegreesPerKnot;
 
         /// <summary>
-        /// The worst misreading as a fraction of the dial: half at Intelligence 1, then 5% per point short of 6
-        /// (20% at 2, 15% at 3, 5% at 5, none at 6). The same shape as <see cref="NavigationRules.MaxErrorDegrees"/>.
+        /// The worst misreading as a fraction of the dial: half at Intelligence 1, then 20% at 2, 15% at 3,
+        /// 10% at 4, 5% at 5, 2.5% at 6 and none at 7. The same shape as <see cref="NavigationRules.MaxErrorDegrees"/>.
         /// </summary>
         public static double MaxErrorFraction(int intelligence) =>
-            intelligence <= 1 ? 0.5 : Math.Max(0.0, (6 - intelligence) * 0.05);
+            intelligence <= 1 ? 0.5 : intelligence == 6 ? 0.025 : Math.Max(0.0, (6 - intelligence) * 0.05);
 
         /// <summary>
         /// The speed the navigator reports: the dial (capped at its last mark) off by up to

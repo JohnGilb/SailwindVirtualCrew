@@ -55,7 +55,7 @@ B, then **SC**:
 | Section | Controls |
 |---|---|
 | Trade | Trade Book, Mission List, Trading Opportunities, Buy by the Plan, Strike Out the Plan, Buy by the plan without asking |
-| Cargo orders | Sell All Unmarked Cargo, Load All Dock Cargo, Stop, Show KEEP marks on cargo, Hire dockhands, Layer cargo in closed holds |
+| Cargo orders | Sell All Unmarked Cargo, Load All Dock Cargo, Stop, Show KEEP marks on cargo, Hire dockhands, Layer cargo in closed holds, Stand first layer on end |
 | Cargo area | Paint, Erase, brush size, stack height, Show cargo area, Clear Area |
 
 ## On another ship
