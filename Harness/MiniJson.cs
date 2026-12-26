@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEngine;
 
@@ -158,7 +159,7 @@ namespace SailwindVirtualCrew.Harness
             if (v is Enum) { WriteString(sb, v.ToString()); return; }
             if (v is Vector3 v3) { sb.Append('['); WriteNumber(sb, v3.x); sb.Append(','); WriteNumber(sb, v3.y); sb.Append(','); WriteNumber(sb, v3.z); sb.Append(']'); return; }
             if (v is Vector2 v2) { sb.Append('['); WriteNumber(sb, v2.x); sb.Append(','); WriteNumber(sb, v2.y); sb.Append(']'); return; }
-            if (v is Quaternion q) { WriteValue(sb, q.eulerAngles, depth); return; }
+            if (v is Quaternion q) { WriteValue(sb, EulerAngles(q), depth); return; }
             if (v is IDictionary dict)
             {
                 sb.Append('{');
@@ -189,6 +190,11 @@ namespace SailwindVirtualCrew.Harness
             }
             WriteString(sb, v.ToString());
         }
+
+        // Calls into the engine, which the unit tests don't have. Inlined into WriteValue (as Release builds do), it would
+        // stop all of WriteValue from compiling there, whatever is written.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Vector3 EulerAngles(Quaternion q) => q.eulerAngles;
 
         private static void WriteNumber(StringBuilder sb, double d)
         {
