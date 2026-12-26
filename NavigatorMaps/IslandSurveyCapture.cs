@@ -6,7 +6,6 @@ using System.Text.RegularExpressions;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace SailwindVirtualCrew
 {
@@ -145,7 +144,7 @@ namespace SailwindVirtualCrew
         {
             why = null;
             if (island.currentDistance > island.fullyEmergedDistance * 0.95f) { why = "the island isn't fully up (" + island.currentDistance.ToString("0") + " m away)"; return false; }
-            if (!island.SceneLoaded() || !SceneManager.GetSceneByBuildIndex(island.islandIndex).isLoaded) { why = "the island's scene isn't loaded"; return false; }
+            if (!island.SceneLoaded() || !IslandScenes.Of(island).isLoaded) { why = "the island's scene isn't loaded"; return false; }
             return true;
         }
 
@@ -339,7 +338,7 @@ namespace SailwindVirtualCrew
 
         private static IEnumerable<GameObject> SceneRoots(IslandHorizon island)
         {
-            var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
+            var scene = IslandScenes.Of(island);
             return scene.isLoaded ? scene.GetRootGameObjects() : new GameObject[0];
         }
 

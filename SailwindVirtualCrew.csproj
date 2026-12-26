@@ -378,6 +378,7 @@
     <Compile Include="UI\SailwindGuiStyle.cs" />
     <Compile Include="Utilities\CrewApiProbe.cs" />
     <Compile Include="Utilities\BedReservations.cs" />
+    <Compile Include="Utilities\IslandScenes.cs" />
     <Compile Include="Utilities\LocatorUtils.cs" />
     <Compile Include="Utilities\ShoreProximity.cs" />
     <Compile Include="Utilities\WaveSampler.cs" />

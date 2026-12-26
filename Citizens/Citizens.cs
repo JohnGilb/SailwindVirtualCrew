@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Linq;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace SailwindVirtualCrew
 {
@@ -239,7 +238,7 @@ namespace SailwindVirtualCrew
             if (_sceneryAt < 0f)
             {
                 var horizon = _dude.GetPort().GetComponentInParent<IslandHorizon>();
-                if (horizon && horizon.islandIndex > 0 && SceneManager.GetSceneByBuildIndex(horizon.islandIndex).isLoaded)
+                if (horizon && IslandScenes.Of(horizon).isLoaded)
                     _sceneryAt = Time.unscaledTime;
                 else if (Time.unscaledTime - _arrivedAt >= NoSceneryPatience)
                     _sceneryAt = Time.unscaledTime - SceneryPatience;

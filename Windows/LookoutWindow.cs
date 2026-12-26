@@ -456,7 +456,7 @@ namespace SailwindVirtualCrew
 
             if (island.islandIndex > 0 && island.SceneLoaded())
             {
-                var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
+                var scene = IslandScenes.Of(island);
                 CrewDebugLog.Debug("Lookout", $"  build-index scene: {FormatScene(scene)} rootCount={(scene.isLoaded ? scene.rootCount.ToString() : "n/a")}");
                 if (scene.isLoaded)
                 {
@@ -484,7 +484,7 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 var scene = SceneManager.GetSceneAt(i);
-                string marker = scene.buildIndex == island.islandIndex ? " target-build-index" : "";
+                string marker = IslandScenes.Of(island) == scene ? " target-build-index" : "";
                 string roots = "";
                 if (scene.isLoaded)
                 {

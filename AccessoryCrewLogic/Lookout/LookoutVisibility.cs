@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace SailwindVirtualCrew
 {
@@ -244,7 +243,7 @@ namespace SailwindVirtualCrew
 
             if (island.islandIndex > 0 && island.SceneLoaded())
             {
-                var scene = SceneManager.GetSceneByBuildIndex(island.islandIndex);
+                var scene = IslandScenes.Of(island);
                 if (scene.isLoaded)
                     foreach (var root in scene.GetRootGameObjects())
                     {

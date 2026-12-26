@@ -79,10 +79,10 @@ namespace SailwindVirtualCrew
             // could match an island's.
             var scene = ground.gameObject.scene;
             var tracker = IslandDistanceTracker.instance;
-            if (scene.buildIndex <= 0 || scene.name == null || !scene.name.StartsWith("island", System.StringComparison.OrdinalIgnoreCase)
+            if (scene.name == null || !scene.name.StartsWith("island", System.StringComparison.OrdinalIgnoreCase)
                 || tracker == null || tracker.islands == null)
                 return null;
-            return tracker.islands.FirstOrDefault(i => i != null && i.islandIndex == scene.buildIndex);
+            return tracker.islands.FirstOrDefault(i => i != null && IslandScenes.Of(i) == scene);
         }
 
         private static void AnnounceUncharted(IslandHorizon island)
