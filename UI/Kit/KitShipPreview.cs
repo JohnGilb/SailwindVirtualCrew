@@ -16,8 +16,15 @@ namespace SailwindVirtualCrew.UI
         /// <summary>Whether a sail is in the window's selection.</summary>
         internal Func<ICommonSailActions, bool> Marked;
         internal Action<ICommonSailActions> Clicked;
-        /// <summary>Where the wind comes from, in degrees off the bow, positive from starboard; null draws no arrow.</summary>
-        internal Func<float?> WindFrom = () => null;
+        /// <summary>
+        /// Where the wind comes from, in degrees off the bow, positive from starboard; null draws no arrow. Unless a
+        /// window says otherwise, the wind as it is now.
+        /// </summary>
+        internal Func<float?> WindFrom = WindNow;
+
+        // The apparent wind, as the Piloting window shows it: only while there is a pilot at the helm to tell it.
+        private static float? WindNow() =>
+            VirtualCrewManager.Instance.ActivePilotTask != null && WindAngleUtils.TryGetApparentWindAngle(out float angle) ? angle : (float?)null;
     }
 
     /// <summary>
