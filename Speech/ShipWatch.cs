@@ -72,7 +72,13 @@ namespace SailwindVirtualCrew
             // Not through CrewReactions.Queue, which drops what comes up while the Captain is busy: goods are sold with the
             // trade screen open, so every sale made there would be lost. This only adds up; the talk waits (CloseSale).
             into.Add(events.Subscribe<CargoSold>(OnSold));
-            into.Add(events.Subscribe<AutopilotOrderChanged>(e => CrewReactions.Queue(() => OnOrder(e), "OnOrder")));
+            into.Add(events.Subscribe<AutopilotOrderChanged>(e =>
+            {
+                CrewReactions.Queue(() => OnOrder(e), "OnOrder");
+                // A warning, so it waits its turn rather than being dropped.
+                if (e.CloseToWind != null)
+                    CrewReactions.QueueAlarm(() => OnCloseOrder(e), label: "OnCloseOrder");
+            }));
             into.Add(events.Subscribe<AutopilotRerouted>(e => CrewReactions.Queue(() => OnRerouted(e), "OnRerouted")));
             into.Add(events.Subscribe<AutopilotArrived>(e =>
             {
@@ -157,6 +163,9 @@ namespace SailwindVirtualCrew
                 ChatterSystem.TrySay(helm, "bark.helm.hand_over", new LineContext(), 1.0, null, 0);
                 return;
             }
+            // Too near the wind: the pilot has said so instead (OnCloseOrder).
+            if (e.CloseToWind != null)
+                return;
             // Wearing round to the order: she turns away from it first, so the pilot says why.
             if (e.Engaged && e.Manoeuvre == "wear" && helm != null)
             {
@@ -179,6 +188,18 @@ namespace SailwindVirtualCrew
             ChatterSystem.TrySay(pilot, key, facts, 0.6, "helm", 0);
         }
 
+        // The Captain ordered her closer to the wind than the Pilot's Wind Response policy: done, with a warning.
+        private static void OnCloseOrder(AutopilotOrderChanged e)
+        {
+            var pilot = VirtualCrewManager.Instance?.Pilot;
+            if (pilot == null) return;
+            var facts = new LineContext()
+                .Set("points", CompassWords.DescribePoints(e.PointsCloser))
+                .Set("closer", e.PointsCloser > 0 ? "yes" : "no")
+                .Set("how", e.CloseToWind);
+            ChatterSystem.TrySay(pilot, e.CloseToWind == "hold" ? "bark.helm.close" : "bark.helm.close_about", facts, 1.0, null, 0, force: true, loud: true);
+        }
+
         private static void OnRerouted(AutopilotRerouted e)
         {
             var pilot = VirtualCrewManager.Instance?.Pilot;
@@ -197,7 +218,7 @@ namespace SailwindVirtualCrew
                 key = "bark.helm.land";
             // Holding a heading under the Pilot's Wind Response policy: the wind headed her, or freed her again.
             else if (e.Reason == "headed")
-                key = "bark.helm.headed";
+                key = e.PatienceOver ? "bark.helm.fall_off" : "bark.helm.headed";
             else if (e.Reason == "freed")
                 key = "bark.helm.freed";
             else if (e.Reason == "wind")

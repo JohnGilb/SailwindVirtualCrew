@@ -104,7 +104,7 @@ namespace SailwindVirtualCrew.Core
         {
             "role", "sex", "name", "str", "dex", "con", "int", "wis", "cha",
             "hours_at_sea", "port", "island", "time", "weather", "exhausted", "weight",
-            "visited", "target", "cross", "reason", "profit_band", "payout_band", "deck", "heel", "wind",
+            "visited", "target", "cross", "closer", "reason", "profit_band", "payout_band", "deck", "heel", "wind",
             "hours_becalmed", "minutes_ashore", "days_at_sea",
             "answers", "target_role", "status", "fatigue", "job",
             // What the speaker, and in a conversation the one spoken to, is doing in downtime: an activity's id

@@ -175,6 +175,9 @@ namespace SailwindVirtualCrew
         // Wind Response: the heading order has stood clear of the policy's limit, so the pilot keeps her off the wind
         // if it heads her (false in older saves, and armed again as soon as the heading is seen clear).
         public bool windResponseArmed;
+        // Ordered closer to the wind than the policy allows: the pilot holds it until then, in game hours since day 0
+        // (CloseWindOrder). 0, and in older saves: no such order.
+        [System.Runtime.Serialization.OptionalField] public double closeToWindUntil;
         // A one-time tack or wear to the order, not finished when saved (HeadingManoeuvre), and the side of the wind it is
         // bound for (+1 starboard, -1 port). 0 in older saves: none.
         [System.Runtime.Serialization.OptionalField] public int manoeuvre;

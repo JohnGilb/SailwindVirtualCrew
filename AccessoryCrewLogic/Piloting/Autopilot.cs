@@ -35,6 +35,7 @@ namespace SailwindVirtualCrew
                 leaving = PutToSeaOrder.Current?.Saved,
                 pilotCrewId = VirtualCrewManager.Instance.ActivePilotTask?.AssignedCrewman?.Id,
                 windResponseArmed = windResponseArmed,
+                closeToWindUntil = _closeOrder.Until ?? 0,
                 manoeuvre = (int)_manoeuvre,
                 manoeuvreSide = _manoeuvreSide
             };
@@ -80,6 +81,8 @@ namespace SailwindVirtualCrew
             autopilotEngaged = data.autopilotEngaged;
             ClearWindResponse();
             windResponseArmed = !holdWindAngle && !holdDestination && data.windResponseArmed;
+            if (!holdDestination)
+                _closeOrder.Restore(data.closeToWindUntil);
             if (!holdDestination && data.manoeuvreSide != 0)
             {
                 _manoeuvre = (HeadingManoeuvre)data.manoeuvre;
@@ -182,7 +185,7 @@ namespace SailwindVirtualCrew
 
         // The Pilot's Wind Response policy, for heading orders: when the wind heads her, the pilot keeps her this many
         // points off it (0 ignores the wind). Only a heading that has stood clear of the limit is defended, so the
-        // Captain may still order her up into the wind.
+        // Captain may still order her up into the wind, for as long as the pilot puts up with it (CloseWindOrder).
         internal static int WindResponsePoints => VirtualCrewManager.Instance?.Settings.Pilot.WindResponsePoints ?? 0;
         // The heading order has stood clear of the limit since it was given.
         internal bool windResponseArmed = false;
@@ -280,6 +283,9 @@ namespace SailwindVirtualCrew
 
         internal void Engage()
         {
+            // Taken up now: the time the pilot puts up with an order too near the wind counts from here.
+            if (!autopilotEngaged && _closeOrder.Standing)
+                _closeOrder.Begin(CrewReactions.GameHoursNow);
             autopilotEngaged = true;
             PublishOrderIfChanged();
         }
@@ -315,7 +321,9 @@ namespace SailwindVirtualCrew
             string destinationKeyNow = mode == "destination" ? destinationKey : null;
             // The end of a manoeuvre is no news; the start of one is, though the order's value may be the same.
             string manoeuvre = _manoeuvre == HeadingManoeuvre.None ? null : _manoeuvre.ToString().ToLowerInvariant();
-            if ((manoeuvre == null || manoeuvre == _publishedManoeuvre) && mode == _publishedMode && System.Math.Abs(value - _publishedValue) < 0.05 && destination == _publishedDestination
+            // An order too near the wind is remarked on once the pilot is steering it, even if it is the same as before.
+            var close = autopilotEngaged ? _closeNews : null;
+            if (close == null && (manoeuvre == null || manoeuvre == _publishedManoeuvre) && mode == _publishedMode && System.Math.Abs(value - _publishedValue) < 0.05 && destination == _publishedDestination
                 && destinationKeyNow == _publishedDestinationKey
                 && autopilotEngaged == _publishedEngaged)
                 return;
@@ -325,9 +333,11 @@ namespace SailwindVirtualCrew
             _publishedDestination = destination;
             _publishedDestinationKey = destinationKeyNow;
             _publishedEngaged = autopilotEngaged;
+            if (autopilotEngaged)
+                _closeNews = null;
             string cause = autopilotEngaged ? null : _disengageCause;
             _disengageCause = null;
-            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, DestinationKey = destination != null ? destinationKey : null, Engaged = autopilotEngaged, Manoeuvre = manoeuvre, Cause = cause });
+            CrewRuntime.Publish(new AutopilotOrderChanged { Mode = mode, Value = System.Math.Round(value, 1), Destination = destination, DestinationKey = destination != null ? destinationKey : null, Engaged = autopilotEngaged, Manoeuvre = manoeuvre, Cause = cause, CloseToWind = close?.How, PointsCloser = close?.PointsCloser ?? 0 });
         }
 
         // Why the autopilot let go, for the next AutopilotOrderChanged: "player_wheel" when the Captain took the wheel,
@@ -880,11 +890,12 @@ namespace SailwindVirtualCrew
             return windHold ? FormatWindAngleCoarse(windAngle) : Cardinal(heading + 90f);
         }
 
-        internal void SetPlayerTarget(float heading) => OrderHeading(heading, HeadingManoeuvre.None);
+        // The crew's own order, not the Captain's: nothing for the pilot to remark on.
+        internal void SetPlayerTarget(float heading) => OrderHeading(heading, HeadingManoeuvre.None, captains: false);
 
         // Stores the player's ordered heading and asks the pilot to steer their best attempt, coming round to it as
         // manoeuvre says, or with None by the Changing Tack policy.
-        internal void OrderHeading(float heading, HeadingManoeuvre manoeuvre)
+        internal void OrderHeading(float heading, HeadingManoeuvre manoeuvre, bool captains = true)
         {
             // As SetDestination: pick up a pilot who was just put on the helm (Take My Heading posts one),
             // or the task change resets this order on the next frame.
@@ -897,6 +908,7 @@ namespace SailwindVirtualCrew
             NoteHelmOrder();
             NewHeadingOrder();
             BeginManoeuvre(manoeuvre);
+            NoteIfCloseToWind(captains);
             if (holdWindAngle)
                 UpdateWindAngleTarget(updateOnly: false);
             else
@@ -913,6 +925,7 @@ namespace SailwindVirtualCrew
             ClearWindResponse();
             NoteHelmOrder();
             pilotHeadingError       = ComputePilotError();
+            NoteIfCloseToWind(captains: true);
             UpdateWindAngleTarget(updateOnly: false);
         }
 
@@ -926,6 +939,8 @@ namespace SailwindVirtualCrew
             if (holdWindAngle)
             {
                 playerSelectedWindAngle = Mathf.Clamp(playerSelectedWindAngle + delta, -179f, 179f);
+                ClearWindResponse();
+                NoteIfCloseToWind(captains: true);
                 UpdateWindAngleTarget(updateOnly: false);
             }
             else
@@ -935,6 +950,10 @@ namespace SailwindVirtualCrew
                 playerSelectedHeading = PilotController.Normalize(from + delta);
                 pilotHeadingError = ComputePilotError();
                 NewHeadingOrder();
+                // With the Wind Response off a nudge is just steered.
+                if (WindResponsePoints > 0)
+                    BeginManoeuvre(HeadingManoeuvre.None);
+                NoteIfCloseToWind(captains: true);
                 AimHeadingOrder(updateOnly: false);
             }
         }
@@ -950,6 +969,21 @@ namespace SailwindVirtualCrew
         {
             if (!TryGetSailInfoApparentWind(out Vector3 apparentWind)) return;
 
+            // The pilot has put up with the Captain's angle long enough: the order is the policy's limit from now on.
+            float limit = WindResponsePoints * FirstOfficerSettings.DegreesPerPoint;
+            float? fallingOffFrom = null;
+            if (limit > 0f && _closeOrder.TakeLapse(CrewReactions.GameHoursNow))
+            {
+                _manoeuvre = HeadingManoeuvre.None;
+                if (Mathf.Abs(playerSelectedWindAngle) < limit)
+                {
+                    CrewDebugLog.Info("Piloting", "Held " + playerSelectedWindAngle.ToString("0") + " degrees off the wind for "
+                        + CloseWindOrder.PatienceHours.ToString("0") + " hours; falling off to " + limit.ToString("0") + ".");
+                    fallingOffFrom = playerSelectedHeading;
+                    playerSelectedWindAngle = playerSelectedWindAngle < 0f ? -limit : limit;
+                }
+            }
+
             Vector3 targetForward = ForwardForApparentWindAngle(apparentWind, playerSelectedWindAngle);
             // Wearing round to it, she runs off first, without the pilot's heading error.
             if (StepManoeuvre(targetForward) == ManoeuvreStep.RunOff
@@ -961,8 +995,17 @@ namespace SailwindVirtualCrew
             if (!TryHullForwardToHelmHeading(targetForward, out float heading)) return;
 
             playerSelectedHeading = heading;
+            if (fallingOffFrom.HasValue)
+                AnnounceReroute(new AutopilotRerouted
+                {
+                    From = System.Math.Round(PilotController.Normalize(fallingOffFrom.Value + 90f), 1),
+                    To = System.Math.Round(PilotController.Normalize(heading + 90f), 1),
+                    Reason = "headed",
+                    PatienceOver = true,
+                });
 
-            float helmHeading = PilotController.Normalize(playerSelectedHeading + pilotHeadingError);
+            // Closer to the wind than the policy likes, there's no room for the pilot's error.
+            float helmHeading = PilotController.Normalize(playerSelectedHeading + (_closeOrder.Standing ? 0f : pilotHeadingError));
             SteerTo(helmHeading, updateOnly);
         }
 
@@ -1159,7 +1202,7 @@ namespace SailwindVirtualCrew
                 UpdateDestinationTarget(updateOnly: false);
             }
             else
-                OrderHeading(playerSelectedHeading, HeadingManoeuvre.None);
+                OrderHeading(playerSelectedHeading, HeadingManoeuvre.None, captains: false);
             PublishOrderIfChanged();
         }
 
@@ -1630,24 +1673,27 @@ namespace SailwindVirtualCrew
         internal bool WouldTurnThroughTheWind(float heading) => TurnsThroughTheWind(PilotController.Normalize(heading), false, out _);
 
         /// <summary>
-        /// A new heading order that lies across the wind: how she comes round to it. An ordered tack or wear to a heading too
-        /// near the wind becomes close-hauled on the new tack (an order to hold that wind angle). Without one the Changing
-        /// Tack policy decides: Wear is a wear, unless the heading is too near the wind (steered as given) or the Pilot's Wind
-        /// Response is on, which wears by itself.
+        /// A new heading order that lies across the wind: how she comes round to it, as ordered or by the Changing Tack policy.
+        /// Under the Pilot's Wind Response she always starts at once: the margin the response wants before it changes tack by
+        /// itself (<see cref="TackHysteresisDegrees"/>) is for a wind that wavers, not for the Captain's word, and a heading
+        /// too near the wind is the Captain's to order (<see cref="NoteIfCloseToWind"/>). With the response off, an ordered
+        /// tack or wear to a heading too near the wind becomes close-hauled on the new tack (an order to hold that wind
+        /// angle), and one nobody asked to tack or wear for is steered as given.
         /// </summary>
         private void BeginManoeuvre(HeadingManoeuvre ordered)
         {
-            if (ordered == HeadingManoeuvre.None && (!DestinationWear || WindResponsePoints > 0))
+            bool responds = WindResponsePoints > 0;
+            if (ordered == HeadingManoeuvre.None && !DestinationWear && !responds)
                 return;
             if (!TurnsThroughTheWind(playerSelectedHeading, false, out int side) || !TryGetTrueWind(out Vector3 trueWind, out float boatSpeed)
                 || !TryWindAngles(playerSelectedHeading, trueWind, out _, out float goal))
                 return;
 
             float limit = DestinationMinWindAngleDegrees;
-            bool tooNear = Mathf.Abs(goal) < DestinationSteering.TrueWindLimit(limit, boatSpeed, trueWind.magnitude);
+            bool tooNear = !responds && Mathf.Abs(goal) < DestinationSteering.TrueWindLimit(limit, boatSpeed, trueWind.magnitude);
             if (ordered == HeadingManoeuvre.None && tooNear)
                 return;
-            _manoeuvre = ordered == HeadingManoeuvre.None ? HeadingManoeuvre.Wear : ordered;
+            _manoeuvre = ordered != HeadingManoeuvre.None ? ordered : DestinationWear ? HeadingManoeuvre.Wear : HeadingManoeuvre.Tack;
             _manoeuvreSide = side;
             if (tooNear)
             {
@@ -1679,9 +1725,64 @@ namespace SailwindVirtualCrew
             return step;
         }
 
+        // ------------------------------------------------------------------ orders too near the wind
+
+        // The Captain ordered her closer to the wind than the Wind Response policy allows: steered as given for a while.
+        private readonly CloseWindOrder _closeOrder = new CloseWindOrder();
+
+        // What the pilot has to say about it, until it is published with the order.
+        private sealed class CloseNews
+        {
+            internal string How; // "hold", "tack" or "wear"
+            internal double PointsCloser;
+        }
+        private CloseNews _closeNews;
+
+        /// <summary>
+        /// A new heading or wind angle order, before it is steered: if it lies inside the Wind Response policy's limit it
+        /// stands for <see cref="CloseWindOrder.PatienceHours"/>, and the pilot warns the Captain who gave it.
+        /// </summary>
+        private void NoteIfCloseToWind(bool captains)
+        {
+            _closeOrder.Clear();
+            _closeNews = null;
+            float limit = WindResponsePoints * FirstOfficerSettings.DegreesPerPoint;
+            if (limit <= 0f || !TryGetSailInfoApparentWind(out Vector3 wind))
+                return;
+
+            // A heading is judged against the true wind, as the response itself does; a wind angle is an apparent one.
+            float ordered, orderedHeading;
+            if (holdWindAngle)
+            {
+                ordered = playerSelectedWindAngle;
+                if (!TryHullForwardToHelmHeading(ForwardForApparentWindAngle(wind, ordered), out orderedHeading))
+                    return;
+            }
+            else
+            {
+                if (!TryGetTrueWind(out wind, out float boatSpeed) || !TryWindAngles(playerSelectedHeading, wind, out _, out ordered))
+                    return;
+                orderedHeading = playerSelectedHeading;
+                limit = DestinationSteering.TrueWindLimit(limit, boatSpeed, wind.magnitude);
+            }
+            if (Mathf.Abs(ordered) >= limit)
+                return;
+
+            _closeOrder.Begin(CrewReactions.GameHoursNow);
+            string how = _manoeuvre == HeadingManoeuvre.Wear ? "wear"
+                : TurnsThroughTheWind(orderedHeading, holdWindAngle, out _) ? "tack" : "hold";
+            float steered = autopilotEngaged && controller.TargetHeading.HasValue ? controller.TargetHeading.Value : GetCurrentHeading();
+            double closer = TryWindAngles(steered, wind, out _, out float was) ? CloseWindOrder.PointsCloser(was, ordered) : 0;
+            if (captains)
+                _closeNews = new CloseNews { How = how, PointsCloser = closer };
+            CrewDebugLog.Info("Piloting", "Ordered " + ordered.ToString("0") + " degrees off the wind, inside the Wind Response's "
+                + limit.ToString("0") + " (" + how + ", " + closer.ToString("0.#") + " points closer); held for "
+                + CloseWindOrder.PatienceHours.ToString("0") + " hours.");
+        }
+
         // ------------------------------------------------------------------ Wind Response (heading orders)
 
-        /// <summary>A new heading order from the Captain: judged afresh, so one given into the wind is steered as given.</summary>
+        /// <summary>A new heading order from the Captain: judged afresh, so one given into the wind is steered as given for a while.</summary>
         private void NewHeadingOrder()
         {
             ClearWindResponse();
@@ -1691,6 +1792,8 @@ namespace SailwindVirtualCrew
         private void ClearWindResponse()
         {
             windResponseActive = false;
+            _closeOrder.Clear();
+            _closeNews = null;
             _manoeuvre = HeadingManoeuvre.None;
             _tackCommitUntil = float.NegativeInfinity;
             nextWindResponseEvalTime = 0f;
@@ -1713,15 +1816,26 @@ namespace SailwindVirtualCrew
         /// Aims the helm for the Captain's heading order. Under the Wind Response policy, once the ordered heading has
         /// stood clear of the policy's limit, a wind that heads her is met as a destination's is: she beats on the tack
         /// she's on at the limit, and comes back to the ordered heading (tacking for it, if it has come clear on the other
-        /// side) once the wind allows. A heading ordered inside the limit is steered as given until it stands clear.
+        /// side) once the wind allows. A heading ordered inside the limit is steered as given for
+        /// <see cref="CloseWindOrder.PatienceHours"/>, and is then met the same way.
         /// The ordered heading itself (<see cref="playerSelectedHeading"/>) never changes.
         /// </summary>
         internal void AimHeadingOrder(bool updateOnly)
         {
             nextWindResponseEvalTime = Time.time + WindResponseEvalIntervalSeconds;
-            float helmHeading = PilotController.Normalize(playerSelectedHeading + pilotHeadingError);
+            // Ordered closer to the wind than the policy likes, there's no room for the pilot's error.
+            float helmHeading = PilotController.Normalize(playerSelectedHeading + (_closeOrder.Standing ? 0f : pilotHeadingError));
             bool wasActive = windResponseActive;
             windResponseActive = false;
+
+            bool patienceOver = WindResponsePoints > 0 && _closeOrder.TakeLapse(CrewReactions.GameHoursNow);
+            if (patienceOver)
+            {
+                CrewDebugLog.Info("Piloting", "Held too near the wind for " + CloseWindOrder.PatienceHours.ToString("0")
+                    + " hours; the Wind Response takes over.");
+                windResponseArmed = true;
+                _manoeuvre = HeadingManoeuvre.None; // head to wind she may never have come round
+            }
 
             // Ordered to tack or wear, that comes before the Wind Response until she is round.
             bool manoeuvred = _manoeuvre != HeadingManoeuvre.None;
@@ -1749,7 +1863,11 @@ namespace SailwindVirtualCrew
             if (points > 0 && TryHelmHeadingToHullForward(playerSelectedHeading, out Vector3 orderedForward)
                 && TryDecideWindCourse(orderedForward, points * FirstOfficerSettings.DegreesPerPoint, out WindCourse wind))
             {
-                if (!windResponseArmed && wind.GoalClear)
+                if (_closeOrder.Standing)
+                {
+                    // The Captain's word stands for now.
+                }
+                else if (!windResponseArmed && wind.GoalClear)
                 {
                     windResponseArmed = true;
                     CrewDebugLog.Debug("Piloting", "Wind Response: heading " + Cardinal(playerSelectedHeading + 90f)
@@ -1768,7 +1886,7 @@ namespace SailwindVirtualCrew
                         helmHeading = course;
                     if (wind.Course == DestinationCourse.Wear)
                         nextWindResponseEvalTime = Time.time + WearEvalIntervalSeconds;
-                    AnnounceWindResponse(wasActive, wind, helmHeading, updateOnly);
+                    AnnounceWindResponse(wasActive, wind, helmHeading, updateOnly, patienceOver);
                 }
             }
             _windResponseHeading = helmHeading;
@@ -1781,7 +1899,7 @@ namespace SailwindVirtualCrew
 
         // The pilot says so when the wind response turns her: headed (bearing off), freed (back on the order), a tack
         // or a wear. Only the response's own course changes are announced, not the Captain's order.
-        private void AnnounceWindResponse(bool wasActive, WindCourse wind, float helmHeading, bool updateOnly)
+        private void AnnounceWindResponse(bool wasActive, WindCourse wind, float helmHeading, bool updateOnly, bool patienceOver)
         {
             if (!updateOnly)
                 return;
@@ -1803,6 +1921,7 @@ namespace SailwindVirtualCrew
                 From = System.Math.Round(PilotController.Normalize(_windResponseHeading + 90f), 1),
                 To = System.Math.Round(PilotController.Normalize(helmHeading + 90f), 1),
                 Reason = reason,
+                PatienceOver = patienceOver && reason == "headed",
             });
         }
 

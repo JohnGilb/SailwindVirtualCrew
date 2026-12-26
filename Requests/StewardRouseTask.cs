@@ -37,8 +37,7 @@ namespace SailwindVirtualCrew
     public sealed class StewardRouseTask : CrewTask
     {
         private const float PositioningGraceSeconds = 30f;
-        // On their feet, while their eyes open: the game fades in over 5 s, and for 2 s after waking it leaves the
-        // player's boarding of the ship alone.
+        // On their feet, while their eyes open: the game fades in over 5 s from waking.
         private const float StandSeconds = 4f;
         // The player walks this far in front of the steward.
         private const float EscortDistance = 0.6f;
@@ -58,6 +57,7 @@ namespace SailwindVirtualCrew
         private float phaseStartTime;
         private float walkSeconds;
         private bool unreachable;
+        private bool woken;
         private bool playerControlTaken;
 
         /// <param name="origin">Where to walk the player back to; null if they went to bed on their own.</param>
@@ -101,7 +101,9 @@ namespace SailwindVirtualCrew
             switch (phase)
             {
                 case Phase.ToBed:
-                    if (!GameState.inBed)
+                    if (!GameState.inBed && woken)
+                        NotePlayerUp(); // woken by the steward, and quicker out of bed
+                    else if (!GameState.inBed)
                         Finish(CrewTaskResult.Abandoned("the player is already up"));
                     else if (unreachable || HasArrived())
                         GetPlayerUp();
@@ -158,11 +160,34 @@ namespace SailwindVirtualCrew
                 || (GameState.sleeping && !GameState.eyesFullyClosed))
                 return;
 
-            // Stands them where they were when they got into the bed, and wakes them if asleep.
+            // Woken first, and out of bed only once the game is done waking them (2 s), at normal speed. In sleep the ship
+            // sails metres a frame, and the game's check for the player being aboard trails behind her until the frame
+            // ends: in a bed low in the stern they count as swimming, and only being in bed keeps them aboard.
+            if (GameState.sleeping)
+            {
+                Sleep.instance.WakeUp();
+                if (GameState.sleeping)
+                    return;
+                woken = true;
+                SayRouse();
+                return;
+            }
+            if (GameState.justWokeUp)
+                return;
+
+            // Stands them where they were when they got into the bed.
             Sleep.instance.LeaveBed();
-            VirtualCrewManager.Instance.NoteRoused();
+            if (!woken)
+                SayRouse();
+            NotePlayerUp();
+        }
+
+        private void SayRouse() =>
             ChatterSystem.TrySay(AssignedCrewman, "bark.steward.rouse", CrewChats.Situation(), 1.0, null, 0, force: true, loud: true);
 
+        private void NotePlayerUp()
+        {
+            VirtualCrewManager.Instance.NoteRoused();
             if (origin == null || unreachable)
             {
                 Complete();

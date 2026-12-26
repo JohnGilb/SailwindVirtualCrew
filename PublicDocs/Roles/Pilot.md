@@ -38,6 +38,9 @@ Take the wheel yourself at any time and the pilot lets go.
 **Wind Response:** how close to the wind to sail her, 1 to 8 points. Your First Officer goes by it too, for destinations, docking,
 putting to sea and your other ships. If the wind shifts onto a heading you ordered, she bears away rather than going into irons.
 
+You can still order her closer than that. The pilot does it at once, tacking if need be, and warns you. After two hours they fall
+off to your usual limit.
+
 Or have them ignore the wind and hold your headings whatever it does. Then 3 points is used wherever the crew pick the course.
 
 ## Tuning

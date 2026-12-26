@@ -962,6 +962,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 s.Check(Sun.sun.localTime >= 6f, "not before the hour (" + Sun.sun.localTime + ")");
                 yield return s.WaitUntil(() => rouse.PlayerIsUp || rouse.Status == CrewTaskStatus.Finished, 60f, "the player was got up");
                 s.Check(!GameState.inBed && !GameState.sleeping, "out of bed and awake");
+                s.Check(GameState.currentBoat == boat, "still aboard");
                 s.Check(Sun.sun.localTime >= 6f && Sun.sun.localTime < 6.75f, "near the hour (" + Sun.sun.localTime + ")");
                 s.Near(1f, Time.timeScale, 0.01f, "normal speed");
 

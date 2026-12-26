@@ -1759,6 +1759,28 @@ She won't hold that heading in this wind. Falling off to {heading}.
 (cha>=4) Wind's come round on us, Captain! I'll keep her full and by till it backs.
 (cha<=2) Wind's shifted. Bearing off.
 
+[bark.helm.close]
+# The Captain orders her closer to the wind than the Pilot's Wind Response policy, on the tack she is on: the pilot does it at once,
+# with a warning. Yelled, always said. closer: yes when the order is nearer the wind than she was sailing; {points}: by how much.
+(closer=yes) Adjusting {points} closer. That puts the wind more ahead of us than you usually want.
+(closer=yes) Coming up {points}, Captain. That's nearer the wind than you like her sailed.
+(closer=yes) {points} closer, aye. She'll be pinching, Captain!
+(closer=no) Aye, Captain. That still has the wind more ahead of us than you usually want.
+(closer=no) As you say, Captain, but she's nearer the wind than you like her sailed.
+
+[bark.helm.close_about]
+# The same, for an order across the wind: how: tack or wear, the way she comes round to it.
+(how=tack) Bringing her about! We'll end up with the wind more ahead of us than you usually want.
+(how=tack) Coming about, Captain! She'll be nearer the wind than you like on the new tack.
+(how=wear) Wearing her round! We'll end up with the wind more ahead of us than you usually want.
+(how=wear) Bearing away to come round, Captain! She'll be nearer the wind than you like once we're there.
+
+[bark.helm.fall_off]
+# The pilot has held such an order for two hours, and bears off to the policy's points off the wind. {heading} (the course now).
+We've pinched her long enough, Captain. Falling off to {heading}.
+She's been too near the wind for two hours now. Bearing off to {heading}.
+(cha<=2) That's long enough this near the wind. Bearing off.
+
 [bark.helm.freed]
 # Wind Response: the wind has freed her, and the pilot comes back to the Captain's ordered heading. {heading}.
 @chance 80%

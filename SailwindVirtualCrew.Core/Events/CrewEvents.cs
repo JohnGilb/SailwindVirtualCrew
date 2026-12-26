@@ -163,6 +163,7 @@ namespace SailwindVirtualCrew.Core
                                     // "land" (keeping clear of charted land on the way),
                                     // "headed" (Wind Response: bearing off a heading the wind has come round onto),
                                     // "freed" (Wind Response: back on the ordered heading)
+        public bool PatienceOver;   // with "headed": the wind hasn't changed; the pilot has held the Captain's order near it long enough
         public override string ToString() => "autopilot reroute" + (Destination != null ? " to " + Destination : "") + ": " + From.ToString("0") + " -> " + To.ToString("0") + " (" + Reason + ")";
     }
 
@@ -213,6 +214,8 @@ namespace SailwindVirtualCrew.Core
         public bool Engaged;
         public string Manoeuvre;    // "tack" or "wear" while she is being brought round to the order that way, else null
         public string Cause;        // why it let go, when not engaged: "player_wheel" (the Captain took the wheel), "shipyard" (the boat went into a shipyard), else null
+        public string CloseToWind;  // the Captain has just ordered her closer to the wind than the Wind Response policy: "hold", or "tack" or "wear" when she comes round to it; else null
+        public double PointsCloser; // with CloseToWind: points nearer the wind than she was steered, to the half; 0 or less when not nearer
         public override string ToString() =>
             Mode == "destination" ? "autopilot -> " + Destination + (Engaged ? " (engaged)" : "")
             : Mode == "departure" ? "autopilot: leaving harbour" + (Engaged ? " (engaged)" : "")
