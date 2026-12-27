@@ -449,7 +449,7 @@ namespace SailwindVirtualCrew
             Transform own = place.Item.Anchor.root;
             foreach (var hit in Physics.RaycastAll(from, boat.up, SeatHeadroom, ~0, QueryTriggerInteraction.Ignore))
             {
-                if (!hit.collider || hit.collider.transform.IsChildOf(place.Item.Anchor) || hit.collider.transform.IsChildOf(own) && own != boat.root)
+                if (!hit.collider || hit.collider.transform.IsChildOf(place.Item.Anchor) || hit.collider.transform.IsChildOf(own) && own != boat.root && own != Refs.shiftingWorld)
                     continue;
                 // The boat's hull capsule and walk colliders fill the hull: only solid things overhead count.
                 if (hit.collider.gameObject.layer == LayerMask.NameToLayer("BoatCapsule"))

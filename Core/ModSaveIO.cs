@@ -74,7 +74,7 @@ namespace SailwindVirtualCrew
 
         internal static string ToJson(VirtualCrewSaveData data)
         {
-            var sections = SaveSections.Split(SaveSections.ToTree(data), SectionLayout, _unknownSections);
+            var sections = SaveSections.Split(JsonData.Members(data), SectionLayout, _unknownSections);
             return JsonData.Serialize(new SaveEnvelope { format = SaveFormat, version = SaveVersion, data = sections });
         }
 

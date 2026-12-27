@@ -161,8 +161,9 @@ namespace SailwindVirtualCrew
             {
                 _nextOwnedScan = Time.unscaledTime + 3f;
                 _owned = new List<Transform>(); // a caller may be going through the old one
-                foreach (var refs in Object.FindObjectsOfType<BoatRefs>())
-                    Own(refs ? refs.transform : null);
+                foreach (var root in WorldRoots.All())
+                    if (root.gameObject.activeSelf && root.GetComponent<BoatRefs>())
+                        Own(root);
                 // The game switches ships off beyond 10 km, and those aren't found above.
                 var saved = SaveLoadManager.instance ? SaveLoadManager.instance.GetCurrentObjects() : null;
                 if (saved != null)

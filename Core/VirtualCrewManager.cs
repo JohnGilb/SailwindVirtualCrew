@@ -1714,7 +1714,7 @@ namespace SailwindVirtualCrew
         private int RefillWaterBarrels(int limit)
         {
             int refilled = 0;
-            foreach (var barrel in GameObject.FindObjectsOfType<ShipItemBottle>()
+            foreach (var barrel in OwnedItems.Of<ShipItemBottle>()
                 .Where(IsRefillableWaterBarrelOnActiveVessel)
                 .OrderByDescending(b => b.GetRemainingCapacity()))
             {
@@ -4453,7 +4453,7 @@ namespace SailwindVirtualCrew
             if (!TryGetActiveVesselItemContext(out var context))
                 return false;
 
-            foreach (var candidate in GameObject.FindObjectsOfType<ShipItemBottle>())
+            foreach (var candidate in OwnedItems.Of<ShipItemBottle>())
             {
                 if (!IsStewardWaterSource(candidate, context))
                     continue;
@@ -4487,7 +4487,7 @@ namespace SailwindVirtualCrew
                 return false;
 
             var scanContext = new StewardFoodSourceScanContext(vesselContext);
-            var options = GameObject.FindObjectsOfType<ShipItemFood>()
+            var options = OwnedItems.Of<ShipItemFood>()
                 .Where(candidate => CanStewardServe(candidate, scanContext) && !HasActiveStewardFoodRequest(candidate)
                                     && !Galley.IsClaimed(candidate))
                 .Select(candidate => new FoodOption<ShipItem>(candidate, candidate.GetEnergyPerBite(),
@@ -4587,7 +4587,7 @@ namespace SailwindVirtualCrew
             }
 
             var scanContext = new StewardFoodSourceScanContext(vesselContext);
-            foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
+            foreach (var food in OwnedItems.Of<ShipItemFood>())
             {
                 if (!CanStewardServe(food, scanContext))
                     continue;
@@ -4648,7 +4648,7 @@ namespace SailwindVirtualCrew
             if (saveable == null || saveable.currentCrateId <= 0)
                 return false;
 
-            foreach (var candidate in GameObject.FindObjectsOfType<CrateInventory>())
+            foreach (var candidate in OwnedItems.Of<CrateInventory>())
             {
                 if (IsUnsealedFoodCrate(candidate, saveable.currentCrateId, food, vesselContext))
                 {
@@ -4703,12 +4703,12 @@ namespace SailwindVirtualCrew
             if (!TryGetActiveVesselItemContext(out var vessel))
                 return false;
 
-            foreach (var bottle in GameObject.FindObjectsOfType<ShipItemBottle>())
+            foreach (var bottle in OwnedItems.Of<ShipItemBottle>())
                 if (IsStewardWaterSource(bottle, vessel))
                     waterUnits += bottle.health;
 
             var crates = new Dictionary<int, ShipItemCrate>();
-            foreach (var crate in GameObject.FindObjectsOfType<CrateInventory>())
+            foreach (var crate in OwnedItems.Of<CrateInventory>())
             {
                 var saveable = crate.GetComponent<SaveablePrefab>();
                 var shipCrate = crate.GetComponent<ShipItemCrate>();
@@ -4717,7 +4717,7 @@ namespace SailwindVirtualCrew
             }
 
             var scan = new StewardFoodSourceScanContext(vessel);
-            foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
+            foreach (var food in OwnedItems.Of<ShipItemFood>())
             {
                 if (food == null || !food.sold || food.health <= 0f)
                     continue;
@@ -4774,7 +4774,7 @@ namespace SailwindVirtualCrew
             if (TryGetActiveVesselItemContext(out var vessel))
             {
                 var scan = new StewardFoodSourceScanContext(vessel);
-                foreach (var food in GameObject.FindObjectsOfType<ShipItemFood>())
+                foreach (var food in OwnedItems.Of<ShipItemFood>())
                 {
                     if (!CanStewardServe(food, scan))
                         continue;
@@ -4838,7 +4838,7 @@ namespace SailwindVirtualCrew
                     return;
 
                 _unsealedCratesById = new Dictionary<int, CrateInventory>();
-                foreach (var crate in GameObject.FindObjectsOfType<CrateInventory>())
+                foreach (var crate in OwnedItems.Of<CrateInventory>())
                 {
                     if (crate == null)
                         continue;
@@ -4930,7 +4930,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>Usable oakum aboard, the emptiest first so part-used oakum is finished before a new one is opened.</summary>
         internal static ShipItemOakum FindOakumAboard() =>
-            UnityEngine.Object.FindObjectsOfType<ShipItemOakum>()
+            OwnedItems.Of<ShipItemOakum>()
                 .Where(CaulkHullTask.IsUsable)
                 .OrderBy(o => o.amount)
                 .FirstOrDefault();

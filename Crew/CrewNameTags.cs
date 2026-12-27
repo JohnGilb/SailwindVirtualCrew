@@ -20,6 +20,9 @@ namespace SailwindVirtualCrew
         private const float AboveHead = 0.15f;
         // Body points the player's distance is measured to (feet up to the head), like the pointer's ray hitting them.
         private const float BodyLow = 0.2f;
+        // Nobody's head is farther than this from their feet, however they sit, lie or hang.
+        private const float BodyReach = 3f;
+        private const int RosterEvery = 30;
         // Outline thickness, as a share of a line's height.
         private const float OutlineWidth = 0.1f;
         private const float LineHeightPerFontSize = 0.17f;
@@ -44,6 +47,9 @@ namespace SailwindVirtualCrew
 
         private static readonly Dictionary<string, Tag> _tags = new Dictionary<string, Tag>();
         private static readonly HashSet<string> _shown = new HashSet<string>();
+        // Everyone farther off is looked at every so many frames, which is soon enough to walk up to them.
+        private const int FarEvery = 6;
+        private static readonly HashSet<string> _near = new HashSet<string>();
         private static readonly List<string> _stale = new List<string>();
         private static TextMesh _style;
 
@@ -59,10 +65,19 @@ namespace SailwindVirtualCrew
             if (canSee && Style() != null)
             {
                 Vector3 eye = cam.transform.position;
+                int place = Time.frameCount % FarEvery;
                 foreach (var c in mgr.Crew)
                 {
-                    if (c == null || string.IsNullOrEmpty(c.Id) || !nav.TryGetCrewWorldPose(c, out var feet, out var rotation))
+                    bool turn = ++place % FarEvery == 0;
+                    if (c == null || string.IsNullOrEmpty(c.Id) || !turn && !_near.Contains(c.Id))
                         continue;
+                    if (!nav.TryGetCrewWorldPose(c, out var feet, out var rotation)
+                        || (feet - eye).sqrMagnitude > (Range + BodyReach) * (Range + BodyReach))
+                    {
+                        _near.Remove(c.Id);
+                        continue;
+                    }
+                    _near.Add(c.Id);
                     Vector3 up = rotation * Vector3.up;
                     Vector3 head = feet + up * StandingHeadTop;
                     Vector3 top = head + up * AboveHead;
@@ -80,6 +95,7 @@ namespace SailwindVirtualCrew
 
             // Out of reach, gone from the roster, or the player can't look: hide (and drop tags with no crewman).
             _stale.Clear();
+            bool roster = Time.frameCount % RosterEvery == 0;
             foreach (var kv in _tags)
             {
                 var root = kv.Value.Root;
@@ -90,7 +106,7 @@ namespace SailwindVirtualCrew
                 }
                 if (!_shown.Contains(kv.Key) && root.activeSelf)
                     root.SetActive(false);
-                if (mgr == null || mgr.Crew.Find(c => c != null && c.Id == kv.Key) == null)
+                if (roster && (mgr == null || mgr.Crew.Find(c => c != null && c.Id == kv.Key) == null))
                     _stale.Add(kv.Key);
             }
             foreach (var id in _stale)

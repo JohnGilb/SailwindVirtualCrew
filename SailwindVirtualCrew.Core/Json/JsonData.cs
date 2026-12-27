@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 
@@ -13,7 +15,7 @@ namespace SailwindVirtualCrew.Core.Json
     /// dictionaries, enums by name, nested classes). It exists for the mod's save (architecture step 8): plain data
     /// classes in, readable text out, and the same classes back however the assembly is named.
     ///
-    /// Floats and doubles are written with "R" (round-trip) in the invariant culture, so a value read back is the
+    /// Floats and doubles are written with "R" (round-trip) in the invariant culture (not a number: 0, as JSON has none), so a value read back is the
     /// value written. Missing members keep their defaults and unknown members are ignored, so a save written by an
     /// older or newer version still loads.
     /// </summary>
@@ -120,8 +122,8 @@ namespace SailwindVirtualCrew.Core.Json
                 case null: w.Null(); return;
                 case string s: w.String(s); return;
                 case bool b: w.Bool(b); return;
-                case float f: w.Number(f.ToString("R", CultureInfo.InvariantCulture)); return;
-                case double d: w.Number(d.ToString("R", CultureInfo.InvariantCulture)); return;
+                case float f: w.Number((float.IsNaN(f) || float.IsInfinity(f) ? 0f : f).ToString("R", CultureInfo.InvariantCulture)); return;
+                case double d: w.Number((double.IsNaN(d) || double.IsInfinity(d) ? 0d : d).ToString("R", CultureInfo.InvariantCulture)); return;
                 case Enum e: w.String(e.ToString()); return;
             }
 
@@ -171,8 +173,22 @@ namespace SailwindVirtualCrew.Core.Json
             w.EndObject();
         }
 
+        /// <summary>An object's members by name, their values as they are (nothing copied): for <see cref="Serialize"/> to write.</summary>
+        public static Dictionary<string, object> Members(object value)
+        {
+            if (value == null) throw new ArgumentNullException(nameof(value));
+            var members = new Dictionary<string, object>();
+            foreach (FieldInfo field in DataFields(value.GetType()))
+                members[field.Name] = field.GetValue(value);
+            return members;
+        }
+
+        private static readonly ConcurrentDictionary<Type, FieldInfo[]> Fields = new ConcurrentDictionary<Type, FieldInfo[]>();
+
+        private static FieldInfo[] DataFields(Type type) => Fields.GetOrAdd(type, t => FindDataFields(t).ToArray());
+
         // Public instance fields, base class first, in declaration order; [NonSerialized] ones are skipped.
-        private static IEnumerable<FieldInfo> DataFields(Type type)
+        private static IEnumerable<FieldInfo> FindDataFields(Type type)
         {
             var chain = new List<Type>();
             for (Type t = type; t != null && t != typeof(object); t = t.BaseType)

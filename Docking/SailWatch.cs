@@ -12,7 +12,7 @@ namespace SailwindVirtualCrew
     /// </summary>
     internal sealed class SailWatch
     {
-        private const float Every = 1f, ReadEvery = 20f, Settling = 3f, LeastWind = 2f;
+        private const float Every = 1f, ReadEvery = 60f, Settling = 3f, LeastWind = 2f;
         private static readonly System.Reflection.FieldInfo Ahead = AccessTools.Field(typeof(Sail), "unamplifiedForwardForce");
         private static readonly System.Reflection.FieldInfo Aside = AccessTools.Field(typeof(Sail), "unamplifiedSidewayForce");
 
@@ -41,7 +41,7 @@ namespace SailwindVirtualCrew
         private void Look(CrewBoatContext context)
         {
             var body = context.Rigidbody;
-            var sails = body.GetComponentsInChildren<Sail>();
+            var sails = ShipReader.SailsOf(body);
             float hoist = 0f, ahead = 0f, aside = 0f;
             foreach (var sail in sails)
             {

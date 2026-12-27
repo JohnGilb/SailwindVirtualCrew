@@ -45,11 +45,18 @@ namespace SailwindVirtualCrew
             if (saveable && saveable.instanceId > 0)
                 return "item:" + saveable.instanceId;
 
-            // Built into the hull: its path from the boat's root, each step "name#n" for the n-th sibling of that
-            // name (items placed aboard are parented after the hull's own children, so the count stays put).
+            // Built into the hull: its path from the world by the boat, each step "name#n" for the n-th sibling of that
+            // name (items placed aboard are parented after the hull's own children, so the count stays put). The boat
+            // herself counts as standing in the world, since Sailwind Performance takes her out of it while she sails.
             var steps = new List<string>();
             for (Transform t = bed.transform; t != null; t = t.parent)
             {
+                if (t.GetComponent<BoatRefs>() && (t.parent == null || t.parent == Refs.shiftingWorld))
+                {
+                    steps.Add(t.name + "#0");
+                    steps.Add("_shifting world#0");
+                    break;
+                }
                 int sameNamed = 0;
                 if (t.parent != null)
                 {

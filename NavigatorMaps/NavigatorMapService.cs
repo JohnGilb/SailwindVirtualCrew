@@ -666,7 +666,7 @@ namespace SailwindVirtualCrew
             if (_pruned && Time.realtimeSinceStartup < _nextSlowScan)
                 return;
             _nextSlowScan = Time.realtimeSinceStartup + 30f;
-            foreach (var map in UnityEngine.Object.FindObjectsOfType<ShipItemFoldable>())
+            foreach (var map in OwnedItems.Of<ShipItemFoldable>())
             {
                 int id = InstanceIdOf(map);
                 if (id != 0 && _maps.TryGetValue(id, out var record) && !_items.ContainsKey(id))

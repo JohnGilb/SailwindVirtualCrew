@@ -535,7 +535,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>Every trade good aboard, mission cargo and kept cargo too.</summary>
         internal static List<ShipItem> TradeGoodsAboard() =>
-            GameObject.FindObjectsOfType<ShipItem>().Where(i => i.sold && i.GetComponent<Good>() && IsCargoOnActiveVessel(i)).ToList();
+            OwnedItems.Of<ShipItem>().Where(i => i.sold && i.GetComponent<Good>() && IsCargoOnActiveVessel(i)).ToList();
 
         /// <summary>The trade goods aboard that a port would buy: full, not for a mission, not marked KEEP.</summary>
         internal static List<ShipItem> TradeGoodsForSale() =>
@@ -571,7 +571,7 @@ namespace SailwindVirtualCrew
 
         private static IEnumerable<ShipItem> FindCurrentVesselCargo()
         {
-            return GameObject.FindObjectsOfType<ShipItem>().Where(IsEligibleCargo);
+            return OwnedItems.Of<ShipItem>().Where(IsEligibleCargo);
         }
 
         private static bool IsEligibleCargo(ShipItem item)

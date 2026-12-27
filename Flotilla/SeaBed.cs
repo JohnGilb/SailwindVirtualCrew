@@ -56,7 +56,7 @@ namespace SailwindVirtualCrew
             {
                 _nextIslands = Time.time + IslandsSeconds;
                 Lands.RemoveAll(g => !g.Island);
-                foreach (var island in Object.FindObjectsOfType<IslandHorizon>())
+                foreach (var island in WorldRoots.Islands())
                     if (Lands.All(g => g.Island != island))
                         Lands.Add(new Ground { Island = island });
             }

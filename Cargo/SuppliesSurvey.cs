@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
             survey.WaterDays = SuppliesRules.WaterDays(water);
             survey.FoodDays = SuppliesRules.FoodDays(food);
             survey.SealedFoodDays = SuppliesRules.FoodDays(sealedFood);
-            var items = Object.FindObjectsOfType<ShipItem>();
+            var items = OwnedItems.Of<ShipItem>();
             foreach (var item in items)
                 survey.Count(item);
             foreach (var kind in Api.CrewStores.StockKinds)

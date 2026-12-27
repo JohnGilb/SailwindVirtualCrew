@@ -313,7 +313,7 @@ namespace SailwindVirtualCrew
                 _downtimeWalking = false;
                 _walkPending = false;
                 _downtimePose = DowntimePose.Standing;
-                SetActivity(null, why.ToString().ToLowerInvariant());
+                SetActivity(null, why == Api.DowntimeEnd.Called ? "called" : why.ToString().ToLowerInvariant());   // every frame, for whoever is at work
                 EndSocial();
                 _idleClockRunning = false;
             }

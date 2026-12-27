@@ -21,7 +21,7 @@ namespace SailwindVirtualCrew
 
             int[] counts = new int[targetItemNames.Length];
 
-            ShipItem[] allItems = GameObject.FindObjectsOfType<ShipItem>();
+            List<ShipItem> allItems = OwnedItems.AndForSale<ShipItem>();
 
             foreach (ShipItem item in allItems)
             {
@@ -65,12 +65,12 @@ namespace SailwindVirtualCrew
 
         /// <summary>Every item available on the current vessel (see IsItemAvailableOnCurrentVessel). Searches the scene.</summary>
         public static List<ShipItem> ItemsOnCurrentVessel() =>
-            GameObject.FindObjectsOfType<ShipItem>().Where(IsItemAvailableOnCurrentVessel).ToList();
+            OwnedItems.AndForSale<ShipItem>().Where(IsItemAvailableOnCurrentVessel).ToList();
 
         public static List<ShipItemOar> FindOarsOnCurrentVessel()
         {
             var oars = new List<ShipItemOar>();
-            foreach (ShipItemOar oar in GameObject.FindObjectsOfType<ShipItemOar>())
+            foreach (ShipItemOar oar in OwnedItems.Of<ShipItemOar>())
             {
                 if (oar && oar.sold && !CrewTemporaryItems.IsTemporary(oar) && IsPlacedOnCurrentVessel(oar))
                     oars.Add(oar);
@@ -79,9 +79,10 @@ namespace SailwindVirtualCrew
             return oars;
         }
 
-        private static ShipItemBed[] _itemBeds;
-        private static GPButtonBed[] _buttonBeds;
+        private static List<ShipItemBed> _itemBeds;
+        private static List<GPButtonBed> _buttonBeds;
         private static float _bedsFoundAt = float.MinValue;
+        private static Transform _bedsFoundOn;
 
         /// <summary>
         /// The beds aboard. Searching the scene for them takes milliseconds, so a caller that asks every second can pass
@@ -90,10 +91,12 @@ namespace SailwindVirtualCrew
         public static List<UnityEngine.Component> FindBedsOnBoat(float maxAge = 0f)
         {
             float age = Time.unscaledTime - _bedsFoundAt;
-            if (_itemBeds == null || age < 0f || age >= maxAge)
+            var ship = CrewBoatContextResolver.GetActiveTopBoat();
+            if (_itemBeds == null || age < 0f || age >= maxAge || ship != _bedsFoundOn)
             {
-                _itemBeds = GameObject.FindObjectsOfType<ShipItemBed>();
-                _buttonBeds = GameObject.FindObjectsOfType<GPButtonBed>();
+                _bedsFoundOn = ship;
+                _itemBeds = OwnedItems.Of<ShipItemBed>();
+                _buttonBeds = ButtonBeds();
                 _bedsFoundAt = Time.unscaledTime;
             }
 
@@ -116,6 +119,22 @@ namespace SailwindVirtualCrew
             return beds;
         }
 
+        // Built into the ship, or on a piece of mods' furniture, which may not be under her.
+        private static List<GPButtonBed> ButtonBeds()
+        {
+            var beds = new List<GPButtonBed>();
+            var ship = CrewBoatContextResolver.GetActiveTopBoat();
+            if (ship)
+                ship.GetComponentsInChildren(beds);
+            var seen = new HashSet<GPButtonBed>(beds);
+            foreach (var item in OwnedItems.Of<ShipItem>())
+                if (!(item is ShipItemBed))
+                    foreach (var bed in item.GetComponentsInChildren<GPButtonBed>())
+                        if (seen.Add(bed))
+                            beds.Add(bed);
+            return beds;
+        }
+
         public static int CountBeds()
         {
             return FindBedsOnBoat().Count;
@@ -132,7 +151,7 @@ namespace SailwindVirtualCrew
             ShipItemSpyglass best = null;
             float bestZoom = 1f;
 
-            foreach (var spyglass in GameObject.FindObjectsOfType<ShipItemSpyglass>())
+            foreach (var spyglass in OwnedItems.AndForSale<ShipItemSpyglass>())
             {
                 if (!IsItemAvailableOnCurrentVessel(spyglass))
                     continue;
@@ -154,7 +173,7 @@ namespace SailwindVirtualCrew
             if (string.IsNullOrEmpty(itemName))
                 return null;
 
-            foreach (ShipItem item in GameObject.FindObjectsOfType<ShipItem>())
+            foreach (ShipItem item in OwnedItems.AndForSale<ShipItem>())
             {
                 if (item.name == itemName && IsItemAvailableOnCurrentVessel(item))
                     return item;

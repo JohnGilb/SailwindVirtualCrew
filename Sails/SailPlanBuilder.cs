@@ -146,11 +146,22 @@ namespace SailwindVirtualCrew
                 if (BreathingLateens.Handles(sail))
                     lateens.Add(i);
                 else
+                {
                     BuildVanilla(sail, ps);
+                    if (!RoomFor(1))
+                        yield return false;
+                }
             }
 
             var reals = Sails.Select(s => s.getRealSail()).ToList();
-            Problem.Occlusion = SailShadowMap.Build(reals, out int measured);
+            int measured = 0;
+            Problem.Occlusion = new double[reals.Count, reals.Count];
+            foreach (int done in SailShadowMap.Fill(reals, Problem.Occlusion))
+            {
+                measured = done;
+                if (!RoomFor(1))
+                    yield return false;
+            }
             Notes.Add("shadow: " + measured + " of " + reals.Count + " sails measured" + DescribeShadow(reals));
 
             foreach (int i in lateens)

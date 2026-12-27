@@ -32,7 +32,7 @@ namespace SailwindVirtualCrew
             x0 = Mathf.Floor(x0 / Cell) * Cell;
             z0 = Mathf.Floor(z0 / Cell) * Cell;
             IslandSurvey around = null;
-            foreach (var other in Object.FindObjectsOfType<IslandHorizon>())
+            foreach (var other in WorldRoots.Islands())
             {
                 if (other == island) continue;
                 // Landmasses sink with distance; their ground is read as high as it stands close to.

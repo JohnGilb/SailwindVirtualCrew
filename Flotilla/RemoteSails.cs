@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
 
@@ -40,6 +41,11 @@ namespace SailwindVirtualCrew
         private readonly List<RemoteSailJob> _jobs = new List<RemoteSailJob>();
 
         private SailPlanBuilder _builder;
+        // Built, and being solved on another thread: a big rig takes tens of milliseconds.
+        private SailPlanBuilder _posed;
+        private Task<SailPlan> _solving;
+        private List<StandingOrderTargets> _posedOrders;
+        private float _posedWind;
         private SailPlanBuilder _built;
         private float _builtAt, _windAtBuild, _nextPlanAt, _heel = float.NaN;
         private readonly StiffnessSeed _seed = new StiffnessSeed();
@@ -72,7 +78,7 @@ namespace SailwindVirtualCrew
         internal bool? Draws { get; private set; }
         internal int PlansMade { get; private set; }
         internal int JobsLeft => _jobs.Count;
-        internal bool Planning => _builder != null;
+        internal bool Planning => _builder != null || _solving != null;
         /// <summary>The last plan, for the harness.</summary>
         internal string LastPlan { get; private set; } = "";
         internal IEnumerable<ICommonSailActions> All => _sails;
@@ -168,7 +174,7 @@ namespace SailwindVirtualCrew
                 _nextPlanAt = 0f;
             }
 
-            if (_builder != null || _jobs.Count > 0 || Time.time < _nextPlanAt || changingTack || DipFirst())
+            if (Planning || _jobs.Count > 0 || Time.time < _nextPlanAt || changingTack || DipFirst())
                 return;
             _builder = new SailPlanBuilder(_sails, _ => false);
             _nextPlanAt = Time.time + (_speedWanted.HasValue ? PlanSecondsKeeping : PlanSeconds);
@@ -194,6 +200,12 @@ namespace SailwindVirtualCrew
                 job.Give(power);
                 busy++;
             }
+            if (_solving != null)
+            {
+                if (_solving.IsCompleted)
+                    Solved();
+                return;
+            }
             if (_builder == null || !mayPlan || !_builder.Step(HeelTrimDirector.BuildBudgetMs))
                 return;
             var built = _builder;
@@ -201,7 +213,7 @@ namespace SailwindVirtualCrew
             if (built.Error != null)
                 CrewDebugLog.Debug("Flotilla", "Her sails can't be planned: " + built.Error);
             else if (!Struck)
-                Plan(built);
+                Pose(built);
         }
 
         /// <summary>Everything in hand is dropped and every winch let go.</summary>
@@ -212,6 +224,7 @@ namespace SailwindVirtualCrew
                     job.End();
             _jobs.Clear();
             _builder = null;
+            _solving = null;
         }
 
         // ------------------------------------------------------------------ standing orders
@@ -228,6 +241,10 @@ namespace SailwindVirtualCrew
                     CallOff();
                 _held[id] = new KeyValuePair<StandingOrderTargets, float>(targets, Time.time + TriggerHoldSeconds);
                 Carry(sail, targets);
+                // A plan under way was made without it.
+                _builder = null;
+                _solving = null;
+                _nextPlanAt = 0f;
             }
         }
 
@@ -265,11 +282,8 @@ namespace SailwindVirtualCrew
             return _jobs.Count > 0;
         }
 
-        private void Plan(SailPlanBuilder built)
+        private void Pose(SailPlanBuilder built)
         {
-            _built = built;
-            _builtAt = Time.time;
-            _windAtBuild = Wind.currentWind.magnitude;
             var p = built.Problem;
             var orders = built.Sails.Select(OrdersFor).ToList();
             // Any hoist at once, for the most drive ahead: no heel budget.
@@ -284,9 +298,32 @@ namespace SailwindVirtualCrew
                     ps.MaxStep = SailPlanner.Steps;
                 ps.MinStep = Math.Min(ps.MinStep, ps.MaxStep);
             }
+            _posed = built;
+            _posedOrders = orders;
+            _posedWind = Wind.currentWind.magnitude;
+            _solving = Task.Run(() => SailPlanner.Solve(p));
+        }
 
+        private void Solved()
+        {
+            var solving = _solving;
+            _solving = null;
+            if (solving.IsFaulted)
+            {
+                CrewDebugLog.Warn("Flotilla", "Planning her sails failed: " + solving.Exception?.GetBaseException());
+                return;
+            }
+            if (!Struck)
+                Plan(_posed, _posedOrders, solving.Result);
+        }
+
+        private void Plan(SailPlanBuilder built, List<StandingOrderTargets> orders, SailPlan plan)
+        {
+            _built = built;
+            _builtAt = Time.time;
+            _windAtBuild = _posedWind;
+            var p = built.Problem;
             var present = SailPlanner.Present(p);
-            var plan = SailPlanner.Solve(p);
             PlansMade++;
             Draws = plan.Forward > 0;
             if (_steady)

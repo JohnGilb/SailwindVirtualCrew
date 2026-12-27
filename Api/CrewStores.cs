@@ -214,7 +214,7 @@ namespace SailwindVirtualCrew.Api
         {
             if (!HasFoodKinds)
                 yield break;
-            foreach (var item in UnityEngine.Object.FindObjectsOfType<ShipItem>())
+            foreach (var item in OwnedItems.Of<ShipItem>())
             {
                 if (item is ShipItemFood || !SuppliesSurvey.IsOurs(item))
                     continue;

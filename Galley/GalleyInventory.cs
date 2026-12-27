@@ -84,7 +84,7 @@ namespace SailwindVirtualCrew
                 return _openCrates;
             _openCratesFrame = Time.frameCount;
             _openCrates.Clear();
-            foreach (var candidate in Object.FindObjectsOfType<CrateInventory>())
+            foreach (var candidate in OwnedItems.Of<CrateInventory>())
             {
                 if (candidate == null)
                     continue;
@@ -112,17 +112,17 @@ namespace SailwindVirtualCrew
         // ---------------------------------------------------------------- what's aboard
 
         internal static List<ShipItemKettle> Kettles() =>
-            Object.FindObjectsOfType<ShipItemKettle>().Where(k => IsFree(k) && !IsInCrate(k) && IsAboard(k)).ToList();
+            OwnedItems.Of<ShipItemKettle>().Where(k => IsFree(k) && !IsInCrate(k) && IsAboard(k)).ToList();
 
         /// <summary>Stoves aboard; smokers only when <paramref name="smokers"/>.</summary>
         internal static List<ShipItemStove> Stoves(bool smokers) =>
-            Object.FindObjectsOfType<ShipItemStove>()
+            OwnedItems.Of<ShipItemStove>()
                 .Where(s => IsFree(s) && !IsInCrate(s) && IsAboard(s) && GalleyStove.IsSmoker(s) == smokers)
                 .ToList();
 
         /// <summary>Firewood not yet in a stove, log by log: loose, or in an opened crate. A bundle is listed once for each log in it.</summary>
         internal static List<ShipItemStoveFuel> Firewood() =>
-            StoredGoods.EachPiece(Object.FindObjectsOfType<ShipItemStoveFuel>()
+            StoredGoods.EachPiece(OwnedItems.Of<ShipItemStoveFuel>()
                 .Where(f => IsFree(f) && f.health > 0f && !IsInserted(f) && CrewStores.MayUse(f, StoreUse.Burn)
                             && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f))))
                 .ToList();
@@ -135,40 +135,40 @@ namespace SailwindVirtualCrew
 
         /// <summary>Barrels and big bottles of fresh water, with at least a unit in them.</summary>
         internal static List<ShipItemBottle> WaterSources() =>
-            Object.FindObjectsOfType<ShipItemBottle>()
+            OwnedItems.Of<ShipItemBottle>()
                 .Where(b => IsFree(b) && !IsInCrate(b) && b.GetCapacity() >= WaterSourceMinCapacity && b.health >= 1f
                             && Mathf.RoundToInt(b.amount) == GalleyRules.Water && IsAboard(b) && CrewStores.MayUse(b, StoreUse.Cook))
                 .ToList();
 
         /// <summary>Boxes and barrels of one kind of tea or coffee, with at least a unit in them.</summary>
         internal static List<ShipItemTea> BrewSources(int liquid) =>
-            Object.FindObjectsOfType<ShipItemTea>()
+            OwnedItems.Of<ShipItemTea>()
                 .Where(t => IsFree(t) && !IsInCrate(t) && (int)t.teaType == liquid && t.amount >= 1f && IsAboard(t) && CrewStores.MayUse(t, StoreUse.Cook))
                 .ToList();
 
         /// <summary>Mugs aboard (any contents): what the steward serves from is a copy of one.</summary>
         internal static List<ShipItemBottle> Mugs() =>
-            Object.FindObjectsOfType<ShipItemBottle>()
+            OwnedItems.Of<ShipItemBottle>()
                 .Where(b => IsFree(b) && b.GetCapacity() <= MugMaxCapacity && b.GetComponent<Mug>() != null
                             && (IsInCrate(b) ? TryGetOpenCrate(b, out _) : IsAboard(b)))
                 .ToList();
 
         /// <summary>Bottles and barrels (not mugs) of a liquid <paramref name="which"/> accepts, with at least a unit in them.</summary>
         internal static List<ShipItemBottle> Bottles(System.Func<int, bool> which) =>
-            Object.FindObjectsOfType<ShipItemBottle>()
+            OwnedItems.Of<ShipItemBottle>()
                 .Where(b => IsFree(b) && !IsInCrate(b) && b.health >= 1f && b.GetComponent<Mug>() == null
                             && which(Mathf.RoundToInt(b.amount)) && IsAboard(b) && CrewStores.MayUse(b, StoreUse.Drink))
                 .ToList();
 
         /// <summary>Soup pots (not bowls) aboard, out of crates.</summary>
         internal static List<ShipItemSoup> Pots() =>
-            Object.FindObjectsOfType<ShipItemSoup>()
+            OwnedItems.Of<ShipItemSoup>()
                 .Where(p => IsFree(p) && !IsInCrate(p) && p.GetCapacity() >= SoupRules.PotMinCapacity && IsAboard(p))
                 .ToList();
 
         /// <summary>Food the steward may use: loose aboard, or in an opened crate. A bundle is listed once for each piece in it.</summary>
         internal static List<ShipItemFood> Foods() =>
-            StoredGoods.EachPiece(Object.FindObjectsOfType<ShipItemFood>()
+            StoredGoods.EachPiece(OwnedItems.Of<ShipItemFood>()
                 .Where(f => IsFree(f) && f.health > 0f && (IsInCrate(f) ? TryGetOpenCrate(f, out _) : IsAboard(f))
                             && CrewStores.MayUse(f, StoreUse.Cook)))
                 .ToList();
@@ -223,7 +223,7 @@ namespace SailwindVirtualCrew
             var trigger = FuelTrigger(stove);
             if (!trigger)
                 return list;
-            foreach (var fuel in Object.FindObjectsOfType<StoveFuel>())
+            foreach (var fuel in OwnedItems.Of<StoveFuel>())
             {
                 if (fuel && fuel.inserted && LitRef(fuel) && LitTriggerRef(fuel) == trigger)
                 {

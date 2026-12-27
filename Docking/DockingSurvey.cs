@@ -445,7 +445,7 @@ namespace SailwindVirtualCrew
             if (Refs.shiftingWorld)
             {
                 float sea = SeaNow();
-                foreach (Transform root in Refs.shiftingWorld)
+                foreach (Transform root in WorldRoots.All())
                     if (root.gameObject.activeInHierarchy && Mathf.Abs(root.position.y - sea) <= LookoutShips.AfloatMetres && LookoutShips.IsShip(root))
                         found.Add(root);
             }

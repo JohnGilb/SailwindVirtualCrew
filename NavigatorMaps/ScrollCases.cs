@@ -140,7 +140,7 @@ namespace SailwindVirtualCrew
             if (_items.Count < _records.Count && Time.realtimeSinceStartup >= _nextSweep)
             {
                 _nextSweep = Time.realtimeSinceStartup + (_pruned ? SlowSweepSeconds : SweepSeconds);
-                foreach (var kit in UnityEngine.Object.FindObjectsOfType<ShipItemInkSet>())
+                foreach (var kit in OwnedItems.Of<ShipItemInkSet>())
                 {
                     int id = NavigatorMapService.InstanceIdOf(kit);
                     if (_records.TryGetValue(id, out var record) && !(_items.TryGetValue(id, out var have) && have))

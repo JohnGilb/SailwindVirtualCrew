@@ -82,7 +82,7 @@ namespace SailwindVirtualCrew
 
         private static IEnumerable<bool> ReadAll()
         {
-            foreach (var island in Object.FindObjectsOfType<IslandHorizon>())
+            foreach (var island in WorldRoots.Islands())
             {
                 if (!island)
                     continue;

@@ -66,7 +66,7 @@ namespace SailwindVirtualCrew
                 Surveys.Remove(gone);
 
             int made = 0;
-            foreach (var item in Object.FindObjectsOfType<ShipItem>())
+            foreach (var item in OwnedItems.Of<ShipItem>())
             {
                 var kind = KindOf(item);
                 if (kind == DowntimeSightKind.None || !OnShow(item))

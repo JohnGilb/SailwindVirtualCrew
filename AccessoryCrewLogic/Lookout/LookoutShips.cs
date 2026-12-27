@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew
         private const float SettleSeconds = 10f;
         /// <summary>Real seconds without a lookout before the next one starts afresh; a change of watch takes less.</summary>
         private const float WatchGapSeconds = 10f;
-        private const float StraySearchSeconds = 30f;
+        private const float StraySearchSeconds = 120f;
         /// <summary>A ship farther than this above or below the sea is put away, not afloat (Economy Overhaul parks its copies 2 km down).</summary>
         internal const float AfloatMetres = 50f;
         /// <summary>The game stops moving its own boats past this distance from the player (BoatHorizon).</summary>
@@ -180,8 +180,8 @@ namespace SailwindVirtualCrew
         // Ships stand directly under the shifting world; any NPC boat that doesn't is searched for now and then.
         private IEnumerable<Transform> Roots(Transform world)
         {
-            for (int i = 0; i < world.childCount; i++)
-                yield return world.GetChild(i);
+            foreach (var root in WorldRoots.All())
+                yield return root;
 
             if (Time.unscaledTime >= _nextStraySearch)
             {

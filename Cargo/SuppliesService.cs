@@ -108,7 +108,7 @@ namespace SailwindVirtualCrew
             var survey = SuppliesSurvey.Take();
             if (!survey.HasVessel)
                 return quote;
-            var items = UnityEngine.Object.FindObjectsOfType<ShipItem>().Where(SuppliesSurvey.IsOurs).ToList();
+            var items = OwnedItems.Of<ShipItem>().Where(SuppliesSurvey.IsOurs).ToList();
             var hold = Hold.Aboard(items);
             var notSold = new List<string>();
             var noCrate = new List<string>();

@@ -123,6 +123,33 @@ namespace SailwindVirtualCrew
         /// </summary>
         private static bool TryResolveBoatTransforms(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked)
         {
+            // Asked hundreds of times a frame: the same answer while the game's own fields stand.
+            Transform current = GameState.currentBoat, last = GameState.lastBoat, owned = GameState.lastOwnedBoat;
+            if (_askedFrame == Time.frameCount && ReferenceEquals(current, _askedCurrent) && ReferenceEquals(last, _askedLast) && ReferenceEquals(owned, _askedOwned)
+                && _topBoat && _worldBoat)
+            {
+                topBoat = _topBoat;
+                worldBoat = _worldBoat;
+                playerEmbarked = _embarked;
+                return true;
+            }
+            bool found = FindBoatTransforms(out topBoat, out worldBoat, out playerEmbarked);
+            _askedFrame = found ? Time.frameCount : -1;
+            _askedCurrent = current;
+            _askedLast = last;
+            _askedOwned = owned;
+            _topBoat = topBoat;
+            _worldBoat = worldBoat;
+            _embarked = playerEmbarked;
+            return found;
+        }
+
+        private static int _askedFrame = -1;
+        private static Transform _askedCurrent, _askedLast, _askedOwned, _topBoat, _worldBoat;
+        private static bool _embarked;
+
+        private static bool FindBoatTransforms(out Transform topBoat, out Transform worldBoat, out bool playerEmbarked)
+        {
             topBoat = null;
             worldBoat = null;
             playerEmbarked = false;

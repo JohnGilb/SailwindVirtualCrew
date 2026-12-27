@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew
 
         internal static IEnumerable<ShipItemLight> FindCurrentVesselLanterns()
         {
-            foreach (var light in UnityEngine.Object.FindObjectsOfType<ShipItemLight>())
+            foreach (var light in OwnedItems.Of<ShipItemLight>())
                 if (IsServiceableLanternTarget(light))
                     yield return light;
         }
@@ -65,7 +65,7 @@ namespace SailwindVirtualCrew
             refills = 0;
             if (lanterns == 0)
                 return;
-            foreach (var fuel in UnityEngine.Object.FindObjectsOfType<ShipItemLanternFuel>())
+            foreach (var fuel in OwnedItems.Of<ShipItemLanternFuel>())
                 if (lights.Any(l => CanAcceptFuel(l, fuel)))
                     refills += StoredGoods.Pieces(fuel);
         }
@@ -79,7 +79,7 @@ namespace SailwindVirtualCrew
                 ? new HashSet<ShipItemLanternFuel>(excluded.Where(f => f != null))
                 : null;
 
-            foreach (var fuel in UnityEngine.Object.FindObjectsOfType<ShipItemLanternFuel>())
+            foreach (var fuel in OwnedItems.Of<ShipItemLanternFuel>())
             {
                 if (!CanAcceptFuel(light, fuel))
                     continue;
@@ -281,7 +281,7 @@ namespace SailwindVirtualCrew
         {
             var result = new FuelBoxRepairResult();
 
-            foreach (var crate in UnityEngine.Object.FindObjectsOfType<CrateInventory>())
+            foreach (var crate in OwnedItems.Of<CrateInventory>())
             {
                 if (!IsLanternFuelCrateOnCurrentBoat(crate, out var shipCrate, out var prefabFuel))
                     continue;
@@ -310,7 +310,7 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            foreach (var fuel in UnityEngine.Object.FindObjectsOfType<ShipItemLanternFuel>())
+            foreach (var fuel in OwnedItems.Of<ShipItemLanternFuel>())
             {
                 if (!fuel || !fuel.oilBottle || !fuel.sold || !IsOnCurrentBoat(fuel))
                     continue;
@@ -325,17 +325,16 @@ namespace SailwindVirtualCrew
             return result;
         }
 
-        // Searching the scene for these takes milliseconds, and the scans below ask for every lantern (or map) in turn,
+        // The scans below ask for every lantern (or map) in turn,
         // so one search serves the whole frame. What each holds is still read afresh.
-        private static CrateInventory[] _crates;
-        private static CargoCarrier[] _carriers;
-        private static int _cratesFrame = -1, _carriersFrame = -1;
+        private static List<CrateInventory> _crates;
+                private static int _cratesFrame = -1;
 
-        private static CrateInventory[] Crates()
+        private static List<CrateInventory> Crates()
         {
             if (_crates == null || _cratesFrame != Time.frameCount)
             {
-                _crates = UnityEngine.Object.FindObjectsOfType<CrateInventory>();
+                _crates = OwnedItems.Of<CrateInventory>();
                 _cratesFrame = Time.frameCount;
             }
             return _crates;
@@ -343,12 +342,8 @@ namespace SailwindVirtualCrew
 
         private static CargoCarrier[] Carriers()
         {
-            if (_carriers == null || _carriersFrame != Time.frameCount)
-            {
-                _carriers = UnityEngine.Object.FindObjectsOfType<CargoCarrier>();
-                _carriersFrame = Time.frameCount;
-            }
-            return _carriers;
+            // The game keeps them itself, by port.
+            return CargoCarrier.carriers ?? new CargoCarrier[0];
         }
 
         internal static CrateInventory FindContainingCrate(ShipItem item)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -18,7 +19,7 @@ namespace SailwindVirtualCrew
 
         private static Camera[] _cameras = new Camera[8];
         private static Plane[][] _planes = new Plane[0][];
-        private static int _frame = -1, _views;
+        private static int _frame = -1, _views, _main;
         private static bool _headset;
         private static Vector3 _eye;
 
@@ -32,9 +33,40 @@ namespace SailwindVirtualCrew
             Vector3 middle = root.position + root.up * BodyMiddle;
             for (int i = 0; i < _views; i++)
                 if (IsInside(_planes[i], middle))
-                    return (middle - _eye).sqrMagnitude < NearMeters * NearMeters || body.Visible;
+                    return !(i == _main && IsHidden(root, middle)) && ((middle - _eye).sqrMagnitude < NearMeters * NearMeters || body.Visible);
             return false;
         }
+
+        // Below deck, say. Looked into a few times a second, and only where the player's own eye is concerned.
+        private static bool IsHidden(Transform root, Vector3 middle)
+        {
+            if (!Known.TryGetValue(root, out var last) || Time.unscaledTime >= last.Until)
+            {
+                if (Known.Count > 100)
+                    Known.Clear();
+                Vector3 up = root.up, ahead = root.forward * 0.6f;
+                last.Hidden = IsBlocked(middle) && IsBlocked(middle + up * 0.7f) && IsBlocked(middle - up * 0.75f)
+                    && IsBlocked(middle + ahead) && IsBlocked(middle - ahead);
+                last.Until = Time.unscaledTime + Random.Range(0.15f, 0.25f);
+                Known[root] = last;
+            }
+            return last.Hidden;
+        }
+
+        private static bool IsBlocked(Vector3 point)
+        {
+            Vector3 to = point - _eye;
+            float far = to.magnitude;
+            return far > 0.5f && Physics.Raycast(_eye, to / far, far - 0.3f, CrewLookTargeting.SightMask, QueryTriggerInteraction.Ignore);
+        }
+
+        private struct Glance
+        {
+            internal bool Hidden;
+            internal float Until;
+        }
+
+        private static readonly Dictionary<Transform, Glance> Known = new Dictionary<Transform, Glance>();
 
         private static bool IsInside(Plane[] planes, Vector3 middle)
         {
@@ -59,15 +91,18 @@ namespace SailwindVirtualCrew
                 for (int i = 0; i < count; i++)
                     _planes[i] = new Plane[6];
             }
+            var main = Camera.main;
+            _main = -1;
             for (int i = 0; i < count; i++)
             {
                 var camera = _cameras[i];
                 if ((camera.cullingMask & BodyMask) == 0)
                     continue;
                 _headset |= camera.stereoEnabled;
+                if (camera == main)
+                    _main = _views;
                 GeometryUtility.CalculateFrustumPlanes(camera, _planes[_views++]);
             }
-            var main = Camera.main;
             if (main)
                 _eye = main.transform.position;
         }

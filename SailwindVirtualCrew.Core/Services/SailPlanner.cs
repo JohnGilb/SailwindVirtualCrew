@@ -242,6 +242,49 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
+        // What each setting of each sail makes with nothing shadowing it, worked out once: the searches score thousands of plans.
+        private static double[][][] Made(SailPlanProblem p, List<KeyValuePair<int, int>>[] choices)
+        {
+            var made = new double[choices.Length][][];
+            for (int i = 0; i < choices.Length; i++)
+            {
+                var s = p.Sails[i];
+                made[i] = new double[choices[i].Count][];
+                for (int c = 0; c < made[i].Length; c++)
+                {
+                    int step = choices[i][c].Key, option = choices[i][c].Value;
+                    if (step <= 0 || option < 0)
+                    {
+                        made[i][c] = new double[3];
+                        continue;
+                    }
+                    var o = s.Options[option];
+                    double hoist = (double)step / Steps;
+                    made[i][c] = new[] { hoist * o.Forward, hoist * o.HeelMomentOn(s), hoist * o.YawMomentOn(s) };
+                }
+            }
+            return made;
+        }
+
+        // For sails i and j at these hoists: what all the others make, and the shadow on i and on j.
+        private static double[] Beside(SailPlanProblem p, int[] steps, int[] options, int i, int j)
+        {
+            var rest = new double[5];
+            for (int o = 0; o < steps.Length; o++)
+            {
+                if (o == i || o == j || steps[o] <= 0 || options[o] < 0) continue;
+                var s = p.Sails[o];
+                var option = s.Options[options[o]];
+                double u = (double)steps[o] / Steps * Shadow(p, steps, o);
+                rest[0] += u * option.Forward;
+                rest[1] += u * option.HeelMomentOn(s);
+                rest[2] += u * option.YawMomentOn(s);
+            }
+            rest[3] = Shadow(p, steps, i);
+            rest[4] = Shadow(p, steps, j);
+            return rest;
+        }
+
         private static double Shadow(SailPlanProblem p, int[] steps, int i)
         {
             if (p.Occlusion == null) return 1.0;
@@ -338,6 +381,9 @@ namespace SailwindVirtualCrew.Core
                 if (count > ExactLimit) return null;
             }
 
+            var made = Made(p, choices);
+            var shadow = new double[n];
+            bool hoisted = true;
             var idx = new int[n];
             var steps = new int[n];
             var opts = new int[n];
@@ -346,8 +392,25 @@ namespace SailwindVirtualCrew.Core
             double bestV = double.PositiveInfinity, bestF = double.NegativeInfinity;
             while (true)
             {
-                for (int i = 0; i < n; i++) { steps[i] = choices[i][idx[i]].Key; opts[i] = choices[i][idx[i]].Value; }
-                Score(p, steps, opts, out double f, out double h, out double y);
+                for (int i = 0; i < n; i++)
+                {
+                    int step = choices[i][idx[i]].Key;
+                    hoisted |= step != steps[i];
+                    steps[i] = step;
+                    opts[i] = choices[i][idx[i]].Value;
+                }
+                // The shadows only change with the hoists.
+                if (hoisted)
+                    for (int i = 0; i < n; i++) shadow[i] = Shadow(p, steps, i);
+                hoisted = false;
+                double f = 0, h = 0, y = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var m = made[i][idx[i]];
+                    f += shadow[i] * m[0];
+                    h += shadow[i] * m[1];
+                    y += shadow[i] * m[2];
+                }
                 double v = Violation(p, h, y);
                 // As Better: less violation first, then more drive.
                 bool better = (v > Eps || bestV > Eps) && Math.Abs(v - bestV) > Eps ? v < bestV : f > bestF + Eps;
@@ -563,6 +626,7 @@ namespace SailwindVirtualCrew.Core
             int n = p.Sails.Count;
             var choices = new List<KeyValuePair<int, int>>[n];
             for (int i = 0; i < n; i++) choices[i] = Choices(p.Sails[i]);
+            var made = Made(p, choices);
             for (int guard = 0; guard < 200; guard++)
             {
                 SailPlan best = plan;
@@ -588,12 +652,24 @@ namespace SailwindVirtualCrew.Core
                 for (int i = 0; i < n; i++)
                     for (int j = i + 1; j < n; j++)
                     {
-                        foreach (var ci in choices[i])
-                            foreach (var cj in choices[j])
+                        var beside = new double[(Steps + 1) * (Steps + 1)][];
+                        for (int a = 0; a < choices[i].Count; a++)
+                            for (int b = 0; b < choices[j].Count; b++)
                             {
-                                steps[i] = ci.Key; opts[i] = ci.Value;
-                                steps[j] = cj.Key; opts[j] = cj.Value;
-                                Score(p, steps, opts, out double f, out double h, out double y);
+                                var ci = choices[i][a];
+                                var cj = choices[j][b];
+                                int hoists = ci.Key * (Steps + 1) + cj.Key;
+                                var rest = beside[hoists];
+                                if (rest == null)
+                                {
+                                    steps[i] = ci.Key;
+                                    steps[j] = cj.Key;
+                                    beside[hoists] = rest = Beside(p, steps, opts, i, j);
+                                }
+                                double[] mi = made[i][a], mj = made[j][b];
+                                double f = rest[0] + rest[3] * mi[0] + rest[4] * mj[0];
+                                double h = rest[1] + rest[3] * mi[1] + rest[4] * mj[1];
+                                double y = rest[2] + rest[3] * mi[2] + rest[4] * mj[2];
                                 double v = Violation(p, h, y);
                                 bool better = (v > Eps || bestV > Eps) && Math.Abs(v - bestV) > Eps ? v < bestV : f > bestF + Eps;
                                 if (better)
@@ -602,8 +678,8 @@ namespace SailwindVirtualCrew.Core
                                     bi = i; bj = j; bsi = ci.Key; bki = ci.Value; bsj = cj.Key; bkj = cj.Value;
                                 }
                             }
-                        steps[i] = plan.Steps[i]; opts[i] = plan.Options[i];
-                        steps[j] = plan.Steps[j]; opts[j] = plan.Options[j];
+                        steps[i] = plan.Steps[i];
+                        steps[j] = plan.Steps[j];
                     }
                 if (bi >= 0)
                 {

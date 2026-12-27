@@ -200,8 +200,12 @@ namespace SailwindVirtualCrew.Core
         {
             if (target == null || target.Role == ShipRole.ChiefOfficer || !Members.Contains(target))
                 return 0;
-            var officers = Members.Where(c => c.Role == ShipRole.ChiefOfficer && IsAvailable(c)).ToList();
-            return officers.Count == 0 ? 0 : officers.Min(c => c.BaseCharisma - 3);
+            // Asked for with every stat: no lists made for it.
+            int? weakest = null;
+            foreach (var c in Members)
+                if (c.Role == ShipRole.ChiefOfficer && IsAvailable(c) && !(weakest <= c.BaseCharisma - 3))
+                    weakest = c.BaseCharisma - 3;
+            return weakest ?? 0;
         }
 
         // ------------------------------------------------------------------ watches

@@ -16,6 +16,7 @@ namespace SailwindVirtualCrew
         private const int MostUpgrades = 15;
         /// <summary>Further off than this they are posed less often.</summary>
         private const float PosedFullyWithin = 100f;
+        private const float PosedEveryFrameWithin = 40f, FarPoseSeconds = 0.04f;
         /// <summary>Boarded, her crew's own bodies are waited for this long.</summary>
         private const float HandOverSeconds = 15f;
         private const float Spacing = 1.5f, FootRoom = 0.3f, LevelWithin = 0.15f, HelmStand = 1.15f;
@@ -409,8 +410,10 @@ namespace SailwindVirtualCrew
             if (PlayClock.Paused && hand.Posed == body)
                 return;
             hand.Unposed += Time.deltaTime;
-            bool often = body.Visible && FlotillaService.DistanceTo(ship.Boat.TopBoat) < PosedFullyWithin;
-            if (hand.Posed == body && !often && hand.Unposed < CrewNavigationCoordinator.UnseenPoseSeconds)
+            float off = FlotillaService.DistanceTo(ship.Boat.TopBoat);
+            float every = off >= PosedFullyWithin || !CrewSight.Sees(hand.Agent.VisualRoot.transform, body) ? CrewNavigationCoordinator.UnseenPoseSeconds
+                : off >= PosedEveryFrameWithin ? FarPoseSeconds : 0f;
+            if (hand.Posed == body && hand.Unposed < every)
                 return;
             body.SpeedMps = 0f;
             if (place.Wheel)

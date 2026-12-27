@@ -265,7 +265,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>Rotten food the steward can reach: ours, aboard, loose or in an opened crate, and no one's work.</summary>
         internal static IEnumerable<ShipItemFood> RottenFood() =>
-            Object.FindObjectsOfType<ShipItemFood>()
+            OwnedItems.Of<ShipItemFood>()
                 .Where(f => GalleyInventory.IsFree(f) && f.health > 0f && VirtualCrewManager.IsRotten(f)
                             && (GalleyInventory.IsInCrate(f) ? GalleyInventory.TryGetOpenCrate(f, out _) : GalleyInventory.IsAboard(f))
                             && StoredGoods.Pieces(f) > 0 && Api.CrewStores.MayUse(f, Api.StoreUse.Eat) && !SoupSetup.Claimed(f));

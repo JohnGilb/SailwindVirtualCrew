@@ -609,8 +609,19 @@ namespace SailwindVirtualCrew
             _scaler.referenceResolution = new Vector2(1920f, 1080f) / s;
         }
 
+        // Something to draw, or to put away.
+        private bool Busy()
+        {
+            foreach (var b in _balloons)
+                if (b.Active || b.Shown || b.Placed || b.Root && b.Root.activeSelf)
+                    return true;
+            return false;
+        }
+
         private void LateUpdate()
         {
+            if (!Busy())
+                return;
             ApplyScale();
             var cam = Camera.main;
             float scale = _canvas.lossyScale.x > 0f ? _canvas.lossyScale.x : 1f;

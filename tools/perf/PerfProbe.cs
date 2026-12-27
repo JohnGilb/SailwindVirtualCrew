@@ -383,9 +383,10 @@ namespace Perf
     /// <summary>Self time per method of one mod assembly, by Harmony timers. The timers themselves cost time: use it to rank, not to size.</summary>
     public static class AsmProf
     {
-        public sealed class M { public string Asm, Name, Kind; public long Self, Worst; public int Hits, Kids, Slow, Gc; }
+        public sealed class M { public string Asm, Name, Kind; public long Self, Worst, Mem; public int Hits, Kids, Slow, Gc; }
         static readonly Dictionary<MethodBase, M> Map = new Dictionary<MethodBase, M>();
         static readonly long[] Start = new long[512], Child = new long[512]; static readonly M[] Who = new M[512];
+        static readonly long[] MemAt = new long[512], MemKids = new long[512];
         static int _depth, _frame, _thread; static readonly int[] Gcs = new int[512]; static readonly long SlowTicks = Stopwatch.Frequency / 1000;
         public static int Failed;
         [HarmonyPriority(Priority.First)]
@@ -395,7 +396,7 @@ namespace Perf
             if (Thread.CurrentThread.ManagedThreadId != _thread) return;
             if (_frame != Time.frameCount) { _frame = Time.frameCount; _depth = 0; }
             M m; if (_depth >= 500 || !Map.TryGetValue(__originalMethod, out m)) return;
-            __state = _depth; Who[_depth] = m; Child[_depth] = 0; Gcs[_depth] = GC.CollectionCount(0); Start[_depth++] = Stopwatch.GetTimestamp();
+            __state = _depth; Who[_depth] = m; Child[_depth] = 0; Gcs[_depth] = GC.CollectionCount(0); MemKids[_depth] = 0; MemAt[_depth] = GC.GetTotalMemory(false); Start[_depth++] = Stopwatch.GetTimestamp();
         }
         [HarmonyPriority(Priority.Last)]
         public static void Post(int __state)
@@ -404,7 +405,8 @@ namespace Perf
             long t = Stopwatch.GetTimestamp() - Start[__state]; _depth = __state;
             M w = Who[__state]; long own = t - Child[__state]; w.Self += own; w.Hits++;
             if (own > w.Worst) w.Worst = own; if (own > SlowTicks) { w.Slow++; if (GC.CollectionCount(0) != Gcs[__state]) w.Gc++; }
-            if (__state > 0) { Child[__state - 1] += t; Who[__state - 1].Kids++; }
+            long made = Math.Max(0, GC.GetTotalMemory(false) - MemAt[__state]); w.Mem += made - MemKids[__state];
+            if (__state > 0) { Child[__state - 1] += t; MemKids[__state - 1] += made; Who[__state - 1].Kids++; }
         }
         static void Nothing() { }
 
@@ -475,10 +477,14 @@ namespace Perf
             var h = new Harmony("perf.scripts"); var all = AccessTools.all | BindingFlags.DeclaredOnly;
             string[] stages = { "Update", "LateUpdate", "FixedUpdate" }, skip = { "PerfProbe", "0Harmony", "BepInEx", "Mono", "mscorlib", "System", "S0", "S1", "S2" };
             var kinds = new Dictionary<MethodBase, string>();
+            // Only what there is one of: patching everything takes minutes, more after a few hot reloads.
+            var live = new HashSet<Type>();
+            foreach (var b in Resources.FindObjectsOfTypeAll<MonoBehaviour>()) for (Type t = b.GetType(); t != null && t != typeof(MonoBehaviour); t = t.BaseType) if (!live.Add(t)) break;
             foreach (var a in AppDomain.CurrentDomain.GetAssemblies().Where(x => !skip.Any(n => x.GetName().Name.StartsWith(n))))
                 foreach (Type t in AccessTools.GetTypesFromAssembly(a))
                 {
                     if (t.ContainsGenericParameters) continue;
+                    if (!live.Contains(t) && !(t.DeclaringType != null && live.Contains(t.DeclaringType))) continue;
                     if (typeof(MonoBehaviour).IsAssignableFrom(t))
                         foreach (var m in t.GetMethods(all)) { if (!m.IsAbstract && m.GetParameters().Length == 0 && stages.Contains(m.Name)) kinds[m] = m.Name; }
                     else if (typeof(IEnumerator).IsAssignableFrom(t) && t.Name.StartsWith("<"))
@@ -547,11 +553,12 @@ namespace Perf
                 try { h.Patch(m, pre, post); } catch (Exception) { Failed++; Map.Remove(m); }
             }
             yield return P.Seconds(2f);
-            foreach (var m in Map.Values) { m.Self = 0; m.Hits = 0; m.Worst = 0; m.Slow = 0; m.Gc = 0; }
+            foreach (var m in Map.Values) { m.Self = 0; m.Hits = 0; m.Worst = 0; m.Slow = 0; m.Gc = 0; m.Mem = 0; }
             int f0 = Time.frameCount; yield return P.Seconds(seconds); int f = Math.Max(1, Time.frameCount - f0);
             double k = 1000.0 / Stopwatch.Frequency / f;
             var rows = Map.Values.Select(m => new { m.Asm, m.Name, Ms = m.Self * k, H = m.Hits / (double)f }).ToList();
             P.Result = "frames " + f + " fps " + (f / seconds).ToString("0") + " patched " + Map.Count + " failed " + Failed + "\nBY METHOD\n" + string.Join("\n", rows.OrderByDescending(r => r.Ms).Take(70).Select(r => r.Ms.ToString("0.000") + " x" + r.H.ToString("0.0") + " " + r.Asm + " " + r.Name).ToArray())
+                + "\nGARBAGE (KB a frame, own)\n" + string.Join("\n", Map.Values.OrderByDescending(m => m.Mem).Take(30).Select(m => (m.Mem / 1024.0 / f).ToString("0.00") + " KB x" + (m.Hits / (double)f).ToString("0.0") + "  " + m.Name).ToArray())
                 + "\nWORST SINGLE CALL (own time; calls over 1 ms; of those with a garbage collection)\n" + string.Join("\n", Map.Values.OrderByDescending(m => m.Worst).Take(30).Select(m => (m.Worst * 1000.0 / Stopwatch.Frequency).ToString("0.00") + " ms  over " + m.Slow + " gc " + m.Gc + " of " + m.Hits + "  " + m.Name).ToArray());
             h.UnpatchSelf();
         }

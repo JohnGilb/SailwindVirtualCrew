@@ -31,6 +31,27 @@ namespace SailwindVirtualCrew
             return new SpeedKeeper(body.drag, hull ? Hull(probes, "_dragInWaterForward") : 0f, hull ? 0f : Hull(probes, "addedHullDrag"));
         }
 
+        /// <summary>Every sail on her masts. A search of the whole ship for them takes a millisecond or more with a hold full of cargo.</summary>
+        internal static List<Sail> SailsOf(Rigidbody body)
+        {
+            var sails = new List<Sail>();
+            var refs = body.GetComponent<BoatRefs>();
+            if (!refs || refs.masts == null)
+            {
+                body.GetComponentsInChildren(sails);
+                return sails;
+            }
+            foreach (var mast in refs.masts)
+                if (mast && mast.sails != null)
+                    foreach (var bent in mast.sails)
+                    {
+                        var sail = bent && bent.activeInHierarchy ? bent.GetComponent<Sail>() : null;
+                        if (sail)
+                            sails.Add(sail);
+                    }
+            return sails;
+        }
+
         /// <summary>
         /// Null when she has no hull in the water or no rudder: <paramref name="why"/> says which. <paramref name="planned"/>: the
         /// sails she is about to set, counted as fully hoisted though they are furled now.
@@ -73,7 +94,7 @@ namespace SailwindVirtualCrew
             var apparent = ship.InverseTransformDirection(Wind.currentWind - body.velocity);
             apparent.y = 0f;
             m.AsSheeted = new SailPush();
-            foreach (var sail in body.GetComponentsInChildren<Sail>())
+            foreach (var sail in SailsOf(body))
             {
                 if (sail.shipRigidbody != body || !sail.windcenter || sail.GetRealSailPower() <= 0f) continue;
                 float hoist = planned != null && planned.Contains(sail) ? 1f : sail.currentUnroll;

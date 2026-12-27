@@ -602,6 +602,20 @@ namespace SailwindVirtualCrew
         // A winch to a hand, and half of them asleep at night.
         private void Crew(out int hands, out float power)
         {
+            if (Time.time >= _nextCrewCount || Time.time < _nextCrewCount - 1f)
+            {
+                _nextCrewCount = Time.time + 1f;
+                CountCrew(out _hands, out _power);
+            }
+            hands = _hands;
+            power = _power;
+        }
+
+        private float _nextCrewCount, _power;
+        private int _hands;
+
+        private void CountCrew(out int hands, out float power)
+        {
             var deckhands = FlotillaShips.PostedTo(Key).Where(c => c.Role == ShipRole.Deckhand).ToList();
             hands = Mathf.Max(1, CrewRoster.ActiveShift(LocalHour) == CrewShift.Night ? deckhands.Count / 2 : deckhands.Count);
             power = 5f * (deckhands.Count > 0 ? (float)deckhands.Average(c => c.Strength) : 1f);

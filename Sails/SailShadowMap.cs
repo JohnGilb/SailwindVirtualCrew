@@ -24,20 +24,27 @@ namespace SailwindVirtualCrew
         /// <summary>Occlusion[j, i] for these sails (null entries are skipped), and how many sails had a shadow mesh.</summary>
         internal static double[,] Build(IList<Sail> sails, out int measured)
         {
-            int n = sails.Count;
-            var occ = new double[n, n];
+            var occ = new double[sails.Count, sails.Count];
             measured = 0;
+            foreach (int done in Fill(sails, occ))
+                measured = done;
+            return occ;
+        }
+
+        /// <summary>The same a sail at a time, for a caller that spreads it over frames: how many were measured so far.</summary>
+        internal static IEnumerable<int> Fill(IList<Sail> sails, double[,] occ)
+        {
+            int n = sails.Count, measured = 0;
             var index = new Dictionary<Sail, int>();
             for (int i = 0; i < n; i++)
                 if (sails[i] != null) index[sails[i]] = i;
 
-            Vector3 up = -Wind.currentWind;
-            if (up.sqrMagnitude < 1e-4f)
-                return occ;
-            up.Normalize();
-
             for (int i = 0; i < n; i++)
             {
+                Vector3 up = -Wind.currentWind;
+                if (up.sqrMagnitude < 1e-4f || !sails[i])
+                    continue;
+                up.Normalize();
                 var col = ShadowCol(sails[i]);
                 var mf = col != null ? col.GetComponent<MeshFilter>() : null;
                 var mesh = mf != null ? mf.sharedMesh : null;
@@ -59,8 +66,8 @@ namespace SailwindVirtualCrew
                 }
                 for (int j = 0; j < n; j++)
                     occ[j, i] /= vertices.Length;
+                yield return measured;
             }
-            return occ;
         }
     }
 }

@@ -83,7 +83,7 @@ namespace SailwindVirtualCrew
                 Reset();
                 // The nearest: the smaller the numbers, the finer they are.
                 float nearest = float.MaxValue;
-                foreach (var island in Object.FindObjectsOfType<IslandHorizon>())
+                foreach (var island in WorldRoots.Islands())
                 {
                     float off = Vector3.Distance(island.transform.position, Camera.main.transform.position);
                     if (off >= nearest || !island.transform.IsChildOf(Refs.shiftingWorld))
@@ -99,7 +99,7 @@ namespace SailwindVirtualCrew
 
             Vector3 captain = Camera.main.transform.position;
             float sea = DockingSurvey.SeaNow();
-            foreach (Transform root in Refs.shiftingWorld)
+            foreach (Transform root in WorldRoots.All())
             {
                 Vector3 at = root.position;
                 if (!root.gameObject.activeInHierarchy || FlotillaService.CaptainOf(root) == null && (Mathf.Abs(at.y - sea) > LookoutShips.AfloatMetres

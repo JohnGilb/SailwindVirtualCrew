@@ -172,7 +172,9 @@
     <Compile Include="Core\CrewRuntime.cs" />
     <Compile Include="Core\CrewRosterAdapter.cs" />
     <Compile Include="Core\GameCrewmanRules.cs" />
+    <Compile Include="Core\OwnedItems.cs" />
     <Compile Include="Core\VesselIdentity.cs" />
+    <Compile Include="Core\WorldRoots.cs" />
     <Compile Include="Core\VesselRecords.cs" />
     <Compile Include="Core\CrewCommands.cs" />
     <Compile Include="Core\UnityGameClock.cs" />

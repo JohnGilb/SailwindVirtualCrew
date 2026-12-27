@@ -352,10 +352,15 @@ namespace SailwindVirtualCrew
                 EnsureRestActors();
             using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.Actors"))
             {
-                foreach (var actor in _actorsByCrew.Values.ToList())
+                _ticking.Clear();
+                _ticking.AddRange(_actorsByCrew.Values);
+                foreach (var actor in _ticking)
                     actor.Tick();
+                _ticking.Clear();
             }
         }
+
+        private readonly List<RuntimeActor> _ticking = new List<RuntimeActor>();
 
         // ------------------------------------------------------------------ refits and posts
         /// <summary>How often a body near the Captain is posed while it is out of view, its shadow drawn or not.</summary>
@@ -1689,7 +1694,20 @@ namespace SailwindVirtualCrew
         private void EnsureRestActors()
         {
             var mgr = VirtualCrewManager.Instance;
+            if (Time.unscaledTime < _nextRestCheck && mgr.Crew.Count == _restCrew && _actorsByCrew.Count == _restActors)
+                return;
+            _nextRestCheck = Time.unscaledTime + RestCheckSeconds;
+            FitRestActors(mgr);
+            _restCrew = mgr.Crew.Count;
+            _restActors = _actorsByCrew.Count;
+        }
 
+        private const float RestCheckSeconds = 0.25f;
+        private float _nextRestCheck;
+        private int _restCrew, _restActors;
+
+        private void FitRestActors(VirtualCrewManager mgr)
+        {
             // Crew who left (fired, removed) lose their body aboard, even when nobody aboard has a rest spot.
             if (_actorsByCrew.Count > 0)
             {
@@ -1968,7 +1986,7 @@ namespace SailwindVirtualCrew
             private Quaternion _restLocalRotation;
             private bool _hasRestLocation;
             private float _lastAppliedSpeed       = -1f;
-            private float _unposed;
+            private float _unposed, _unmeasured;
             private ICrewBodyAnimator _posed; // a new body is posed before it is first drawn
             private bool _lookoutSawLand;
             private bool _suppressNextLandDetection;
@@ -2397,13 +2415,19 @@ namespace SailwindVirtualCrew
                 return false;
             }
 
+            private float _nextSpeedLook;
+
             private void TickMotion()
             {
-                float speed = CrewMoveSpeed(Crew);
-                if (speed != _lastAppliedSpeed)
+                if (Time.unscaledTime >= _nextSpeedLook)
                 {
-                    _logicAgent.SetSpeed(speed);
-                    _lastAppliedSpeed = speed;
+                    _nextSpeedLook = Time.unscaledTime + 0.25f;
+                    float speed = CrewMoveSpeed(Crew);
+                    if (speed != _lastAppliedSpeed)
+                    {
+                        _logicAgent.SetSpeed(speed);
+                        _lastAppliedSpeed = speed;
+                    }
                 }
 
                 _logicAgent.Tick();
@@ -2493,7 +2517,24 @@ namespace SailwindVirtualCrew
                 // Before the body is posed, so the hands close on the oar where it is drawn this frame.
                 if (_heldProp != null && _heldProp.IsOar)
                     _heldProp.TickOar(_visualAgent.VisualRoot.transform, deltaTime);
-                float speed = MeasureDeckSpeed(_visualAgent.VisualRoot.transform.localPosition, deltaTime);
+
+                // Paused, the body holds its pose. The Player Model mod runs its blends on at least a tiny step
+                // even when given no time, so ticking it behind the menu crept every pose change along in slow motion.
+                bool running = !PlayClock.Paused;
+                _unmeasured += deltaTime;
+                if (running)
+                {
+                    // Out of view, with nothing in hand to keep in step, they are posed less often, and nothing is asked
+                    // of the body in between.
+                    _unposed += ScaleBodyDeltaForDowntime(deltaTime);
+                    bool holding = _heldProp != null || _frameHeldItemFrame == Time.frameCount || _frameReleasedItemFrame == Time.frameCount
+                        || (_customPose != null && _customPose.EveryFrame);
+                    if (_unposed < UnseenPoseSeconds && !holding && _posed == body
+                        && !CrewSight.Sees(_visualAgent.VisualRoot.transform, body))
+                        return;
+                }
+                float speed = MeasureDeckSpeed(_visualAgent.VisualRoot.transform.localPosition, _unmeasured);
+                _unmeasured = 0f;
                 body.SpeedMps = speed;
                 if (IsBodyPoseActive())
                 {
@@ -2527,21 +2568,11 @@ namespace SailwindVirtualCrew
                 else if (_frameReleasedItemFrame == Time.frameCount)
                     body.ClearHeldItem(); // or the body poses last frame's item once more, moving it from where it was put
 
-                // Paused, the body holds its pose. The Player Model mod runs its blends on at least a tiny step
-                // even when given no time, so ticking it behind the menu crept every pose change along in slow motion.
-                if (!PlayClock.Paused)
+                if (running)
                 {
-                    // Out of view, with nothing in hand to keep in step, they are posed less often.
-                    _unposed += ScaleBodyDeltaForDowntime(deltaTime);
-                    bool holding = _heldProp != null || _frameHeldItemFrame == Time.frameCount || _frameReleasedItemFrame == Time.frameCount
-                        || (_customPose != null && _customPose.EveryFrame);
-                    if (_unposed >= UnseenPoseSeconds || holding || _posed != body
-                        || CrewSight.Sees(_visualAgent.VisualRoot.transform, body))
-                    {
-                        _posed = body;
-                        body.Tick(_unposed);
-                        _unposed = 0f;
-                    }
+                    _posed = body;
+                    body.Tick(_unposed);
+                    _unposed = 0f;
                 }
 
                 if (_heldProp != null)

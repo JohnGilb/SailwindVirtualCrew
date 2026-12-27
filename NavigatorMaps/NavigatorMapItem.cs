@@ -23,6 +23,8 @@ namespace SailwindVirtualCrew
         private Texture _printed;
         private bool _dirty = true;
         private int _pencilRevision;
+        private bool _wasUnfolded;
+        private MeshFilter _filter;
 
         // The sheet (docs/NavigatorMaps.md 2.2). The face is widened to the sheet's shape and the paper coloured
         // like the chart on every navigator map. A larger sheet: the game resets the item's own scale every frame and
@@ -123,6 +125,11 @@ namespace SailwindVirtualCrew
         {
             if (Record == null)
                 return;
+            // A few times a second is enough, but a map being unfolded shows its new face at once.
+            bool unfolded = IsUnfolded;
+            if (unfolded == _wasUnfolded && (Time.frameCount + (GetInstanceID() >> 1)) % (unfolded ? 6 : 20) != 0 && !(_dirty && unfolded))
+                return;
+            _wasUnfolded = unfolded;
             EnsurePaper();
             // Render textures lose their contents when the device resets; redraw then too.
             if (_texture && !_texture.IsCreated())
@@ -176,7 +183,8 @@ namespace SailwindVirtualCrew
             get
             {
                 if (!Item) return false;
-                var filter = GetComponent<MeshFilter>();
+                if (!_filter) _filter = GetComponent<MeshFilter>();
+                var filter = _filter;
                 // The game resets amount after loading a folded map, so the mesh is the reliable sign.
                 if (filter && Item.unfoldedMesh && Item.foldedMesh)
                     return filter.sharedMesh == Item.unfoldedMesh;

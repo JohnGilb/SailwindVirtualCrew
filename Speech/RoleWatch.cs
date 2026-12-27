@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
         private static readonly Dictionary<string, double> _gameCooldowns = new Dictionary<string, double>();
         private static readonly List<KeyValuePair<float, Action>> _later = new List<KeyValuePair<float, Action>>();
         private static readonly HeldLatch _irons = new HeldLatch(Irons.HoldSeconds, 5);
-        private static float _nextSupplyScan, _nextNutritionScan, _lastSellOrder = -999f;
+        private static float _nextSupplyScan, _nextFuelScan, _nextNutritionScan, _lastSellOrder = -999f;
         private static ShipSighting _sail;
         private static float _sailUntil;
         private static string _bilgeBand;
@@ -324,9 +324,14 @@ namespace SailwindVirtualCrew
             {
                 _nextSupplyScan = now + SupplyScanSeconds;
                 PollSupplies(mgr, gameHours);
+            }
+            // One a second: together they make a frame that shows.
+            else if (now >= _nextFuelScan)
+            {
+                _nextFuelScan = now + SupplyScanSeconds;
                 PollFuel(mgr, gameHours);
             }
-            if (now >= _nextNutritionScan)
+            else if (now >= _nextNutritionScan)
             {
                 _nextNutritionScan = now + NutritionScanSeconds;
                 PollNutrition(mgr, gameHours);
@@ -496,10 +501,11 @@ namespace SailwindVirtualCrew
         private static void PollMutter(VirtualCrewManager mgr)
         {
             if (ChatterSystem.ForceAll) return;
+            LineContext now = null;
             foreach (var c in mgr.Crew)
             {
                 if (c.CurrentTask != null || !ChatterSystem.CanTalk(c)) continue;
-                ChatterSystem.TrySay(c, "idle.mutter", CrewChats.Situation(), MutterChance, "idle.mutter", 240);
+                ChatterSystem.TrySay(c, "idle.mutter", now ?? (now = CrewChats.Situation()), MutterChance, "idle.mutter", 240);
             }
         }
 
@@ -714,7 +720,7 @@ namespace SailwindVirtualCrew
             // A land bell rung while the fixture loaded would keep the lookout's own call quiet for its first 30 s.
             _landBellAt = float.MinValue;
             _sail = null;
-            _nextSupplyScan = _nextNutritionScan = 0f;
+            _nextSupplyScan = _nextFuelScan = _nextNutritionScan = 0f;
             _lastSellOrder = -999f;
             _fuelSeen = false;
             _fuelWarned = null;
@@ -727,7 +733,7 @@ namespace SailwindVirtualCrew
             _gameCooldowns.Clear();
             _later.Clear();
             _irons.Reset();
-            _nextSupplyScan = _nextNutritionScan = 0f;
+            _nextSupplyScan = _nextFuelScan = _nextNutritionScan = 0f;
             _lastSellOrder = -999f;
             _bilgeBand = null;
             _fuelSeen = false;

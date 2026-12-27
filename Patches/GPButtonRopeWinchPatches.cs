@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 using SailwindVirtualCrew.Core;
 using UnityEngine;
@@ -6,23 +7,26 @@ namespace SailwindVirtualCrew.Patches
 {
     internal static class GPButtonRopeWinchPatches
     {
-        private static void InvokeMethod(object obj, string methodName)
-            => AccessTools.Method(obj.GetType(), methodName).Invoke(obj, null);
+        private static Action<GPButtonRopeWinch> Step(string name) => AccessTools.MethodDelegate<Action<GPButtonRopeWinch>>(AccessTools.DeclaredMethod(typeof(GPButtonRopeWinch), name));
+
+        private static readonly Action<GPButtonRopeWinch> LimitInput = Step("LimitInput"), ApplyWindResistance = Step("ApplyWindResistance"), LimitTurning = Step("LimitTurning"),
+            AddQuickReleaseInput = Step("AddQuickReleaseInput"), ApplyRotation = Step("ApplyRotation"), GetRotationDelta = Step("GetRotationDelta"),
+            DeltaToLength = Step("DeltaToLength"), SendLengthToRope = Step("SendLengthToRope"), UpdateMaterial = Step("UpdateMaterial");
 
         // One of the frame's steps: the game turns by the whole frame's time, so the input is shared between them.
         private static void ApplyWinchStep(GPButtonRopeWinch instance, WinchTarget target, ref float currentInput, int steps)
         {
-            InvokeMethod(instance, "LimitInput");
-            InvokeMethod(instance, "ApplyWindResistance");
-            InvokeMethod(instance, "LimitTurning");
-            InvokeMethod(instance, "AddQuickReleaseInput");
+            LimitInput(instance);
+            ApplyWindResistance(instance);
+            LimitTurning(instance);
+            AddQuickReleaseInput(instance);
             // Last, as the game's own limits put a floor under the input that would carry the rope past its target.
             currentInput = WinchSteps.Land(currentInput, target.Error, Time.deltaTime / steps, instance.rotationSpeed, instance.gearRatio);
             currentInput /= steps;
-            InvokeMethod(instance, "ApplyRotation");
-            InvokeMethod(instance, "GetRotationDelta");
-            InvokeMethod(instance, "DeltaToLength");
-            InvokeMethod(instance, "SendLengthToRope");
+            ApplyRotation(instance);
+            GetRotationDelta(instance);
+            DeltaToLength(instance);
+            SendLengthToRope(instance);
         }
 
         // The VR grab handle; IsGrabbed throws while its grabbable isn't set up yet.
@@ -54,7 +58,7 @@ namespace SailwindVirtualCrew.Patches
                         ApplyWinchStep(__instance, target, ref ___currentInput, steps);
                     }
                     if ((bool)___ropeEffect)
-                        InvokeMethod(__instance, "UpdateMaterial");
+                        UpdateMaterial(__instance);
                     return false;
                 }
 
