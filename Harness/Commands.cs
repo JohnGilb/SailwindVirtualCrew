@@ -275,6 +275,7 @@ namespace SailwindVirtualCrew.Harness
             while (GameState.loadingBoatLocalItems && Time.realtimeSinceStartup < deadline) yield return null;
             float settleUntil = Time.realtimeSinceStartup + a.Float("settleSec", 3f);
             while (Time.realtimeSinceStartup < settleUntil) yield return null;
+            yield return HarnessPlugin.Instance.RenewWindow();
             r.Result = new Dictionary<string, object> { { "slot", slot }, { "backup", backup }, { "path", path }, { "phase", Phase() } };
         }
 

@@ -590,9 +590,9 @@ namespace SailwindVirtualCrew
             body.SpeedMps = speed;
             if (!r.Walking && (root.position - camera).sqrMagnitude <= FaceRange * FaceRange)
                 body.SetLookTarget(camera);
-            // Out of every camera's sight they are posed less often.
+            // Out of view they are posed less often.
             r.Unposed += dt;
-            if (r.Unposed < CrewNavigationCoordinator.UnseenPoseSeconds && !body.Visible)
+            if (r.Unposed < CrewNavigationCoordinator.UnseenPoseSeconds && !CrewSight.Sees(root, body))
                 return;
             body.Tick(r.Unposed);
             r.Unposed = 0f;

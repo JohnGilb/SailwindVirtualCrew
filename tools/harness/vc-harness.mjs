@@ -4,8 +4,8 @@
 //   node tools/harness/vc-harness.mjs build [--no-mod]
 //   node tools/harness/vc-harness.mjs deploy [--no-mod]
 //   node tools/harness/vc-harness.mjs launch [--slot N | --fixture NAME [--slot N]] [--window minimized|bottom|offscreen|show] [--no-build] [--no-mod] [--restart] [--fps 40] [--unmute] [--visible]
-//   node tools/harness/vc-harness.mjs play [--keep-sandbox] [--no-build] [--restart]   (Play-Sailwind.cmd: you play, start menu, real saves copied in)
-//   node tools/harness/vc-harness.mjs play-persistent [--no-build] [--restart]        (Play-Sailwind-Persistent.cmd: as play, but saves go to the real save folder)
+//   node tools/harness/vc-harness.mjs play [--keep-sandbox] [--no-build] [--restart] [--no-gfx-jobs]   (Play-Sailwind.cmd: you play, start menu, real saves copied in)
+//   node tools/harness/vc-harness.mjs play-persistent [--no-build] [--restart] [--no-gfx-jobs]   (Play-Sailwind-Persistent.cmd: as play, but saves go to the real save folder)
 //   node tools/harness/vc-harness.mjs call <cmd> ['{"json":"args"}'] [--timeout 60]
 //   node tools/harness/vc-harness.mjs status | ping | help
 //   node tools/harness/vc-harness.mjs logs [--since N] [--contains text] [--level warning]
@@ -61,6 +61,9 @@ function pluginFlags(flags) {
   return plugins;
 }
 
+/** Engine switches for a play session: graphics jobs (docs/Performance.md), which only the command line can turn on. */
+const playArgs = flags => flags['no-gfx-jobs'] ? [] : ['-force-gfx-jobs', 'legacy'];
+
 /** --pack NAME, or null. */
 function packFlag(flags) {
   if (flags.pack === true) throw new Error('--pack wants the name of a pack (see: pack)');
@@ -100,6 +103,7 @@ async function main() {
       if (seeded) process.stderr.write(`Copied real save slots ${seeded.slots.join(', ')} into ${seeded.sandbox}\n`);
       return print(await h.launch({
         interactive: true,
+        gameArgs: playArgs(flags),
         buildFirst: !flags['no-build'],
         mod,
         restart: !!flags.restart,
@@ -113,6 +117,7 @@ async function main() {
       if (backup) process.stderr.write(`Backed up ${backup.entries} real save entries to ${backup.backup}\n`);
       return print(await h.launch({
         interactive: true,
+        gameArgs: playArgs(flags),
         realSaves: true,
         buildFirst: !flags['no-build'],
         mod,

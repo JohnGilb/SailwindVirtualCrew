@@ -555,7 +555,7 @@ namespace SailwindVirtualCrew
                 ChatterSystem.TrySay(nav, "bark.nav.log", new LineContext().Set("speed", NavigatorMapRules.SayKnots(e.Knots)), 1, null, 0);
                 return;
             }
-            var ctx = new LineContext();
+            var ctx = new LineContext().Set("time", TimeOfDay());
             if (!e.HasLatitude && !e.HasLongitude && !e.SessionHasLatitude && !e.SessionHasLongitude)
             {
                 ChatterSystem.TrySay(nav, "bark.nav.line", ctx.Set("measured", e.Measured ?? ""), 1, null, 0);

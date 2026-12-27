@@ -358,7 +358,7 @@ namespace SailwindVirtualCrew
         }
 
         // ------------------------------------------------------------------ refits and posts
-        /// <summary>How often a body near the Captain is posed while no camera sees it.</summary>
+        /// <summary>How often a body near the Captain is posed while it is out of view, its shadow drawn or not.</summary>
         internal const float UnseenPoseSeconds = 0.1f;
 
         private const float PostCheckInterval = 1f;
@@ -2531,11 +2531,12 @@ namespace SailwindVirtualCrew
                 // even when given no time, so ticking it behind the menu crept every pose change along in slow motion.
                 if (!PlayClock.Paused)
                 {
-                    // Out of every camera's sight, with nothing in hand to keep in step, they are posed less often.
+                    // Out of view, with nothing in hand to keep in step, they are posed less often.
                     _unposed += ScaleBodyDeltaForDowntime(deltaTime);
                     bool holding = _heldProp != null || _frameHeldItemFrame == Time.frameCount || _frameReleasedItemFrame == Time.frameCount
                         || (_customPose != null && _customPose.EveryFrame);
-                    if (_unposed >= UnseenPoseSeconds || holding || _posed != body || body.Visible)
+                    if (_unposed >= UnseenPoseSeconds || holding || _posed != body
+                        || CrewSight.Sees(_visualAgent.VisualRoot.transform, body))
                     {
                         _posed = body;
                         body.Tick(_unposed);

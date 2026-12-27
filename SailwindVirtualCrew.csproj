@@ -229,6 +229,7 @@
     <Compile Include="Crew\CrewVisualFactory.cs" />
     <Compile Include="Crew\PortRecruits.cs" />
     <Compile Include="Crew\HammockProfile.cs" />
+    <Compile Include="Crew\CrewSight.cs" />
     <Compile Include="Crew\PlayerModelCrewBodies.cs" />
     <Compile Include="CrewMovement\CrewBoatContext.cs" />
     <Compile Include="CrewMovement\CrewBoatContextResolver.cs" />

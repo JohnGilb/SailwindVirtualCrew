@@ -1466,8 +1466,8 @@ Tierra! Tierra! Land, Captain!
 (visited) Tierra! {island}, to the {bearing16}!
 
 [legend.pytheas.bark.nav.fix]
-{lat}. By the gnomon's shadow, no less.
-The sun never lies, Captain. {lat}.
+(time!=evening, time!=night) {lat}. By the gnomon's shadow, no less.
+(time!=evening, time!=night) The sun never lies, Captain. {lat}.
 
 [legend.francis_chichester.bark.helm.take]
 I've sailed alone round the world. I can manage this.

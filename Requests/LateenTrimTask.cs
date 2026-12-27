@@ -398,7 +398,8 @@ namespace SailwindVirtualCrew
     /// Trim a Breathing Lateens lateen: the deckhand goes to the sheet and reads the wind while
     /// <see cref="LateenTrimSolver"/> plans (a second or so). When the yard is on the bad tack (as Breathing Lateens
     /// shows it), the deckhand dips it to the good tack first (as <see cref="LateenDipTask"/>) and then plans afresh. The
-    /// moves themselves (sheet length and ease, yard pitch, each by at most <see cref="SailTrimSolver.MaxSheetMove"/>)
+    /// moves themselves (sheet length and ease, yard pitch, each by at most <see cref="SailTrimSolver.MaxSheetMove"/>
+    /// toward the best trim there is, so a sail far off takes a few trims)
     /// are handed off as one order per dimension once the task completes, so deckhands work them like any other order
     /// and newer orders replace them (docs/SailOrderDimensions.md). Completing starts the sail's trim cooldown.
     /// Holds every lateen dimension while it plans (replaceable) and while it dips (not replaceable).
@@ -421,7 +422,7 @@ namespace SailwindVirtualCrew
         /// <summary>The plan made (null until made).</summary>
         public LateenTrimPlan Plan { get; private set; }
 
-        private const float PlanTimeout = 30f;
+        private const float PlanTimeout = 60f; // a whole search takes about 10 s, and two lateens may wait their turn
         private LateenTrimSolver.Job job;
         private float planRequestedAt;
         private bool waitingForPlan;

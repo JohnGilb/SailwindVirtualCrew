@@ -207,6 +207,25 @@ namespace SailwindVirtualCrew.Tests
                 Assert.That(lib.Section(key)?.Lines.Count ?? 0, Is.GreaterThan(0), "[" + key + "] has lines");
         }
 
+        /// <summary>Pytheas' own fixes are by the sun: after dark, by the quadrant or a mod's stars, they say a plain one.</summary>
+        [TestCase("morning", true)]
+        [TestCase("afternoon", true)]
+        [TestCase("evening", false)]
+        [TestCase("night", false)]
+        public void PytheasCreditsTheSunOnlyByDay(string time, bool sun)
+        {
+            var lib = new LineLibrary();
+            lib.LoadFolder(System.IO.Path.Combine(RepoRoot(), "Lines"));
+            var pytheas = Make("Pytheas", "legendary-pytheas");
+            for (int seed = 0; seed < 8; seed++)
+            {
+                var picker = new LinePicker(lib, new SystemRandom(seed), new ManualClock());
+                var line = picker.Pick("bark.nav.fix", new LineContext().Set("lat", "31 degrees north").Set("time", time).WithSpeaker(pytheas, false));
+                Assert.That(line, Is.Not.Null);
+                Assert.That(line.Text.Contains("sun") || line.Text.Contains("gnomon"), Is.EqualTo(sun), line.Text);
+            }
+        }
+
         /// <summary>Set Destination at the dock: the First Officer says they put to sea first, tied up or on the way out.</summary>
         [Test]
         public void PuttingToSeaFirstAlwaysHasALine()

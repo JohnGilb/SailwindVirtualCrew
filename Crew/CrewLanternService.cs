@@ -325,9 +325,35 @@ namespace SailwindVirtualCrew
             return result;
         }
 
+        // Searching the scene for these takes milliseconds, and the scans below ask for every lantern (or map) in turn,
+        // so one search serves the whole frame. What each holds is still read afresh.
+        private static CrateInventory[] _crates;
+        private static CargoCarrier[] _carriers;
+        private static int _cratesFrame = -1, _carriersFrame = -1;
+
+        private static CrateInventory[] Crates()
+        {
+            if (_crates == null || _cratesFrame != Time.frameCount)
+            {
+                _crates = UnityEngine.Object.FindObjectsOfType<CrateInventory>();
+                _cratesFrame = Time.frameCount;
+            }
+            return _crates;
+        }
+
+        private static CargoCarrier[] Carriers()
+        {
+            if (_carriers == null || _carriersFrame != Time.frameCount)
+            {
+                _carriers = UnityEngine.Object.FindObjectsOfType<CargoCarrier>();
+                _carriersFrame = Time.frameCount;
+            }
+            return _carriers;
+        }
+
         internal static CrateInventory FindContainingCrate(ShipItem item)
         {
-            foreach (var crate in UnityEngine.Object.FindObjectsOfType<CrateInventory>())
+            foreach (var crate in Crates())
                 if (crate && crate.containedItems != null && crate.containedItems.Contains(item))
                     return crate;
 
@@ -455,7 +481,7 @@ namespace SailwindVirtualCrew
 
         private static bool IsInCargoCarrierOnCurrentBoat(ShipItem item)
         {
-            foreach (var carrier in UnityEngine.Object.FindObjectsOfType<CargoCarrier>())
+            foreach (var carrier in Carriers())
             {
                 if (!carrier || carrier.cargo == null || !carrier.cargo.Contains(item))
                     continue;
@@ -470,7 +496,7 @@ namespace SailwindVirtualCrew
 
         private static bool IsInCargoCarrier(ShipItem item)
         {
-            foreach (var carrier in UnityEngine.Object.FindObjectsOfType<CargoCarrier>())
+            foreach (var carrier in Carriers())
                 if (carrier && carrier.cargo != null && carrier.cargo.Contains(item))
                     return true;
 

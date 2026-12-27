@@ -173,6 +173,19 @@ namespace SailwindVirtualCrew.Harness
             Instance.Logger.LogInfo("Pinned harness resolution to " + Options.Width + "x" + Options.Height + " windowed.");
         }
 
+        /// <summary>
+        /// A game started with a hidden window stalls in the graphics driver for up to 20 ms a frame until its window
+        /// changes size (docs/Performance.md). Two pixels less and back does it.
+        /// </summary>
+        internal IEnumerator RenewWindow()
+        {
+            if (Options.Interactive) yield break;
+            Screen.SetResolution(Options.Width, Options.Height - 2, FullScreenMode.Windowed);
+            for (int i = 0; i < 5; i++) yield return null;
+            Screen.SetResolution(Options.Width, Options.Height, FullScreenMode.Windowed);
+            for (int i = 0; i < 5; i++) yield return null;
+        }
+
         private IEnumerator Run(ControlServer.PendingRequest req)
         {
             var reply = new Reply();

@@ -38,11 +38,40 @@ namespace SailwindVirtualCrew
         /// <summary>Robust forward force at the target, dipped (only computed when a dip was considered; logged only).</summary>
         public float DipScore = float.NaN;
         public float MaxMove;
+        /// <summary>
+        /// The best trim found with no limit on the moves, and its robust score. <see cref="Target"/> is that trim for an
+        /// ideal plan, and a step toward it for a crewman's (<see cref="StepToward"/>).
+        /// </summary>
+        public float[] Ideal = new float[3];
+        public float IdealScore = float.NaN;
+        /// <summary>What the plan was made for: the side the yard was on, and the apparent wind's angle off the bow.</summary>
+        public int DipSide;
+        public float WindAngle;
         public int Evaluations;
         public int Frames;
         public float CreatedAt;
 
         internal static LateenTrimPlan Invalid(string reason) => new LateenTrimPlan { Valid = false, Reason = reason, CreatedAt = Time.time };
+
+        /// <summary>From one trim toward another, each control by at most maxMove.</summary>
+        public static float[] StepToward(float[] from, float[] to, float maxMove)
+        {
+            var step = new float[from.Length];
+            for (int i = 0; i < from.Length; i++)
+                step[i] = Mathf.Clamp01(Mathf.MoveTowards(from[i], to[i], maxMove));
+            return step;
+        }
+
+        /// <summary>A sail making at least this share of the ideal's force is drawing well enough not to be spoiled.</summary>
+        public const float DrawingShare = 0.5f;
+
+        /// <summary>
+        /// Whether to take a step toward the ideal, by the robust scores of the present trim, the step and the ideal. A
+        /// step may gain nothing by itself: a lateen eased right out still luffs after one, and must be hauled in all the
+        /// same. Only a sail that already draws well is not made worse on the way.
+        /// </summary>
+        public static bool StepIsWorthTaking(float present, float step, float ideal, float margin) =>
+            ideal > present + margin && (step >= present - margin || present < ideal * DrawingShare);
 
         public static float Tolerance(int dim) => dim == Sheet ? WinchTarget.TargetTolerance : FieldTolerance;
 
@@ -73,6 +102,8 @@ namespace SailwindVirtualCrew
             sb.Append($"  robust {CurrentScore:F2}->{TargetScore:F2}  nominal {CurrentNominal:F2}->{TargetNominal:F2}");
             if (!float.IsNaN(DipScore))
                 sb.Append($"  dipped {DipScore:F2}{(DipRecommended ? " (bad tack: dip)" : "")}");
+            if (MaxMove < 1f && !float.IsNaN(IdealScore))
+                sb.Append($"  toward {Ideal[Sheet]:F2}/{Ideal[Pitch]:F2}/{Ideal[Ease]:F2} ({IdealScore:F2})");
             sb.Append($"  [{Evaluations} evals, {Frames} frames]");
             return sb.ToString();
         }
@@ -86,8 +117,12 @@ namespace SailwindVirtualCrew
     /// UpdateWindForceOnSail postfix would apply, and restores the snapshot. Physics and rendering never see the
     /// candidate. With no candidate change the sandbox reproduces the live forces exactly (checked 2026-12-03).
     ///
-    /// The search is coordinate descent (sheet, pitch, ease, twice) from the present trim, then dropping any move that
-    /// does not earn its keep, then a look at the other dip side. Candidates are scored like the vanilla solver: worst
+    /// The search for the ideal takes the best of the present trim and a coarse grid (<see cref="GridSheets"/> by
+    /// <see cref="GridPitches"/>), then does coordinate descent (sheet, pitch, ease, twice) from there, then drops any
+    /// move that does not earn its keep. The grid matters for a sail eased right out: it lies along the wind, no one
+    /// control moved alone makes it draw, and descent from the present trim finds nothing (seen in play 2026-12-26).
+    /// A crewman's trim is a step of at most <see cref="Job.MaxMove"/> per control toward the ideal, even if the step
+    /// itself does not draw yet (<see cref="LateenTrimPlan.StepIsWorthTaking"/>). Candidates are scored like the vanilla solver: worst
     /// forward force over ±<see cref="SailTrimSolver.WindShiftMargin"/> degrees of apparent-wind shift, and over
     /// ±<see cref="ControlMargin"/> of yard pitch and of sheet ease. The control margin keeps plans off Breathing
     /// Lateens' slack-sheet cliff: past a yard pitch that falls as ease rises (about 0.72 at ease 0.5, broad reach,
@@ -114,6 +149,10 @@ namespace SailwindVirtualCrew
         private static readonly float[] ControlMarginSigns = { -1f, 1f };
         private static readonly float[] CrewOffsets = { 0.025f, 0.05f, 0.1f, 0.2f };
         private static readonly float[] IdealOffsets = { 0.05f, 0.1f, 0.2f, 0.4f };
+
+        private static readonly float[] GridSheets = { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f };
+        private static readonly float[] GridPitches = { 0.4f, 0.8f };
+        private const float GridEase = 0.3f;
 
         private static readonly FieldInfo TotalWindForceField = AccessTools.Field(typeof(Sail), "totalWindForce");
         private static readonly FieldInfo SailRigidbodyField = AccessTools.Field(typeof(Sail), "sailRigidbody");
@@ -172,6 +211,8 @@ namespace SailwindVirtualCrew
                 get => dim == 0 ? Sheet : dim == 1 ? Pitch : Ease;
                 set { if (dim == 0) Sheet = value; else if (dim == 1) Pitch = value; else Ease = value; }
             }
+            public Point(float[] trim, int dip) : this(trim[0], trim[1], trim[2], dip) { }
+            public float[] ToArray() => new[] { Sheet, Pitch, Ease };
             public override string ToString() => $"sheet {Sheet:F3} pitch {Pitch:F3} ease {Ease:F3} dip {Dip}";
         }
 
@@ -502,6 +543,11 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>The apparent wind's angle off the bow (signed, level).</summary>
+        internal static float WindAngle(Sail sail) =>
+            Vector3.SignedAngle(Vector3.ProjectOnPlane(sail.shipRigidbody.transform.forward, Vector3.up),
+                Vector3.ProjectOnPlane(-sail.apparentWind, Vector3.up), Vector3.up);
+
         /// <summary>The present trim of a lateen, as a point.</summary>
         internal static Point Present(LateenTrim trim, GPButtonRopeWinch sheet) =>
             new Point(Mathf.Clamp01(sheet.rope.currentLength), trim.YardPitch, trim.SheetEase, trim.DipSide);
@@ -751,112 +797,182 @@ namespace SailwindVirtualCrew
                     yield return false;
                 }
 
-                var start = Present(trim, sheet);
+                start = Present(trim, sheet);
                 // Read live, before any sandbox stepping (the sandbox restores it anyway).
                 bool badTack = trim.OnBadTack;
-                float[] lo = new float[3], hi = new float[3];
-                for (int d = 0; d < 3; d++)
+                if (Sail.getRealSail().shipRigidbody == null) { Plan = LateenTrimPlan.Invalid("no ship"); yield break; }
+                float windAngle = WindAngle(Sail.getRealSail());
+                bool limited = MaxMove < 1f;
+
+                // The ideal: the planner's own if it has one for this wind, else looked for now.
+                var recent = limited ? LateenTrimPlanner.IdealFor(Sail, start.Dip, windAngle) : null;
+                if (recent != null)
+                    found = new Point(recent.Target, start.Dip);
+                else
                 {
-                    lo[d] = Mathf.Max(0f, start[d] - MaxMove);
-                    hi[d] = Mathf.Min(1f, start[d] + MaxMove);
+                    foreach (var wait in SearchIdeal()) yield return wait;
+                    if (Plan != null) yield break;
                 }
-                var offsets = MaxMove >= 0.5f ? IdealOffsets : CrewOffsets;
 
-                var x = start;
-                float xScore = float.NaN;
+                var ideal = found;
                 Comparison c;
+                if (limited)
+                {
+                    // A crewman's trim: a step toward the ideal.
+                    var step = new Point(LateenTrimPlan.StepToward(start.ToArray(), ideal.ToArray(), MaxMove), start.Dip);
+                    c = new Comparison { Reference = start };
+                    c.Candidates.Add(step);
+                    c.Candidates.Add(ideal);
+                    foreach (var wait in Work(c)) yield return wait;
+                    if (Plan != null) yield break;
+                    float present = c.ReferenceResult.Robust, best = c.Results[1].Robust;
+                    if (LateenTrimPlan.StepIsWorthTaking(present, c.Results[0].Robust, best, Margin(best)))
+                        found = step;
+                    else
+                    {
+                        // Drawing well, and the way to the ideal leads through something worse (or the ideal is no
+                        // better): the best within reach.
+                        found = start;
+                        foreach (var wait in Descend(CrewOffsets, MaxMove)) yield return wait;
+                        if (Plan != null) yield break;
+                        foreach (var wait in DropIdleMoves()) yield return wait;
+                        if (Plan != null) yield break;
+                        ideal = found;
+                    }
+                }
 
-                // Coordinate descent: sheet, pitch, ease; twice.
+                // Final scores (target and ideal against the present, same frames), and the other dip side.
+                c = new Comparison { Reference = start };
+                c.Candidates.Add(found);
+                c.Candidates.Add(ideal);
+                var dipped = found;
+                dipped.Dip = -found.Dip;
+                if (ConsiderDip) c.Candidates.Add(dipped);
+                foreach (var wait in Work(c)) yield return wait;
+                if (Plan != null) yield break;
+
+                var plan = new LateenTrimPlan { Valid = true, DipSide = start.Dip, WindAngle = windAngle };
+                plan.Current = start.ToArray();
+                plan.Target = found.ToArray();
+                plan.Ideal = ideal.ToArray();
+                plan.CurrentScore = c.ReferenceResult.Robust;
+                plan.CurrentNominal = c.ReferenceResult.Nominal;
+                plan.TargetScore = c.Results[0].Robust;
+                plan.TargetNominal = c.Results[0].Nominal;
+                plan.IdealScore = c.Results[1].Robust;
+                // Noise between frames can leave a "move" that leads to nothing better than the present: then stay put.
+                if (plan.IdealScore < plan.CurrentScore + Margin(plan.CurrentScore))
+                {
+                    plan.Target = start.ToArray();
+                    plan.Ideal = start.ToArray();
+                    plan.TargetScore = plan.IdealScore = plan.CurrentScore;
+                    plan.TargetNominal = plan.CurrentNominal;
+                }
+                if (ConsiderDip)
+                {
+                    plan.DipScore = c.Results[2].Robust;
+                    // Off the bad tack always, whatever the scores say (see DipRecommended).
+                    plan.DipRecommended = badTack;
+                }
+                Plan = plan;
+            }
+
+            /// <summary>The trim when the plan was begun, and the best point so far.</summary>
+            private Point start, found;
+
+            /// <summary>What a move must gain to be made, at this score.</summary>
+            private static float Margin(float score) => Mathf.Max(Mathf.Abs(score) * NearBestFraction, 1e-3f);
+
+            // The parts of the search below yield once per frame of waiting. On an error (or when somebody works the
+            // sail meanwhile) they set Plan to an invalid plan and stop.
+
+            /// <summary>Work a comparison to its end.</summary>
+            private IEnumerable<bool> Work(Comparison c)
+            {
+                while (!c.Complete)
+                {
+                    if (!Advance(c)) { Plan = LateenTrimPlan.Invalid(error); yield break; }
+                    if (Disturbed(start, out string why)) { Plan = LateenTrimPlan.Invalid(why); yield break; }
+                    if (!c.Complete) yield return false;
+                }
+                if (!RoomFor(2)) yield return false;
+            }
+
+            /// <summary>Move <see cref="found"/> to the candidate that gains most on it, if any gains enough.</summary>
+            private bool TakeBest(Comparison c)
+            {
+                int best = -1;
+                float bestGain = Margin(c.ReferenceResult.Robust);
+                for (int i = 0; i < c.Gains.Count; i++)
+                    if (c.Gains[i] > bestGain) { bestGain = c.Gains[i]; best = i; }
+                if (best < 0) return false;
+                found = c.Candidates[best];
+                return true;
+            }
+
+            /// <summary>The best trim with no limit on the moves, into <see cref="found"/>.</summary>
+            private IEnumerable<bool> SearchIdeal()
+            {
+                found = start;
+                var c = new Comparison { Reference = start };
+                foreach (float s in GridSheets)
+                    foreach (float p in GridPitches)
+                        c.Candidates.Add(new Point(s, p, GridEase, start.Dip));
+                foreach (var wait in Work(c)) yield return wait;
+                if (Plan != null) yield break;
+                TakeBest(c);
+
+                foreach (var wait in Descend(IdealOffsets, 1f)) yield return wait;
+                if (Plan != null) yield break;
+                foreach (var wait in DropIdleMoves()) yield return wait;
+            }
+
+            /// <summary>
+            /// Coordinate descent (sheet, pitch, ease; twice) from <see cref="found"/>, within reach of the start.
+            /// </summary>
+            private IEnumerable<bool> Descend(float[] offsets, float reach)
+            {
                 for (int cycle = 0; cycle < 2; cycle++)
                 {
                     bool moved = false;
                     for (int d = 0; d < 3; d++)
                     {
-                        c = new Comparison { Reference = x };
+                        float lo = Mathf.Max(0f, start[d] - reach), hi = Mathf.Min(1f, start[d] + reach);
+                        var c = new Comparison { Reference = found };
                         foreach (float o in offsets)
                             foreach (float sgn in new[] { -1f, 1f })
                             {
-                                float v = Mathf.Clamp(x[d] + sgn * o, lo[d], hi[d]);
-                                if (Mathf.Abs(v - x[d]) < 1e-4f || c.Candidates.Any(p => Mathf.Abs(p[d] - v) < 1e-4f)) continue;
-                                var p2 = x;
+                                float v = Mathf.Clamp(found[d] + sgn * o, lo, hi);
+                                if (Mathf.Abs(v - found[d]) < 1e-4f || c.Candidates.Any(p => Mathf.Abs(p[d] - v) < 1e-4f)) continue;
+                                var p2 = found;
                                 p2[d] = v;
                                 c.Candidates.Add(p2);
                             }
-                        while (!c.Complete)
-                        {
-                            if (!Advance(c)) { Plan = LateenTrimPlan.Invalid(error); yield break; }
-                            if (Disturbed(start, out string why)) { Plan = LateenTrimPlan.Invalid(why); yield break; }
-                            if (!c.Complete) yield return false;
-                        }
-                        xScore = c.ReferenceResult.Robust;
-                        int best = -1;
-                        float bestGain = 0f;
-                        for (int i = 0; i < c.Gains.Count; i++)
-                            if (c.Gains[i] > bestGain) { bestGain = c.Gains[i]; best = i; }
-                        if (best >= 0 && bestGain > Mathf.Max(Mathf.Abs(xScore) * NearBestFraction, 1e-3f))
-                        {
-                            x = c.Candidates[best];
-                            moved = true;
-                        }
-                        if (!RoomFor(2)) yield return false;
+                        foreach (var wait in Work(c)) yield return wait;
+                        if (Plan != null) yield break;
+                        moved |= TakeBest(c);
                     }
                     if (!moved) break;
                 }
+            }
 
-                // Drop moves that do not earn their keep (a trim should not fiddle with what is already good).
+            /// <summary>
+            /// Put back the controls whose move does not earn its keep (a trim should not fiddle with what is already good).
+            /// </summary>
+            private IEnumerable<bool> DropIdleMoves()
+            {
                 for (int d = 0; d < 3; d++)
                 {
-                    if (Mathf.Abs(x[d] - start[d]) <= LateenTrimPlan.Tolerance(d)) { x[d] = start[d]; continue; }
-                    var back = x;
+                    if (Mathf.Abs(found[d] - start[d]) <= LateenTrimPlan.Tolerance(d)) { found[d] = start[d]; continue; }
+                    var back = found;
                     back[d] = start[d];
-                    c = new Comparison { Reference = x };
+                    var c = new Comparison { Reference = found };
                     c.Candidates.Add(back);
-                    while (!c.Complete)
-                    {
-                        if (!Advance(c)) { Plan = LateenTrimPlan.Invalid(error); yield break; }
-                        if (!c.Complete) yield return false;
-                    }
-                    if (c.Gains[0] >= -Mathf.Max(Mathf.Abs(c.ReferenceResult.Robust) * NearBestFraction, 1e-3f))
-                        x = back;
-                    if (!RoomFor(2)) yield return false;
+                    foreach (var wait in Work(c)) yield return wait;
+                    if (Plan != null) yield break;
+                    if (c.Gains[0] >= -Margin(c.ReferenceResult.Robust))
+                        found = back;
                 }
-
-                // Final scores (target against the present, same frame), and the other dip side.
-                c = new Comparison { Reference = start };
-                c.Candidates.Add(x);
-                var dipped = x;
-                dipped.Dip = -x.Dip;
-                if (ConsiderDip) c.Candidates.Add(dipped);
-                while (!c.Complete)
-                {
-                    if (!Advance(c)) { Plan = LateenTrimPlan.Invalid(error); yield break; }
-                    if (!c.Complete) yield return false;
-                }
-
-                var plan = new LateenTrimPlan { Valid = true };
-                for (int d = 0; d < 3; d++)
-                {
-                    plan.Current[d] = start[d];
-                    plan.Target[d] = x[d];
-                }
-                plan.CurrentScore = c.ReferenceResult.Robust;
-                plan.CurrentNominal = c.ReferenceResult.Nominal;
-                plan.TargetScore = c.Results[0].Robust;
-                plan.TargetNominal = c.Results[0].Nominal;
-                // Noise between frames can leave a "move" that does not beat the present: then stay put.
-                if (plan.TargetScore < plan.CurrentScore + Mathf.Max(Mathf.Abs(plan.CurrentScore) * NearBestFraction, 1e-3f))
-                {
-                    for (int d = 0; d < 3; d++) plan.Target[d] = start[d];
-                    plan.TargetScore = plan.CurrentScore;
-                    plan.TargetNominal = plan.CurrentNominal;
-                }
-                if (ConsiderDip)
-                {
-                    plan.DipScore = c.Results[1].Robust;
-                    // Off the bad tack always, whatever the scores say (see DipRecommended).
-                    plan.DipRecommended = badTack;
-                }
-                Plan = plan;
             }
         }
     }
@@ -911,6 +1027,17 @@ namespace SailwindVirtualCrew
             var real = sail?.getRealSail();
             if (real == null || !Ideals.TryGetValue(real, out var plan)) return null;
             return Time.time - plan.CreatedAt <= maxAge ? plan : null;
+        }
+
+        /// <summary>
+        /// The latest ideal for a sail, if it still holds: made with the yard on this side of the mast and the apparent
+        /// wind within <see cref="SailTrimSolver.WindShiftMargin"/> of this angle off the bow. Null otherwise.
+        /// </summary>
+        internal static LateenTrimPlan IdealFor(ICommonSailActions sail, int dipSide, float windAngle)
+        {
+            var plan = LatestIdeal(sail);
+            return plan != null && plan.Valid && plan.DipSide == dipSide
+                && Mathf.Abs(Mathf.DeltaAngle(plan.WindAngle, windAngle)) <= SailTrimSolver.WindShiftMargin ? plan : null;
         }
 
         internal static void RequestIdeal(SimpleSail sail)

@@ -293,7 +293,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 if (plan.Moves(i)) moves++;
                 s.Check(Mathf.Abs(plan.Target[i] - plan.Current[i]) <= SailTrimSolver.MaxSheetMove + 1e-3f, "the plan moves the " + LateenTrimPlan.DimensionNames[i] + " at most 20%");
             }
-            s.Check(plan.TargetScore >= plan.CurrentScore - 1e-3f, "the plan is no worse than where the sail was");
+            s.Check(plan.IdealScore >= plan.CurrentScore - 1e-3f, "the plan leads to nothing worse than where the sail was");
             s.Check(plan.Moves(LateenTrimPlan.Sheet), "the plan moves the sheet");
             s.Check(orders.Count == moves, "one order for each setting to move (" + orders.Count + " of " + moves + ")");
 
