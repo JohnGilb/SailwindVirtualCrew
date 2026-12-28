@@ -15,6 +15,7 @@ namespace SailwindVirtualCrew.Core
         private struct Gap
         {
             public float Floor, Ceiling;
+            public CargoKinds Barred;
             public float Height => Ceiling - Floor;
         }
 
@@ -45,14 +46,14 @@ namespace SailwindVirtualCrew.Core
         private static int X(long key) => (int)(key >> 32);
         private static int Z(long key) => (int)(uint)key;
 
-        /// <summary>Opens a column of the hold from <paramref name="floor"/> to <paramref name="ceiling"/>.</summary>
-        public void Open(int x, int z, float floor, float ceiling)
+        /// <summary>Opens a column of the hold from <paramref name="floor"/> to <paramref name="ceiling"/>, but not to <paramref name="barred"/> kinds.</summary>
+        public void Open(int x, int z, float floor, float ceiling, CargoKinds barred = CargoKinds.None)
         {
             if (ceiling - floor < LeastHeight)
                 return;
             if (!_columns.TryGetValue(Key(x, z), out var gaps))
                 _columns[Key(x, z)] = gaps = new List<Gap>(1);
-            gaps.Add(new Gap { Floor = floor, Ceiling = ceiling });
+            gaps.Add(new Gap { Floor = floor, Ceiling = ceiling, Barred = barred });
         }
 
         /// <summary>Takes out what cargo fills in a column, keeping what is open below it and above it.</summary>
@@ -67,9 +68,9 @@ namespace SailwindVirtualCrew.Core
                     continue;
                 gaps.RemoveAt(i);
                 if (bottom - gap.Floor >= LeastHeight)
-                    gaps.Add(new Gap { Floor = gap.Floor, Ceiling = bottom });
+                    gaps.Add(new Gap { Floor = gap.Floor, Ceiling = bottom, Barred = gap.Barred });
                 if (gap.Ceiling - top >= LeastHeight)
-                    gaps.Add(new Gap { Floor = top, Ceiling = gap.Ceiling });
+                    gaps.Add(new Gap { Floor = top, Ceiling = gap.Ceiling, Barred = gap.Barred });
             }
         }
 
@@ -117,29 +118,29 @@ namespace SailwindVirtualCrew.Core
             foreach (int i in Enumerable.Range(0, goods.Count).OrderByDescending(i => goods[i].Volume))
             {
                 var good = goods[i];
-                placed[i] = hold.Place(columns, good.Width, good.Length, good.Height, good.Round, counts[i]);
+                placed[i] = hold.Place(columns, good.Width, good.Length, good.Height, good.Round, good.Kinds, counts[i]);
                 if (placed[i] < counts[i] && Math.Abs(good.Width - good.Length) > 0.01f)
-                    placed[i] += hold.Place(columns, good.Length, good.Width, good.Height, good.Round, counts[i] - placed[i]);
+                    placed[i] += hold.Place(columns, good.Length, good.Width, good.Height, good.Round, good.Kinds, counts[i] - placed[i]);
             }
             return placed;
         }
 
         // One sweep: at each column, stack until no more fits. A crate only ever takes space, so no spot passed over
         // opens again.
-        private int Place(List<long> columns, float sizeX, float sizeZ, float height, bool round, int count)
+        private int Place(List<long> columns, float sizeX, float sizeZ, float height, bool round, CargoKinds kinds, int count)
         {
             int nx = Cells(sizeX), nz = Cells(sizeZ), placed = 0;
             var used = new int[nx * nz];
             foreach (long key in columns)
                 for (int g = 0; placed < count && g < _columns[key].Count; g++)
-                    while (placed < count && g < _columns[key].Count && TryPut(X(key), Z(key), nx, nz, g, height, round, used))
+                    while (placed < count && g < _columns[key].Count && TryPut(X(key), Z(key), nx, nz, g, height, round, kinds, used))
                         placed++;
             return placed;
         }
 
         private int Cells(float size) => Math.Max(1, (int)Math.Ceiling(size / _cell - 0.05f));
 
-        private bool TryPut(int x, int z, int nx, int nz, int corner, float height, bool round, int[] used)
+        private bool TryPut(int x, int z, int nx, int nz, int corner, float height, bool round, CargoKinds kinds, int[] used)
         {
             var start = _columns[Key(x, z)][corner];
             float rest = start.Floor, lowest = start.Floor, ceiling = start.Ceiling;
@@ -150,7 +151,7 @@ namespace SailwindVirtualCrew.Core
                         return false;
                     int found = -1;
                     for (int g = 0; g < gaps.Count && found < 0; g++)
-                        if (Math.Abs(gaps[g].Floor - start.Floor) <= FloorStep)
+                        if (Math.Abs(gaps[g].Floor - start.Floor) <= FloorStep && (gaps[g].Barred & kinds) == 0)
                             found = g;
                     if (found < 0)
                         return false;

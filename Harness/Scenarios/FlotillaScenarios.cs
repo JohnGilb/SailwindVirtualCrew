@@ -351,8 +351,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Note("ships listed", rows.Select(r => (string)H.Get(r, "Key")).ToList());
             s.Check(rows.Any(r => (string)H.Get(r, "Key") == ship.Key), "she is listed");
             s.Check(rows.All(r => (string)H.Get(r, "Key") != home), "the flagship isn't");
-            H.Set(window, "_heading", 135f);
-            H.Call(window, "Order", ship.Key, FlotillaOrderKind.HoldHeading);
+            H.Call(window, "Order", ship.Key, FlotillaOrderKind.Follow);
             yield return s.WaitUntil(() => ship.Captain != null && (bool)H.Get(ship.Captain, "Live"), 5f, "her captain takes the order");
             yield return s.Seconds(25f);
             yield return s.Screenshot("window", new { ui = true });

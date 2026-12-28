@@ -10,7 +10,7 @@ stowed is on the [Cargo](../Features/Cargo.md) page.
 ## What they do
 
 - **Count the cargo:** look at them, or use **Reports** on the command wheel, to hear how many of each trade good are aboard, what
-  you paid and what they weigh. Mission cargo, opened goods and anything nailed down are left out.
+  you paid and what they weigh, then the contract cargo: how many, their weight and the days left on each contract. Opened goods and anything nailed down are left out.
 - **Sell and load:** moored at a port, they have the deckhands carry cargo off to sell or bring it aboard. See
   [Cargo](../Features/Cargo.md).
 - **Plan trades** (below).
@@ -56,7 +56,7 @@ B, then **SC**:
 |---|---|
 | Trade | Trade Book, Mission List, Trading Opportunities, Buy by the Plan, Strike Out the Plan, Buy by the plan without asking |
 | Cargo orders | Sell All Unmarked Cargo, Load All Dock Cargo, Stop, Show KEEP marks on cargo, Hire dockhands, Layer cargo in closed holds, Stand first layer on end |
-| Cargo area | Paint, Erase, brush size, stack height, Show cargo area, Clear Area |
+| Cargo area | Paint, Erase, brush size, stack height, [the parts of the area](../Features/Cargo.md#the-parts-of-the-area) and their loading order, Show cargo area, Clear Area |
 
 ## On another ship
 

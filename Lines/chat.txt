@@ -354,6 +354,13 @@ Nothing in the hold to sell, Captain.
 @cooldown 0s
 {report}
 
+[look.supercargo.contracts]
+# After the trade cargo, or alone when there is only contract cargo aboard. {report}: "6 dates for Gold Rock City:
+# 3,600 pounds, due in 5 days", each contract on a line of its own (it starts one). {count} pieces, {contracts} contracts, {pounds} in all.
+@cooldown 0s
+(contracts=1) Under contract:{report}
+(contracts>1) Under contract, {count} pieces, {pounds} pounds:{report}
+
 ## ---------------------------------------------------------------- the pilot's report
 # Looking at the pilot at the helm: after 2 seconds (or a right-click) the heading and point of sail; still looked at,
 # the wind; still looked at, once they've held one course for a game hour, the helm balance; still looked at, while

@@ -45,7 +45,9 @@ namespace SailwindVirtualCrew
         // Other mods' stores, as they stood when the window was built.
         private KitSlider[] _stock = new KitSlider[0];
         private IReadOnlyList<Api.StockKind> _stockKinds = new Api.StockKind[0];
-        private KitButton _resupply;
+        private KitButton _resupply, _packFood;
+        // As of the last survey.
+        private int _looseFood, _assignedCrates, _freeSlots;
         private KitLabel _water, _bucket, _dirty, _hull;
         private KitButton _bail, _swab, _caulk;
         private KitSlider _start, _two, _all, _lightAt, _extinguishAt, _caulkAt;
@@ -201,6 +203,22 @@ namespace SailwindVirtualCrew
                 FreeMouseMode.OpenConversation(() => CrewCommands.Resupply(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster")));
                 _nextSurvey = 0f;
             });
+            _packFood = body.Button("Pack Loose Food", () =>
+            {
+                CrewCommands.PackLooseFood(SailwindVirtualCrew.Core.CommandSource.Player("Quartermaster"));
+                _nextSurvey = 0f;
+            });
+        }
+
+        private void RefreshPackFood(bool kept)
+        {
+            int packing = LooseFood.Packing;
+            string why = !kept ? "no quartermaster"
+                : _looseFood == 0 ? (packing > 0 ? packing + " to go" : "none lying about")
+                : _assignedCrates == 0 ? "no crates assigned"
+                : _freeSlots <= packing ? "crates full" : null;
+            _packFood.Set("Pack Loose Food (" + (why ?? _looseFood.ToString()) + ")");
+            _packFood.Interactable = why == null;
         }
 
         private static int IndexOf(SupplyAmount supply) =>
@@ -254,16 +272,25 @@ namespace SailwindVirtualCrew
             bool kept = Manager.Crew.Any(c => c.Role == ShipRole.Quartermaster);
             RefreshPolicies(kept);
             RefreshResupply();
-            if (Time.unscaledTime < _nextSurvey)
-                return;
-            _nextSurvey = Time.unscaledTime + SurveySeconds;
+            if (Time.unscaledTime >= _nextSurvey)
+            {
+                _nextSurvey = Time.unscaledTime + SurveySeconds;
+                RefreshSurvey(kept);
+            }
+            RefreshPackFood(kept);
+        }
 
+        private void RefreshSurvey(bool kept)
+        {
             _suppliesOf.Set(kept ? "Supplies" : "Supplies (no quartermaster aboard)");
             var all = new[] { _days, _barrels, _light, _stores, _crates };
             foreach (var label in all)
                 label.Color = kept ? (Color?)null : Muted(KitTheme.Text);
 
             var s = SuppliesSurvey.Take();
+            _looseFood = s.LooseFood;
+            _assignedCrates = s.QuartermasterCrates;
+            _freeSlots = s.FreeSlots;
             if (!s.HasVessel)
             {
                 foreach (var label in all)

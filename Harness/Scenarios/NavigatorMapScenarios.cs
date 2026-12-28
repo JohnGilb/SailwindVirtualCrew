@@ -36,7 +36,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(1f);
             // A navigation chart, larger paper, islands yes, coastlines, all ports, track yes, all time, no reckoning,
             // keep current, every degree (and no pencil, when that's asked).
-            foreach (int answer in new[] { 0, 1, 0, 0, 1, 0, 3, 0, 0, 1, 1 })
+            foreach (int answer in new[] { 0, 3, 0, 0, 1, 0, 3, 0, 0, 1, 1 })
             {
                 if (state.StartsWith("framing")) break;
                 state = NavigatorMapsHarness.Answer(answer);

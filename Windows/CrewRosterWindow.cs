@@ -334,7 +334,7 @@ namespace SailwindVirtualCrew
                 if (_pilot != null)
                     _pilot.Interactable = !crew.IsOccupied;
                 _fire.Set("Fire " + crew.Name);
-                _fire.Visible = mgr.CurrentPort != null;
+                _fire.Visible = PortRecruits.FiringPortName() != null;
                 _remove.Set("Remove " + crew.Name);
                 _remove.Visible = DeveloperMode.IsEnabled;
             }

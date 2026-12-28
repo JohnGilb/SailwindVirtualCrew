@@ -91,13 +91,13 @@ namespace SailwindVirtualCrew
                     r.enabled = false;
         }
 
-        /// <summary>The face's texture: as wide as the face, and larger with the sheet so the ink keeps its size.</summary>
+        /// <summary>The face's texture: as wide as the face, and larger with the sheet so the ink keeps its size (a smaller sheet's shrinks a little).</summary>
         private int TextureHeight => SheetHeight(PaperScaleWanted);
         private int TextureWidth => SheetWidth(PaperScaleWanted);
 
         /// <summary>A sheet's size in pixels at a paper scale (the framing preview draws at it too, so the two match).</summary>
-        internal static int SheetHeight(float paperScale) => Mathf.RoundToInt(TextureSize * paperScale);
-        internal static int SheetWidth(float paperScale) => Mathf.RoundToInt(TextureSize * paperScale * NavigatorMapRules.Aspect);
+        internal static int SheetHeight(float paperScale) => Mathf.RoundToInt(TextureSize * NavigatorMapRules.InkScale(paperScale));
+        internal static int SheetWidth(float paperScale) => Mathf.RoundToInt(TextureSize * NavigatorMapRules.InkScale(paperScale) * NavigatorMapRules.Aspect);
 
         private float PaperScaleWanted => Record?.settings != null ? NavigatorMapRules.PaperScale(Record.settings.paper) : 1f;
 

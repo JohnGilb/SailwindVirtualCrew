@@ -202,9 +202,38 @@ namespace SailwindVirtualCrew
                 CrewNavigationCoordinator.Instance.TryStopOwnerMotion(assignment);
         }
 
+        /// <summary>Whoever is worn out ships their oar and goes; the rest close up. With nobody left the rowing ends.</summary>
+        private void StandDownExhausted()
+        {
+            var spent = crew.Where(c => c.IsExhausted).ToList();
+            if (spent.Count == 0)
+                return;
+            foreach (var rower in spent)
+            {
+                foreach (var assignment in assignments.Where(a => a.Crewman == rower).ToList())
+                {
+                    assignment.CancelPositioning();
+                    assignments.Remove(assignment);
+                }
+                crew.Remove(rower);
+                CrewNavigationCoordinator.Instance?.ReleaseTemporaryItem(rower, this);
+                CrewDebugLog.Info("Skulling", rower.Name + " is exhausted and leaves the oars; " + crew.Count + " left.");
+                RoleWatch.OnStoodDownExhausted(rower, "oars");
+                if (crew.Count > 0)
+                    LetGo(rower);
+            }
+            if (crew.Count == 0)
+                Finish(CrewTaskResult.Abandoned("the rowers are exhausted"));
+            else if (waiting)
+                statusMessage = crew.Count + " crew can't take other work until dismissed.";
+            else
+                ChangeCommand(Command);
+        }
+
         protected override void OnTick(double dtSeconds)
         {
-            if (waiting)
+            StandDownExhausted();
+            if (waiting || Status == CrewTaskStatus.Finished)
                 return;
 
             if (Status == CrewTaskStatus.Positioning)

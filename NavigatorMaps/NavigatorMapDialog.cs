@@ -47,8 +47,8 @@ namespace SailwindVirtualCrew
             // ones (DepthChartRules.Asks decides which kind each question belongs to); or a scroll case, and no chart.
             new Question { Id = "kind", Text = "What can I do for you, " + PlayerTitles.Default + "?", Options = new[] { "A navigation chart", "A depth chart of one island", "A scroll case to keep my charts in" },
                 Applies = s => true, Get = s => (int)s.kind, Set = (s, i) => s.kind = (NavigatorMapKind)i },
-            new Question { Id = "paper", Text = "How much paper should I use?", Options = new[] { "Typical size", "Larger size", "Huge size" },
-                Applies = s => true, Get = s => (int)s.paper, Set = (s, i) => s.paper = (NavigatorMapPaper)i },
+            new Question { Id = "paper", Text = "How much paper should I use?", Options = new[] { "Half size", "Three-quarter size", "Typical size", "Larger size", "Huge size" },
+                Applies = s => true, Get = s => Math.Max(0, Array.IndexOf(NavigatorMapRules.PaperSizes, s.paper)), Set = (s, i) => s.paper = NavigatorMapRules.PaperSizes[i] },
             // The island: a region, then an island in it (its options are the dialog's own, see OptionsOf).
             new Question { Id = "island", Text = "Which island shall I sound?", Options = new string[0],
                 Applies = s => true, Get = s => 0, Set = (s, i) => { } },

@@ -6,8 +6,8 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The supercargo answering the Captain's look, in tiers (like <see cref="PilotReports"/>): when the look focus fires
     /// they give the trade cargo aboard in all (look.supercargo.cargo); kept looking at, each kind of it, one to a line
-    /// (look.supercargo.report). Counted once when the talk begins, so the tiers agree. With no trade cargo
-    /// aboard they answer a look as any other crewman does.
+    /// (look.supercargo.report); then the contract cargo, one contract to a line (look.supercargo.contracts). Counted once
+    /// when the talk begins, so the tiers agree. With neither aboard they answer a look as any other crewman does.
     /// </summary>
     internal static class SupercargoReports
     {
@@ -16,7 +16,9 @@ namespace SailwindVirtualCrew
         private const float TierGap = 1.5f;
 
         private static string _crewId;
+        // What is still to be told: the kinds of trade cargo, then the contracts.
         private static CargoTally _tally;
+        private static ContractTally _contracts;
         private static float _quietSince = -1f;
         private static bool _hurry;
 
@@ -43,12 +45,22 @@ namespace SailwindVirtualCrew
             if (!CanReport(c))
                 return false;
             CargoTally tally;
+            ContractTally contracts;
             using (CrewBoatContextResolver.For(RemoteCrew.BoatOf(c)))
+            {
                 tally = SupercargoTradeService.TallyTradeCargo();
-            if (tally.Count == 0)
+                contracts = SupercargoTradeService.TallyContractCargo();
+            }
+            if (tally.Count == 0 && contracts.Count == 0)
                 return false;
+            if (tally.Count == 0)
+            {
+                SayContracts(c, contracts);
+                return true;
+            }
             _crewId = c.Id;
             _tally = tally;
+            _contracts = contracts.Count > 0 ? contracts : null;
             SayTotals(c, tally);
             return true;
         }
@@ -72,9 +84,19 @@ namespace SailwindVirtualCrew
                 _quietSince = PlayClock.Now;
             if (PlayClock.Now - _quietSince < TierGap && !_hurry)
                 return;
-            var tally = _tally;
+            _quietSince = -1f;
+            _hurry = false;
+            if (_tally != null)
+            {
+                SayKinds(lookedAt, _tally);
+                _tally = null;
+                if (_contracts == null)
+                    Reset();
+                return;
+            }
+            var contracts = _contracts;
             Reset();
-            SayKinds(lookedAt, tally);
+            SayContracts(lookedAt, contracts);
         }
 
         /// <summary>Ordered from the command wheel: the totals and every kind at once, yelled to the Captain.</summary>
@@ -82,10 +104,14 @@ namespace SailwindVirtualCrew
         {
             Reset();
             var tally = SupercargoTradeService.TallyTradeCargo();
+            var contracts = SupercargoTradeService.TallyContractCargo();
             var report = new YelledReport(c, Phase);
-            SayTotals(c, tally, report);
+            if (tally.Count > 0 || contracts.Count == 0)
+                SayTotals(c, tally, report);
             if (tally.Count > 0)
                 SayKinds(c, tally, report);
+            if (contracts.Count > 0)
+                SayContracts(c, contracts, report);
             return report.Result;
         }
 
@@ -93,6 +119,7 @@ namespace SailwindVirtualCrew
         {
             _crewId = null;
             _tally = null;
+            _contracts = null;
             _quietSince = -1f;
             _hurry = false;
         }
@@ -107,6 +134,11 @@ namespace SailwindVirtualCrew
         private static void SayKinds(Crewman c, CargoTally tally, YelledReport report = null) =>
             Say(c, "look.supercargo.report", CrewChats.Situation()
                 .Set("report", string.Join("\n", tally.Rows(SuppliesService.CoinWord).ToArray())), report);
+
+        private static void SayContracts(Crewman c, ContractTally contracts, YelledReport report = null) =>
+            Say(c, "look.supercargo.contracts", CrewChats.Situation()
+                .Set("count", contracts.Count).Set("contracts", contracts.Contracts).Set("pounds", contracts.Pounds)
+                .Set("report", "\n" + string.Join("\n", contracts.Rows().ToArray())), report);
 
         private static void Say(Crewman c, string key, LineContext ctx, YelledReport report)
         {

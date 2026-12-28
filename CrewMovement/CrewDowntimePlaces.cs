@@ -74,6 +74,9 @@ namespace SailwindVirtualCrew
             // The place held (walking to it or at it), and how the stay goes.
             private DowntimeItems.LivePlace _place;
             private bool _atPlace;
+            // The place is on something that moves by itself (Api.CrewRestFrame).
+            private Api.CrewRestFrame _placeFrame;
+            private RestingPose _placeMoving;
             // Just arrived: a remark on the thing is due if they came to browse.
             private bool _remarkDue;
             private float _placeUntil;
@@ -281,6 +284,12 @@ namespace SailwindVirtualCrew
                 _poseSync.SetPoseOverride(_logicAgent.CurrentLocalPosition, facing);
                 ChangeDowntimePose(_pendingPose, _pendingSeatPose);
                 _atPlace = true;
+                _placeFrame = Api.CrewRestFrame.Of(place.Item.Anchor);
+                if (_placeFrame)
+                {
+                    _placeMoving = new RestingPose(_placeFrame, place.BodyWorld(boat), place.FacingWorld(boat));
+                    _placeFrame.Enter(Crew.Id);
+                }
                 _remarkDue = true;
                 _placeAnchorLocal = boat.InverseTransformPoint(place.Item.Anchor.position);
                 float min = Mathf.Max(1f, place.Def.MinSeconds), max = Mathf.Max(min, place.Def.MaxSeconds);
@@ -340,6 +349,10 @@ namespace SailwindVirtualCrew
                 bool wasAt = _atPlace;
                 _place = null;
                 _atPlace = false;
+                if (_placeFrame)
+                    _placeFrame.Leave(Crew.Id);
+                _placeFrame = null;
+                _placeMoving = null;
                 _downtimeLookLocal = null;
                 if (wasAt)
                     ChangeDowntimePose(DowntimePose.Standing, _downtimeSeatPose);
@@ -386,8 +399,10 @@ namespace SailwindVirtualCrew
                 if (_place == null || !_atPlace || _downtimeWalking || !_place.Item.Anchor)
                     return false;
                 var boat = Boat;
-                Vector3 face = _place.FacingWorld(boat);
-                Vector3 seat = _place.BodyWorld(boat);
+                bool moving = _placeMoving != null && _placeMoving.Exists;
+                Vector3 face = moving ? _placeMoving.Along : _place.FacingWorld(boat);
+                Vector3 seat = moving ? _placeMoving.Point : _place.BodyWorld(boat);
+                Vector3 up = moving ? _placeMoving.Up : boat.up;
                 switch (_place.Posture)
                 {
                     case DowntimePosture.SitRaised:
@@ -396,10 +411,10 @@ namespace SailwindVirtualCrew
                         body.SetSeat(seat, face, _downtimeSeatPose, _visualAgent.VisualRoot.transform.position.y);
                         break;
                     case DowntimePosture.SitFloor:
-                        body.SetSeat(seat + boat.up * SeatedHipsAboveDeck, face, _downtimeSeatPose, seat.y);
+                        body.SetSeat(seat + up * SeatedHipsAboveDeck, face, _downtimeSeatPose, seat.y);
                         break;
                     case DowntimePosture.Lie:
-                        body.SetLying(seat + boat.up * LyingHeadAboveDeck, face, boat.up);
+                        body.SetLying(seat + up * LyingHeadAboveDeck, face, up);
                         break;
                 }
                 return true;

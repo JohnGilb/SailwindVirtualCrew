@@ -24,6 +24,8 @@ namespace SailwindVirtualCrew
         internal readonly Fill Water = new Fill(), Alcohol = new Fill(), Oil = new Fill(), Oakum = new Fill();
         internal int Candles, Firewood, Hooks;
         internal int QuartermasterCrates, Slots, FreeSlots;
+        /// <summary>Single pieces of food lying about that the quartermaster could pack.</summary>
+        internal int LooseFood;
         /// <summary>Other mods' stores (Api.CrewStores) aboard, in the order registered.</summary>
         internal readonly List<KeyValuePair<Api.StockKind, int>> ModStores = new List<KeyValuePair<Api.StockKind, int>>();
 
@@ -88,6 +90,10 @@ namespace SailwindVirtualCrew
                 case ShipItemFishingHook hook:
                     if (IsOurs(hook))
                         Hooks += StoredGoods.Count(hook);
+                    break;
+                case ShipItemFood food:
+                    if (SailwindVirtualCrew.LooseFood.CanPack(food))
+                        LooseFood++;
                     break;
                 case ShipItemCrate crate:
                     if (CrateOwners.OwnerOf(crate) == ShipRole.Quartermaster && CrateOwners.CanAssign(crate))

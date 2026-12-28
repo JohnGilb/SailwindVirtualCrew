@@ -98,6 +98,7 @@ namespace SailwindVirtualCrew.Tests
         [TestCase("Beta a 1\n\nT\n  m\n", "Beta a 0\n\nT\n  n\n", false, TestName = "A lower BetaVersion fails")]
         [TestCase("Beta a 1\n\nT\n  m\n", "", true, TestName = "An area that graduated or went passes")]
         [TestCase("", "Beta a 1\n\nT\n  m\n", true, TestName = "A new area passes")]
+        [TestCase("Beta a 1\n\nT\n  m\n", "Beta a 1\n\nT\n  m\n\nBeta b 1\n\nU\n  m\n", true, TestName = "A new area after an unchanged one passes")]
         [TestCase("Beta a 1\n\nT\n  m\nBeta b 1\n\nU\n  m\n", "Beta a 1\n\nT\n  m\nBeta b 1\n\nU\n  n\n", false, TestName = "Each area is judged on its own")]
         public void BetaRules(string before, string after, bool ok)
         {
@@ -132,7 +133,7 @@ namespace SailwindVirtualCrew.Tests
             string area = null;
             int version = 0;
             var body = new StringBuilder();
-            void Close() { if (area != null) sections[area] = new BetaSection { Version = version, Body = body.ToString() }; }
+            void Close() { if (area != null) sections[area] = new BetaSection { Version = version, Body = body.ToString().TrimEnd('\n') }; }
             foreach (var line in text.Split('\n'))
             {
                 if (line.StartsWith("Beta ", StringComparison.Ordinal))

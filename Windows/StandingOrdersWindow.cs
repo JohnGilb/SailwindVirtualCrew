@@ -14,7 +14,7 @@ namespace SailwindVirtualCrew
         // Every sail under the selected state's orders
         internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
         {
-            Caption = () => WindAngleUtils.GetStateLabel(_selectedState),
+            Caption = () => "Sails Then: " + WindAngleUtils.GetStateLabel(_selectedState),
             WindFrom = () => Core.RigPicture.WindFrom(_selectedState),
             State = sail => KitRigPicture.FromOrders(sail,
                 Manager.TryGetStandingOrderTargets(_selectedState, sail, out var orders) ? orders : null, Core.RigPicture.LeeSide(_selectedState)),

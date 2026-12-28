@@ -10,8 +10,14 @@ You give the orders and the [deckhands](../Roles/Deckhand.md) work the winches. 
 - The **command wheel**: look at a sail and hold right-click. See [Controls](../Controls.md#looking-at-a-sail).
 
 Orders are drawn as small pictures of the sail, showing how it will sit. If you'd rather have words (1/4 Port, Let Fly), turn off
-`UI.SailPictures` for the windows and `UI.CommandWheelPictures` for the wheel. A picture of the whole ship's rig shows beside the
-windows that give sail orders. Click the boat in their title bar to hide or show it.
+`UI.SailPictures` for the windows and `UI.CommandWheelPictures` for the wheel.
+
+## The whole rig in pictures
+
+- **Sails Now** (B, then **SN**) is a window of its own showing every sail as she carries it now. Move and resize it as you like.
+  With Deck Orders or Sail Groups open, click a sail in it to select that sail, or its group.
+- **Sails Then** sits beside Standing Orders and Favorites and shows what the selected orders would do. Click the boat in their
+  title bar to hide or show it.
 
 ## The orders
 

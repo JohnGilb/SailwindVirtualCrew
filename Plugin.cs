@@ -25,13 +25,16 @@ namespace SailwindVirtualCrew
     {
         public const string PLUGIN_ID = "com.zorkinian.virtualcrew";
         public const string PLUGIN_NAME = "VirtualCrew";
-        public const string PLUGIN_VERSION = "0.4.2";
+        public const string PLUGIN_VERSION = "0.4.3";
 
         //--settings--
         internal static ConfigEntry<KeyboardShortcut> ToggleCrewWindow;
         internal static ConfigEntry<KeyboardShortcut> ResetWindowPositions;
         internal static ConfigEntry<KeyboardShortcut> SupercargoSellAtPortKey;
         internal static ConfigEntry<KeyboardShortcut> ReserveBedKey;
+        internal static ConfigEntry<float> GameItemHintOpacity;
+        internal static ConfigEntry<string> HeavyStartsAt;
+        internal static ConfigEntry<bool> CrewWindowKeyInMenus;
         internal static ConfigEntry<KeyboardShortcut> CrateOwnerKey;
         internal static ConfigEntry<KeyboardShortcut> CargoControllerGrabPortCargoKey;
         internal static ConfigEntry<KeyboardShortcut> CargoPaintCycleModeKey;
@@ -64,6 +67,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<KeyboardShortcut> PanicAllHands;
         internal static ConfigEntry<bool> SailPicturesEnabled;
         internal static ConfigEntry<bool> ShipPreviewOpen;
+        internal static ConfigEntry<bool> WindowLayoutPerSave;
         internal static ConfigEntry<bool> CommandWheelEnabled;
         internal static ConfigEntry<bool> CommandWheelPicturesEnabled;
         internal static ConfigEntry<KeyboardShortcut> CommandWheelKey;
@@ -318,14 +322,21 @@ namespace SailwindVirtualCrew
             LockWindowPositions = Config.Bind("UI", "LockWindowPositions", false,
                 "Prevent Virtual Crew windows from being dragged. Toggled by the Lock/Unlock Windows button in the launcher.");
 
+            GameItemHintOpacity = Config.Bind("UI", "GameItemHintOpacity", 1f, new ConfigDescription(
+                "How solid the key hints are that the mod adds when you look at the game's own things: reserving a bed, a crate's owner, "
+                + "selling, loading or keeping cargo. 0 hides them (the keys still work). Hints on charts and crew are not changed.",
+                new AcceptableValueRange<float>(0f, 1f)));
+            CrewWindowKeyInMenus = Config.Bind("UI", "CrewWindowKeyInMenus", false,
+                "Let the ToggleCrewWindow key open and close the crew windows while the game is paused or you are in a shipyard.");
+
             ToggleCrewWindow = Config.Bind("CrewHotkeys", "ToggleCrewWindow", new KeyboardShortcut(KeyCode.B),
                 "Tap to show or hide the Virtual Crew windows. Hold to free the mouse cursor so the windows can be clicked.");
             ResetWindowPositions = Config.Bind("CrewHotkeys", "ResetWindowPositions", new KeyboardShortcut(KeyCode.Backslash));
             SupercargoSellAtPortKey = Config.Bind("CrewHotkeys", "SupercargoSellAtPort", new KeyboardShortcut(KeyCode.X));
             ReserveBedKey = Config.Bind("CrewHotkeys", "ReserveBed", new KeyboardShortcut(KeyCode.K),
-                "Looking at a bed aboard: reserve it for yourself so the crew won't sleep in it, or open it to the crew again.");
+                "Looking at a bed aboard: choose who it is reserved for (you, one of the crew, or anyone).");
             CrateOwnerKey = Config.Bind("CrewHotkeys", "CrateOwner", new KeyboardShortcut(KeyCode.L),
-                "Looking at an unsealed crate aboard: assign it to the next owner. The Quartermaster stows supplies in crates assigned to them.");
+                "Looking at an unsealed crate aboard: assign it to the next owner. The Quartermaster stows supplies in crates assigned to them. Only with a Quartermaster in the crew.");
             CargoControllerGrabPortCargoKey = Config.Bind("CrewHotkeys", "CargoControllerGrabPortCargo", new KeyboardShortcut(KeyCode.Z),
                 "With Cargo Controller near a port: aboard, take the next port cargo into your hands; ashore, take the next cargo off your boat (skipping KEPT and nailed cargo).");
             CargoPaintCycleModeKey = Config.Bind("CrewHotkeys", "CargoPaintCycleMode", new KeyboardShortcut(KeyCode.Semicolon),
@@ -335,6 +346,9 @@ namespace SailwindVirtualCrew
             ShowKeepStamps = Config.Bind("UI", "ShowKeepStamps", false,
                 "Show the KEEP text on cargo marked to keep. Toggled from the Supercargo window.");
             ShowKeepStamps.SettingChanged += (_, __) => SupercargoTradeService.RefreshAllKeepMarkers();
+            HeavyStartsAt = Config.Bind("Cargo", "HeavyStartsAt", Core.HeavyCargo.DefaultStartsAt,
+                "The least dense goods that count as heavy, for the parts of the cargo area that take no heavy cargo. All goods as dense or denser are heavy too. "
+                + "Choose from the list in the Supercargo window: Heavy Cargo.");
             CargoSolverKey = Config.Bind("CrewHotkeys", "CargoSolverPreviewPlace", new KeyboardShortcut(KeyCode.Quote),
                 "Developer mode only: preview where the held or looked-at item would be packed in the painted cargo area; press again on the same item to place it.");
             CargoSolverClaimKey = Config.Bind("CrewHotkeys", "CargoSolverClaimSpot", new KeyboardShortcut(KeyCode.RightBracket),
@@ -363,7 +377,9 @@ namespace SailwindVirtualCrew
                 "Show the halyard and sheet orders in the windows as pictures of the sail. Off, they are words (1/4 Port, Let Fly). "
                 + "The right-click wheel has a setting of its own: CommandWheelPictures.");
             ShipPreviewOpen = Config.Bind("UI", "ShipPreview", true,
-                "Show the picture of the ship's sails beside the windows that give sail orders. The boat in their title bars switches it.");
+                "Show the picture of what the orders do to the ship's sails (Sails Then) beside Standing Orders and Favorites. The boat in their title bars switches it.");
+            WindowLayoutPerSave = Config.Bind("UI", "WindowLayoutPerSave", false,
+                "Give each save its own window layout (which crew windows are open, where and how big). Off, one layout is kept for all your saves.");
             CommandWheelEnabled = Config.Bind("UI", "CommandWheel", true,
                 "Hold the command wheel key (CrewHotkeys > CommandWheel, right-click by default) for half a second to open a wheel of orders: for the sail you are looking at "
                 + "(reef or deploy, sheet positions), for another of your ships (follow me, stop, return home, load, sell), or, looking at nothing in particular, Take My Heading for the pilot. "
@@ -411,6 +427,7 @@ namespace SailwindVirtualCrew
             if (Disabled)
                 return;
             DiagnosticRecorder.Shutdown();
+            UI.WindowLayoutStore.Flush();
         }
 
         private void Start()

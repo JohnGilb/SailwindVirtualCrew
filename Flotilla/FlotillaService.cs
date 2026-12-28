@@ -545,6 +545,11 @@ namespace SailwindVirtualCrew
                 _berthOf = flagship.Root;
                 FlagshipBerth = new FlagshipBerth();
             }
+            if (GameState.currentShipyard)
+            {
+                FlagshipBerth.InShipyard();
+                return;
+            }
             bool docking = DockingOrder.Current?.BerthAhead(Vector3.zero) != null, joined = FlagshipBerth.Joins;
             FlagshipBerth.Update(Time.time, docking, FlotillaSea.FlagshipMoored, PutToSeaOrder.Current?.Active ?? false, flagship.Ship.X, flagship.Ship.Z);
             if (FlagshipBerth.Joins && !joined)

@@ -166,3 +166,14 @@ interface SailwindVirtualCrew.Api.IDowntimeCrew
 interface SailwindVirtualCrew.Api.IDowntimeProvider
   System.Collections.Generic.IEnumerable<SailwindVirtualCrew.Api.DowntimeItemSpec> GetItems(UnityEngine.Transform boat)
   System.String ModId { get }
+Beta rest 1
+
+sealed class SailwindVirtualCrew.Api.CrewRestFrame : UnityEngine.MonoBehaviour
+  .ctor()
+  System.Boolean Occupied { get }
+  System.Boolean Usable
+  System.Collections.Generic.IReadOnlyList<System.String> Occupants { get }
+  UnityEngine.Transform Follow
+  UnityEngine.Vector3 Up
+  event System.Action<SailwindVirtualCrew.Api.CrewRestFrame> OccupantsChanged
+  static readonly System.Int32 BetaVersion

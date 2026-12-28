@@ -125,6 +125,72 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(new DockingHarbour(Plain, Ship).Clearance(750, 750), Is.GreaterThan(100f));
         }
 
+        // The quay's town with a bridge all round it, 100 m off and 10 m wide, which every way in passes under.
+        private static HarbourInput BehindBridge(float under)
+        {
+            var h = Harbour();
+            var s = h.Survey;
+            s.TownX0 = -160f;
+            s.TownZ1 = 110f;
+            s.TownW = 640;
+            s.TownH = 440;
+            s.Town = new byte[s.TownW * s.TownH];
+            s.TownUnder = Enumerable.Repeat(float.PositiveInfinity, s.Town.Length).ToArray();
+            for (int r = 0; r < s.TownH; r++)
+                for (int c = 0; c < s.TownW; c++)
+                {
+                    float x = s.TownX0 + (c + 0.5f) / 2f, z = s.TownZ1 - (r + 0.5f) / 2f;
+                    bool quay = Math.Abs(x) < 60f && z < 0f && z > -12f, bridge = Math.Abs(x) > 150f || z > 100f;
+                    if (!quay && !bridge) continue;
+                    s.Town[r * s.TownW + c] = (byte)(quay ? 1 : 2);
+                    s.TownUnder[r * s.TownW + c] = quay ? -3f : under;
+                }
+            return h;
+        }
+
+        [Test]
+        public void PassesUnderABridgeThatClearsHerMasts()
+        {
+            var h = BehindBridge(40f);
+            h.MastHeight = 25f;
+            var harbour = new DockingHarbour(h, Ship);
+            Assert.That(harbour.Clearance(0f, 105f), Is.GreaterThan(5f), "under the bridge");
+            Assert.That(harbour.Clearance(0f, -5f), Is.EqualTo(0f), "the quay stays");
+            Assert.That(h.Survey.TownAt(0f, 105f), Is.EqualTo(2), "the chart keeps its bridge");
+            var route = Plan(h, Wind(90f), 0f, out var refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+        }
+
+        [Test]
+        public void ABridgeTooLowForHerIsSolid()
+        {
+            var h = BehindBridge(40f);
+            h.MastHeight = 39.5f;
+            Assert.That(new DockingHarbour(h, Ship).Clearance(0f, 105f), Is.EqualTo(0f), "her masts");
+            Assert.That(Plan(h, Wind(90f), 0f, out _), Is.Null);
+            h.MastHeight = 36f;
+            Assert.That(new DockingHarbour(h, Ship).Clearance(0f, 105f), Is.GreaterThan(0f));
+            h.HighWater = 3f;
+            Assert.That(new DockingHarbour(h, Ship).Clearance(0f, 105f), Is.EqualTo(0f), "at high water");
+            h = BehindBridge(40f);
+            h.MastHeight = 25f;
+            h.Survey.TownUnder = null;
+            Assert.That(new DockingHarbour(h, Ship).Clearance(0f, 105f), Is.EqualTo(0f), "nobody looked how high it is");
+        }
+
+        [Test]
+        public void ABridgesPiersStaySolid()
+        {
+            var h = BehindBridge(40f);
+            h.MastHeight = 25f;
+            var s = h.Survey;
+            for (int r = 0; r < 20; r++)
+                for (int c = 316; c < 324; c++) s.TownUnder[r * s.TownW + c] = 0.4f;
+            var harbour = new DockingHarbour(h, Ship);
+            Assert.That(harbour.Clearance(0f, 105f), Is.EqualTo(0f));
+            Assert.That(harbour.Clearance(30f, 105f), Is.GreaterThan(5f));
+        }
+
         [Test]
         public void FindsAWayAlongsideInEveryWind()
         {
@@ -797,6 +863,28 @@ namespace SailwindVirtualCrew.Tests
             z += 21f;
             helm.Step(1f, x, z, 90, 3f);
             Assert.That(helm.StandsIntoDanger(x, z, 90), Is.False, "on the route");
+        }
+
+        [Test]
+        public void AtRestOffTheRouteSheIsGivenTimeToGetOntoIt()
+        {
+            // The rock is 100 m on; helped along, she is brought onto the route long before she is there.
+            var helm = PastARock(out var harbour);
+            float x = harbour.Survey.X0 + 100 * harbour.Survey.Cell - 120f, z = harbour.Survey.Z0 + 146 * harbour.Survey.Cell + 4f;
+            for (float t = 0; t < 3f; t += 0.1f) helm.Step(t, x, z, 90, 0f);
+            Assert.That(helm.StandsIntoDanger(x, z, 90), Is.True, "as a ship under way is judged");
+            Assert.That(helm.StandsIntoDanger(x, z, 90, 0f), Is.False, "she makes no way yet");
+            Assert.That(helm.StandsIntoDanger(x, z, 90, 3f), Is.True, "fast, and no nearer the route");
+            for (float t = 3f; t < 7.5f; t += 0.1f) helm.Step(t, x, z + (t - 3f), 90, 3f);
+            Assert.That(helm.OffRoute, Is.GreaterThanOrEqualTo(15f));
+            Assert.That(helm.StandsIntoDanger(x, z + 4.4f, 90, 3f), Is.False, "fast, and coming onto it");
+        }
+
+        [TestCase(0f), TestCase(float.PositiveInfinity), TestCase(float.NaN)]
+        public void AShipHeldFromTurningIsNotReckonedWith(float inertia)
+        {
+            Assert.That(new ShipModel { Mass = 11000f, YawInertia = inertia }.Sound, Is.False);
+            Assert.That(new ShipModel { Mass = 11000f, YawInertia = 590000f }.Sound, Is.True);
         }
 
         [Test]

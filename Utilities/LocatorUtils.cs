@@ -235,12 +235,12 @@ namespace SailwindVirtualCrew
         // close to the boat, but must not be slept in. Same applies to oars.
         private static bool IsBedOnCurrentVessel(ShipItemBed bed)
         {
-            return IsPlacedOnCurrentVessel(bed);
+            return IsPlacedOnCurrentVessel(bed) && Api.CrewRestFrame.Allows(bed);
         }
 
         private static bool IsBedOnCurrentVessel(GPButtonBed bed)
         {
-            if (!bed)
+            if (!bed || !Api.CrewRestFrame.Allows(bed))
                 return false;
 
             if (bed.GetComponentInParent<ShipItemBed>())

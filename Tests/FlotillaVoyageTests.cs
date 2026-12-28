@@ -218,6 +218,13 @@ namespace SailwindVirtualCrew.Tests
                         Assert.That(AnchorRules.Run(h, rope), Is.GreaterThan(5f).And.LessThan(out_));
                     }
             Assert.That(AnchorRules.Fits(18f, 50f), Is.True);
+            // Dropped back, the rope slants enough for the anchor to hold, and isn't taut yet.
+            for (float h = 3f; h <= 20f; h += 1f)
+            {
+                float paid = AnchorRules.Rope(h, 50f), back = AnchorRules.FallBack(paid, h);
+                Assert.That(Math.Atan2(back, h) * 180 / Math.PI, Is.GreaterThan(25), "height " + h);
+                Assert.That(Math.Sqrt(back * back + h * h), Is.LessThan(paid * 0.92f), "height " + h);
+            }
             Assert.That(AnchorRules.Fits(30f, 50f), Is.False);
         }
 
@@ -340,6 +347,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void InAShipyardTheFlagshipHasNotLeft()
+        {
+            Moored(out var berth);
+            berth.Update(10, false, false, false, 0, 0);
+            for (int t = 11; t < 300; t++) berth.InShipyard();
+            berth.Update(300, false, false, false, 90, 0);
+            berth.Update(320, false, false, false, 90, 5);
+            Assert.That(berth.Left, Is.False, "the yard moved her, and she has yet to make fast");
+            berth.Update(331, false, false, false, 90, 5);
+            Assert.That(berth.Left, Is.True);
+        }
+
+        [Test]
         public void TheFlagshipHasLeftWhenSheIsOutOfTheWay()
         {
             Moored(out var berth);
@@ -396,6 +416,34 @@ namespace SailwindVirtualCrew.Tests
             string json = ModSaveIO.ToJson(data);
             Assert.That(ModSaveIO.FromJson(json).vessels["ship"].flotillaOrder.berths, Is.True);
             Assert.That(ModSaveIO.FromJson(json.Replace("\"berths\"", "\"unknown\"")).vessels["ship"].flotillaOrder.berths, Is.False, "older saves");
+        }
+
+        [TestCase(400f, false, false, true, "near her")]
+        [TestCase(611f, true, true, true, "Dragon Cliffs: no water open nearer her")]
+        [TestCase(611f, true, false, false, "she is still on her way")]
+        [TestCase(611f, false, true, false, "the flagship may yet move on")]
+        [TestCase(1600f, true, true, false, "too far off")]
+        public void LiesThereWhenFollowingTakesHerNoNearer(float off, bool moored, bool nearest, bool there, string why) =>
+            Assert.That(BerthRules.LiesThere(off, moored, nearest), Is.EqualTo(there), why);
+
+        [Test]
+        public void SheGivesUpOnAPlaceSheGetsNoNearer()
+        {
+            var watch = new NearingWatch();
+            for (int t = 0; t <= 600; t += 10)
+                watch.Update(1500f - 2f * t, t);
+            Assert.That(watch.Over, Is.False, "she is nearing it");
+            for (int t = 610; t <= 860; t += 10)
+                watch.Update(350f + t % 100, t);
+            Assert.That(watch.Over, Is.False, "a detour may still take her there");
+            for (int t = 870; t <= 960; t += 10)
+                watch.Update(350f + t % 100, t);
+            Assert.That(watch.Over, Is.True, "round and round");
+            watch.Update(100f, 970);
+            Assert.That(watch.Over, Is.True, "she lies there now");
+            watch.Forget();
+            watch.Update(400f, 2000);
+            Assert.That(watch.Over, Is.False, "the flagship has moved");
         }
 
         [Test]

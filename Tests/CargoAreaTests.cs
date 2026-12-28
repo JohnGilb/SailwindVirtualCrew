@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using SailwindVirtualCrew.Core;
 
 namespace SailwindVirtualCrew.Tests
 {
@@ -221,5 +222,126 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(runs[0].LegacyCap, Is.False);
             Assert.That(runs[0].CeilingY, Is.EqualTo(0.9f).Within(0.0005f));
         }
+
+        // A hold (roofed, y 0), a deck over it (open, y 2.3), and a locker apart from both (roofed, y 0).
+        private static CargoArea Ship()
+        {
+            var area = new CargoArea();
+            for (int x = 0; x < 10; x++)
+                for (int z = 0; z < 10; z++)
+                {
+                    area.AddRun(x, z, R(0f, 2.0f));
+                    area.AddRun(x, z, R(2.3f, 7f, capped: true));
+                }
+            for (int x = 20; x < 26; x++)
+                for (int z = 0; z < 6; z++)
+                    area.AddRun(x, z, R(0f, 2.0f));
+            return area;
+        }
+
+        private static string Names(CargoArea area) => string.Join(", ", area.Zones.ConvertAll(z => z.Level + " " + z.Name).ToArray());
+
+        [Test]
+        public void ZonesFillLowestFirstUntilThePlayerOrdersThem()
+        {
+            var area = Ship();
+            Assert.That(Names(area), Is.EqualTo("0 Below deck, 0 Below deck 2, 1 On deck"));
+
+            area.RenameZone(area.ZoneAt(22, 2, 0f), "  Locker ");
+            Assert.That(Names(area), Is.EqualTo("0 Below deck, 0 Locker, 1 On deck"));
+
+            area.MoveZone(area.ZoneAt(0, 0, 2.3f), -1);
+            Assert.That(Names(area), Is.EqualTo("0 Below deck, 1 On deck, 2 Locker"));
+            Assert.That(area.GetLevel(22, 2, 0f), Is.EqualTo(2));
+            Assert.That(area.GetLevelFloor(1), Is.EqualTo(2.3f).Within(0.0005f));
+
+            area.ClearZoneOrder();
+            Assert.That(Names(area), Is.EqualTo("0 Below deck, 0 Locker, 1 On deck"));
+        }
+
+        [Test]
+        public void ZonesTurnAwayTheKindsTheyAreTold()
+        {
+            var area = Ship();
+            var deck = area.ZoneAt(5, 5, 2.3f);
+            int version = area.Version;
+            area.SetZoneTakes(deck, CargoKinds.WaterSensitive, false);
+            Assert.That(area.Version, Is.GreaterThan(version), "the solver starts afresh");
+            Assert.That(area.Takes(0, 0, 2.3f, CargoKinds.WaterSensitive | CargoKinds.Heavy), Is.False);
+            Assert.That(area.Takes(0, 0, 2.3f, CargoKinds.Heavy), Is.True);
+            Assert.That(area.Takes(0, 0, 0f, CargoKinds.WaterSensitive), Is.True);
+            Assert.That(area.Restricts(CargoKinds.WaterSensitive), Is.True);
+            Assert.That(area.Restricts(CargoKinds.Loose), Is.False);
+
+            area.SetZoneTakes(area.ZoneAt(5, 5, 2.3f), CargoKinds.WaterSensitive, true);
+            Assert.That(area.Restricts(CargoKinds.WaterSensitive), Is.False);
+        }
+
+        [Test]
+        public void ZoneSettingsOutliveSavingAndRepainting()
+        {
+            var area = Ship();
+            area.RenameZone(area.ZoneAt(5, 5, 2.3f), "Deck");
+            area.SetZoneTakes(area.ZoneAt(5, 5, 2.3f), CargoKinds.Loose, false);
+            area.MoveZone(area.ZoneAt(5, 5, 2.3f), -1);
+            area.MoveZone(area.ZoneAt(5, 5, 2.3f), -1);
+
+            var data = new VesselSaveData { cargoArea = area.ToSaveString() };
+            area.WriteZones(data);
+            var back = CargoArea.FromSaveString(data.cargoArea);
+            back.ReadZones(data);
+            Assert.That(Names(back), Is.EqualTo("0 Deck, 1 Below deck, 2 Below deck 2"));
+
+            // The middle of the deck, where its cell is, is erased and what is left of it still goes by its name.
+            for (int x = 3; x < 7; x++)
+                for (int z = 3; z < 7; z++)
+                    back.EraseRuns(x, z, 2.3f, 7f);
+            Assert.That(back.ZoneAt(0, 0, 2.3f).Name, Is.EqualTo("Deck"));
+            Assert.That(back.Takes(0, 0, 2.3f, CargoKinds.Loose), Is.False);
+
+            back.Clear();
+            Assert.That(back.Restricts(CargoKinds.Loose), Is.False);
+            Assert.That(back.ZonesOrdered, Is.False);
+        }
+
+        [Test]
+        public void CargoOutsideThePaintGoesByTheHighestFloorUnderItWhateverTheOrder()
+        {
+            var area = Ship();
+            area.MoveZone(area.ZoneAt(5, 5, 2.3f), -1);
+            area.MoveZone(area.ZoneAt(5, 5, 2.3f), -1);
+            Assert.That(area.LevelOfCargo(new UnityEngine.Vector3(1.5f, 2.6f, 0f), 2.3f), Is.EqualTo(0), "on deck, which fills first");
+        }
+
+        [Test]
+        public void AnAreaPaintedByAnOlderVersionHasItsDeckOnDeck()
+        {
+            var area = new CargoArea();
+            for (int x = 0; x < 10; x++)
+                for (int z = 0; z < 10; z++)
+                {
+                    area.AddRun(x, z, new CargoArea.Run { FloorY = -0.6f, CeilingY = 1f, Capped = true, LegacyCap = true });
+                    area.AddRun(x, z, new CargoArea.Run { FloorY = 1.2f, CeilingY = 2.7f, Capped = true, LegacyCap = true });
+                }
+            Assert.That(Names(area), Is.EqualTo("0 Below deck, 1 On deck"));
+        }
+
+        private static readonly CargoDensity[] Goods =
+        {
+            new CargoDensity("sulfur", 120f), new CargoDensity("copper", 280f), new CargoDensity("sculptures", 146f),
+            new CargoDensity("tea", 54f), new CargoDensity("books", 173f), new CargoDensity("tea", 60f),
+        };
+
+        [TestCase("sculptures", 146f)]
+        [TestCase(" Copper ", 280f)]
+        [TestCase("tea", 54f, TestName = "Of two goods with one name, the lighter")]
+        [TestCase("moon rock", HeavyCargo.FallbackDensity, TestName = "Goods of a mod that is gone")]
+        [TestCase(null, HeavyCargo.FallbackDensity)]
+        public void HeavyStartsAtTheGoodsThePlayerChose(string startsAt, float line) =>
+            Assert.That(HeavyCargo.Line(Goods, startsAt), Is.EqualTo(line));
+
+        [Test]
+        public void GoodsAreListedDensestFirst() =>
+            Assert.That(string.Join(",", HeavyCargo.Sorted(Goods).ConvertAll(g => g.Name).ToArray()), Is.EqualTo("copper,books,sculptures,sulfur,tea,tea"));
     }
 }

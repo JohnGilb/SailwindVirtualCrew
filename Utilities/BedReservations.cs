@@ -6,8 +6,9 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// Beds the player keeps for themselves. The crew never claim a reserved bed to sleep in; the Steward still tucks
-    /// the player into one (it prefers them). Reservations are kept per vessel, keyed so they survive a reload:
+    /// Beds kept for the player or for one of the crew (<see cref="BedReservationDialog"/>). The crew never claim a bed
+    /// kept for someone else, and one with a bed of their own takes it first; the Steward tucks the player into the
+    /// player's own by preference. Reservations are kept per vessel, keyed so they survive a reload:
     /// a bed that is an item (a bought bed, or modded furniture) by its save instance id, a bed built into the hull by
     /// its place in the boat's hierarchy.
     /// </summary>
@@ -75,7 +76,27 @@ namespace SailwindVirtualCrew
         internal static bool IsReserved(Component bed) =>
             VirtualCrewManager.Instance != null && VirtualCrewManager.Instance.IsBedReserved(bed);
 
-        /// <summary>Beds aboard the current vessel the crew may sleep in: not reserved, and not the one the player is in.</summary>
+        /// <summary>The beds aboard the crew may sleep in, and whose each is, looked up once.</summary>
+        internal sealed class CrewBeds
+        {
+            private readonly List<KeyValuePair<Component, string>> _beds;
+
+            internal CrewBeds(IEnumerable<Component> beds)
+            {
+                _beds = beds.Select(b => new KeyValuePair<Component, string>(b, VirtualCrewManager.Instance?.BedCrew(b))).ToList();
+            }
+
+            /// <summary>The ones this crewman may take: their own first, then those that are anyone's.</summary>
+            internal List<Component> For(Crewman crewman) =>
+                _beds.Where(b => b.Value == null || b.Value == crewman?.Id).OrderByDescending(b => b.Value != null).Select(b => b.Key).ToList();
+        }
+
+        internal static CrewBeds FindCrewBeds(float maxAge = 0f) => new CrewBeds(FindCrewBedsOnBoat(maxAge));
+
+        /// <summary>
+        /// Beds aboard the current vessel the crew may sleep in: not the Captain's, and not the one the player is in.
+        /// Some may be kept for one of them (<see cref="CrewBeds"/>).
+        /// </summary>
         internal static List<Component> FindCrewBedsOnBoat(float maxAge = 0f)
         {
             var beds = LocatorUtils.FindBedsOnBoat(maxAge);
@@ -111,20 +132,26 @@ namespace SailwindVirtualCrew
 
         internal static bool CanToggle(Component bed) => bed && LocatorUtils.IsBedStillOnBoat(bed);
 
-        /// <summary>Reserves the bed for the player, or opens it to the crew again. False if it isn't a bed aboard.</summary>
-        internal static bool TryToggle(Component bed)
+        /// <summary>
+        /// Keeps the bed for the Captain (<paramref name="forCaptain"/>) or one of the crew, or opens it to everyone
+        /// (neither). False if it isn't a bed aboard.
+        /// </summary>
+        internal static bool Reserve(Component bed, Crewman crewman, bool forCaptain)
         {
             var manager = VirtualCrewManager.Instance;
             if (manager == null || !CanToggle(bed))
                 return false;
 
-            bool reserve = !manager.IsBedReserved(bed);
-            manager.SetBedReserved(bed, reserve);
-            string message = reserve ? "Bed reserved for you" : "Bed open to the crew";
-            if (reserve && manager.SleepTasks.FirstOrDefault(s => s.AssignedBed == bed) is SleepTask sleeper && sleeper.AssignedCrewman != null)
-                message += " (" + sleeper.AssignedCrewman.Name + " keeps it until they wake)";
+            if (crewman != null)
+                manager.SetBedCrew(bed, crewman);
+            else
+                manager.SetBedReserved(bed, forCaptain);
+            string message = crewman != null ? "Bed reserved for " + crewman.Name : forCaptain ? "Bed reserved for you" : "Bed open to the crew";
+            var sleeper = crewman != null || forCaptain ? manager.SleepTasks.FirstOrDefault(s => s.AssignedBed == bed)?.AssignedCrewman : null;
+            if (sleeper != null && sleeper != crewman)
+                message += " (" + sleeper.Name + " keeps it until they wake)";
             NotificationUi.instance?.ShowNotification(message);
-            CrewDebugLog.Debug("Beds", (reserve ? "Reserved" : "Released") + " bed '" + bed.name + "' key=" + GetBedKey(bed));
+            CrewDebugLog.Debug("Beds", message + ": '" + bed.name + "' key=" + GetBedKey(bed));
             return true;
         }
     }

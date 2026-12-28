@@ -24,6 +24,12 @@ namespace SailwindVirtualCrew.Core
         /// <summary>She is gone from it.</summary>
         public bool Left { get; private set; }
 
+        /// <summary>
+        /// She is in a shipyard, which casts off her lines and moves her: she hasn't left, and once out of it she has the usual
+        /// time to make fast again.
+        /// </summary>
+        public void InShipyard() => _loose = false;
+
         /// <param name="docking">Her crew have a way in, and are sailing it.</param>
         /// <param name="puttingToSea">Her crew are taking her out: they may be slow about it, and need the room.</param>
         public void Update(float now, bool docking, bool moored, bool puttingToSea, float x, float z)
@@ -49,9 +55,57 @@ namespace SailwindVirtualCrew.Core
         }
     }
 
+    /// <summary>
+    /// Whether a ship bound for her place by a berthed flagship is getting there. She steers straight for it, and with shoals
+    /// between she may sail round them for good.
+    /// </summary>
+    public sealed class NearingWatch
+    {
+        /// <summary>No nearer than ever by so much (metres) in this long (seconds), she gets no nearer.</summary>
+        public const float Nearer = 40f, Seconds = 300f;
+
+        private float _least = float.MaxValue, _since;
+
+        /// <summary>She is as near as she gets. It stands until <see cref="Forget"/>.</summary>
+        public bool Over { get; private set; }
+
+        public void Forget()
+        {
+            _least = float.MaxValue;
+            Over = false;
+        }
+
+        /// <param name="off">Metres to her place.</param>
+        public void Update(float off, float now)
+        {
+            if (off < _least - Nearer)
+            {
+                _least = off;
+                _since = now;
+            }
+            else if (now - _since >= Seconds)
+                Over = true;
+        }
+    }
+
     /// <summary>Two ships can't lie in the same berth.</summary>
     public static class BerthRules
     {
+        /// <summary>
+        /// Lying to this near the flagship (metres), a ship following her in is there; and the furthest off she may count as there
+        /// when she can get no nearer by following, which is as far as she looks for a way in from sea.
+        /// </summary>
+        public const float ThereWithin = 500f, ThereAtMost = 1500f;
+
+        /// <summary>
+        /// A ship lying to with her sails in may look for a berth by any means, and anchor where she is if there is none.
+        /// </summary>
+        /// <param name="off">Metres to the flagship.</param>
+        /// <param name="flagshipMoored">The flagship is made fast: she won't move on, so waiting for her is no use.</param>
+        /// <param name="nearest">She lies where following has taken her, and will take her no nearer.</param>
+        public static bool LiesThere(float off, bool flagshipMoored, bool nearest) =>
+            off < ThereWithin || flagshipMoored && nearest && off < ThereAtMost;
+
         /// <summary>The hulls would overlap, or come nearer than <paramref name="room"/> metres.</summary>
         public static bool Clash(MooredVessel a, MooredVessel b, float room)
         {

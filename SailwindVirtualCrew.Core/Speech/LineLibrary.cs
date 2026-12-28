@@ -121,6 +121,8 @@ namespace SailwindVirtualCrew.Core
             "goal",
             // The pilot's helm balance (look.pilot.helm): weather, lee or balanced; slight or strong.
             "helm", "helm_strength",
+            // The contract cargo in the supercargo's report (look.supercargo.contracts).
+            "contracts",
             // The First Officer's policies (fo.policy.*.set): closeness tight, close or free; how tack or wear; formation line or
             // wedge; keep yes or no (Followers); and whether the answer changed it.
             "closeness", "changed", "how", "formation", "keep",
@@ -444,6 +446,17 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>Reads <c>key</c>, <c>!key</c> or <c>key OP value</c>; null when it can't.</summary>
+        /// <summary>Whether a condition in a line can name it: letters and "_".</summary>
+        public static bool IsFactKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return false;
+            foreach (char c in key)
+                if (!char.IsLetter(c) && c != '_')
+                    return false;
+            return true;
+        }
+
         public static LineCondition ParseCondition(string s)
         {
             s = s.Trim();

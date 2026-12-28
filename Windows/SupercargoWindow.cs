@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
 
@@ -36,6 +37,17 @@ namespace SailwindVirtualCrew
         private KitSlider _brush, _stack;
         private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _standFirstLayer, _buyUnasked;
         private KitLabel _dockhands;
+
+        private readonly KitButton[] _zoneRows = new KitButton[8];
+        private List<CargoArea.Zone> _zones = new List<CargoArea.Zone>();
+        private CargoArea _zonesArea;
+        private int _zonesVersion = -1;
+        private float _nextZoneTime;
+        private KitPanel _zonePanel, _zoneDetail;
+        private KitLabel _zoneTitle, _zoneMore;
+        private KitField _zoneName;
+        private KitButton _zoneEarlier, _zoneLater, _zoneDefault, _heavyFrom;
+        private KitToggle _zoneHeavy, _zoneWater, _zoneLoose;
 
         private static Core.SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
 
@@ -123,6 +135,8 @@ namespace SailwindVirtualCrew
                 },
                 v => "Stack " + v.ToString("0.0") + "m");
 
+            BuildZoneControls();
+
             var lastRow = _areaPanel.Row();
             _overlay = lastRow.Toggle("Show cargo area", CargoAreaPainter.ShowOverlay, v => CargoAreaPainter.ShowOverlay = v);
             _clear = lastRow.Button("Clear Area", () =>
@@ -138,6 +152,102 @@ namespace SailwindVirtualCrew
                     _confirmClearUntil = Time.realtimeSinceStartup + ConfirmClearSeconds;
                 }
             });
+        }
+
+        // The separate parts of the area, in the order they fill: pick one to name it, move it, or keep kinds of cargo out.
+        private void BuildZoneControls()
+        {
+            _zonePanel = _areaPanel.Column();
+            _zoneTitle = _zonePanel.Label("");
+            for (int i = 0; i < _zoneRows.Length; i++)
+            {
+                int row = i;
+                _zoneRows[i] = _zonePanel.Button("", () => PickZone(row < _zones.Count ? _zones[row] : null));
+            }
+            _zoneMore = _zonePanel.Label("");
+
+            _zoneDetail = _zonePanel.Column();
+            _zoneName = _zoneDetail.Field("", v =>
+            {
+                if (_zoneName != null && _zoneName.IsFocused)
+                    CargoAreaPainter.GetActiveArea()?.RenameZone(PickedZone(), v);
+            }, "Name this area");
+            _zoneName.Input.characterLimit = CargoArea.MaxZoneNameLength;
+            var moveRow = _zoneDetail.Row();
+            _zoneEarlier = moveRow.Button("Load Earlier", () => CargoAreaPainter.GetActiveArea()?.MoveZone(PickedZone(), -1));
+            _zoneLater = moveRow.Button("Load Later", () => CargoAreaPainter.GetActiveArea()?.MoveZone(PickedZone(), 1));
+            _zoneHeavy = ZoneToggle("Heavy cargo", Core.CargoKinds.Heavy);
+            _zoneWater = ZoneToggle("Water-sensitive cargo", Core.CargoKinds.WaterSensitive);
+            _zoneLoose = ZoneToggle("Loose items", Core.CargoKinds.Loose);
+
+            _zoneDefault = _zonePanel.Button("Load Lowest First", () => CargoAreaPainter.GetActiveArea()?.ClearZoneOrder());
+            // One line for every part and every ship: what is heavy is the player's say (HeavyCargoWindow).
+            _heavyFrom = _zonePanel.Button("Heavy Cargo...", () => GetComponent<HeavyCargoWindow>()?.ToggleWindow());
+        }
+
+        private KitToggle ZoneToggle(string label, Core.CargoKinds kind) =>
+            _zoneDetail.Toggle(label, true, v => CargoAreaPainter.GetActiveArea()?.SetZoneTakes(PickedZone(), kind, v));
+
+        private void PickZone(CargoArea.Zone zone)
+        {
+            // A second click lets go of it.
+            CargoAreaOverlay.Selected = zone == null || zone == PickedZone() ? (CargoArea.PaintedRun?)null : zone.Anchor;
+            var picked = PickedZone();
+            _zoneName.Input.text = picked != null && picked.Named ? picked.Name : "";
+        }
+
+        private static CargoArea.Zone PickedZone()
+        {
+            var cell = CargoAreaOverlay.Selected;
+            return cell.HasValue ? CargoAreaPainter.GetActiveArea()?.ZoneAt(cell.Value.Ix, cell.Value.Iz, cell.Value.Run.FloorY) : null;
+        }
+
+        private void RefreshZones(CargoArea area)
+        {
+            CargoAreaOverlay.KeepSelected();
+            // While the brush is moving the parts change several times a second, and finding them takes a while.
+            if (area != _zonesArea || (area.Version != _zonesVersion && (CargoAreaPainter.Mode == CargoPaintMode.Off || Time.realtimeSinceStartup >= _nextZoneTime)))
+            {
+                _zones = area.Zones;
+                _zonesArea = area;
+                _zonesVersion = area.Version;
+                _nextZoneTime = Time.realtimeSinceStartup + 1f;
+            }
+
+            _zonePanel.Visible = _zones.Count > 0;
+            if (_zones.Count == 0)
+                return;
+            if (area.Version != _zonesVersion)
+                return;
+
+            var picked = PickedZone();
+            _zoneTitle.Set(area.ZonesOrdered ? "Loading order (yours)" : "Loading order (lowest first)");
+            for (int i = 0; i < _zoneRows.Length; i++)
+            {
+                _zoneRows[i].Visible = i < _zones.Count;
+                if (i >= _zones.Count)
+                    continue;
+                var zone = _zones[i];
+                _zoneRows[i].Set(zone.Level + 1 + ". " + zone.Name + ", " + zone.SquareMetres.ToString("0.0") + " sq m" + (zone.Barred != Core.CargoKinds.None ? " *" : ""));
+                _zoneRows[i].Selected = zone == picked;
+            }
+            _zoneMore.Visible = _zones.Count > _zoneRows.Length;
+            if (_zoneMore.Visible)
+                _zoneMore.Set("and " + (_zones.Count - _zoneRows.Length) + " smaller or later");
+
+            _zoneDetail.Visible = picked != null;
+            _zoneDefault.Visible = area.ZonesOrdered;
+            _heavyFrom.Set("Heavy Cargo: " + HeavyCargoWindow.Caption(Plugin.HeavyStartsAt.Value) + " and Denser");
+            if (picked == null)
+                return;
+            _zoneName.Text = picked.Named ? picked.Name : "";
+            int at = _zones.IndexOf(picked);
+            _zoneEarlier.Interactable = at > 0;
+            _zoneLater.Interactable = at >= 0 && at < _zones.Count - 1;
+            _zoneHeavy.Value = (picked.Barred & Core.CargoKinds.Heavy) == 0;
+            _zoneWater.Visible = CargoKindOf.WaterMatters;
+            _zoneWater.Value = (picked.Barred & Core.CargoKinds.WaterSensitive) == 0;
+            _zoneLoose.Value = (picked.Barred & Core.CargoKinds.Loose) == 0;
         }
 
         protected override void Refresh()
@@ -237,6 +347,7 @@ namespace SailwindVirtualCrew
             _standFirstLayer.Value = Settings.StandFirstLayer;
             _overlay.Value = CargoAreaPainter.ShowOverlay;
 
+            RefreshZones(area);
             _clear.Interactable = area.RunCount > 0;
             _clear.Set(Time.realtimeSinceStartup < _confirmClearUntil ? "Confirm Clear" : "Clear Area");
         }

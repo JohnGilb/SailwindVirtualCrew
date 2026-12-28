@@ -932,7 +932,9 @@ namespace SailwindVirtualCrew
                     CrewDebugLog.Debug(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
                     actor.TeleportToRole(request, walkToLocal, standLocalRotation, Vector3.zero);
                 }
-                actor.SetBodyLying(headLocal, alongLocal, Vector3.up, hammock);
+                var frame = Api.CrewRestFrame.Of(bed);
+                actor.SetBodyLying(headLocal, alongLocal, Vector3.up, hammock,
+                    frame ? new RestingPose(frame, headWorld, -headDirection) : null);
                 _actorsByOwner[request] = actor;
                 return true;
             }
@@ -2001,6 +2003,8 @@ namespace SailwindVirtualCrew
             private Vector3 _bodyLieAlongLocal;
             private Vector3 _bodyLieUpLocal;
             private HammockProfile _bodyLieHammock;
+            // On a bed that moves by itself: used in place of the three above while it lasts.
+            private RestingPose _bodyLieMoving;
             private object _bodyActionTask;
             // A mod's pose and where the head turns, for the stage under way (Api.CrewFigures, WorkStage.LookAt).
             private CustomPoseRequest _customPose;
@@ -2290,9 +2294,10 @@ namespace SailwindVirtualCrew
             internal CrewAgent Figure => _visualAgent;
 
             // Boat-local, so the pose rides with the boat.
-            internal void SetBodyLying(Vector3 headLocal, Vector3 alongLocal, Vector3 upLocal, HammockProfile hammock = null)
+            internal void SetBodyLying(Vector3 headLocal, Vector3 alongLocal, Vector3 upLocal, HammockProfile hammock = null, RestingPose moving = null)
             {
                 _bodyLying = true;
+                _bodyLieMoving = moving;
                 _bodyLieHammock = hammock;
                 _bodyLieHeadLocal = headLocal;
                 _bodyLieAlongLocal = alongLocal;
@@ -2307,6 +2312,7 @@ namespace SailwindVirtualCrew
                 _bodyLookTarget = null;
                 _bodyLying = false;
                 _bodyLieHammock = null;
+                _bodyLieMoving = null;
                 _bodyActionTask = null;
                 _customPose = null;
                 _lookAt = null;
@@ -2542,7 +2548,9 @@ namespace SailwindVirtualCrew
                         body.SetAction(_bodyAction, _bodyActionTarget);
                     if (_bodyLookTarget)
                         body.SetLookTarget(_bodyLookTarget.position);
-                    if (_bodyLying)
+                    if (_bodyLying && _bodyLieMoving != null && _bodyLieMoving.Exists)
+                        body.SetLying(_bodyLieMoving.Point, _bodyLieMoving.Along, _bodyLieMoving.Up);
+                    else if (_bodyLying)
                         body.SetLying(
                             _context.WorldBoat.TransformPoint(_bodyLieHeadLocal),
                             _context.WorldBoat.TransformDirection(_bodyLieAlongLocal),

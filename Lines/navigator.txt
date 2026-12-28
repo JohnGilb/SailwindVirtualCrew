@@ -348,6 +348,34 @@ Very good, Captain. Anything else, I'll wait for your word.
 #   has_board    yes when a trader's board gives the distance between here and the island (Scrambled Seas)
 #   {fixes_needed}  "a fix or two", or "fixed a second island" once one is fixed
 
+[nav.log.ask.what]
+@cooldown 0s
+My records, Captain. What shall it be?
+The log's open, Captain.
+(cha<=2) The log. What of it?
+
+[nav.log.entry.ask]
+# The Captain wants to write a position of their own in the log.
+@cooldown 0s
+Aye, Captain. Where do you make us?
+Pen's ready, Captain. Latitude, longitude, or whichever you have.
+
+[nav.log.entry.unreadable]
+@cooldown 0s
+I can't make that out, Captain. Degrees and minutes, if you please.
+
+[nav.log.entry.done]
+# Written down at sea.
+@cooldown 0s
+Written down, Captain. I'll reckon from there.
+In the log, Captain, in your own hand.
+
+[nav.log.entry.island]
+# Written down moored or anchored at {island}.
+@cooldown 0s
+Written down, Captain. I'll mark {island} by it.
+In the log. That's {island} the better placed.
+
 [nav.log.ask.region]
 @cooldown 0s
 Which waters, Captain?

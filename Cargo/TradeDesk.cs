@@ -228,7 +228,8 @@ namespace SailwindVirtualCrew
                 return null;
             var hold = new TradeHold(CargoArea.CellSize);
             foreach (var painted in area.EnumerateRuns())
-                hold.Open(painted.Ix, painted.Iz, painted.Run.FloorY, area.EffectiveCeiling(painted.Run));
+                hold.Open(painted.Ix, painted.Iz, painted.Run.FloorY, area.EffectiveCeiling(painted.Run),
+                    area.ZoneAt(painted.Ix, painted.Iz, painted.Run.FloorY)?.Barred ?? CargoKinds.None);
             CargoPackingSolver.ForEachCargoColumn(context.WalkCol, hold.Fill);
             from = CargoPackingSolver.ResolveFillAxis(context);
             return hold;
@@ -242,7 +243,7 @@ namespace SailwindVirtualCrew
                 return null;
             // As the stowing prefers it: a barrel on end, a crate with its shortest side up and its longest along the ship.
             float height = size[upright], a = size[(upright + 1) % 3], b = size[(upright + 2) % 3];
-            return new TradeGood(index, prefab.name, good.GetCargoWeight(), Mathf.Min(a, b), Mathf.Max(a, b), height, round);
+            return new TradeGood(index, prefab.name, good.GetCargoWeight(), Mathf.Min(a, b), Mathf.Max(a, b), height, round) { Kinds = CargoKindOf.Of(prefab) };
         }
 
         // ------------------------------------------------------------------ planning

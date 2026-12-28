@@ -405,6 +405,12 @@ namespace SailwindVirtualCrew
                         FlotillaService.Folded ? FormationRules.FoldSlowing : FollowRules.MostCorrection);
                 goal = _follow.Steer;
                 speed = float.IsInfinity(_follow.Speed) ? (float?)null : _follow.Speed;
+                if (GetsNoNearer(me))
+                {
+                    _stuck = false;
+                    Lie(null);
+                    return;
+                }
                 if (_follow.State == FollowState.Stopped && _follow.Speed < (_lying ? 1f : 0.6f))
                 {
                     _stuck = false;

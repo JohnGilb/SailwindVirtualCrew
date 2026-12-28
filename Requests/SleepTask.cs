@@ -19,6 +19,8 @@ namespace SailwindVirtualCrew
         private readonly Crewman crewman;
         private float positioningStartTime;
         private float positioningTimeTotal;
+        // The bed's, when it moves by itself: told who sleeps in it.
+        private Api.CrewRestFrame _frame;
 
         public SleepTask(Crewman crewman, bool orderedByPlayer = false)
         {
@@ -78,6 +80,9 @@ namespace SailwindVirtualCrew
                         navCoord.ForceArrival(this);
                     navCoord.Complete(this);
                     StartWorking();
+                    _frame = Api.CrewRestFrame.Of(AssignedBed);
+                    if (_frame)
+                        _frame.Enter(crewman.Id);
                 }
                 return;
             }
@@ -89,6 +94,9 @@ namespace SailwindVirtualCrew
 
         protected override void OnFinished()
         {
+            if (_frame)
+                _frame.Leave(crewman.Id);
+            _frame = null;
             if (Result.HasValue && Result.Value.Outcome == CrewTaskOutcome.Completed)
             {
                 crewman.SetShiftSleepPending(false);

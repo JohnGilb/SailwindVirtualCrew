@@ -35,7 +35,8 @@ stores and trade. This guide shows how. Your mod keeps working for players who d
 19. [The navigator's records and the pilot's orders](#19-the-navigators-records-and-the-pilots-orders)
 20. [Downtime: furniture and pastimes](#20-downtime-furniture-and-pastimes)
 21. [An instrument for the navigator](#21-an-instrument-for-the-navigator)
-22. [Not possible yet](#22-not-possible-yet)
+22. [Beds and seats that move](#22-beds-and-seats-that-move)
+23. [Not possible yet](#23-not-possible-yet)
 
 ## 1. Setting up
 
@@ -263,6 +264,26 @@ Sponge and load!
 From code, `VirtualCrewApi.Crew.Say(member, "mymod.gun_ready", tokens)` speaks a section of your own. It is said
 whatever else is being said, so space yours out. A token we don't know is logged as a warning when the file loads;
 if you pass it, the line still works.
+
+**Facts of your own.** When your mod knows something the crew could talk about, give it a key, and any line can test it or say it:
+
+```csharp
+CrewLines.AddFact("mymod_heat", () => Degrees > 28 ? "hot" : Degrees < 10 ? "cold" : null); // null: nothing to say
+```
+
+```
+[idle.mutter]
+(mymod_heat=hot) Scorching on deck today.
+
+[chat.mymod_heat]
+(mymod_heat=hot, time=afternoon) I could fry an egg on that hatch, {target}. #egg
+
+[chat.mymod_heat.reply]
+(answers=egg) If we had an egg.
+```
+
+New in API 1.3: check `VirtualCrewApi.ApiVersion >= new Version(1, 3)` first, and call it from a method of its own. Keys are letters and `_`, starting with your mod's name. Add them in your `Awake`. The function is asked at most once a second. Your
+facts are known in idle muttering, conversations, and what the crew answer when looked at or asked.
 
 Write "Captain", with a capital, for the player: it becomes one of the titles in the player's `PlayerTitles.txt` when the
 line is said. A small "captain" is left as it is, so use that for anyone else's.
@@ -994,7 +1015,7 @@ all yours. Holds aren't saved.
 
 **Reading.** `CrewDowntime.OnBoat()` (items, places, who holds each), `Occupant(placeKey)`, `ActivityOf(crewId)`,
 `Activities()`, and the event `CrewDowntimeChanged` (began or ended, with the place). Beds aren't downtime: crew sleep
-in `ShipItemBed`s as before, and a lying place is a nap with no rest in it.
+in `ShipItemBed`s as before, and a lying place is a nap with no rest in it. A bed that swings: [section 22](#22-beds-and-seats-that-move).
 
 ## 21. An instrument for the navigator
 
@@ -1094,7 +1115,44 @@ places, and the navigator takes the nearer to where they thought they were.
 [MarkBearings.cs](https://github.com/JohnGilb/SailwindVirtualCrew/blob/main/Samples/CrewApiSample/Crew/MarkBearings.cs) is a whole one,
 with sea marks in place of stars.
 
-## 22. Not possible yet
+## 22. Beds and seats that move
+
+New in API 1.3, and **beta** (`CrewRestFrame.BetaVersion`, as with [downtime](#20-downtime-furniture-and-pastimes)).
+
+The crew take a bed as fixed to the boat. If yours swings, or isn't always a bed, add a `CrewRestFrame`: to the prefab, once, or
+to the object. A hammock:
+
+```csharp
+static class CrewSide // only touched once Virtual Crew is known to be loaded
+{
+    public static void AddTo(GameObject hammock, Transform swinging)
+    {
+        var rest = hammock.AddComponent<CrewRestFrame>();
+        rest.Follow = swinging;  // the part you already move each frame
+        rest.Usable = false;     // rolled up, to begin with
+    }
+
+    public static void SetHung(GameObject hammock, bool hung) => hammock.GetComponent<CrewRestFrame>().Usable = hung;
+
+    public static bool CrewmanIn(GameObject hammock) => hammock.GetComponent<CrewRestFrame>().Occupied; // to calm the swing
+}
+```
+
+- **The sleeper moves with `Follow`.** How they lie is worked out once, as they get in, and kept in `Follow`'s own space. There is
+  nothing to call each frame, and no patch to keep up to date.
+- `Up` is `Follow`'s own axis that points up when it hangs still. If your model's axes are turned, make an empty child without
+  rotation, swing it with the rest, and give that as `Follow`.
+- The bed's sleep position (`ShipItemBed.sleepPos`) must move as `Follow` does: make it a child, or swing it too.
+- **`Usable = false`** and it is no bed: the crew don't go to it, it can't be reserved, and whoever is in it gets up within a second
+  or so.
+- **`Occupied`**, `Occupants` (crew ids) and the event `OccupantsChanged` tell you who of the crew is in it. The player is
+  `GameState.inBed`, as before.
+- **Not only beds.** On a [downtime](#20-downtime-furniture-and-pastimes) item it does the same for its seats and lying places: a
+  swing, a rocking chair, a bosun's chair. Keep the item's `Anchor` on a part that stays put, and give the moving part as `Follow`.
+  A seated body follows the seat's place and direction but sits upright.
+- Without Player Model, the crew's plain figures lie still.
+
+## 23. Not possible yet
 
 - Sending the pilot to a sighting (`CanBeMarked` has no effect yet).
 - Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read, but for that.

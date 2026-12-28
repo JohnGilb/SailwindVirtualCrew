@@ -9,7 +9,8 @@ namespace SailwindVirtualCrew
     /// A steward's galley work (docs/Galley.md): a list of <see cref="GalleyStep"/>s run in order (walk to the kettle,
     /// pick it up, fill it, set it on the stove, feed the fire, fetch a mug, pour, serve...). A <see cref="GalleyJob"/>
     /// issues one for each part of an order that needs hands. If it ends early, whatever the steward carries goes back
-    /// where it came from, a poured drink goes back in the kettle, and the mug copy goes.
+    /// where it came from, a poured drink goes back in the kettle, and the mug copy goes. The quartermaster packs loose
+    /// food with it too (<see cref="LooseFood"/>).
     /// </summary>
     public sealed class GalleyTask : CrewTask
     {
@@ -61,13 +62,17 @@ namespace SailwindVirtualCrew
 
         public override string Label => _label;
         public override int Priority => StewardPriority;
-        public override bool CanBeDoneBy(ICrewMember member) => member is Crewman c && c.Role == ShipRole.Steward;
-        // The most rested steward goes.
+        public override bool CanBeDoneBy(ICrewMember member) => member is Crewman c && c.Role == Role;
+        // The most rested one goes.
         public override double EstimateCost(ICrewMember member) =>
             member is Crewman c && c.MaxStamina > 0 ? -(double)c.CurrentStamina / c.MaxStamina : 0;
         public override IEnumerable<object> Claims => ClaimedItems;
         public override string StatusText => Current?.Status;
 
+        /// <summary>Whose work it is.</summary>
+        internal ShipRole Role = ShipRole.Steward;
+        /// <summary>Called once the task is over, however it ended.</summary>
+        internal System.Action Ended;
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
         internal List<object> ClaimedItems { get; }
         /// <summary>The drink this work is for (a LiquidType index; 0 for soup and food).</summary>
@@ -170,6 +175,7 @@ namespace SailwindVirtualCrew
             Mug = null;
             CrewNavigationCoordinator.Instance.Cancel(this);
             CrewNavigationCoordinator.Instance.Complete(this);
+            Ended?.Invoke();
         }
 
         private void Advance()

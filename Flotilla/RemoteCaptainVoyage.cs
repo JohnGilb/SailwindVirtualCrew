@@ -40,6 +40,8 @@ namespace SailwindVirtualCrew
         private double _leastLeft;
         private GPButtonRopeWinch _dropping;
         private float _dropSince = -1f;
+        // The rope is out, and she drops back from over the anchor.
+        private bool _fallsBack;
         // Frozen, she has come to her berth: the anchor follows once her hull is there.
         private bool _anchorNow;
 
@@ -70,6 +72,7 @@ namespace SailwindVirtualCrew
                 RemoteWinches.Release(_dropping);
             _dropping = null;
             _dropSince = -1f;
+            _fallsBack = false;
         }
 
         // The way to steer for her berth. False: she isn't to sail just now.
@@ -259,7 +262,9 @@ namespace SailwindVirtualCrew
             if (_dropSince < 0f)
             {
                 Vector2 here = FlotillaSea.Place(rope.transform.position);
-                if ((here - _station.Value).magnitude > LetGoWithin + (FlotillaSea.Find(Top)?.Ship.HalfLength ?? 10f) || _drift.magnitude > LetGoUnder || Sails.SailsSet > 0)
+                // Stopped by land on her way she keeps her place too: that is no anchorage, and she hasn't arrived.
+                Vector2 at = _anchorHere ? _station.Value : new Vector2((float)_berth.At.X, (float)_berth.At.Z);
+                if ((here - at).magnitude > LetGoWithin + (FlotillaSea.Find(Top)?.Ship.HalfLength ?? 10f) || _drift.magnitude > LetGoUnder || Sails.SailsSet > 0)
                     return false;
                 _dropSince = _clock;
                 _dropping = _rig.AnchorWinches.FirstOrDefault(w => w && w.rope == rope);
@@ -273,6 +278,13 @@ namespace SailwindVirtualCrew
             {
                 Arrived();
                 return true;
+            }
+            // Kept in her place right over it, it never bites, and one set by hand comes loose at once (Gold Rock, 2026-12-28).
+            if (!_fallsBack && !Anchored && rope.currentLength >= RopeShare(rope) - RopeEnough)
+            {
+                _fallsBack = true;
+                float back = AnchorRules.FallBack(rope.currentLength * rope.maxLength, rope.transform.position.y - rope.joint.transform.position.y), from = WindNow;
+                _station = FlotillaSea.Place(Top.position) - new Vector2(SeaRules.Sin(from), SeaRules.Cos(from)) * back;
             }
             // Some ground won't take an anchor, or the winch is fouled: her crew see to it.
             if (_clock - _dropSince > AnchorSeconds && !Anchored)

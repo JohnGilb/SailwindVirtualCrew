@@ -24,6 +24,7 @@ namespace SailwindVirtualCrew
 
         private static readonly Color LowColor = new Color(1f, 0.55f, 0.1f, 0.45f);
         private static readonly Color HighColor = new Color(0.2f, 0.9f, 0.35f, 0.45f);
+        private static readonly Color SelectedColor = new Color(0.25f, 0.75f, 1f, 0.6f);
         private static readonly Color BlockedColor = new Color(0.95f, 0.1f, 0.1f, 0.55f);
         private static readonly Color NoFloorColor = new Color(0.7f, 0.2f, 0.95f, 0.55f);
         private static readonly Color LowHeadroomColor = new Color(1f, 0.9f, 0.1f, 0.55f);
@@ -38,6 +39,15 @@ namespace SailwindVirtualCrew
         private static CargoArea builtArea;
         private static int builtAreaVersion = -1;
         private static int builtRejectedVersion = -1;
+        private static CargoArea.PaintedRun? selected, builtSelected;
+
+        /// <summary>A cell of the part of the area picked in the Supercargo window, drawn in its own colour.</summary>
+        internal static CargoArea.PaintedRun? Selected { get => selected; set => selected = value; }
+
+        /// <summary>Called by the window while it shows; without it the picked part goes back to the usual colours.</summary>
+        internal static void KeepSelected() => selectedAt = Time.realtimeSinceStartup;
+        private static float selectedAt = -10f;
+        private static CargoArea.PaintedRun? ShownSelected => Time.realtimeSinceStartup - selectedAt < 1.5f ? selected : null;
 
         internal static void Update(CrewBoatContext context, CargoArea area)
         {
@@ -53,6 +63,7 @@ namespace SailwindVirtualCrew
 
             if (builtArea != area
                 || builtAreaVersion != area.Version
+                || !SameCell(builtSelected, ShownSelected)
                 || builtRejectedVersion != CargoAreaPainter.RejectedVersion)
                 Rebuild(area);
         }
@@ -95,8 +106,15 @@ namespace SailwindVirtualCrew
             Colors.Clear();
             Triangles.Clear();
 
+            var cell = ShownSelected;
+            var picked = cell.HasValue ? area.ZoneAt(cell.Value.Ix, cell.Value.Iz, cell.Value.Run.FloorY) : null;
             foreach (var painted in area.EnumerateRuns())
             {
+                if (picked != null && area.ZoneAt(painted.Ix, painted.Iz, painted.Run.FloorY) == picked)
+                {
+                    AddTile(painted.Ix, painted.Iz, painted.Run.FloorY, SelectedColor);
+                    continue;
+                }
                 float t = Mathf.InverseLerp(LowHeadroom, HighHeadroom, painted.Run.Height);
                 AddTile(painted.Ix, painted.Iz, painted.Run.FloorY, Color.Lerp(LowColor, HighColor, t));
             }
@@ -113,8 +131,12 @@ namespace SailwindVirtualCrew
 
             builtArea = area;
             builtAreaVersion = area.Version;
+            builtSelected = cell;
             builtRejectedVersion = CargoAreaPainter.RejectedVersion;
         }
+
+        private static bool SameCell(CargoArea.PaintedRun? a, CargoArea.PaintedRun? b) =>
+            a.HasValue == b.HasValue && (!a.HasValue || a.Value.Ix == b.Value.Ix && a.Value.Iz == b.Value.Iz && a.Value.Run.FloorY == b.Value.Run.FloorY);
 
         private static Color ReasonColor(CargoRejectReason reason)
         {

@@ -162,6 +162,52 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- manager hooks
 
+        private static string _firingPort;
+        private static float _firingPortAt = -1f;
+
+        /// <summary>
+        /// The port the crew can be let go at now, or null: the one whose trader the Captain is dealing with, one on the
+        /// island they stand on, or the one the ship is moored or anchored at. Looked up at most once a second.
+        /// </summary>
+        internal static string FiringPortName()
+        {
+            var port = VirtualCrewManager.Instance?.CurrentPort;
+            if (port != null)
+                return port.GetPortName();
+            float now = Time.unscaledTime;
+            if (_firingPortAt >= 0f && now - _firingPortAt < CheckInterval && now >= _firingPortAt)
+                return _firingPort;
+            _firingPortAt = now;
+            return _firingPort = FindFiringPort();
+        }
+
+        private static string FindFiringPort()
+        {
+            if (!GameState.playing || GameState.currentlyLoading || Port.ports == null)
+                return null;
+            var island = IslandLandings.IslandUnderfoot();
+            if (island != null && TryGetPlayerPosition(out var player))
+            {
+                Port nearest = null;
+                float best = float.MaxValue;
+                foreach (var port in Port.ports)
+                {
+                    if (!GamePorts.IsReal(port) || !port.GetDude() || FlotillaHomes.IslandOf(port) != island)
+                        continue;
+                    float d = Vector3.Distance(player, port.GetDude().transform.position);
+                    if (d < best)
+                    {
+                        best = d;
+                        nearest = port;
+                    }
+                }
+                if (nearest)
+                    return nearest.GetPortName();
+            }
+            bool held = MooringLocator.IsCurrentBoatMooredFast() || MooringLocator.IsCurrentBoatAnchoredFast();
+            return held && SupercargoTradeService.TryFindNearestPortDude(out var dude) && dude.GetPort() ? dude.GetPort().GetPortName() : null;
+        }
+
         /// <summary>The port a crewman fired now waits at: the trader nearest the player or the boat, within reach.</summary>
         internal static string NearbyPortName()
         {

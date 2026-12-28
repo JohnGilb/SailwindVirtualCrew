@@ -310,6 +310,19 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>Have the quartermaster put the food lying about the ship into the crates in their care.</summary>
+        internal static bool PackLooseFood(CommandSource source)
+        {
+            using (var cmd = Begin(source, "supplies.pack_food"))
+            {
+                var mgr = VirtualCrewManager.Instance;
+                if (mgr.Tasks == null) return cmd.Reject("no task board");
+                if (!mgr.Crew.Any(c => c.Role == ShipRole.Quartermaster)) return cmd.Reject("there is no quartermaster aboard");
+                string why = LooseFood.Pack(source);
+                return why == null || cmd.Reject(why);
+            }
+        }
+
         /// <summary>Light (or put out) every lantern aboard that isn't already so: one board task per lantern.</summary>
         internal static bool Lanterns(CommandSource source, bool light)
         {

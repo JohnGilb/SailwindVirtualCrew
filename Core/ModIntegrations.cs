@@ -16,6 +16,14 @@ namespace SailwindVirtualCrew
             // Not a crew-gated feature: lateen trim support follows the mod being installed.
             BreathingLateens.Initialize(harmony);
             TraderSailTrim.Initialize(harmony);
+            try
+            {
+                LetShipsUnderOrdersTurn.KeepNandFixesOff(harmony);
+            }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn("Integrations", "NAND Fixes' hold on ships while in a shipyard could not be kept off ships under orders: " + e.Message);
+            }
 
             if (!ShouldManageExternalModFeatures())
             {

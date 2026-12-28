@@ -26,6 +26,8 @@ namespace SailwindVirtualCrew.Core
         public float Height { get; }
         /// <summary>A barrel, which is steady where a crate is not (see <see cref="TradeHold"/>).</summary>
         public bool Round { get; }
+        /// <summary>What it is to a hold that doesn't take everything everywhere (<see cref="TradeHold.Open"/>).</summary>
+        public CargoKinds Kinds { get; set; }
         public double Volume => (double)Width * Length * Height;
     }
 

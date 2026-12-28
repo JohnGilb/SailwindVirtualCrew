@@ -1,4 +1,4 @@
-ApiVersion 1.2
+ApiVersion 1.3
 
 enum SailwindVirtualCrew.Api.AimResult : System.IComparable, System.IConvertible, System.IFormattable
   GaveUp = 1
@@ -168,6 +168,10 @@ sealed class SailwindVirtualCrew.Api.CrewKnockDownChanged : SailwindVirtualCrew.
   System.Boolean Down { get }
   System.String CrewId { get }
   System.String Reason { get }
+
+static class SailwindVirtualCrew.Api.CrewLines
+  static System.Boolean RemoveFact(System.String key)
+  static System.Void AddFact(System.String key, System.Func<System.String> value)
 
 static class SailwindVirtualCrew.Api.CrewLookout
   static System.Boolean CanSee(UnityEngine.Vector3 world, System.Single heightAboveSea)

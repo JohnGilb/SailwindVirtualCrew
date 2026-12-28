@@ -161,24 +161,35 @@ namespace SailwindVirtualCrew.Core.Docking
         /// keeping as far off the route as she is now. The route can't be trusted to take her clear any more. (She may be off a
         /// route she has never been on: one planned a little to windward of her.)
         /// </summary>
-        public bool StandsIntoDanger(float x, float z, float yaw)
+        public bool StandsIntoDanger(float x, float z, float yaw) => StandsIntoDanger(x, z, yaw, float.PositiveInfinity);
+
+        /// <summary>The same for a ship at this speed.</summary>
+        /// <param name="speed">
+        /// For a ship that is helped along: the slower she goes, the less far on it counts, and it counts that she is being brought
+        /// onto the route. At rest off its start, Brigador was stopped for rocks 104 m on that the route led clear of (2026-12-27).
+        /// </param>
+        public bool StandsIntoDanger(float x, float z, float yaw, float speed)
         {
             DangerNote = null;
             if (!MayStray) return false;
-            if (HeadsForDanger(x, z, yaw)) return true;
+            if (HeadsForDanger(x, z, yaw, speed)) return true;
             if (!Following) return false;
             PointAt(_at, out float x0, out float z0);
             float limit = Limit(x, z, yaw);
-            for (float d = 0; d <= DangerBeside; d += 8f)
+            float ahead = Reach(DangerBeside, speed), dx = x - x0, dz = z - z0;
+            for (float d = 0; d <= ahead; d += 8f)
             {
+                float still = float.IsInfinity(speed) ? 1f : Math.Max(0f, 1f - _nearing * d / Math.Max(0.3f, speed) / Math.Max(1f, OffRoute));
                 PointAt(_at + d, out float x1, out float z1);
+                x1 += dx * still;
+                z1 += dz * still;
                 int u = Index;
                 while (u < _p.Length - 1 && _along[u] < _at + d) u++;
-                float clear = _harbour.HullClearance(x1 + x - x0, z1 + z - z0, _p[u].Heading * (float)(Math.PI / 180));
+                float clear = _harbour.HullClearance(x1, z1, _p[u].Heading * (float)(Math.PI / 180));
                 if (clear < limit)
                 {
-                    DangerNote = "keeping " + OffRoute.ToString("F0") + " m off the route, " + d.ToString("F0") + " m on at " + (x1 + x - x0).ToString("F0") + ", "
-                        + (z1 + z - z0).ToString("F0") + " heading " + _p[u].Heading.ToString("F0") + " (" + clear.ToString("F1") + " m clear)";
+                    DangerNote = "keeping " + OffRoute.ToString("F0") + " m off the route, " + d.ToString("F0") + " m on at " + x1.ToString("F0") + ", "
+                        + z1.ToString("F0") + " heading " + _p[u].Heading.ToString("F0") + " (" + clear.ToString("F1") + " m clear)";
                     return true;
                 }
             }
@@ -189,11 +200,13 @@ namespace SailwindVirtualCrew.Core.Docking
         public string DangerNote { get; private set; }
 
         /// <summary>She is off the route, and on the heading she is on she would run into something before long.</summary>
-        public bool HeadsForDanger(float x, float z, float yaw)
+        public bool HeadsForDanger(float x, float z, float yaw) => HeadsForDanger(x, z, yaw, float.PositiveInfinity);
+
+        private bool HeadsForDanger(float x, float z, float yaw, float speed)
         {
             if (!MayStray) return false;
-            float limit = Limit(x, z, yaw);
-            for (float d = 8f; d <= DangerAhead; d += 8f)
+            float limit = Limit(x, z, yaw), ahead = Reach(DangerAhead, speed);
+            for (float d = 8f; d <= ahead; d += 8f)
             {
                 float clear = _harbour.HullClearance(x + Sin(yaw) * d, z + Cos(yaw) * d, yaw * (float)(Math.PI / 180));
                 if (clear < limit)
@@ -213,6 +226,23 @@ namespace SailwindVirtualCrew.Core.Docking
         /// </summary>
         /// Wholly over it by the reading (her middle line on it: as little clear as it ever reads), nothing ahead counts.
         private float Limit(float x, float z, float yaw) => Math.Min(1f, _harbour.HullClearance(x, z, yaw * (float)(Math.PI / 180)) - 0.5f);
+
+        // How far on danger counts at this speed: what she covers in the time it takes to bring her round, and her own length or so.
+        private static float Reach(float most, float speed) => Math.Min(most, 24f + 45f * Math.Max(0f, speed));
+
+        // How fast she gets nearer the route, m/s (0 when she doesn't), measured over a couple of seconds.
+        private const float NearingOver = 2f;
+        private float _nearing, _nearingFrom, _nearingAt = float.NaN;
+
+        private void WatchNearing(float time)
+        {
+            if (float.IsNaN(_nearingAt) || time - _nearingAt >= NearingOver)
+            {
+                if (!float.IsNaN(_nearingAt)) _nearing = Math.Max(0f, (_nearingFrom - OffRoute) / (time - _nearingAt));
+                _nearingFrom = OffRoute;
+                _nearingAt = time;
+            }
+        }
 
         private bool MayStray => _harbour != null && !Struck && !Tacking && OffRoute >= Astray && (_outward || Remaining >= DangerAhead);
 
@@ -313,6 +343,7 @@ namespace SailwindVirtualCrew.Core.Docking
             Index = nearest;
             _at = at;
             OffRoute = off;
+            WatchNearing(time);
             Remaining = Total - at;
             Along = (x - _ax) * _fx + (z - _az) * _fz;
             OffLine = (x - _ax) * _fz - (z - _az) * _fx;

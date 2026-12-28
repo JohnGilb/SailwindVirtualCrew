@@ -107,7 +107,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(3f);
             var idle = mgr.Crew.Where(c => c.CurrentTask == null && c.Role != ShipRole.ChiefOfficer).ToList();
             s.Require(idle.Count >= 2, "two idle crew who aren't the first officer");
-            var anchor = idle.FirstOrDefault(c => Head(c) != null);
+            // On the deck most of them are on: from a cabin roof or a raised stern the others may not be able to walk over.
+            Vector3 up = Api.CrewStations.CrewBoat ? Api.CrewStations.CrewBoat.up : Vector3.up;
+            var bodied = idle.Where(c => Head(c) != null).ToList();
+            var anchor = bodied.OrderByDescending(c => bodied.Count(o => Mathf.Abs(Vector3.Dot(Head(o).Value - Head(c).Value, up)) < 0.7f)).FirstOrDefault();
             s.Require(anchor != null, "an idle crewman aboard");
             TaskKit.Internal("CrewChats", "RestHere", anchor.Id);
             var others = idle.Where(c => c != anchor).Take(2).ToList();

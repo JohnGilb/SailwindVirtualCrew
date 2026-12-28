@@ -393,7 +393,7 @@ namespace SailwindVirtualCrew
             if (_clock >= _nextDanger)
             {
                 _nextDanger = _clock + DangerEvery;
-                if (_passage.StandsIntoDanger(at.x, at.y, yaw))
+                if (_passage.StandsIntoDanger(at.x, at.y, yaw, _speed))
                 {
                     CrewDebugLog.Info("Flotilla", Key + " stands into danger at " + at.x.ToString("F0") + ", " + at.y.ToString("F0") + ", making "
                         + _speed.ToString("F1") + " m/s with " + _passage.Remaining.ToString("F0") + " m to go: " + _passage.DangerNote + ".");

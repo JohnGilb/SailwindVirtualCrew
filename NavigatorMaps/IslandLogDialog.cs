@@ -11,7 +11,8 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The Island Log (docs/ScrambledSeasCharting.md 9), the navigator's My Records conversation: looking at a navigator,
     /// the Crew - Secondary key (K) opens it, and it needs no charting kit. While land the Captain set foot on awaits a
-    /// name, that comes first (<see cref="NameIslandDialog"/>) and the log follows once it is recorded. The navigator asks which waters, then which island, and reports on it: at sea, from
+    /// name, that comes first (<see cref="NameIslandDialog"/>) and the log follows once it is recorded. The Captain may make an
+    /// entry of their own, a latitude, a longitude or both, or ask after an island. For an island the navigator asks which waters, then which island, and reports on it: at sea, from
     /// the sights in the log and our last fix; moored at a port, their best guess from that port (from the two
     /// islands' sights, or the Scrambled Seas boards when <see cref="PortGuess"/> knows more). Then they read back the
     /// island's sights, newest first, and the Captain may strike out the ones not worth keeping.
@@ -20,7 +21,7 @@ namespace SailwindVirtualCrew
     {
         private const string Phase = "IslandLog";
 
-        private enum Stage { Closed, Region, Island, Report }
+        private enum Stage { Closed, Menu, Entry, Region, Island, Report }
 
         /// <summary>An island the navigator can talk about: one with sights, or (in port) one the boards mention.</summary>
         internal sealed class Entry
@@ -57,6 +58,12 @@ namespace SailwindVirtualCrew
         private ConversationWindow _window;
         private int _shape;
         private string _hint;
+        // The Captain's entry, as typed.
+        private const string InputContext = "IslandLogDialog";
+        private readonly string[] _typed = { "", "" };
+        private readonly KitField[] _fields = new KitField[2];
+        private KitLabel _reads;
+        private int _focus = -1;
 
         private void Awake()
         {
@@ -148,12 +155,29 @@ namespace SailwindVirtualCrew
             FindHere();
             _entries = Known();
             // Just after naming, an empty log goes unmentioned: the navigator has said their piece.
-            if (_entries.Count == 0)
-                return quietIfEmpty ? "nothing logged" : Say(navigator, _hereKey != null ? "nav.log.empty.port" : "nav.log.empty", Ctx());
+            if (_entries.Count == 0 && quietIfEmpty)
+                return "nothing logged";
             _regions = ChartRegions.Present(_entries, e => e.Region);
             _navigator = navigator;
             _choice = 0;
             _controls.Take();
+            _stage = Stage.Menu;
+            Say(navigator, "nav.log.ask.what", Ctx());
+            Changed();
+            CrewDebugLog.Debug(Phase, "My Records with " + navigator.Name + ": " + _entries.Count + " islands in " + _regions.Count
+                + " regions" + (_hereName != null ? ", at " + _hereName : "") + ".");
+            return "asking what";
+        }
+
+        private void AskIsland()
+        {
+            var navigator = _navigator;
+            if (_entries.Count == 0)
+            {
+                Say(navigator, _hereKey != null ? "nav.log.empty.port" : "nav.log.empty", Ctx());
+                return;
+            }
+            _choice = 0;
             if (_regions.Count == 1)
             {
                 _region = _regions[0];
@@ -166,14 +190,87 @@ namespace SailwindVirtualCrew
                 Say(navigator, "nav.log.ask.region", Ctx());
             }
             Changed();
-            CrewDebugLog.Debug(Phase, "Island Log with " + navigator.Name + ": " + _entries.Count + " islands in " + _regions.Count
-                + " regions" + (_hereName != null ? ", at " + _hereName : "") + ".");
-            return _stage == Stage.Region ? "asking region" : "asking island";
+        }
+
+        // ------------------------------------------------------------------ the Captain's entry
+
+        private void AskEntry()
+        {
+            _stage = Stage.Entry;
+            _typed[0] = _typed[1] = "";
+            TextInputHotkeySuppressor.SetActive(InputContext, true);
+            Say(_navigator, "nav.log.entry.ask", Ctx());
+            Changed();
+        }
+
+        private float? Read(int field) => CoordinateText.TryParse(_typed[field], field == 0, out float degrees) ? degrees : (float?)null;
+
+        // How the navigator reads what is typed; what they can't read is left out of the log.
+        private string ReadsAs()
+        {
+            float? lat = Read(0), lon = Read(1);
+            if (!lat.HasValue && !lon.HasValue)
+                return "Nothing to write yet.";
+            return "To write: " + (lat.HasValue ? NavigationResult.FormatLat(lat.Value, 1) : "no latitude") + ", "
+                + (lon.HasValue ? NavigationResult.FormatLon(lon.Value, 1) : "no longitude");
+        }
+
+        private void RecordEntry()
+        {
+            float? lat = Read(0), lon = Read(1);
+            if (!lat.HasValue && !lon.HasValue)
+            {
+                Say(_navigator, "nav.log.entry.unreadable", Ctx());
+                _focus = 0;
+                return;
+            }
+            if (!VirtualCrewManager.Instance.RecordCaptainsEntry(lat, lon, out string island))
+            {
+                CrewDebugLog.Warn(Phase, "The Captain's entry was not recorded: no ship.");
+                return;
+            }
+            CrewDebugLog.Info(Phase, "The Captain's entry: " + ReadsAs() + (island != null ? ", at " + island : "") + ".");
+            var ctx = Ctx();
+            if (island != null) ctx.Set("island", island);
+            var navigator = _navigator;
+            Close();
+            Say(navigator, island != null ? "nav.log.entry.island" : "nav.log.entry.done", ctx);
+        }
+
+        // The fields have the keys: Enter records, Tab goes to the other field, the right button goes back.
+        private void TickEntry()
+        {
+            bool typing = _fields.Any(f => f != null && f.IsFocused);
+            for (int i = 0; i < 2; i++)
+                if (_fields[i] != null) _typed[i] = _fields[i].Text;
+            if (Input.GetKeyDown(KeyCode.Tab))
+                _focus = _fields[0] != null && _fields[0].IsFocused ? 1 : 0;
+            else if (ConversationRules.Answering(typing: true))
+                RecordEntry();
+            else if (ConversationRules.GoingBack(typing))
+                BackToMenu();
+        }
+
+        private void BackToMenu()
+        {
+            StopTyping();
+            _choice = _stage == Stage.Entry ? 0 : 1;
+            _stage = Stage.Menu;
+            Changed();
+        }
+
+        private void StopTyping()
+        {
+            TextInputHotkeySuppressor.SetActive(InputContext, false);
+            TextInputHotkeySuppressor.SetTyping(InputContext, false);
+            _fields[0] = _fields[1] = null;
+            _reads = null;
         }
 
         private void Close()
         {
             _controls.GiveBack();
+            StopTyping();
             _stage = Stage.Closed;
             _navigator = null;
             _island = null;
@@ -351,17 +448,24 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ choosing
 
         private string Question =>
+            _stage == Stage.Menu ? "What shall it be, " + CrewSpeech.Title + "?" :
             _stage == Stage.Region ? "Which waters, " + CrewSpeech.Title + "?" :
             _stage == Stage.Island ? ChartRegions.Name(_region) + ". Which island?" : _report;
 
         private List<Entry> Islands() => _entries.Where(e => e.Region == _region).ToList();
 
         private List<string> Options =>
+            _stage == Stage.Menu ? new List<string> { "I'd like to make an entry in the log.", "What do we know of an island?" } :
             _stage == Stage.Region ? _regions.Select(ChartRegions.Name).ToList() :
             _stage == Stage.Island ? Islands().Select(e => e.Name).ToList() : new List<string>();
 
         private void TickKeys()
         {
+            if (_stage == Stage.Entry)
+            {
+                TickEntry();
+                return;
+            }
             int step = ConversationRules.Step();
             bool up = step < 0;
             bool down = step > 0;
@@ -393,6 +497,12 @@ namespace SailwindVirtualCrew
 
         private void Answer(int choice)
         {
+            if (_stage == Stage.Menu)
+            {
+                if (choice == 0) AskEntry();
+                else if (choice == 1) AskIsland();
+                return;
+            }
             if (_stage == Stage.Region)
             {
                 if (choice < 0 || choice >= _regions.Count) return;
@@ -423,7 +533,8 @@ namespace SailwindVirtualCrew
                 Changed();
                 return;
             }
-            Bye();
+            if (_stage == Stage.Menu) Bye();
+            else BackToMenu();
         }
 
         private void BackToIslands()
@@ -472,12 +583,14 @@ namespace SailwindVirtualCrew
         private List<KitButton> _buttons;
         private List<SightRow> _sightRows;
 
-        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", "My Records · Island Log");
+        string IConversationView.Title => ConversationRules.Title(_navigator, "Navigator", _stage == Stage.Island || _stage == Stage.Region || _stage == Stage.Report ? "My Records · Island Log" : "My Records");
         int IConversationView.Shape => _shape;
         float IConversationView.Width => _stage == Stage.Report ? 700f : 520f;
         bool IConversationView.Centered => false;
 
-        string IConversationView.Help => _stage != Stage.Report ? ConversationRules.ChooseHelp
+        string IConversationView.Help => _stage == Stage.Entry
+            ? "Such as 31° 15' N, 31 15 or 31.25 · one is enough · Tab for the other · Enter to record · right-click to go back · Esc to leave"
+            : _stage != Stage.Report ? ConversationRules.ChooseHelp
             : "Arrows pick a sight · Enter or Delete to strike it (Y or N to be sure) · Backspace for another island · Esc to leave";
 
         void IConversationView.Build(ConversationWindow window, KitPanel body)
@@ -486,6 +599,25 @@ namespace SailwindVirtualCrew
             _sightRows = null;
             if (_stage == Stage.Closed)
                 return;
+            if (_stage == Stage.Entry)
+            {
+                window.Question(body, "Where do you make us, " + CrewSpeech.Title + "?");
+                for (int i = 0; i < 2; i++)
+                {
+                    int field = i;
+                    var line = body.Row();
+                    line.Label(i == 0 ? "Latitude" : "Longitude", KitTextStyle.Plain).Size(width: 110f);
+                    _fields[i] = window.TextField(line, _typed[i], v => _typed[field] = v, i == 0 ? "31° 15' N" : "4° 30' E");
+                    _fields[i].Input.characterLimit = 24;
+                    _fields[i].Size(height: 30f, flexibleWidth: 1f);
+                }
+                _reads = body.Label("", KitTextStyle.Small);
+                _focus = 0;
+                var answers = body.Row();
+                window.Option(answers, "Write it down", RecordEntry);
+                window.Option(answers, "Never mind", BackToMenu);
+                return;
+            }
             if (_stage != Stage.Report)
             {
                 window.Question(body, Question);
@@ -536,6 +668,17 @@ namespace SailwindVirtualCrew
 
         void IConversationView.Refresh(ConversationWindow window)
         {
+            if (_stage == Stage.Entry)
+            {
+                _reads?.Set(ReadsAs());
+                if (_focus >= 0 && _fields[_focus] != null && _fields[_focus].Go.activeInHierarchy)
+                {
+                    _fields[_focus].Input.Select();
+                    _fields[_focus].Input.ActivateInputField();
+                    _focus = -1;
+                }
+                return;
+            }
             if (_stage != Stage.Report)
             {
                 window.Choose(_buttons, _choice);
@@ -567,6 +710,7 @@ namespace SailwindVirtualCrew
             if (_instance == null) return "no dialog";
             var d = _instance;
             if (d._stage == Stage.Closed) return "closed" + (d._hint != null ? " (hint: " + d._hint + ")" : "");
+            if (d._stage == Stage.Entry) return "entry: \"" + d._typed[0] + "\", \"" + d._typed[1] + "\"; " + d.ReadsAs();
             if (d._stage != Stage.Report)
                 return d._stage.ToString().ToLowerInvariant() + " (choice " + d._choice + "): " + string.Join(", ", d.Options.ToArray());
             var sights = d.Logged(d._island?.Key)?.Sights;
@@ -586,6 +730,16 @@ namespace SailwindVirtualCrew
             if (_instance == null || _instance._stage == Stage.Closed) return State();
             _instance._choice = choice;
             _instance.Answer(choice);
+            return State();
+        }
+
+        /// <summary>Harness: types the Captain's entry and records it.</summary>
+        internal static string HarnessEntry(string latitude, string longitude)
+        {
+            if (_instance == null || _instance._stage != Stage.Entry) return State();
+            _instance._typed[0] = latitude;
+            _instance._typed[1] = longitude;
+            _instance.RecordEntry();
             return State();
         }
 

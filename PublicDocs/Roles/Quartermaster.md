@@ -15,6 +15,8 @@ Looks after the ship and her stores: water, supplies, lanterns, leaks and bilge 
     rest will cost, and buy it if you approve.
   - **Or by themselves:** turn on **Buy without asking when we moor** (their policies) or **Automatic resupply** (their window).
 - **Crate owners:** look at an opened crate aboard and press **L** to make it the Quartermaster's. They stow supplies there.
+- **Pack Loose Food** (their window): they carry single pieces of food lying about the ship to their crates, with the same kind where
+  they can. Food that is hung up, nailed down, on a stove or drying rack, bundled or rotten is left alone.
 - **Oasis:** with [Terra Incognita](../Integrations.md), anchor off an oasis and they fill the water barrels.
 - **Scavenging:** with Terra Incognita, look at an island and choose **Scavenge Island** on the command wheel while anchored or
   moored. They go ashore for food, which goes into matching opened crates first.
@@ -47,4 +49,4 @@ B, then **QM**:
 | Auto-Bailing | Start, Two Deckhands, All Deckhands |
 | Lanterns | Automatic light/extinguish, Light at, Extinguish at, Quartermaster refills lanterns |
 | Hull | Quartermaster caulks with oakum, Caulk at damage |
-| Supplies | Automatic resupply, a Keep … full switch and an amount for each supply, Resupply |
+| Supplies | Automatic resupply, a Keep … full switch and an amount for each supply, Resupply, Pack Loose Food |

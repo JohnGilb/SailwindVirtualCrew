@@ -70,6 +70,13 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(NavigatorMapRules.PaperScale(NavigatorMapPaper.Typical), Is.EqualTo(1f));
             Assert.That(NavigatorMapRules.PaperScale(NavigatorMapPaper.Larger), Is.EqualTo(1.5f));
             Assert.That(NavigatorMapRules.PaperScale(NavigatorMapPaper.Huge), Is.EqualTo(2f));
+            Assert.That(NavigatorMapRules.PaperScale(NavigatorMapPaper.Small), Is.EqualTo(0.75f));
+            Assert.That(NavigatorMapRules.PaperScale(NavigatorMapPaper.Tiny), Is.EqualTo(0.5f));
+            Assert.That(NavigatorMapRules.PaperSizes, Is.EquivalentTo((NavigatorMapPaper[])System.Enum.GetValues(typeof(NavigatorMapPaper))));
+            Assert.That(NavigatorMapRules.PaperSizes.Select(NavigatorMapRules.PaperScale), Is.Ordered);
+            Assert.That((int)NavigatorMapPaper.Huge, Is.EqualTo(2), "saved as numbers");
+            Assert.That(NavigatorMapRules.InkScale(1.5f), Is.EqualTo(1.5f));
+            Assert.That(NavigatorMapRules.InkScale(0.5f), Is.InRange(0.6f, 0.8f), "a small sheet's ink is smaller, but not in step");
             // Maps from before paper sizes load as the game's sheet, and a copy keeps its paper.
             Assert.That(new NavigatorMapSettings().paper, Is.EqualTo(NavigatorMapPaper.Typical));
             Assert.That(new NavigatorMapSettings { paper = NavigatorMapPaper.Huge }.Clone().paper, Is.EqualTo(NavigatorMapPaper.Huge));

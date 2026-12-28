@@ -101,17 +101,31 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>
         /// The survey as a vessel this tall sees it at <paramref name="datum"/>: the roofs she passes under taken off (<see
-        /// cref="LiftRoofs"/>), with no caverns left. The survey itself when it has none.
+        /// cref="LiftRoofs"/>), with no caverns left, and the bridges she passes under left out of the town. The survey itself
+        /// when it has neither.
         /// </summary>
-        public static IslandSurvey Opened(IslandSurvey s, float datum, float mastHeight)
+        /// <param name="highest">The highest the sea may stand while she is under a bridge, crests included.</param>
+        public static IslandSurvey Opened(IslandSurvey s, float datum, float mastHeight, float highest = float.NaN)
         {
-            if (s.Roof == null) return s;
+            var town = UnderBridges(s, (float.IsNaN(highest) ? datum : Math.Max(datum, highest)) + Math.Max(MinHeadroom, mastHeight + MastRoom));
+            if (s.Roof == null && town == s.Town) return s;
             return new IslandSurvey
             {
                 Meta = s.Meta, X0 = s.X0, Z0 = s.Z0, Nx = s.Nx, Nz = s.Nz,
-                Heights = LiftRoofs(s, datum, mastHeight, out _),
-                Town = s.Town, TownW = s.TownW, TownH = s.TownH, TownX0 = s.TownX0, TownZ1 = s.TownZ1, TownRes = s.TownRes,
+                Heights = s.Roof == null ? s.Heights : LiftRoofs(s, datum, mastHeight, out _),
+                Town = town, TownUnder = s.TownUnder, TownW = s.TownW, TownH = s.TownH, TownX0 = s.TownX0, TownZ1 = s.TownZ1, TownRes = s.TownRes,
             };
+        }
+
+        // The town without what hangs higher than this over the water: the bridges of Dragon Cliffs close every channel to its quays.
+        private static byte[] UnderBridges(IslandSurvey s, float height)
+        {
+            if (s.TownUnder == null || s.TownUnder.Length != s.Town.Length) return s.Town;
+            byte[] town = null;
+            for (int i = 0; i < s.Town.Length; i++)
+                if (s.Town[i] != 0 && s.TownUnder[i] >= height && !float.IsInfinity(s.TownUnder[i]))
+                    (town ?? (town = (byte[])s.Town.Clone()))[i] = 0;
+            return town ?? s.Town;
         }
 
         private static IEnumerable<int> Around(int i, int nx, int nz)

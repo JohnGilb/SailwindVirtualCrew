@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -250,11 +251,45 @@ namespace SailwindVirtualCrew
         public bool IsBedReserved(string bedKey) =>
             !string.IsNullOrEmpty(bedKey) && TryGetCurrent(out var d) && d.reservedBeds != null && d.reservedBeds.Contains(bedKey);
 
+        /// <summary>The crewman (by id) the bed is kept for; null when it is the Captain's or anyone's.</summary>
+        public string BedCrew(string bedKey) =>
+            !string.IsNullOrEmpty(bedKey) && TryGetCurrent(out var d) && d.crewBeds != null && d.crewBeds.TryGetValue(bedKey, out var id) ? id : null;
+
+        /// <summary>Whether a bed aboard is kept for this crewman.</summary>
+        public bool HasOwnBed(string crewId) =>
+            !string.IsNullOrEmpty(crewId) && TryGetCurrent(out var d) && d.crewBeds != null && d.crewBeds.ContainsValue(crewId);
+
+        /// <summary>Keeps the bed for one of the crew, who has one bed aboard at most: another they had is anyone's again.</summary>
+        public void SetBedCrew(string bedKey, string crewId)
+        {
+            SetBedReserved(bedKey, false);
+            var data = string.IsNullOrEmpty(bedKey) || string.IsNullOrEmpty(crewId) ? null : Current;
+            if (data == null)
+                return;
+            ForgetBeds(data, id => id == crewId);
+            if (data.crewBeds == null)
+                data.crewBeds = new Dictionary<string, string>();
+            data.crewBeds[bedKey] = crewId;
+        }
+
+        private static void ForgetBeds(VesselSaveData data, Func<string, bool> whose)
+        {
+            if (data?.crewBeds == null)
+                return;
+            foreach (var key in data.crewBeds.Where(b => whose(b.Value)).Select(b => b.Key).ToList())
+                data.crewBeds.Remove(key);
+            if (data.crewBeds.Count == 0)
+                data.crewBeds = null;
+        }
+
+        /// <summary>Keeps the bed for the Captain, or opens it to everyone (whoever it was kept for).</summary>
         public void SetBedReserved(string bedKey, bool reserved)
         {
             var data = string.IsNullOrEmpty(bedKey) ? null : Current;
             if (data == null)
                 return;
+            if (data.crewBeds != null && data.crewBeds.Remove(bedKey) && data.crewBeds.Count == 0)
+                data.crewBeds = null;
             if (!reserved)
             {
                 data.reservedBeds?.Remove(bedKey);
@@ -412,6 +447,8 @@ namespace SailwindVirtualCrew
                 return;
             PostCrew(crewId, null);
             foreach (var d in All.Values)
+                ForgetBeds(d, id => id == crewId);
+            foreach (var d in All.Values)
                 if (d?.inactiveCrewIds != null && d.inactiveCrewIds.Remove(crewId) && d.inactiveCrewIds.Count == 0)
                     d.inactiveCrewIds = null;
         }
@@ -422,6 +459,7 @@ namespace SailwindVirtualCrew
             foreach (var d in All.Values)
             {
                 Unpost(d, id => !rosterIds.Contains(id));
+                ForgetBeds(d, id => !rosterIds.Contains(id));
                 if (d?.inactiveCrewIds == null)
                     continue;
                 d.inactiveCrewIds.RemoveAll(id => !rosterIds.Contains(id));

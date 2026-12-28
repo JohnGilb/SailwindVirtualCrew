@@ -71,6 +71,9 @@ namespace SailwindVirtualCrew.Core
         /// <summary>How finely ours read, set beside a mod's: about what an Intelligence 4 or 5 navigator makes of them.</summary>
         private const double OurPrecisionDegrees = 0.125;
 
+        /// <summary>The Captain's own entries are taken at their word: to the minute.</summary>
+        public const double CaptainsEntryPrecision = 1 / 60.0;
+
         /// <summary>A mod's instrument is misread by at most its precision times this (docs/CrewApi.md, "Errors").</summary>
         public static double MisreadTimes(int intelligence) =>
             intelligence >= 7 ? 1 : intelligence == 6 ? 1.5 : intelligence == 5 ? 2 : intelligence == 4 ? 3 : intelligence == 3 ? 5 : 8;

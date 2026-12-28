@@ -218,6 +218,9 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- lines
 
+        /// <summary>A mod gave the lines a new fact: those that test it were left out when they were read, so read them again when next needed.</summary>
+        internal static void FactsChanged() => _lines = null;
+
         /// <summary>
         /// Reads the lines again: the mod's Lines folder, then any VirtualCrewLines folder in another mod, then the
         /// player's own folder under BepInEx/config. Logs a summary and every warning.
@@ -225,6 +228,11 @@ namespace SailwindVirtualCrew
         internal static LineLibrary ReloadLines()
         {
             var lib = new LineLibrary();
+            foreach (string key in Api.CrewLines.Keys)
+            {
+                lib.KnownConditions.Add(key);
+                lib.KnownTokens.Add(key);
+            }
             lib.LoadFolder(ShippedLinesFolder, "Lines");
             foreach (var folder in OtherModLineFolders())
                 lib.LoadFolder(folder, Path.GetFileName(Path.GetDirectoryName(folder)) + "/" + OtherModLinesFolderName);

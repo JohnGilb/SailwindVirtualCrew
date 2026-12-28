@@ -173,6 +173,6 @@ namespace SailwindVirtualCrew.UI
         }
 
         /// <summary>A text field; while it has focus the mod's hotkeys stay quiet.</summary>
-        internal KitField TextField(KitPanel panel, string text, Action<string> changed) => Field(panel, text, changed);
+        internal KitField TextField(KitPanel panel, string text, Action<string> changed, string placeholder = null) => Field(panel, text, changed, placeholder);
     }
 }

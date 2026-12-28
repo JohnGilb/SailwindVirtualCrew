@@ -61,15 +61,15 @@ namespace SailwindVirtualCrew
 
             if (canLoad)
                 LookControlLines.Append(__instance, controlsText, GetSellKeyName(),
-                    CargoLoadService.IsMarkedForLoad(item) ? "cancel loading" : "load aboard");
+                    CargoLoadService.IsMarkedForLoad(item) ? "cancel loading" : "load aboard", onGameItem: true);
 
             if (canSell)
                 LookControlLines.Append(__instance, controlsText, GetSellKeyName(),
-                    SupercargoTradeService.IsMarkedForHaulSell(item) ? "cancel port sale" : "sell at port");
+                    SupercargoTradeService.IsMarkedForHaulSell(item) ? "cancel port sale" : "sell at port", onGameItem: true);
 
             if (canKeep)
                 LookControlLines.Append(__instance, controlsText, CrewKeys.Name(CrewKeys.Primary),
-                    SupercargoTradeService.IsMarkedKeep(item) ? "unmark keep" : "mark keep");
+                    SupercargoTradeService.IsMarkedKeep(item) ? "unmark keep" : "mark keep", onGameItem: true);
         }
 
         private static bool IsSupercargoPromptLine(string trimmed)

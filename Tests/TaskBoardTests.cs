@@ -72,6 +72,7 @@ namespace SailwindVirtualCrew.Tests
         protected override void OnCancel(CrewTaskResult why) { CancelRequested = why; if (!SlowCancel) Finish(why); }
         protected override void OnFinished() => FinishedHookRan = true;
         public void Done() => Complete();
+        public bool Release(ICrewMember m) => LetGo(m);
         public void Safe() => Finish(PendingCancel.Value);
         public void Arrive() => StartWorking();
         public void MoveAgain() => StartPositioning();
@@ -464,6 +465,23 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(Seen<TaskStatusChanged>().Last(), Does.Contain("Working -> Positioning"));
             _board.Cancel(row);
             Assert.That(a.Busy, Is.Null);
+            Assert.That(b.Busy, Is.Null);
+        }
+
+        [Test]
+        public void OneOfATeamCanBeLetGoWhileTheRestCarryOn()
+        {
+            var a = _roster.Add("a");
+            var b = _roster.Add("b");
+            var row = _board.Submit(new FakeTask("Skull"));
+            Assert.That(_board.AssignNow(row, new ICrewMember[] { a, b }), Is.True);
+            Assert.That(row.Release(a), Is.True);
+            Assert.That(a.Busy, Is.Null, "free for other work at once");
+            Assert.That(b.Busy, Is.EqualTo(row));
+            Assert.That(row.Assigned, Is.EqualTo(new[] { b }));
+            Assert.That(row.Release(a), Is.False, "already gone");
+            Assert.That(row.Status, Is.EqualTo(CrewTaskStatus.Working));
+            _board.Cancel(row);
             Assert.That(b.Busy, Is.Null);
         }
 

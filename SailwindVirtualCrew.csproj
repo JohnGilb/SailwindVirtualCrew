@@ -139,6 +139,8 @@
     <Compile Include="AccessoryCrewLogic\Navigation\ModInstruments.cs" />
     <Compile Include="AccessoryCrewLogic\Navigation\NavigatorTools.cs" />
     <Compile Include="Cargo\AutoResupply.cs" />
+    <Compile Include="Cargo\CargoKindOf.cs" />
+    <Compile Include="Cargo\CargoZones.cs" />
     <Compile Include="Cargo\BarrelKinds.cs" />
     <Compile Include="Cargo\CrateOwners.cs" />
     <Compile Include="Cargo\Dockhands.cs" />
@@ -147,6 +149,7 @@
     <Compile Include="Cargo\SuppliesMarket.cs" />
     <Compile Include="Cargo\SuppliesService.cs" />
     <Compile Include="Cargo\SuppliesSurvey.cs" />
+    <Compile Include="Cargo\LooseFood.cs" />
     <Compile Include="Cargo\CargoArea.cs" />
     <Compile Include="Cargo\CargoAreaOverlay.cs" />
     <Compile Include="Cargo\CargoAreaPainter.cs" />
@@ -209,6 +212,8 @@
     <Compile Include="Flotilla\RudderSprings.cs" />
     <Compile Include="Flotilla\SeaBed.cs" />
     <Compile Include="UI\HiringDialog.cs" />
+    <Compile Include="UI\WindowLayoutStore.cs" />
+    <Compile Include="UI\BedReservationDialog.cs" />
     <Compile Include="UI\DispatchDialog.cs" />
     <Compile Include="Flotilla\DispatchOffice.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
@@ -222,6 +227,7 @@
     <Compile Include="Core\VirtualCrewManager.cs" />
     <Compile Include="Core\VirtualCrewSaveData.cs" />
     <Compile Include="Crew\CrewAgent.cs" />
+    <Compile Include="Crew\RestingPose.cs" />
     <Compile Include="Crew\CrewLanternService.cs" />
     <Compile Include="Crew\CrewLookHint.cs" />
     <Compile Include="Crew\CrewNameTags.cs" />
@@ -328,6 +334,7 @@
     <Compile Include="Requests\CaulkHullTask.cs" />
     <Compile Include="UI\DepthTestedTextMaterial.cs" />
     <Compile Include="Speech\AnimaleseBank.cs" />
+    <Compile Include="Speech\HelmAlarm.cs" />
     <Compile Include="Speech\CrewSpeech.cs" />
     <Compile Include="Speech\SpeechBalloons.cs" />
     <Compile Include="Speech\SpeechStack.cs" />
@@ -388,6 +395,8 @@
     <Compile Include="Utilities\WeatherUtils.cs" />
     <Compile Include="Utilities\WindAngleUtils.cs" />
     <Compile Include="Windows\VirtualCrewDebugWindow.cs" />
+    <Compile Include="Windows\SailsNowWindow.cs" />
+    <Compile Include="Windows\HeavyCargoWindow.cs" />
     <Compile Include="Windows\FlotillaWindow.cs" />
     <Compile Include="Windows\ShipManagementWindow.cs" />
     <Compile Include="Windows\WindowLauncherWindow.cs" />
@@ -507,6 +516,8 @@
     <Compile Include="Requests\LanternRefillTask.cs" />
     <Compile Include="Requests\LanternTask.cs" />
     <Compile Include="Api\CrewControls.cs" />
+    <Compile Include="Api\CrewLines.cs" />
+    <Compile Include="Api\CrewRestFrame.cs" />
     <Compile Include="Api\CrewDeck.cs" />
     <Compile Include="Api\Downtime.cs" />
     <Compile Include="Api\CrewFigures.cs" />

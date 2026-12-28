@@ -71,9 +71,68 @@ namespace SailwindVirtualCrew
                 || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys || ConversationRules.AnyOpen)
                 return;
             var item = __instance.GetPointedAtItem();
-            var map = item ? item.GetComponent<NavigatorMapItem>() : null;
+            var map = item ? item.GetComponent<NavigatorMapItem>() : NailedMapLook.Current;
             if (map != null)
                 NavigatorMapControls.RequestRedraw(map);
+        }
+    }
+
+    /// <summary>
+    /// A nailed chart looked at with empty hands. The game leaves nailed things alone (nothing is pointed at), so that they
+    /// aren't picked up or folded by accident; that stays so, and only the chart's own hint and key work on it.
+    /// </summary>
+    internal static class NailedMapLook
+    {
+        private static NavigatorMapItem _map;
+
+        /// <summary>The nailed chart in front of the pointer, or null.</summary>
+        internal static NavigatorMapItem Current
+        {
+            get => _map && _map.Item && _map.Item.nailed ? _map : null;
+            set => _map = value;
+        }
+
+        /// <summary>Its hint is up (for the harness).</summary>
+        internal static bool Shown;
+    }
+
+    [HarmonyPatch(typeof(GoPointer), "DoRaycast")]
+    internal static class NailedMapRaycastPatch
+    {
+        private static void Postfix(GoPointer __instance, RaycastHit ___hit, GoPointerButton ___pointedAtButton)
+        {
+            if (__instance.type != GoPointer.PointerType.crosshairMouse)
+                return;
+            NailedMapLook.Current = null;
+            if (___pointedAtButton || __instance.GetHeldItem() || GameState.inCursorMenu || GameState.sleeping || GameState.inBed || BoatCamera.on
+                || !___hit.collider)
+                return;
+            var item = ___hit.collider.GetComponent<ShipItem>();
+            if (!item && ___hit.collider.CompareTag("ItemSubcollider") && ___hit.collider.transform.parent)
+                item = ___hit.collider.transform.parent.GetComponent<ShipItem>();
+            if (item && item.nailed && !item.unclickable)
+                NailedMapLook.Current = item.GetComponent<NavigatorMapItem>();
+        }
+    }
+
+    /// <summary>The nailed chart's hint, alone: the game shows no text for a nailed item, and its own lines would offer to pick it up.</summary>
+    [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
+    internal static class NailedMapHintPatch
+    {
+        private static void Postfix(GoPointer __instance, GoPointerButton ___pointedAtButton)
+        {
+            if (__instance.type != GoPointer.PointerType.crosshairMouse || !__instance.lookUI)
+                return;
+            var map = ___pointedAtButton || __instance.GetHeldItem() || GameState.inCursorMenu || !Settings.controlsTextEnabled || ConversationRules.AnyOpen
+                ? null : NailedMapLook.Current;
+            if (map == null || !NavigatorMapControls.TryGetLine(map, out string key, out string line))
+            {
+                // The game clears its text each frame nothing is pointed at, and the hints with it (LookControlLines).
+                NailedMapLook.Shown = false;
+                return;
+            }
+            NailedMapLook.Shown = true;
+            MapLookTextPlacementPatch.ShowHint(__instance.lookUI, map.transform, key, line);
         }
     }
 

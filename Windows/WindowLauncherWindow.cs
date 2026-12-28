@@ -28,6 +28,7 @@ namespace SailwindVirtualCrew
         {
             new LauncherEntry("CrewWindow", "Deck Orders", "DO"),
             new LauncherEntry("SailGroupsWindow", "Sail Groups", "SG"),
+            new LauncherEntry("SailsNowWindow", "Sails Now", "SN"),
             new LauncherEntry("WorkRequestsWindow", "Work Requests", "WR"),
             new LauncherEntry("NavigatorWindow", "Navigator", "NV"),
             new LauncherEntry("NavigatorMapWindow", "Navigator Map", "MP"),

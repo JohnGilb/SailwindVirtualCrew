@@ -16,18 +16,12 @@ namespace SailwindVirtualCrew
         protected override string Title => "Sail Groups";
         protected override Rect DefaultRect => new Rect(440, 20, 440, 560);
 
-        // The sails as they are now, the selected group's marked
-        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
+        /// <summary>A sail clicked in Sails Now: select the smallest group it is in, and on further clicks the next one up.</summary>
+        internal void SelectNextGroupOf(ICommonSailActions sail)
         {
-            Caption = () => "Sails Now",
-            State = KitRigPicture.Now,
-            Marked = sail => Manager.SelectedGroup != null && Manager.SelectedGroup.Contains(sail),
-            Clicked = sail =>
-            {
-                var next = KitRigPicture.NextGroup(Manager, sail, Manager.SelectedGroup);
-                if (next != Manager.SelectedGroup) SelectOrDeselect(next);
-            },
-        };
+            var next = KitRigPicture.NextGroup(Manager, sail, Manager.SelectedGroup);
+            if (next != Manager.SelectedGroup) SelectOrDeselect(next);
+        }
         // Wide, the group list and the selected group's orders sit side by side.
         protected override float[] WidthBreakpoints => WideLayout;
         private static readonly float[] WideLayout = { 700f };

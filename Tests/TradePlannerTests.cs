@@ -123,6 +123,13 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void ALongCrateIsTurnedToFit()
         {
+            var kept = new TradeHold(0.1f);
+            for (int x = 0; x < 10; x++)
+                for (int z = 0; z < 10; z++)
+                    kept.Open(x, z, 0f, 1.2f, CargoKinds.Heavy);
+            Assert.That(kept.Stow(new[] { new TradeGood(1, "crate", 1, 1f, 1f, 1f) { Kinds = CargoKinds.Heavy } }, new[] { 1 })[0], Is.EqualTo(0));
+            Assert.That(kept.Stow(new[] { new TradeGood(1, "crate", 1, 1f, 1f, 1f) { Kinds = CargoKinds.WaterSensitive } }, new[] { 1 })[0], Is.EqualTo(1));
+
             var plank = new TradeGood(1, "planks", 10, 1.5f, 0.3f, 0.3f);
             Assert.That(Hold(3, 15, 0.3f).Stow(new[] { plank }, new[] { 2 })[0], Is.EqualTo(1));
         }

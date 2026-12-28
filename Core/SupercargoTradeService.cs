@@ -569,6 +569,30 @@ namespace SailwindVirtualCrew
             return new Core.CargoTally(pieces);
         }
 
+        /// <summary>The contract (mission) cargo aboard the ship in hand, and how long each contract has left.</summary>
+        internal static Core.ContractTally TallyContractCargo()
+        {
+            var pieces = new List<Core.ContractPiece>();
+            foreach (var item in OwnedItems.Of<ShipItem>())
+            {
+                var good = item ? item.GetComponent<Good>() : null;
+                if (!good || item.held != null || good.GetMissionIndex() < 0 || !IsCargoOnActiveVessel(item))
+                    continue;
+                var mission = good.GetAssignedMission();
+                if (mission == null)
+                    continue;
+                pieces.Add(new Core.ContractPiece
+                {
+                    Mission = mission.missionIndex,
+                    Name = Core.BarkKeys.SpokenName(item.name) ?? "cargo",
+                    Destination = mission.destinationPort ? mission.destinationPort.GetPortName() : "parts unknown",
+                    Pounds = good.GetCargoWeight(),
+                    DaysLeft = mission.dueDay - GameState.day,
+                });
+            }
+            return new Core.ContractTally(pieces);
+        }
+
         private static IEnumerable<ShipItem> FindCurrentVesselCargo()
         {
             return OwnedItems.Of<ShipItem>().Where(IsEligibleCargo);

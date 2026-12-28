@@ -88,6 +88,7 @@ namespace SailwindVirtualCrew
                 m.MostRudder = Mathf.Max(m.MostRudder, hinge.limits.max);
             }
             if (m.RudderPower <= 0f || m.MostRudder <= 0f) { why = "no rudder"; return null; }
+            if (!m.Sound) { why = "her weight or her resistance to turning can't be read" + (body.freezeRotation ? " (the game holds her from turning)" : ""); return null; }
             m.HeelStiffness = Stiffness(body, probes);
 
             float bare = Debugger.instance ? Debugger.instance.debugYardMult : 0f;

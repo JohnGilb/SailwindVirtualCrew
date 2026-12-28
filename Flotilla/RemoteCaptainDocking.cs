@@ -66,7 +66,9 @@ namespace SailwindVirtualCrew
         private CreepHelm _creep;
         private CreepWish _wish;
         private readonly Dictionary<Transform, Vector3> _dockShips = new Dictionary<Transform, Vector3>();
-        private int _dockTries, _outTries;
+        private int _dockTries, _outTries, _planFaults;
+        /// <summary>A search that breaks down this often running counts as finding no way.</summary>
+        private const int MostPlanFaults = 3;
         private float _dockNext, _dockSince, _slideLeast, _slideSince, _shipSince = -1f;
         /// <summary>She has weighed from her anchorage to go alongside; and cast off, without being clear of the port yet.</summary>
         private bool _leftAnchor, _inHarbour;
@@ -470,6 +472,17 @@ namespace SailwindVirtualCrew
             if (done.Status != TaskStatus.RanToCompletion)
                 CrewDebugLog.Warn("Flotilla", Key + "'s way alongside can't be worked out: " + done.Exception?.GetBaseException());
             _dockPlan = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
+            if (_dockPlan != null)
+                _planFaults = 0;
+            else if (++_planFaults < MostPlanFaults)
+            {
+                // It says nothing about the harbour: she looks again, for a way without sails, which needs fewer of her figures.
+                _sailTries = MostSailTries;
+                ForgetDocking(_dockOut ? OutAgainSeconds : DockAgainSeconds);
+                return;
+            }
+            else
+                _planFaults = 0;
             CrewDebugLog.Info("Flotilla", Key + ": " + (_dockPlan?.Log ?? "no way"));
             if (_dockPlan?.Path == null && _approach)
             {

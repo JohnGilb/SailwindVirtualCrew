@@ -402,6 +402,7 @@ namespace SailwindVirtualCrew
             if (!anchor || !anchor.gameObject.activeInHierarchy) { why = "gone"; return false; }
             if (Disabled.Contains(item.Key)) { why = "turned off"; return false; }
             if (!LocatorUtils.IsPlacedAboard(anchor)) { why = "not placed aboard"; return false; }
+            if (!Api.CrewRestFrame.Allows(anchor)) { why = "not to be used now"; return false; }
             float tilt = Vector3.Angle(anchor.TransformDirection(item.Spec.Up), boat.up);
             if (item.Spec.EitherFaceUp)
                 tilt = Mathf.Min(tilt, 180f - tilt);

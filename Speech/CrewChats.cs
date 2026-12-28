@@ -138,6 +138,7 @@ namespace SailwindVirtualCrew
             if (!string.IsNullOrEmpty(port)) ctx.Set("port", port);
             // Shore leave's conversations (chat.shore_*) only fit while the crew are ashore.
             if (ShoreLeave.Active) ctx.Set("ashore", 1);
+            Api.CrewLines.AddTo(ctx);
             return ctx;
         }
 
@@ -424,6 +425,8 @@ namespace SailwindVirtualCrew
         // The kind of work, for (job=...) in look.status.
         internal static string Job(CrewTask task)
         {
+            if (task is GalleyTask galley && galley.Role == ShipRole.Quartermaster)
+                return "cargo";
             switch (task?.GetType().Name)
             {
                 case "PilotTask": return "helm";

@@ -46,6 +46,15 @@ namespace SailwindVirtualCrew.Core
             OldMethod = NavigationMethod.ChipLog, MeasuresSpeed = true, NeedsSky = false, SpentHours = 0f,
         };
 
+        /// <summary>
+        /// Not an instrument: a position the Captain worked out and had the navigator write in the log. Not in <see cref="All"/>,
+        /// so nobody is ordered to use it.
+        /// </summary>
+        public static readonly Instrument CaptainsEntry = new Instrument("vc.captains_entry", "Captain's Entry", null)
+        {
+            MeasuresLatitude = true, MeasuresLongitude = true, NeedsSky = false, SpentHours = 0f, DialMinutes = 1,
+        };
+
         /// <summary>Replaced, not changed, when a mod adds or takes out one: safe to go through while that happens.</summary>
         public static IReadOnlyList<Instrument> All { get; private set; } = new[] { Quadrant, SunCompass, Chronometer, Chronocompass, ChipLog };
 
@@ -73,7 +82,8 @@ namespace SailwindVirtualCrew.Core
         }
 
         /// <summary>The instrument with this id; null when no one here knows it (a mod that is gone).</summary>
-        public static Instrument Find(string id) => All.FirstOrDefault(i => i.Id == id);
+        public static Instrument Find(string id) =>
+            id == CaptainsEntry.Id ? CaptainsEntry : All.FirstOrDefault(i => i.Id == id);
 
         /// <summary>Those the First Officer asks for at this local hour, in the order they are asked for.</summary>
         public static IEnumerable<Instrument> OrderedAt(float localHour) =>

@@ -180,7 +180,7 @@ namespace SailwindVirtualCrew.Tests
                 "nav.map.ask.name", "nav.map.ask.name.what", "nav.case.give", "nav.case.handsfull",
                 "bark.lookout.post", "bark.lookout.maybe", "bark.lookout.land", "bark.lookout.lost", "bark.lookout.sail",
                 "lookout.policy.ask", "lookout.policy.cancel", "lookout.policy.bell.ask", "lookout.policy.bell.set",
-                "look.supercargo.cargo", "look.supercargo.none", "look.supercargo.report",
+                "look.supercargo.cargo", "look.supercargo.none", "look.supercargo.report", "look.supercargo.contracts",
                 "look.lookout.ships", "look.lookout.ship.underway", "look.lookout.ship.more", "look.lookout.ship.still",
                 "bark.lookout.shoal", "bark.lookout.collision", "bark.lookout.vessel", "bark.lookout.vessel_collision",
                 "bark.qm.water_threshold", "bark.qm.lantern_refill", "bark.qm.fuel_low", "react.supplies_low",
@@ -199,7 +199,7 @@ namespace SailwindVirtualCrew.Tests
                 "bark.kedge.start", "bark.kedge.letgo", "bark.kedge.set", "bark.kedge.stalled", "bark.kedge.home",
                 "bark.kedge.dragged", "bark.kedge.no_hold", "bark.kedge.stopped", "fail.kedge",
                 "qm.supply.quote", "qm.supply.cannot_pay", "qm.supply.none_here", "qm.supply.nothing", "qm.supply.bought",
-                "bark.qm.resupply.bought", "bark.qm.resupply.cannot_pay", "bark.qm.resupply.none_here",
+                "bark.qm.resupply.bought", "bark.qm.resupply.cannot_pay", "bark.qm.resupply.none_here", "bark.qm.pack_food",
                 "qm.supply.declined", "qm.policy.ask", "qm.policy.cancel", "qm.policy.set",
                 "react.pay_missed", "react.pay_missed_long", "react.pay_resumed",
             };

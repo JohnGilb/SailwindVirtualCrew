@@ -423,9 +423,10 @@ namespace SailwindVirtualCrew
             if (!Areas.TryGetValue(key, out var area))
             {
                 var vessels = VirtualCrewManager.Instance.AllVesselsData;
-                area = vessels != null && vessels.TryGetValue(key, out var vesselData)
-                    ? CargoArea.FromSaveString(vesselData.cargoArea)
-                    : new CargoArea();
+                VesselSaveData vesselData = null;
+                vessels?.TryGetValue(key, out vesselData);
+                area = CargoArea.FromSaveString(vesselData?.cargoArea);
+                area.ReadZones(vesselData);
                 Areas[key] = area;
                 if (area.RunCount > 0)
                     CrewDebugLog.Debug(Phase, "Loaded cargo area vessel='" + key + "' runs=" + area.RunCount);
@@ -451,6 +452,7 @@ namespace SailwindVirtualCrew
                 }
 
                 vesselData.cargoArea = pair.Value.ToSaveString();
+                pair.Value.WriteZones(vesselData);
             }
         }
 

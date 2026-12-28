@@ -18,6 +18,27 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ContractsAreListedMostPressingFirst()
+        {
+            ContractPiece Contract(int mission, string name, string to, double pounds, int days) =>
+                new ContractPiece { Mission = mission, Name = name, Destination = to, Pounds = pounds, DaysLeft = days };
+            var tally = new ContractTally(new[]
+            {
+                Contract(1, "dates", "Gold Rock City", 600, 5), Contract(1, "dates", "Gold Rock City", 600, 5),
+                Contract(3, "silk", "Dragon Cliffs", 50, -2), Contract(0, "dates", "Neverdin", 600, 1),
+            });
+            Assert.That(tally.Rows(), Is.EqualTo(new[]
+            {
+                "1 silk for Dragon Cliffs: 50 pounds, 2 days late",
+                "1 dates for Neverdin: 600 pounds, due tomorrow",
+                "2 dates for Gold Rock City: 1,200 pounds, due in 5 days",
+            }));
+            Assert.That((tally.Count, tally.Contracts, tally.Pounds), Is.EqualTo((4, 3, "1,850")));
+            Assert.That(ContractTally.Due(0), Is.EqualTo("due today"));
+            Assert.That(ContractTally.Due(-1), Is.EqualTo("a day late"));
+        }
+
+        [Test]
         public void DifferentCoinsAreNotAddedTogether()
         {
             var tally = new CargoTally(new[] { Piece("dates", 10, 20, 2), Piece("dates", 10, 340), Piece("dates", 10, 5, 2) });

@@ -439,6 +439,21 @@ namespace SailwindVirtualCrew
             Vessels.SetBedReserved(BedReservations.GetBedKey(bed), reserved);
         }
 
+        /// <summary>The crewman (by id) the bed is kept for; null when it is the Captain's or anyone's.</summary>
+        public string BedCrew(Component bed)
+        {
+            if (!bed) return null;
+            EnsureCurrentVesselKey();
+            return Vessels.BedCrew(BedReservations.GetBedKey(bed));
+        }
+
+        public void SetBedCrew(Component bed, Crewman crewman)
+        {
+            if (!bed || crewman == null) return;
+            EnsureCurrentVesselKey();
+            Vessels.SetBedCrew(BedReservations.GetBedKey(bed), crewman.Id);
+        }
+
         public void BeginVesselMapScan(string key)
         {
             SetCurrentVessel(key);
@@ -2034,7 +2049,7 @@ namespace SailwindVirtualCrew
             bool hadPose = Crew.Contains(c) && CrewNavigationCoordinator.Instance != null
                 && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(c, out firedPosition, out firedRotation);
             RemoveFromRoster(c);
-            string firedAt = CurrentPort != null ? CurrentPort.GetPortName() : PortRecruits.NearbyPortName();
+            string firedAt = PortRecruits.FiringPortName() ?? PortRecruits.NearbyPortName();
             string waitsAt = PortPools.Return(c, firedAt);
             if (waitsAt != null && CurrentPort != null && LegendaryCrewCatalog.IsPortMatch(CurrentPort.GetPortName(), waitsAt))
                 AvailableAtPort = PortCrewPools[waitsAt];
@@ -3559,6 +3574,30 @@ namespace SailwindVirtualCrew
                 RecordFix(fix, result);
         }
 
+        /// <summary>
+        /// A position the Captain worked out, written in the navigator's log: a fix as any reading makes, on the voyage track and the
+        /// reckoning, or on the chart of the island she is moored at (then <paramref name="island"/> is its name). A fix of its
+        /// own, so that it corrects what is there and isn't averaged with it. False with no ship to record it for.
+        /// </summary>
+        internal bool RecordCaptainsEntry(float? latitude, float? longitude, out string island)
+        {
+            island = null;
+            if (!latitude.HasValue && !longitude.HasValue || CrewBoatContextResolver.GetActiveWorldBoat() == null)
+                return false;
+            var reading = new NavigationResult(Instruments.CaptainsEntry, GetCurrentLocalDay(), GetCurrentLocalHour(),
+                latitude.HasValue, latitude ?? 0f, longitude.HasValue, longitude ?? 0f, HasNavigationTimekeepingDevice())
+            {
+                TakenBy = "the Captain", TakerClaimedIntelligence = 7, Precision = NavigationRules.CaptainsEntryPrecision,
+            };
+            NavigatorLog.Sessions.End();
+            var fix = AddToSession(reading);
+            NavigatorLog.Sessions.End();
+            if (fix == null)
+                return false;
+            island = RecordFix(fix, reading);
+            return true;
+        }
+
         // The reading joins its session, and what the session comes to is the fix everything keeps.
         private SightFix AddToSession(NavigationResult reading)
         {
@@ -3574,14 +3613,15 @@ namespace SailwindVirtualCrew
             Knots = !IsCurrentBoatMooredOrAnchored() && TryGetLastChipLogReading(out float knots, out _) ? knots : 0,
         };
 
-        /// <summary>Puts a session's fix in every record, and tells of <paramref name="reading"/>, which it was worked out with.</summary>
-        private void RecordFix(SightFix fix, NavigationResult reading)
+        /// <summary>Puts a session's fix in every record, and tells of <paramref name="reading"/>, which it was worked out with. Returns the island it charted, if any.</summary>
+        private string RecordFix(SightFix fix, NavigationResult reading)
         {
             NavigatorLog.AddFix(fix);
             RecordLastNavigatorFix(fix.Result);
             NavigatorMapService.Instance?.Reckoning.OnFix(fix);
             string plotted = RecordSightFix(fix, fix.Session.moored, out string plottedKey);
             PublishNavigationReading(reading, false, null, plotted, plottedKey, fix);
+            return plotted;
         }
 
         // ------------------------------------------------------------------ other mods' instruments
@@ -4244,6 +4284,7 @@ namespace SailwindVirtualCrew
             CancelBoardTasks<StewardWaterTask>("the game is saving");
             // Whatever the steward carries goes back where it was; the order carries on from what is saved.
             Galley.SuspendForSave();
+            LooseFood.SuspendForSave();
 
             CancelStewardPhilosophy();
             CancelStewardTuckIn(suppress: false);
@@ -4388,27 +4429,27 @@ namespace SailwindVirtualCrew
             && Refs.observerMirror != null
             && Refs.charController != null;
 
-        // The free bed nearest the player, a bed they reserved for themselves first. Beds claimed by sleeping crew
-        // are left alone.
+        // The free bed nearest the player, a bed they reserved for themselves first, one kept for a crewman last. Beds
+        // claimed by sleeping crew are left alone.
         private bool TryFindStewardTuckInBed(out Component bed)
         {
             bed = null;
             float bestDistance = float.MaxValue;
-            bool bestReserved = false;
+            int bestRank = int.MinValue;
             Vector3 playerPosition = Refs.observerMirror.transform.position;
             foreach (var candidate in LocatorUtils.FindBedsOnBoat())
             {
                 if (SleepTasks.Any(s => s.AssignedBed == candidate))
                     continue;
 
-                bool reserved = IsBedReserved(candidate);
-                if (bestReserved && !reserved)
+                int rank = IsBedReserved(candidate) ? 1 : BedCrew(candidate) != null ? -1 : 0;
+                if (rank < bestRank)
                     continue;
                 float distance = (candidate.transform.position - playerPosition).sqrMagnitude;
-                if (distance < bestDistance || (reserved && !bestReserved))
+                if (distance < bestDistance || rank > bestRank)
                 {
                     bestDistance = distance;
-                    bestReserved = reserved;
+                    bestRank = rank;
                     bed = candidate;
                 }
             }
@@ -6047,12 +6088,14 @@ namespace SailwindVirtualCrew
             // use them. Both Open and InProgress requests count as claimed beds.
             using (PerformanceInstrumentation.Measure("VirtualCrewManager.Tick.AutoSleepRequests"))
             {
-                int? autoTriggerBedCount = null;
+                BedReservations.CrewBeds beds = null;
                 foreach (var c in Crew)
                 {
                     if (!c.IsExhausted || c.IsOccupied) continue;
-                    if (autoTriggerBedCount == null) autoTriggerBedCount = BedReservations.FindCrewBedsOnBoat(BedListSeconds).Count;
-                    if (SleepTasks.Count() >= autoTriggerBedCount.Value) break;
+                    if (beds == null) beds = BedReservations.FindCrewBeds(BedListSeconds);
+                    // Those still waiting for a bed may take one of these too.
+                    var mine = beds.For(c);
+                    if (SleepTasks.Count(s => s.AssignedBed == null || mine.Contains(s.AssignedBed)) >= mine.Count) continue;
                     AddSleepRequest(c);
                 }
             }
@@ -6087,13 +6130,13 @@ namespace SailwindVirtualCrew
                 DisplaceCrewFromPlayerBed();
                 ResettleDisplacedSleepers();
                 var navCoord = CrewNavigationCoordinator.Instance;
-                List<Component> availableBeds = null;
+                BedReservations.CrewBeds availableBeds = null;
                 foreach (var sleep in SleepTasks.Where(s => s.WaitingForBed).ToList())
                 {
-                    if (availableBeds == null) availableBeds = BedReservations.FindCrewBedsOnBoat(BedListSeconds);
-                    var bed = availableBeds.FirstOrDefault(b => !SleepTasks.Any(s => s.AssignedBed == b)
+                    if (availableBeds == null) availableBeds = BedReservations.FindCrewBeds(BedListSeconds);
+                    var bed = availableBeds.For(sleep.AssignedCrewman).FirstOrDefault(b => !SleepTasks.Any(s => s.AssignedBed == b)
                                                              && b != ActiveStewardTuckInTask?.Bed);
-                    if (bed == null) break;
+                    if (bed == null) continue; // another may have one of their own
                     if (navCoord.BeginSleep(sleep, sleep.AssignedCrewman, bed))
                         sleep.BeginPositioning(bed);
                 }

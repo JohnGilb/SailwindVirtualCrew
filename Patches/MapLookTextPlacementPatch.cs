@@ -47,6 +47,20 @@ namespace SailwindVirtualCrew
             Place(__instance, map.transform);
         }
 
+        /// <summary>Shows one hint and nothing else over a map the game isn't showing a look text for (a nailed one).</summary>
+        internal static void ShowHint(LookUI ui, Transform map, string key, string line)
+        {
+            var controls = ControlsTextField?.GetValue(ui) as TextMesh;
+            var cam = Camera.main;
+            if (controls == null || cam == null)
+                return;
+            LookControlLines.Reset();
+            ui.transform.position = map.position;
+            ui.transform.LookAt(cam.transform);
+            LookControlLines.Append(ui, controls, key, line);
+            Place(ui, map);
+        }
+
         /// <summary>Puts the name back where the game has it (also before a hot reload).</summary>
         internal static void RestoreName()
         {

@@ -55,4 +55,40 @@ namespace SailwindVirtualCrew.Core
 
         private static string Weight(IEnumerable<CargoPiece> pieces) => TradeWords.Number(pieces.Sum(p => p.Pounds));
     }
+
+    /// <summary>One piece of contract (mission) cargo aboard.</summary>
+    public sealed class ContractPiece
+    {
+        /// <summary>Pieces of the same contract share it.</summary>
+        public int Mission;
+        public string Name;
+        public string Destination;
+        public double Pounds;
+        /// <summary>Days until it is due: 0 is today, negative is late.</summary>
+        public int DaysLeft;
+    }
+
+    /// <summary>The supercargo's count of the contract cargo aboard: pieces, weight and days left, for each contract.</summary>
+    public sealed class ContractTally
+    {
+        private readonly List<ContractPiece> _pieces;
+
+        public ContractTally(IEnumerable<ContractPiece> pieces) { _pieces = pieces.ToList(); }
+
+        public int Count => _pieces.Count;
+        public int Contracts => _pieces.Select(p => p.Mission).Distinct().Count();
+        public string Pounds => TradeWords.Number(_pieces.Sum(p => p.Pounds));
+
+        /// <summary>A row for each contract, the most pressing first: "6 dates for Gold Rock City: 3,600 pounds, due in 5 days".</summary>
+        public List<string> Rows() =>
+            _pieces.GroupBy(p => p.Mission).OrderBy(g => g.Min(p => p.DaysLeft)).ThenBy(g => g.First().Destination, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Count() + " " + g.First().Name + " for " + g.First().Destination + ": "
+                             + TradeWords.Number(g.Sum(p => p.Pounds)) + " pounds, " + Due(g.Min(p => p.DaysLeft))).ToList();
+
+        public static string Due(int daysLeft) =>
+            daysLeft == 0 ? "due today"
+            : daysLeft == 1 ? "due tomorrow"
+            : daysLeft > 1 ? "due in " + daysLeft + " days"
+            : daysLeft == -1 ? "a day late" : -daysLeft + " days late";
+    }
 }

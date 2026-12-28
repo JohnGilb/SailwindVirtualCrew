@@ -123,6 +123,9 @@ Fine line.
         {
             var lib = new LineLibrary();
             lib.KnownConditions.Add("cargo_tons");
+            Assert.That(LineLibrary.IsFactKey("cargo_tons"), Is.True);
+            Assert.That(LineLibrary.IsFactKey("cargo.tons"), Is.False);
+            Assert.That(LineLibrary.IsFactKey(""), Is.False);
             lib.KnownTokens.Add("cargo");
             lib.Load("[react.loaded]\n(cargo_tons>10) Heavy {cargo} today!", "mod.txt");
             Assert.That(lib.Warnings, Is.Empty, lib.Summary());

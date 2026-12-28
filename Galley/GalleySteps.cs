@@ -47,11 +47,14 @@ namespace SailwindVirtualCrew
     {
         private readonly ShipItem _item;
         private readonly string _what;
+        private readonly System.Func<bool> _stillWanted;
 
-        internal PickUpStep(ShipItem item, string what)
+        /// <param name="stillWanted">Asked on arrival: whether it is still to be taken.</param>
+        internal PickUpStep(ShipItem item, string what, System.Func<bool> stillWanted = null)
         {
             _item = item;
             _what = what;
+            _stillWanted = stillWanted;
         }
 
         internal override string Status => "fetching the " + _what;
@@ -69,6 +72,8 @@ namespace SailwindVirtualCrew
                 return GalleyStepResult.Running;
             if (!_item || !_item.sold || _item.held != null)
                 return Fail("the " + _what + " was taken");
+            if (_stillWanted != null && !_stillWanted())
+                return Fail("the " + _what + " has been seen to");
             var stove = GalleyStove.StoveOf(_item.GetComponent<CookableFood>());
             if (stove && stove.held != null)
                 return Fail("the stove was taken");

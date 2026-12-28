@@ -105,12 +105,17 @@ namespace SailwindVirtualCrew
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
             Host.AddComponent<ScrollCaseNameDialog>();
+            Host.AddComponent<BedReservationDialog>();
             Host.AddComponent<ScrambledSeasCharting>();
 
             // -vcNoWindows: run the mod with no windows at all, to prove nothing depends on them (validation harness).
             HasWindows = !Environment.GetCommandLineArgs().Any(a => string.Equals(a, NoWindowsArgument, StringComparison.OrdinalIgnoreCase));
             if (HasWindows)
+            {
                 AddWindows();
+                UI.WindowLayoutStore.Start();
+                Add("WindowLayoutStore.Tick", UI.WindowLayoutStore.Tick);
+            }
 
             // Order matters: the manager's 1 s tick assigns work before the per-frame systems move crew.
             Add("VirtualCrewManager.Tick", TickManager);
@@ -130,6 +135,7 @@ namespace SailwindVirtualCrew
             Add("DockingOrder.Tick", Docking.Tick);
             Add("PutToSeaOrder.Tick", PutToSea.Tick);
             Add("SailWatch.Tick", SailWatch.Tick);
+            Add("HelmAlarm.Tick", HelmAlarm.Tick);
             Add("Flotilla.Tick", FlotillaService.Tick);
             Add("RemoteCrew.Tick", RemoteCrew.Tick);
             Add("NavigatorTools.Tick", NavigatorTools.Tick);
@@ -240,6 +246,8 @@ namespace SailwindVirtualCrew
             Host.AddComponent<CrewWindow>();
             Host.AddComponent<SailGroupsWindow>();
             Host.AddComponent<SailGroupMembersWindow>();
+            Host.AddComponent<SailsNowWindow>();
+            Host.AddComponent<HeavyCargoWindow>();
             Host.AddComponent<WorkRequestsWindow>();
             Host.AddComponent<NavigatorWindow>();
             Host.AddComponent<NavigatorMapWindow>();
@@ -451,6 +459,7 @@ namespace SailwindVirtualCrew
             Step(report, "close the command wheel", UI.CommandWheelController.Shutdown);
             Step(report, "stop buying by the trade plan", TradeErrand.Clear);
             Step(report, "end shore leave", ShoreLeave.Shutdown);
+            Step(report, "keep the window layout", UI.WindowLayoutStore.Flush);
             Step(report, "stop diagnostic session", DiagnosticRecorder.Shutdown);
             Step(report, "take this copy's blueprints out of the reports", ReportBuffers.Blueprints.Clear);
             Step(report, "stop lateen trim planning (restores nothing: sandboxes end within a frame)", LateenTrimPlanner.Clear);

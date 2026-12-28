@@ -144,18 +144,48 @@ namespace SailwindVirtualCrew
 
             if (!best)
                 best = crates
-                    .Where(c => ContainedCount(c) == 0 && ClaimCount(c) == 0)
+                    .Where(IsEmpty)
                     .OrderByDescending(c => MadeFor(c) == prefab)
                     .ThenByDescending(IsQuartermasters)
                     .FirstOrDefault();
 
             if (best)
-            {
-                if (!Claims.TryGetValue(best, out var list))
-                    Claims[best] = list = new List<ShipItem>();
-                list.Add(food);
-            }
+                AddClaim(best, food);
             return best;
+        }
+
+        /// <summary>The opened crates aboard in the quartermaster's care.</summary>
+        internal static List<CrateInventory> QuartermasterCrates() => CratesAboard().Where(IsQuartermasters).ToList();
+
+        /// <summary>
+        /// Claims a slot for <paramref name="food"/> in any of <paramref name="crates"/> with room, chosen as a resupply
+        /// chooses: with most of its own kind, then an empty crate made for it, then any empty one, then the roomiest.
+        /// Null when all are full.
+        /// </summary>
+        internal static CrateInventory ClaimCrate(ShipItem food, IEnumerable<CrateInventory> crates)
+        {
+            if (!food)
+                return null;
+            int prefab = food.GetPrefabIndex();
+            var best = crates
+                .Where(c => c && FreeSlots(c) > 0)
+                .OrderByDescending(c => CountKind(c, prefab))
+                .ThenByDescending(c => IsEmpty(c) && MadeFor(c) == prefab)
+                .ThenByDescending(IsEmpty)
+                .ThenByDescending(FreeSlots)
+                .FirstOrDefault();
+            if (best)
+                AddClaim(best, food);
+            return best;
+        }
+
+        private static bool IsEmpty(CrateInventory crate) => ContainedCount(crate) == 0 && ClaimCount(crate) == 0;
+
+        private static void AddClaim(CrateInventory crate, ShipItem food)
+        {
+            if (!Claims.TryGetValue(crate, out var list))
+                Claims[crate] = list = new List<ShipItem>();
+            list.Add(food);
         }
 
         /// <summary>Lets go of <paramref name="food"/>'s claimed slot, if it has one.</summary>

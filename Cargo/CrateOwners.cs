@@ -7,6 +7,20 @@ namespace SailwindVirtualCrew
     {
         private static CrateOwnerBook Book => VirtualCrewManager.Instance?.CrateOwners;
 
+        /// <summary>Whether the Captain is asked whose a crate is: only a quartermaster stows by it, awake or not.</summary>
+        internal static bool Offered
+        {
+            get
+            {
+                var crew = VirtualCrewManager.Instance?.Crew;
+                if (crew != null)
+                    foreach (var c in crew)
+                        if (c.Role == ShipRole.Quartermaster)
+                            return true;
+                return false;
+            }
+        }
+
         /// <summary>An opened crate of the Captain's, aboard, not contract cargo.</summary>
         internal static bool CanAssign(ShipItem item)
         {

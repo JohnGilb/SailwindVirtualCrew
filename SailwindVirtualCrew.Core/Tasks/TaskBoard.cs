@@ -430,6 +430,8 @@ namespace SailwindVirtualCrew.Core
             _events.Publish(new TaskStatusChanged { TaskId = task.Id, Label = task.Label, From = from.ToString(), To = to.ToString() });
         }
 
+        internal void OnMemberLetGo(CrewTask task, ICrewMember member) => _roster?.Release(member, task);
+
         internal void OnTaskFinished(CrewTask task)
         {
             if (_roster != null)

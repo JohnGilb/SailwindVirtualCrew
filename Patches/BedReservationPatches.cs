@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace SailwindVirtualCrew
 {
-    // The reserve-bed key toggles the looked-at bed between the player's own and the crew's.
+    // The reserve-bed key asks who the looked-at bed is kept for.
     [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
     internal static class BedReservationInputPatch
     {
@@ -19,7 +19,7 @@ namespace SailwindVirtualCrew
 
             var bed = BedReservations.FindBed(PointedAtButton(__instance));
             if (bed)
-                BedReservations.TryToggle(bed);
+                BedReservationDialog.OpenFor(bed);
         }
     }
 
@@ -41,13 +41,10 @@ namespace SailwindVirtualCrew
         }
     }
 
-    // Looking at a bed aboard shows whether it is reserved and the key that toggles it.
+    // Looking at a bed aboard shows whose it is and the key that changes that.
     [HarmonyPatch(typeof(LookUI), "ShowLookText")]
     internal static class BedReservationLookTextPatch
     {
-        private const string ReservePrompt = "reserve for yourself";
-        private const string ReleasePrompt = "open to crew (reserved)";
-
         private static readonly AccessTools.FieldRef<LookUI, TextMesh> ControlsText =
             AccessTools.FieldRefAccess<LookUI, TextMesh>("controlsText");
 
@@ -65,12 +62,9 @@ namespace SailwindVirtualCrew
             if (controlsText == null)
                 return;
 
-            // ShowLookText runs every frame; drop the line added last frame before adding this one.
-            controlsText.text = LookControlLines.RemoveLines(controlsText.text, line =>
-                line.EndsWith(ReservePrompt, System.StringComparison.Ordinal)
-                || line.EndsWith(ReleasePrompt, System.StringComparison.Ordinal));
+            string owner = BedReservationDialog.OwnerName(bed);
             LookControlLines.Append(__instance, controlsText, key.Value.MainKey.ToString(),
-                BedReservations.IsReserved(bed) ? ReleasePrompt : ReservePrompt);
+                owner == null ? "reserve for..." : "reserve for... (now " + owner + ")", onGameItem: true);
         }
     }
 }

@@ -351,10 +351,14 @@ namespace SailwindVirtualCrew
             Vector3 towards = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : Vector3.forward;
             for (float d = LandingProbeSpacing; d <= maxDistance; d += LandingProbeSpacing)
                 probes.Add(boatWorld + towards * d);
-            // Rings no further apart than a probe reaches, so the nearest ground isn't skipped for one further out.
+            // Rings no further apart than a probe reaches, so the nearest ground isn't skipped for one further out; and probes
+            // close enough round a ring that no landing lies between two of them (Gold Rock from 37 m off, 2026-12-28).
             for (float ring = LandingProbeRadius; ring <= maxDistance; ring += LandingProbeRadius)
-                for (int i = 0; i < 12; i++)
-                    probes.Add(boatWorld + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * ring);
+            {
+                int around = Mathf.Max(12, Mathf.CeilToInt(2f * Mathf.PI * ring / (1.3f * LandingProbeRadius)));
+                for (int i = 0; i < around; i++)
+                    probes.Add(boatWorld + Quaternion.Euler(0f, i * 360f / around, 0f) * Vector3.forward * ring);
+            }
 
             float best = float.MaxValue;
             var path = new NavMeshPath();

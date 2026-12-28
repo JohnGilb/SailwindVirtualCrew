@@ -38,7 +38,10 @@ to the night before. Mooring, anchoring, casting off, or another navigator takin
   [Charts](../Features/Charts.md).
 - **My Records (K):**
   - Land you've set foot on that needs a name comes first. Give it one.
-  - Then the **Island Log**: pick an island, and the navigator tells you where it lies and reads back its sights. You can strike
+  - **I'd like to make an entry in the log** writes down a position you worked out yourself: a latitude, a longitude or both
+    (`31° 15' N`, `31 15` or `31.25`). It counts as a fix like any other: at sea it goes on the track and corrects the dead
+    reckoning, moored or anchored at an island it goes to that island's sights.
+  - The **Island Log**: pick an island, and the navigator tells you where it lies and reads back its sights. You can strike
     out a sight you think is wrong.
 - Fixes taken at sea go onto their charts: a dot for a latitude and longitude, and a short line for one alone, such as the quadrant's
   latitude. Fixes taken moored or anchored at an island chart that island.

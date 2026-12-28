@@ -256,6 +256,19 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
+        /// <summary>
+        /// One of the team leaves while the rest carry on (a rower too worn out to pull): they are free for other work at once.
+        /// False when they weren't on it. A task with nobody left has to be ended by the caller.
+        /// </summary>
+        [NotPublicApi]
+        protected bool LetGo(ICrewMember member)
+        {
+            if (Status == CrewTaskStatus.Finished || !_assigned.Remove(member))
+                return false;
+            Board?.OnMemberLetGo(this, member);
+            return true;
+        }
+
         // ------------------------------------------------------------------ driven by the board
 
         internal void Attach(TaskBoard board) => Board = board;

@@ -9,7 +9,7 @@ namespace SailwindVirtualCrew.UI
     /// <summary>What a window's ship preview shows. Asked every refresh, so the answers follow the window's selection.</summary>
     internal sealed class ShipPreviewSource
     {
-        /// <summary>What the picture is of ("Port Beam", "Sails Now").</summary>
+        /// <summary>What the picture is of ("Sails Then: Port Beam").</summary>
         internal Func<string> Caption;
         /// <summary>What to draw a sail as; null when the orders leave it alone.</summary>
         internal Func<ICommonSailActions, RigSailState> State;
@@ -141,7 +141,7 @@ namespace SailwindVirtualCrew.UI
         public void OnPointerEnter(PointerEventData e) => KitTooltip.Show(this, Hint);
         public void OnPointerExit(PointerEventData e) => KitTooltip.Hide(this);
 
-        private static string Hint => Open ? "Hide the ship preview" : "Show the ship preview";
+        private static string Hint => Open ? "Hide Sails Then" : "Show Sails Then";
 
         protected override void OnDisable()
         {

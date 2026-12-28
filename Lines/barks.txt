@@ -310,6 +310,14 @@ Decks are a disgrace, I'll see to it.
 Fetching oil for the lantern.
 Lantern's running dry, refilling it.
 
+# The Captain asked for the loose food to be packed. {count}: pieces that fit in the quartermaster's crates; {total}; {no_room}: pieces that don't.
+[bark.qm.pack_food]
+@cooldown 0s
+(no_room=0) I'll get it all stowed, Captain.
+(no_room=0) Food underfoot again. I'll crate it up.
+(no_room>0, count>0) Room for {count} of {total}, Captain. {no_room} will have to lie.
+(no_room>0, count=0) My crates are full, Captain. Give me another.
+
 [bark.task]
 @chance 30%
 On it.
@@ -792,10 +800,12 @@ No way through to that, sorry.
 (cha<=2) Can't reach it. Not my fault.
 
 [fail.exhausted]
-# Stood down, or not posted, because they're spent. station: helm or lookout.
+# Stood down, or not posted, because they're spent. station: helm, lookout or oars.
 I'm done in, Captain. I need my bunk.
 Can't keep my eyes open. Someone else, please.
 (station=helm) I'll put us on the rocks like this. Someone else take her.
+(station=oars) My arms have nothing left, Captain. I can't pull another stroke.
+(station=oars) I'm shipping my oar, Captain. I'm spent.
 
 [fail.busy]
 # The Captain's order needs a winch someone already has. {task}: what they're doing; {sail}.
@@ -1056,6 +1066,11 @@ There's nobody fit to take the helm, Captain.
 (beating=no) {heading} it is. I'll keep her on it.
 (beating=no, cha<=2) {heading}. Fine.
 (beating=yes) Aye, but that's into the wind. I'll work her up to it. For now, {heading}.
+
+[bark.fo.helm_empty]
+# The Captain is asleep, and nobody is left to steer. Yelled, to wake them.
+There's nobody left to take the helm, Captain! She's sailing herself!
+The helm's empty, Captain! I've no one to put on it!
 
 [bark.fo.mark_arrived]
 # Close to the land the lookout pointed out. Wakes the Captain; always said, so one line only.

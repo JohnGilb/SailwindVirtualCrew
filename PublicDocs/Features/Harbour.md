@@ -70,7 +70,7 @@ For getting off a shoal, moving in a calm, or turning a ship that's still moored
 
 ## Rowing
 
-B, then **SK** (Skulling). The deckhands take oars at stations along the sides. You need oars aboard.
+B, then **SK** (Skulling). The deckhands take oars at stations along the sides. You need oars aboard. A rower who becomes exhausted leaves the oars, and the rest carry on.
 
 | Button | Does |
 |---|---|

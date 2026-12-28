@@ -69,7 +69,9 @@ namespace SailwindVirtualCrew.Core.Docking
         public DockingHarbour(HarbourInput input, DockingShip ship)
         {
             // In a harbour under rock (Firefly Grotto) the survey's heights are the hill over it: she sees its floor.
-            Survey = CoveredWater.Opened(input.Survey, input.SeaLevel + input.GroundLowered, input.MastHeight);
+            // Bridges she passes under are no hindrance; the tide may rise while she is on her way, and a swell lifts her.
+            float high = float.IsNaN(input.HighWater) ? input.SeaLevel : Math.Max(input.SeaLevel, input.HighWater);
+            Survey = CoveredWater.Opened(input.Survey, input.SeaLevel + input.GroundLowered, input.MastHeight, high + input.GroundLowered + input.Trough);
             Bollards = input.Bollards;
             Vessels = input.Vessels;
             _ship = ship;

@@ -15,7 +15,7 @@ namespace SailwindVirtualCrew
         // Every sail as the selected favorite leaves it
         internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
         {
-            Caption = () => _selectedAction == null ? "No Favorite Selected" : _selectedAction.DisplayName,
+            Caption = () => _selectedAction == null ? "No Favorite Selected" : "Sails Then: " + _selectedAction.DisplayName,
             State = sail => _selectedAction != null && Manager.GetFavoriteOrders(_selectedAction).TryGetValue(sail, out var orders)
                 ? KitRigPicture.FromOrders(sail, orders, 0) : null,
             Marked = sail => _selectedGroup != null && _selectedGroup.Contains(sail),

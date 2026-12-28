@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -30,6 +31,89 @@ namespace SailwindVirtualCrew
                 return true;
             captain.Struck(other, force);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// While the player is in a shipyard the game holds every ship from turning. A ship under orders sails on meanwhile, and could
+    /// not steer.
+    /// </summary>
+    [HarmonyPatch(typeof(BoatPhysicsSwitcher), "LateUpdate")]
+    internal static class LetShipsUnderOrdersTurn
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            Except(instructions, AccessTools.Method(typeof(LetShipsUnderOrdersTurn), nameof(HeldBy)), "ships");
+
+        private static Shipyard HeldBy(Shipyard yard, BoatPhysicsSwitcher ship) =>
+            yard && FlotillaService.CaptainOf(ship.transform) != null ? null : yard;
+
+        internal static IEnumerable<CodeInstruction> Except(IEnumerable<CodeInstruction> instructions, System.Reflection.MethodInfo heldBy, string what)
+        {
+            var yard = AccessTools.Field(typeof(GameState), nameof(GameState.currentShipyard));
+            bool found = false;
+            foreach (var instruction in instructions)
+            {
+                yield return instruction;
+                if (!instruction.LoadsField(yard))
+                    continue;
+                found = true;
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                yield return new CodeInstruction(OpCodes.Call, heldBy);
+            }
+            if (!found)
+                CrewDebugLog.Warn("Flotilla", "The game's hold on " + what + " while in a shipyard was not found: ships under orders can't sail meanwhile.");
+        }
+
+        /// <summary>
+        /// NAND Fixes (its Spin Fix, on by default) holds the ships too, from another place, so with it the above did nothing: the
+        /// brig drifted and went under while the flagship was in the yard (2026-12-28). Its patch is kept off ships under orders.
+        /// </summary>
+        internal static void KeepNandFixesOff(Harmony harmony)
+        {
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.nandbrew.nandfixes"))
+                return;
+            var hold = AccessTools.Method("NANDFixes.Patches.SpinFix:Postfix", new[] { typeof(BoatPerformanceSwitcher), typeof(Rigidbody) });
+            if (hold == null)
+            {
+                CrewDebugLog.Info("Integrations", "NAND Fixes has no hold on ships while in a shipyard.");
+                return;
+            }
+            harmony.Patch(hold, prefix: new HarmonyMethod(typeof(LetShipsUnderOrdersTurn), nameof(NotUnderOrders)));
+        }
+
+        private static bool NotUnderOrders(BoatPerformanceSwitcher __0) => !GameState.currentShipyard || FlotillaService.CaptainOf(__0.transform) == null;
+    }
+
+    /// <summary>
+    /// It also makes the sails of every ship immovable then, and they are jointed to their hulls: the brig hung from hers, without
+    /// way, turning and dragged metres under (measured 2026-12-28).
+    /// </summary>
+    [HarmonyPatch(typeof(Sail), "FixedUpdate")]
+    internal static class LetSailsUnderOrdersWork
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            LetShipsUnderOrdersTurn.Except(instructions, AccessTools.Method(typeof(LetSailsUnderOrdersWork), nameof(HeldBy)), "sails");
+
+        private static Shipyard HeldBy(Shipyard yard, Sail sail) =>
+            yard && sail.shipRigidbody && FlotillaService.CaptainOf(sail.shipRigidbody.transform) != null ? null : yard;
+    }
+
+    /// <summary>
+    /// It also hauls in the anchor of every ship then, set or not: one under orders that lies at anchor would lose hers and drift off.
+    /// </summary>
+    [HarmonyPatch(typeof(Anchor), "ExtraFixedUpdate")]
+    internal static class LetShipsUnderOrdersLieAtAnchor
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            LetShipsUnderOrdersTurn.Except(instructions, AccessTools.Method(typeof(LetShipsUnderOrdersLieAtAnchor), nameof(HeldBy)), "anchors");
+
+        // The anchor hangs beside its ship, not under her: its joint knows her.
+        private static Shipyard HeldBy(Shipyard yard, Anchor anchor)
+        {
+            if (!yard)
+                return null;
+            var joint = anchor.GetComponent<ConfigurableJoint>();
+            return joint && joint.connectedBody && FlotillaService.CaptainOf(joint.connectedBody.transform) != null ? null : yard;
         }
     }
 
@@ -95,6 +179,21 @@ namespace SailwindVirtualCrew
                 item.rotation = turned * lay;
             }
             Lay[ship] = now;
+        }
+    }
+
+    /// <summary>
+    /// The game outlines contract goods until the player picks them up. It leaves that out when a save loads, but not when
+    /// the cargo of a ship back in range is spawned again, so every contract piece aboard her lit up through the hull.
+    /// </summary>
+    [HarmonyPatch(typeof(SaveablePrefab), "Load")]
+    internal static class DimReturnedCargo
+    {
+        [HarmonyPostfix]
+        private static void Postfix(SaveablePrefab __instance)
+        {
+            if (GameState.loadingBoatLocalItems)
+                CarriedCargo.ClearMissionOutline(__instance.GetComponent<ShipItem>());
         }
     }
 }

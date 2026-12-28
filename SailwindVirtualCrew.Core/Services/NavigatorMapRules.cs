@@ -120,9 +120,21 @@ namespace SailwindVirtualCrew.Core
             {
                 case NavigatorMapPaper.Larger: return 1.5f;
                 case NavigatorMapPaper.Huge: return 2f;
+                case NavigatorMapPaper.Small: return 0.75f;
+                case NavigatorMapPaper.Tiny: return 0.5f;
                 default: return 1f;
             }
         }
+
+        /// <summary>The paper sizes in the order they are offered, smallest first.</summary>
+        public static readonly NavigatorMapPaper[] PaperSizes =
+            { NavigatorMapPaper.Tiny, NavigatorMapPaper.Small, NavigatorMapPaper.Typical, NavigatorMapPaper.Larger, NavigatorMapPaper.Huge };
+
+        /// <summary>
+        /// The room for ink on a sheet of this scale, against the game's. A larger sheet holds as much more as it is
+        /// larger. A smaller one would be all title and compass rose at that rate, so its ink is drawn smaller too.
+        /// </summary>
+        public static float InkScale(float paperScale) => paperScale < 1f ? (float)Math.Sqrt(paperScale) : paperScale;
 
         // ------------------------------------------------------------------ history
 

@@ -13,8 +13,6 @@ namespace SailwindVirtualCrew
     /// </summary>
     internal sealed partial class RemoteCaptain
     {
-        /// <summary>Lying to further than this from the flagship (metres), she isn't there yet.</summary>
-        private const float ThereWithin = 500f;
         /// <summary>With the flagship not in yet, a berth may still turn up: she looks again after so long.</summary>
         private const float FlagshipStillMoving = 30f;
         /// <summary>At anchor with a bollard this near, she is among the quays, and is brought out like a ship that was made fast.</summary>
@@ -47,6 +45,25 @@ namespace SailwindVirtualCrew
 
         private bool Berths => FlotillaOrderRules.BerthsWithFlagship(_under);
 
+        private readonly NearingWatch _nearing = new NearingWatch();
+
+        // Bound for her place by the berthed flagship, and kept from it by shoals: where she is will do, and from there she looks
+        // for a berth or anchors (off Gold Rock she sailed round them for good, 2026-12-28).
+        private bool GetsNoNearer(SeaShip me)
+        {
+            if (!Berths || !FlotillaSea.FlagshipMoored || _follow.State != FollowState.Stopped)
+            {
+                _nearing.Forget();
+                return false;
+            }
+            bool was = _nearing.Over;
+            if (!was && SeaRules.Far(FlotillaSea.Flagship.Ship.X - me.X, FlotillaSea.Flagship.Ship.Z - me.Z) < BerthRules.ThereAtMost)
+                _nearing.Update(SeaRules.Far(_follow.StationX - me.X, _follow.StationZ - me.Z), _clock);
+            if (_nearing.Over && !was)
+                CrewDebugLog.Info("Flotilla", Key + " gets no nearer the flagship, and lies to where she is.");
+            return _nearing.Over;
+        }
+
         /// <summary>She has cast off to follow the flagship out, or is about to, and isn't clear of the port yet.</summary>
         internal bool LeavingPort => _mode != RemoteMode.None && _under != null && _under.kind == FlotillaOrderKind.Follow && !_under.berths && (_inHarbour || Moored(_ropes));
 
@@ -75,6 +92,7 @@ namespace SailwindVirtualCrew
         private void FollowIn()
         {
             _under.berths = true;
+            _nearing.Forget();
             _under.docksAtHours = 0;
             _under.placeKey = FlotillaService.FlagshipPort;
             _dockTries = _outTries = _sailTries = 0;
@@ -105,6 +123,7 @@ namespace SailwindVirtualCrew
             ForgetDocking();
             _dockTries = _outTries = _sailTries = 0;
             _follow.Reset();
+            _nearing.Forget();
             _stuck = false;
             Lie(null); // Until she is clear, or her course is set.
             RemoteLog.Event(Key, "the flagship has left");
@@ -115,12 +134,17 @@ namespace SailwindVirtualCrew
         private bool QuaysWithin(float metres) => MooringLocator.KnownDocks().Any(d => d && d.gameObject.activeInHierarchy
             && !d.GetComponentInParent<BoatMooringRopes>() && Vector3.Distance(d.transform.position, Top.position) < metres);
 
-        // Near the flagship, with her sails in and no way on.
+        // Near the flagship, with her sails in and no way on; or further off, with nowhere nearer to go to.
         private bool LiesThere()
         {
             var flagship = FlotillaSea.Flagship;
-            return _lying && Sails.SailsSet == 0 && _drift.magnitude <= 0.8f && flagship != null && flagship.Root
-                && (new Vector2(flagship.Root.position.x - Top.position.x, flagship.Root.position.z - Top.position.z).magnitude < ThereWithin || QuaysWithin(NearlyAlongside));
+            if (!_lying || Sails.SailsSet > 0 || _drift.magnitude > 0.8f || flagship == null || !flagship.Root)
+                return false;
+            float off = new Vector2(flagship.Root.position.x - Top.position.x, flagship.Root.position.z - Top.position.z).magnitude;
+            // Lying to with no water open near the flagship, or none ahead, she gets no nearer by following: Dragon Cliffs kept her
+            // waiting 610 m off for good (2026-12-27).
+            bool nearest = _lost == null && (_stuck || _follow.State == FollowState.Stopped);
+            return BerthRules.LiesThere(off, FlotillaSea.FlagshipMoored, nearest) || QuaysWithin(NearlyAlongside);
         }
 
         /// <summary>
@@ -184,6 +208,9 @@ namespace SailwindVirtualCrew
             }
             if (LiesThere())
                 return true;
+            // Called back while she was finding her way out (the flagship had left, and berths again): from where she lies.
+            if (_inHarbour && PortAbout(Top) is IslandHorizon about && about == IslandNaming.FindByKey(_under.placeKey))
+                return Sails.SailsSet == 0 && _drift.magnitude <= 0.8f;
             comes = !_lying && !_inHarbour;
             return comes && MaySailIn();
         }

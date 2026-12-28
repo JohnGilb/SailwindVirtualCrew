@@ -280,6 +280,7 @@ namespace SailwindVirtualCrew
             public int AreaVersion = -1;
             public Vector3 FillAxis;
             public int PoseCount;
+            public Core.CargoKinds Kinds;
             public bool Valid;
             public readonly List<Candidate> Candidates = new List<Candidate>();
             // The cargo the cached candidates' estimates were made against.
@@ -341,6 +342,8 @@ namespace SailwindVirtualCrew
         private static Vector3 fillAxis = Vector3.forward;
         private static ItemRigidbody selectedBody;
         private static ShipItem selectedItem;
+        // What kinds of cargo it is, when some part of the area turns those away (CargoArea.Zones); None when it may go anywhere.
+        private static Core.CargoKinds selectedKinds;
         private static ShapeProbe probe;
         // The current solve's room for each pose on the floor; null unless the first layer stands on end (and for barrels).
         private static CargoFirstLayer firstLayer;
@@ -488,6 +491,7 @@ namespace SailwindVirtualCrew
 
             walkCol = context.WalkCol;
             selectedItem = item;
+            selectedKinds = RestrictedKinds(item, area);
             selectedBody = item.GetItemRigidbody();
             if (!selectedBody)
             {
@@ -868,7 +872,8 @@ namespace SailwindVirtualCrew
                 job.HasPlacement = HasPlacement;
                 job.Best = best;
                 if (!HasPlacement)
-                    job.Failure = "No stable spot for '" + item.name + "' in the painted area.";
+                    job.Failure = "No stable spot for '" + item.name + "' in the painted area"
+                        + (selectedKinds != Core.CargoKinds.None ? " that takes such cargo (" + selectedKinds + ")." : ".");
             }
             finally
             {
@@ -1799,6 +1804,13 @@ namespace SailwindVirtualCrew
 
         // ---------------------------------------------------------------- candidates
 
+        // The item's kinds, if some part of the area turns them away; None when none does, so that nothing need be checked.
+        internal static Core.CargoKinds RestrictedKinds(ShipItem item, CargoArea area)
+        {
+            var kinds = CargoKindOf.Of(item);
+            return area.Restricts(kinds) ? kinds : Core.CargoKinds.None;
+        }
+
         // The plan cache for this kind of item, marked invalid (to be rebuilt) if what it depends on has changed. Null for
         // an item without a prefab.
         private static PlanCache GetPlanCache(ShipItem item, CargoArea area)
@@ -1816,13 +1828,14 @@ namespace SailwindVirtualCrew
             }
 
             if (cache.WalkCol != walkCol || cache.AreaVersion != area.Version || cache.FillAxis != fillAxis
-                || cache.PoseCount != probe.Profiles.Count)
+                || cache.PoseCount != probe.Profiles.Count || cache.Kinds != selectedKinds)
             {
                 cache.Valid = false;
                 cache.WalkCol = walkCol;
                 cache.AreaVersion = area.Version;
                 cache.FillAxis = fillAxis;
                 cache.PoseCount = probe.Profiles.Count;
+                cache.Kinds = selectedKinds;
             }
 
             return cache;
@@ -2053,6 +2066,12 @@ namespace SailwindVirtualCrew
                     if (!found)
                     {
                         lastCoarseFailure = "column (" + cx + ", " + cz + ") painted only at other heights";
+                        return false;
+                    }
+
+                    if (selectedKinds != Core.CargoKinds.None && !area.Takes(cx, cz, chosen.FloorY, selectedKinds))
+                    {
+                        lastCoarseFailure = "column (" + cx + ", " + cz + ") is in a part that takes no such cargo (" + selectedKinds + ")";
                         return false;
                     }
 

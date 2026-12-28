@@ -132,13 +132,7 @@ namespace SailwindVirtualCrew
 
             CargoAreaPainter.WriteToSaveData(mgr.AllVesselsData);
 
-            var windowPositions = new Dictionary<string, float[]>();
-            foreach (var w in runtime.WindowPositions)
-                windowPositions[w.WindowKey] = w.GetPosition();
-            var windowVisibility = new Dictionary<string, bool>();
-            foreach (var w in runtime.WindowPositions)
-                if (w is UnityEngine.Component component && WindowVisibilityUtility.TryGetVisible(component, out var visible))
-                    windowVisibility[w.WindowKey] = visible;
+            var windows = UI.WindowLayoutStore.Read();
 
             var data = new VirtualCrewSaveData
             {
@@ -201,8 +195,8 @@ namespace SailwindVirtualCrew
                     kv => kv.Key,
                     kv => kv.Value.Select(c => c.ToSaveData()).ToList()),
                 // Without windows (-vcNoWindows) keep what was loaded rather than saving an empty layout.
-                windowPositions = runtime.HasWindows ? windowPositions : _loadedWindowPositions,
-                windowVisibility = runtime.HasWindows ? windowVisibility : _loadedWindowVisibility,
+                windowPositions = runtime.HasWindows ? windows.positions : _loadedWindowPositions,
+                windowVisibility = runtime.HasWindows ? windows.open : _loadedWindowVisibility,
                 // Older builds read only totalSalaryPay, which was always Al'Ankh Lions.
                 totalSalaryPay = mgr.TotalSalaryPayByCurrency[0],
                 totalSalaryPayByCurrency = mgr.TotalSalaryPayByCurrency.ToArray(),
@@ -311,16 +305,9 @@ namespace SailwindVirtualCrew
             DispatchOffice.Restore(data.dispatches);
             ScrambledSeasCharting.Ledger.Restore(data.navigatorBoardLedger);
             ScrambledSeasCharting.ForgetChecks();
-            var windowPositions = _loadedWindowPositions = WindowKeys.Current(data.windowPositions);
-            var windowVisibility = _loadedWindowVisibility = WindowKeys.Current(data.windowVisibility);
-            if (windowPositions != null)
-                foreach (var w in runtime.WindowPositions)
-                    if (windowPositions.TryGetValue(w.WindowKey, out var pos) && pos.Length >= 2)
-                        w.SetPosition(pos[0], pos[1], pos.Length >= 3 ? pos[2] : 0f, pos.Length >= 4 ? pos[3] : 0f);
-            if (windowVisibility != null)
-                foreach (var w in runtime.WindowPositions)
-                    if (windowVisibility.TryGetValue(w.WindowKey, out var visible) && w is UnityEngine.Component component)
-                        WindowVisibilityUtility.TrySetVisible(component, visible);
+            _loadedWindowPositions = WindowKeys.Current(data.windowPositions);
+            _loadedWindowVisibility = WindowKeys.Current(data.windowVisibility);
+            UI.WindowLayoutStore.OnSaveLoaded(_loadedWindowPositions, _loadedWindowVisibility);
         }
 
         /// <summary>

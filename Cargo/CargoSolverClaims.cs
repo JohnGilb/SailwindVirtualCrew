@@ -170,6 +170,7 @@ namespace SailwindVirtualCrew
             report.GridOffset = new Vector2(gridOrigin.x - origin.x, gridOrigin.y - origin.z).magnitude;
 
             lastCoarseFailure = null;
+            selectedKinds = RestrictedKinds(item, area);
             if (!TryCoarseFit(area, profile, ix, iz, origin.y, out float floorRest, out float estimatedRest, out float startY,
                     out bool roofed, out float walkLimit, out _))
             {

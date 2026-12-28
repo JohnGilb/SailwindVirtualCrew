@@ -95,6 +95,12 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The most heel counted, degrees: past that she spills wind or the crew eases.</summary>
         public const float MostHeel = 35f;
 
+        /// <summary>
+        /// She can be reckoned with. The game gives no resistance to turning for a hull it holds from turning, as it does every
+        /// ship while the player is in a shipyard.
+        /// </summary>
+        public bool Sound => Mass > 0f && !float.IsInfinity(Mass) && YawInertia > 0f && !float.IsInfinity(YawInertia);
+
         private SailPush[] _trimming;
 
         /// <summary>The game's turning moment for each degree of rudder at no speed at all.</summary>

@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md) · [First Officer](../Roles/FirstOfficer.md)
 
-Own more than one ship and you can crew them all and give the others orders: follow me, hold a heading, go there, stop, return home.
+Own more than one ship and you can crew them all and give the others orders: follow me, go there, stop, return home.
 Each carries out the order with her own crew, sails and [standing orders](../Roles/FirstOfficer.md#standing-orders).
 
 *Flotilla is new. Formations and trading from an anchorage especially are still being tried.*
@@ -43,7 +43,6 @@ Ships within **2 km** take orders directly. For the common ones, look at her and
 
 | Order | She does | Ends |
 |---|---|---|
-| **Hold** a heading | Sails that compass heading, or the nearest she can if it's too close to the wind. **Same heading as this ship** copies yours. | A new order, land in the way, or time up |
 | **Follow me** | Keeps station on you (below). | A new order, or losing sight of you |
 | **Go to...** a port | Sails there and anchors off. | On arrival |
 | **Go to...** a chart mark or an island with no port | Sails there, anchors or lies to, and waits. | Time up |
@@ -86,7 +85,7 @@ use **Send dispatch...** in the Flotilla window.
 | Dispatch | She does |
 |---|---|
 | **Join me here** | Comes to this port and waits at anchor. |
-| **Go to...**, **Hold a heading...**, **Stop where you are...**, **Return home** | As the direct orders. |
+| **Go to...**, **Hold a heading...**, **Stop where you are...**, **Return home** | As the direct orders; holding a heading, she sails it, or the nearest she can if it's too close to the wind, until a new order, land in the way, or time up. |
 
 You choose how long the order lasts, from when she reads it. A dispatch travels at about 8 knots in a straight line, chasing her
 wherever she goes, and is delivered even while you sleep. No reply comes back. The newest one sent wins. "Follow me" can't be sent:

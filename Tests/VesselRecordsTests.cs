@@ -76,6 +76,24 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ABedCanBeKeptForOneOfTheCrew()
+        {
+            _v.SetBedReserved("item:7", true);
+            _v.SetBedCrew("item:7", "ana");
+            Assert.That(_v.IsBedReserved("item:7"), Is.False, "no longer the Captain's");
+            Assert.That(_v.BedCrew("item:7"), Is.EqualTo("ana"));
+            _v.SetBedCrew("item:8", "ana");
+            Assert.That(_v.BedCrew("item:7"), Is.Null, "one bed each");
+            Assert.That(_v.HasOwnBed("ana"), Is.True);
+            _v.SetBedReserved("item:8", true);
+            Assert.That(_v.BedCrew("item:8"), Is.Null);
+            Assert.That(_v.IsBedReserved("item:8"), Is.True);
+            _v.SetBedCrew("item:9", "ben");
+            _v.ForgetCrew("ben");
+            Assert.That(_v.Current.crewBeds, Is.Null, "gone from the crew");
+        }
+
+        [Test]
         public void ReservedBedsArePerVessel()
         {
             Assert.That(_v.IsBedReserved("item:7"), Is.False);

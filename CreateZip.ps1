@@ -11,8 +11,8 @@ if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 # Problem reports are Black Box's (https://github.com/JohnGilb/SailwindBlackBox), which comes in this zip: always this release
 # of it, never a build of our own. To take a newer one, change the version and the hash (the SHA256 of its BlackBox.zip).
-$blackBoxVersion = "0.1.0"
-$blackBoxHash = "E492305A12DCD60CE46775168F3C3980FFD6E1785C0A46505667F3542A0F0C1F"
+$blackBoxVersion = "0.1.1"
+$blackBoxHash = "AEA1EB2373A52541030A48D4EA2880A57D15A0CDDC547E202DA90BE4008D9A64"
 $blackBoxZip = Join-Path $ProjectDir "obj\BlackBox\BlackBox-$blackBoxVersion.zip"
 if (-not (Test-Path $blackBoxZip)) {
     New-Item -ItemType Directory -Path (Split-Path $blackBoxZip) -Force | Out-Null

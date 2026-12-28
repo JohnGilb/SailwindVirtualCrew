@@ -84,6 +84,11 @@ namespace SailwindVirtualCrew
             {
                 // The queue drops what comes up while the Captain sleeps, and this is what wakes them.
                 if (e.LookoutMark) OnReachedMark();
+                // The pilot only holds her last course from here, so a Captain asleep is woken for the approach.
+                else if (HelmAlarm.CaptainAway)
+                    DockingOrder.WakeAndCall("arrived at the destination", HelmTurns.ArrivedKey, ArrivedContext(e),
+                        "We're close to " + (string.IsNullOrEmpty(e.Destination) ? "our destination" : e.Destination) + ". The approach is yours, " + CrewSpeech.AnyTitle() + ".",
+                        ShipRole.Pilot, ShipRole.ChiefOfficer);
                 else CrewReactions.Queue(() => OnArrived(e), "OnArrived");
             }));
         }
@@ -230,9 +235,14 @@ namespace SailwindVirtualCrew
         {
             var pilot = VirtualCrewManager.Instance?.Pilot;
             if (pilot == null) return;
+            ChatterSystem.TrySay(pilot, HelmTurns.ArrivedKey, ArrivedContext(e), 1.0, null, 0);
+        }
+
+        private static LineContext ArrivedContext(AutopilotArrived e)
+        {
             var facts = new LineContext();
             if (!string.IsNullOrEmpty(e.Destination)) facts.Set("destination", e.Destination);
-            ChatterSystem.TrySay(pilot, HelmTurns.ArrivedKey, facts, 1.0, null, 0);
+            return facts;
         }
 
         internal const string MarkArrivedKey = "bark.fo.mark_arrived";

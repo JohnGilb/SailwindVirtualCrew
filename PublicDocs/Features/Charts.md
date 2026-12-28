@@ -17,7 +17,7 @@ You need a **charting kit** aboard. Look at the Navigator, press **J** for **Cha
 
 The Navigator asks a few questions:
 
-- **Paper size:** typical, larger or huge.
+- **Paper size:** half, three-quarter, typical, larger or huge.
 - **Islands:** whether to put them on, and as coastlines or just a mark each.
 - **Names:** all ports, major ports, all land, or none.
 - **Your track** and how far back (since the last port, or all of it), and your **dead reckoning**.

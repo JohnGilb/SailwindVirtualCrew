@@ -15,7 +15,7 @@ namespace SailwindVirtualCrew
                 return;
 
             var item = __instance.GetPointedAtItem();
-            if (item)
+            if (item && CrateOwners.Offered)
                 CrateOwners.TryAssignNext(item);
         }
     }
@@ -34,12 +34,12 @@ namespace SailwindVirtualCrew
                 return;
 
             var item = button.GetComponent<ShipItem>();
-            if (!item || !CrateOwners.CanAssign(item))
+            if (!item || !CrateOwners.Offered || !CrateOwners.CanAssign(item))
                 return;
 
             var controlsText = ControlsText(__instance);
             if (controlsText != null)
-                LookControlLines.Append(__instance, controlsText, key.Value.MainKey.ToString(), CrateOwners.Prompt(item));
+                LookControlLines.Append(__instance, controlsText, key.Value.MainKey.ToString(), CrateOwners.Prompt(item), onGameItem: true);
         }
     }
 

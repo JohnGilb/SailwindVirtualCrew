@@ -402,6 +402,19 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Time.timeScale = 3f;
             yield return Until(() => (bool)H.Get(Order, "berths"), 20f);
             s.Check((bool)H.Get(Order, "berths") && (string)H.Get(Order, "placeKey") == "scene:1", "she is to berth where the flagship does: " + H.Get(Order, "placeKey"));
+            yield return Until(() => Stage == "Creeping" && Ship.Body.velocity.magnitude > 0.3f || Arrived || OrderKind != "Follow", 300f);
+            if (Stage == "Creeping")
+            {
+                // The game holds every ship still meanwhile.
+                Vector3 was = Ship.Top.position;
+                float least = was.y, most = was.y;
+                GameState.currentShipyard = Resources.FindObjectsOfTypeAll<Shipyard>().First();
+                yield return Until(() => { float y = Ship.Top.position.y; least = Mathf.Min(least, y); most = Mathf.Max(most, y); return false; }, 6f);
+                GameState.currentShipyard = null;
+                float went = new Vector2(Ship.Top.position.x - was.x, Ship.Top.position.z - was.z).magnitude;
+                s.Check(went > 3f && was.y - least < 0.8f && most - was.y < 0.8f, "she creeps on while the flagship is in a shipyard: " + went.ToString("F1") + " m, " + (least - was.y).ToString("F2") + " to " + (most - was.y).ToString("F2") + " m in height");
+            }
+            else s.Note("creeping", "she did not creep, so the shipyard was not tried");
             yield return Until(() => Arrived || OrderKind != "Follow", 500f);
             Time.timeScale = 1f;
             Save(s);
@@ -714,7 +727,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         {
             if (c.transform.IsChildOf(transform) || Others.Count >= 8) return;
             string name = c.collider.name + " of " + c.transform.root.name;
-            if (!Others.Contains(name)) Others.Add(name);
+            if (Others.Any(o => o.StartsWith(name))) return;
+            var at = c.GetContact(0);
+            Others.Add(name + " (her " + at.thisCollider.name + ", " + transform.InverseTransformPoint(at.point).ToString("F1") + " aboard, " + at.point.y.ToString("F1") + " high, frame " + Time.frameCount + ", " + c.relativeVelocity.magnitude.ToString("F1") + " m/s)");
         }
     }
 }

@@ -202,6 +202,10 @@ namespace SailwindVirtualCrew
         public NavigatorFixSaveData lastNavigatorFix;
         // Painted cargo area (CargoArea.ToSaveString), in boat-local space; null when nothing is painted.
         public string cargoArea;
+        // What the player settled for the separate parts of it (CargoArea.Zones), and whether their order is the player's.
+        // Null: nothing settled.
+        [System.Runtime.Serialization.OptionalField] public List<CargoZoneSaveData> cargoZones;
+        [System.Runtime.Serialization.OptionalField] public bool cargoZonesOrdered;
         // Ship Management: crew (by id) left off this vessel while it is the active one. Everyone else serves on it,
         // so a new hire or a vessel never seen before has the whole crew. Null or empty: everyone aboard.
         [System.Runtime.Serialization.OptionalField] public List<string> inactiveCrewIds;
@@ -218,6 +222,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public string modelName;
         // Beds the player keeps for themselves (BedReservations.GetBedKey); the crew never sleep in them. Null: none.
         [System.Runtime.Serialization.OptionalField] public List<string> reservedBeds;
+        // Beds kept for one of the crew: bed key to crew id. A bed is here or in reservedBeds, never both. Null: none.
+        [System.Runtime.Serialization.OptionalField] public Dictionary<string, string> crewBeds;
         // The navigator's latest chip log reading: knots as read, and when (game hours: day * 24 + global hour;
         // 0: no reading yet).
         [System.Runtime.Serialization.OptionalField] public float chipLogKnots;

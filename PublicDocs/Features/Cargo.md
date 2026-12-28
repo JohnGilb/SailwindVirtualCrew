@@ -22,6 +22,24 @@ Before the crew can load, show them where cargo goes. In the **Supercargo window
 
 The area is saved per ship. Another ship of yours needs her own, painted aboard her.
 
+### The parts of the area
+
+Parts that aren't joined to each other, such as the hold, the deck and a locker aft, are listed under the paint controls in the
+order they fill: the lowest first. Click one to pick it (it turns blue with **Show cargo area** on), then:
+
+- **Name** it.
+- **Load Earlier** or **Load Later** puts the parts in your own order. They then fill one after the other, and anything you
+  paint later comes last. **Load Lowest First** goes back to the usual order.
+- Choose what may go there. Everything may, to begin with; a part that turns something away has a * after it.
+  - **Heavy cargo:** goods that weigh a lot for their size. You decide where that starts: the **Heavy Cargo** button lists every
+    type of goods in your game, mods' included, densest at the top. Click one, and it and everything above it is heavy. It starts at
+    sculptures, and holds for all your ships.
+  - **Water-sensitive cargo:** what [Economy Overhaul](../Integrations.md)'s water damage spoils. Only shown with that mod, while its
+    water damage is on.
+  - **Loose items:** anything that isn't trade goods, such as food and tools.
+
+This is for cargo loaded from then on. Cargo no part will take stays on the dock.
+
 ## How cargo is stowed
 
 - **Load direction:** fore to aft, or aft to fore (the Supercargo's policies, K).

@@ -33,6 +33,11 @@ namespace SailwindVirtualCrew
                 Plugin.LockWindowPositions.Value = locked;
         }
 
+        // The game is paused, or the shipyard's own screen is up: the key is most likely meant for something else there.
+        private static bool InMenu =>
+            (Plugin.CrewWindowKeyInMenus == null || !Plugin.CrewWindowKeyInMenus.Value)
+            && (PlayClock.Paused || GameState.currentShipyard != null);
+
         // Tap B: show the windows, or hide them (and end free mouse) if already shown.
         // Hold B: show the windows if needed and free the mouse, keeping the windows up on release.
         internal static void TickCrewWindowKey()
@@ -45,7 +50,7 @@ namespace SailwindVirtualCrew
                 // pointer): releasing free mouse here would lock the cursor with the book still open and unclickable.
                 // The windows are hidden meanwhile anyway and come back when it closes.
                 if (!shortcut.IsDown() || Input.GetMouseButton(0) || TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys
-                    || GameTradeUiOpen)
+                    || GameTradeUiOpen || InMenu)
                     return;
 
                 _crewKeyHeld = true;

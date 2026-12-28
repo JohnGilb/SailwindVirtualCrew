@@ -51,5 +51,7 @@ fine. Their range is set in [Settings](../Settings.md#pilot-tuning).
 ## Reports and staying awake
 
 - Look at the pilot at the helm, or use **Reports** on the command wheel, to hear the heading, point of sail, wind and destination.
+- If you're asleep or waiting and the pilot can't carry on, they wake you: when a docking or departure fails, when she hangs in
+  irons, when nobody is left to steer, and when they reach the destination and leave the approach to you.
 - A tired pilot stays at the helm, knowing the job matters. They may doze off. Right-click to wake them, or set up
   [shifts](FirstOfficer.md#shifts) so a fresh pilot takes over.

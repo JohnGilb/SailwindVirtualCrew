@@ -14,14 +14,6 @@ namespace SailwindVirtualCrew
         protected override string Title => "Deck Orders";
         protected override Rect DefaultRect => new Rect(20, 20, 440, 560);
 
-        // The sails as they are now, the selected one marked
-        internal override ShipPreviewSource ShipPreview => new ShipPreviewSource
-        {
-            Caption = () => "Sails Now",
-            State = KitRigPicture.Now,
-            Marked = sail => sail == selectedSail,
-            Clicked = SelectOrDeselect,
-        };
         // Wide, the sail list and the selected sail's orders sit side by side.
         protected override float[] WidthBreakpoints => WideLayout;
         private static readonly float[] WideLayout = { 720f };
@@ -29,6 +21,7 @@ namespace SailwindVirtualCrew
         private const float MooringAvailabilityRefreshSeconds = 5f;
 
         private ICommonSailActions selectedSail;
+        internal ICommonSailActions SelectedSail => selectedSail;
         private string renameBuffer = "";
         private string vesselRenameBuffer = "";
         private bool _renamingSail;
@@ -219,7 +212,7 @@ namespace SailwindVirtualCrew
             }
         }
 
-        private void SelectOrDeselect(ICommonSailActions sail)
+        internal void SelectOrDeselect(ICommonSailActions sail)
         {
             selectedSail = selectedSail == sail ? null : sail;
             renameBuffer = selectedSail?.FriendlyName ?? "";

@@ -154,9 +154,10 @@ namespace SailwindVirtualCrew
                     return false;
 
                 Vector3 fillAxis = CargoPackingSolver.ResolveFillAxis(context);
+                var kinds = CargoPackingSolver.RestrictedKinds(item, area);
                 var candidates = new List<Candidate>();
                 foreach (var pallet in live)
-                    if (TryConsider(pallet, item, load, context, area, fillAxis, out var candidate))
+                    if (TryConsider(pallet, item, load, context, area, kinds, fillAxis, out var candidate))
                         candidates.Add(candidate);
 
                 // Finish a pallet before starting another; then as the packing goes: the lowest level first, from the
@@ -198,7 +199,8 @@ namespace SailwindVirtualCrew
             return false;
         }
 
-        private static bool TryConsider(ShipItem pallet, ShipItem item, object load, CrewBoatContext context, CargoArea area, Vector3 fillAxis, out Candidate candidate)
+        private static bool TryConsider(ShipItem pallet, ShipItem item, object load, CrewBoatContext context, CargoArea area,
+            Core.CargoKinds kinds, Vector3 fillAxis, out Candidate candidate)
         {
             candidate = null;
             if (!IsUsable(pallet, context.WorldBoat))
@@ -210,7 +212,7 @@ namespace SailwindVirtualCrew
             if (!area.TryGetColumn(ix, iz, out var runs))
                 return false;
             int at = runs.FindIndex(r => r.FloorY < position.y + 0.3f && r.CeilingY > position.y + 0.1f);
-            if (at < 0)
+            if (at < 0 || !area.Takes(ix, iz, runs[at].FloorY, kinds))
                 return false;
 
             bool half = isHalf(pallet);

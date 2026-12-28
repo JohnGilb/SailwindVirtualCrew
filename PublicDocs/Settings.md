@@ -19,13 +19,17 @@ rest of what changes how the game plays or looks. The file itself describes ever
 | Setting | Default | What it does |
 |---|---|---|
 | `UI.LockWindowPositions` | off | Windows can't be dragged. Also the Lock/Unlock button in the launcher. |
+| `UI.GameItemHintOpacity` | 1 | How solid the mod's key hints are on the game's own things (beds, crates, cargo). 0 hides them; the keys still work. Hints on charts and crew don't change. |
+| `UI.CrewWindowKeyInMenus` | off | Let **B** show and hide the crew windows while the game is paused or you're in a shipyard. |
 | `UI.SailPictures` | on | Sail orders in the windows are drawn as pictures of the sail. Off, they're words (1/4 Port, Let Fly). |
-| `UI.ShipPreview` | on | A picture of the ship's sails beside the windows that give sail orders. The boat icon in their title bars switches it. |
+| `UI.WindowLayoutPerSave` | off | Which windows are open, where and how big is remembered for all your saves together. On, each save has a layout of its own. |
+| `UI.ShipPreview` | on | **Sails Then**, the picture beside Standing Orders and Favorites of what their orders do to the sails. The boat icon in their title bars switches it. |
 | `UI.CommandWheel` | on | The hold-right-click command wheel. |
 | `UI.CommandWheelPictures` | on | Sail orders on the wheel as pictures. |
 | `UI.CrewRosterSortOrder` | DateHired | How the Crew Roster lists your crew. |
 | `UI.ShowCargoArea` | off | Show the painted cargo area all the time. |
 | `UI.ShowKeepStamps` | off | Show "KEEP" on cargo marked Keep. Also a toggle in the Supercargo window. |
+| `Cargo.HeavyStartsAt` | sculptures | The least dense goods that count as [heavy cargo](Features/Cargo.md#the-parts-of-the-area). Easier to choose from the list in the Supercargo window. |
 | `NavigatorMaps.ShowNavigatorMapWindow` | off | Adds the old Navigator Map window to the launcher. Ask a navigator for a chart instead. Takes effect on restart. |
 | `NavigatorMaps.MajorPorts` | empty | Which ports count as major on charts. Empty uses the hub ports. |
 

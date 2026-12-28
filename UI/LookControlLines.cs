@@ -16,6 +16,8 @@ namespace SailwindVirtualCrew
     /// <item>The block's lines are a little further apart than the game's (<see cref="HintLineSpacing"/>), with a gap
     /// above the game's lines: a key with a descender (J) under the larger key font would touch the key below.</item>
     /// </list>
+    /// A hint on one of the game's own things (a crate, a bed) fades with <see cref="Plugin.GameItemHintOpacity"/>; those
+    /// on the mod's own (charts, recruits) do not.
     /// </summary>
     internal static class LookControlLines
     {
@@ -38,13 +40,19 @@ namespace SailwindVirtualCrew
         // The hints of this ShowLookText call, top to bottom.
         private static readonly List<string> Keys = new List<string>();
         private static readonly List<string> Lines = new List<string>();
+        private static readonly List<float> Opacity = new List<float>();
         private static TextMesh _text, _column;
 
         /// <summary>Adds a hint line: <paramref name="key"/> in the key column (none: null), the description beside it.</summary>
-        internal static void Append(LookUI ui, TextMesh controlsText, string key, string description)
+        /// <param name="onGameItem">On one of the game's own things: it fades with the player's setting, and at 0 isn't there.</param>
+        internal static void Append(LookUI ui, TextMesh controlsText, string key, string description, bool onGameItem = false)
         {
             if (ui == null || controlsText == null || string.IsNullOrEmpty(description) || Lines.Contains(description))
                 return;
+            float opacity = onGameItem && Plugin.GameItemHintOpacity != null ? Mathf.Clamp01(Plugin.GameItemHintOpacity.Value) : 1f;
+            if (opacity <= 0f)
+                return;
+            Opacity.Add(opacity);
             Keys.Add(key ?? "");
             Lines.Add(description);
             Layout(ui);
@@ -67,6 +75,7 @@ namespace SailwindVirtualCrew
         {
             Keys.Clear();
             Lines.Clear();
+            Opacity.Clear();
             if (_text && _text.text.Length > 0)
                 _text.text = "";
             if (_column && _column.text.Length > 0)
@@ -82,8 +91,8 @@ namespace SailwindVirtualCrew
             if (controls == null || !Ensure(ui, controls))
                 return;
 
-            string text = string.Join("\n", Lines.ToArray());
-            string keys = string.Join("\n", Keys.ToArray());
+            string text = Shaded(Lines, _text.color);
+            string keys = Shaded(Keys, _column.color);
             if (_text.text != text)
                 _text.text = text;
             if (_column.text != keys)
@@ -94,6 +103,24 @@ namespace SailwindVirtualCrew
             _text.transform.localPosition = new Vector3(c.x, c.y + lift, c.z);
             var k = KeyPose(ui, controls);
             _column.transform.localPosition = new Vector3(k.x, k.y + lift, k.z);
+        }
+
+        // The lines, each faded by its opacity (rich text, so faded and plain lines can stand together).
+        private static string Shaded(List<string> lines, Color color)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (i > 0)
+                    text.Append('\n');
+                bool faded = Opacity[i] < 1f && lines[i].Length > 0;
+                if (faded)
+                    text.Append("<color=#").Append(ColorUtility.ToHtmlStringRGBA(new Color(color.r, color.g, color.b, color.a * Opacity[i]))).Append('>');
+                text.Append(lines[i]);
+                if (faded)
+                    text.Append("</color>");
+            }
+            return text.ToString();
         }
 
         /// <summary>How far the hints reach below and above the look UI's pivot, for placing the look text (false: none).</summary>
@@ -159,6 +186,7 @@ namespace SailwindVirtualCrew
             _text = CopyStyle(controls, ui.transform, HintTextName);
             _text.lineSpacing = controls.lineSpacing * HintLineSpacing;
             _column = NewKeyColumn(ui, controls, ui.transform, KeyColumnName);
+            _text.richText = _column.richText = true;
             return true;
         }
 

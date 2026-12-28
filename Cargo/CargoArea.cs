@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -15,7 +16,7 @@ namespace SailwindVirtualCrew
     /// may be stacked is the area's StackHeight, applied at solve time, so it can change without repainting: see
     /// EffectiveCeiling.
     /// </summary>
-    internal sealed class CargoArea
+    internal sealed partial class CargoArea
     {
         internal const float CellSize = 0.1f;
 
@@ -351,10 +352,11 @@ namespace SailwindVirtualCrew
 
         internal void Clear()
         {
-            if (columns.Count == 0)
+            if (columns.Count == 0 && zoneSettings.Count == 0)
                 return;
 
             columns.Clear();
+            ForgetZones();
             RunCount = 0;
             Version++;
         }
@@ -404,7 +406,8 @@ namespace SailwindVirtualCrew
         /// floors are within <see cref="LevelSeparation"/> of each other as one level (a hold split by a bulkhead). The
         /// solver fills level 0 (the lowest, usually the hold) before putting anything on level 1, and so on. Islands
         /// don't cross from space under structure to space open to the sky (see CollectIslands), so a hold painted up
-        /// its companionway onto the open deck is still a level below that deck.
+        /// its companionway onto the open deck is still a level below that deck. Once the player has put the parts of
+        /// the area in an order of their own, the level is the part's place in it (CargoZones).
         /// </summary>
         internal int GetLevel(int ix, int iz, float floorY)
         {
@@ -438,10 +441,16 @@ namespace SailwindVirtualCrew
 
             if (levelsVersion != Version)
                 ComputeLevels();
-            for (int level = levelFloors.Count - 1; level > 0; level--)
-                if (levelFloors[level] <= underside + MaxFloorStep)
-                    return level;
-            return 0;
+            // By height, not by number: in the player's order a higher level may lie lower.
+            int found = 0;
+            float highest = float.MinValue;
+            for (int level = levelFloors.Count - 1; level >= 0; level--)
+                if (levelFloors[level] <= underside + MaxFloorStep && levelFloors[level] > highest)
+                {
+                    highest = levelFloors[level];
+                    found = level;
+                }
+            return found;
         }
 
         private void ComputeLevels()
@@ -462,7 +471,26 @@ namespace SailwindVirtualCrew
                 order[i] = i;
             }
 
+            ComputeZones(islands, meanFloors);
             System.Array.Sort(order, (a, b) => meanFloors[a].CompareTo(meanFloors[b]));
+            if (zonesOrdered)
+            {
+                // The player's order, one level each; then what they haven't placed, from the lowest up.
+                int rank = 0;
+                foreach (var setting in zoneSettings)
+                    foreach (var zone in zones)
+                        if (zone.Setting == setting)
+                            FillLevel(zone, rank++, islands);
+                foreach (int index in order)
+                {
+                    var zone = zoneByRun[new RunId(islands[index][0])];
+                    if (zone.Setting == null && zone.Islands[0] == index)
+                        FillLevel(zone, rank++, islands);
+                }
+                FinishZones();
+                return;
+            }
+
             int level = 0;
             float levelFloor = islands.Count > 0 ? meanFloors[order[0]] : 0f;
             foreach (int index in order)
@@ -480,7 +508,23 @@ namespace SailwindVirtualCrew
                     levelByRun[new RunId(painted)] = level;
                     levelFloors[level] = Mathf.Min(levelFloors[level], painted.Run.FloorY);
                 }
+                var zoneOfIsland = zoneByRun[new RunId(islands[index][0])];
+                if (islands[index].Count >= zoneOfIsland.Islands.Max(i => islands[i].Count))
+                    zoneOfIsland.Level = level;
             }
+            FinishZones();
+        }
+
+        private void FillLevel(Zone zone, int level, List<List<PaintedRun>> islands)
+        {
+            zone.Level = level;
+            levelFloors.Add(float.MaxValue);
+            foreach (int island in zone.Islands)
+                foreach (var painted in islands[island])
+                {
+                    levelByRun[new RunId(painted)] = level;
+                    levelFloors[level] = Mathf.Min(levelFloors[level], painted.Run.FloorY);
+                }
         }
 
         // The runs of each island: runs connected across neighbouring columns (see AreConnected), both under structure or

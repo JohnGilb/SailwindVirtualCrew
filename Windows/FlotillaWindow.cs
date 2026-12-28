@@ -9,14 +9,13 @@ namespace SailwindVirtualCrew
     /// <summary>The Captain's other ships (docs/Flotilla.md): where each is, what she is doing, and orders for her.</summary>
     public sealed class FlotillaWindow : KitWindow
     {
-        private const float HeadingStep = 5f;
         private const float StateSeconds = 0.5f;
 
         private sealed class Row
         {
             internal string Key;
             internal KitLabel Name, State, Why;
-            internal KitButton Hold, Follow, Stop, GoTo, Return, Home, Send, Load, Sell, Alongside;
+            internal KitButton Follow, Stop, GoTo, Return, Home, Send, Load, Sell, Alongside;
         }
 
         public override string WindowKey => "FlotillaWindow";
@@ -25,9 +24,7 @@ namespace SailwindVirtualCrew
 
         private readonly List<Row> _rows = new List<Row>();
         private List<string> _keys = new List<string>();
-        private KitSlider _headingSlider;
         private KitDropdown _formation;
-        private float _heading;
         private int _days = FlotillaOrderRules.DefaultDays;
         private int _shape;
         // The ship a place is being chosen for, and whether it is to be her home.
@@ -60,7 +57,6 @@ namespace SailwindVirtualCrew
         {
             _rows.Clear();
             _nextRefresh = 0f;
-            _headingSlider = null;
             _formation = null;
             if (_choosing != null && !_keys.Contains(_choosing))
                 _choosing = null;
@@ -77,14 +73,6 @@ namespace SailwindVirtualCrew
             // How those that follow keep company (docs/Formations.md).
             _formation = body.Dropdown("Formation", FormationRules.All.Select(FormationRules.Name).ToList(), (int)FlotillaService.Formation,
                 i => CrewCommands.SetFlotillaFormation(CommandSource.Player("Flotilla"), FormationRules.All[i]));
-            _headingSlider = body.Slider("Heading", 0f, 360f / HeadingStep - 1f, _heading / HeadingStep,
-                v => _heading = Mathf.Round(v) * HeadingStep, v => Degrees(v * HeadingStep), wholeNumbers: true);
-            body.Button("Same heading as this ship", () =>
-            {
-                var ship = CrewBoatContextResolver.GetActiveTopBoat();
-                if (ship)
-                    _headingSlider.Value = (_heading = Mathf.Round(ship.eulerAngles.y / HeadingStep) * HeadingStep % 360f) / HeadingStep;
-            });
             body.Slider("For", FlotillaOrderRules.MinDays, FlotillaOrderRules.MaxDays, _days,
                 v => _days = Mathf.RoundToInt(v), v => Mathf.RoundToInt(v) == 1 ? "1 day" : Mathf.RoundToInt(v) + " days", wholeNumbers: true);
             foreach (string key in _keys)
@@ -93,7 +81,6 @@ namespace SailwindVirtualCrew
                 body.Space(6);
                 var row = new Row { Key = key, Name = body.Label(""), State = body.Label("") };
                 var buttons = body.Row();
-                row.Hold = buttons.Button("", () => Order(ship, FlotillaOrderKind.HoldHeading));
                 row.Follow = buttons.Button("Follow me", () => Order(ship, FlotillaOrderKind.Follow));
                 row.Stop = buttons.Button("Stop", () => Order(ship, FlotillaOrderKind.Stop));
                 var more = body.Row();
@@ -176,7 +163,7 @@ namespace SailwindVirtualCrew
 
         private void Order(string key, FlotillaOrderKind kind, string place)
         {
-            if (!CrewCommands.FlotillaOrder(CommandSource.Player("Flotilla"), key, kind, _heading, _days, out string reason, place))
+            if (!CrewCommands.FlotillaOrder(CommandSource.Player("Flotilla"), key, kind, 0f, _days, out string reason, place))
                 NotificationUi.instance?.ShowNotification(reason);
             _nextRefresh = 0f;
         }
@@ -198,8 +185,6 @@ namespace SailwindVirtualCrew
             // The First Officer may have changed it.
             if (_formation != null && !_formation.Open && _formation.Selected != (int)FlotillaService.Formation)
                 _formation.Selected = (int)FlotillaService.Formation;
-            foreach (var row in _rows)
-                row.Hold.Set("Hold " + Degrees(_heading));
             if (Time.unscaledTime < _nextRefresh)
                 return;
             _nextRefresh = Time.unscaledTime + StateSeconds;
@@ -231,7 +216,7 @@ namespace SailwindVirtualCrew
                 string sent = DispatchOffice.Line(row.Key);
                 row.State.Set(sent == null ? state : state + "\n" + sent);
                 bool answers = FlotillaService.Answers(row.Key, out string why);
-                row.Hold.Interactable = row.Follow.Interactable = row.Stop.Interactable = row.GoTo.Interactable = answers;
+                row.Follow.Interactable = row.Stop.Interactable = row.GoTo.Interactable = answers;
                 string home = FlotillaHomes.Of(row.Key);
                 row.Return.Interactable = answers && home != null;
                 row.Home.Set("Home port: " + (IslandNaming.FindByKey(home) is IslandHorizon port ? IslandNaming.DisplayName(port) : "none yet"));
@@ -291,7 +276,5 @@ namespace SailwindVirtualCrew
             float metres = off.magnitude;
             return ": " + (metres < 1000f ? Mathf.RoundToInt(metres / 10f) * 10 + " m " : (metres / 1000f).ToString("F1") + " km ") + CompassWords.Point16(bearing);
         }
-
-        private static string Degrees(float heading) => Mathf.RoundToInt(heading).ToString("000") + "°";
     }
 }

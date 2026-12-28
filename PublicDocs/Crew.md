@@ -13,7 +13,7 @@ page, linked from the [README](../README.md#your-crew).
 - Press **J** to hire them, or hire them from the Crew Roster window.
 - If you own another ship within 2 km, the recruit asks which ship they'll work on. See [Flotilla](Features/Flotilla.md#posting-crew).
 
-Fire someone at a port, with you or your ship near its trader, and they walk ashore to the trader and wait to be hired again.
+Fire someone while your ship is moored or anchored at a port, or while you stand on an island with a port trader, and they walk ashore to the trader and wait to be hired again.
 
 ## Stats and bluster
 
@@ -48,8 +48,8 @@ Tired crew work worse. Exhausted crew work very badly until they've slept.
 ## Sleep and beds
 
 - Crew get tired and need beds. Plan on about one bed for three crew, a few more if you work them hard or don't use shifts.
-- Look at a bed aboard and press **K** to **reserve it for yourself**. The crew won't use it, and anyone asleep in it gets up when
-  you lie down. Press K again to open it to the crew.
+- Look at a bed aboard and press **K** to choose who it's **reserved for**: you, one of the crew, or anyone. Nobody else uses a reserved
+  bed, and a crewman with a bed of their own sleeps there. Anyone asleep in a bed gets up when you lie down in it.
 - A [First Officer](Roles/FirstOfficer.md#shifts) can split the crew into day and night shifts.
 - You can send someone to sleep from the Crew Roster.
 

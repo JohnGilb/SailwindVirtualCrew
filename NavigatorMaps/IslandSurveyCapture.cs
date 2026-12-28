@@ -61,6 +61,7 @@ namespace SailwindVirtualCrew
         private int _fullW, _fullH;          // the town lattice over the whole grid (px), as the format places it
         private int _bc0, _br0, _bw, _bh;    // the part allocated: where the town can be
         private bool[] _low, _high;
+        private float[] _under;              // the lowest of the town over each pixel: bridges are passed under
         private float _gridX1, _gridZ1;
 
         internal string Status => _meshes == null
@@ -378,6 +379,8 @@ namespace SailwindVirtualCrew
             _bc0 = c0; _br0 = r0; _bw = Math.Max(0, c1 - c0); _bh = Math.Max(0, r1 - r0);
             _low = new bool[_bw * _bh];
             _high = new bool[_bw * _bh];
+            _under = new float[_bw * _bh];
+            for (int i = 0; i < _under.Length; i++) _under[i] = float.PositiveInfinity;
             CrewDebugLog.Debug(Phase, "Survey of " + _key + ": " + _meshes.Count + " town mesh(es), raster " + _bw + "x" + _bh + " px.");
         }
 
@@ -446,8 +449,13 @@ namespace SailwindVirtualCrew
                     if (top <= TownMinTop) continue;
                     float above = top - GroundAt((a.x + b.x + c.x) / 3f, (a.z + b.z + c.z) / 3f, out float roof);
                     // Standing on the hill over a cavern: not in the harbour the chart shows there.
-                    if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > roof) continue;
-                    FillTriangle(dock || above <= BuildingAboveGround ? _low : _high, a, b, c);
+                    float bottom = Mathf.Min(a.y, Mathf.Min(b.y, c.y));
+                    if (bottom > roof) continue;
+                    FillTriangle(dock || above <= BuildingAboveGround ? _low : _high, a, b, c, bottom);
+                    // An upright face covers no pixel: a bridge's pier may be no more than such faces.
+                    LowerAlong(a, b, bottom);
+                    LowerAlong(b, c, bottom);
+                    LowerAlong(c, a, bottom);
                 }
                 return t.Length / 3;
             }
@@ -477,21 +485,21 @@ namespace SailwindVirtualCrew
             int n = hull.Length / 2;
             var first = new Vector3(hull[0], 0f, hull[1]);
             for (int j = 1; j + 1 < n; j++)
-                FillTriangle(target, first, new Vector3(hull[2 * j], 0f, hull[2 * j + 1]), new Vector3(hull[2 * j + 2], 0f, hull[2 * j + 3]));
+                FillTriangle(target, first, new Vector3(hull[2 * j], 0f, hull[2 * j + 1]), new Vector3(hull[2 * j + 2], 0f, hull[2 * j + 3]), minY);
             return 12;
         }
 
         /// <summary>
         /// Fills the pixels of the allocated raster whose centres lie in the triangle (x, z island-relative), and the
-        /// pixel under each corner, so a triangle smaller than a pixel still marks one.
+        /// pixel under each corner, so a triangle smaller than a pixel still marks one. <paramref name="bottom"/>: its lowest point.
         /// </summary>
-        private void FillTriangle(bool[] mask, Vector3 a, Vector3 b, Vector3 c)
+        private void FillTriangle(bool[] mask, Vector3 a, Vector3 b, Vector3 c, float bottom)
         {
             // To raster pixels (column, row) in the allocated window.
             float ax = (a.x - _survey.X0) * Res - _bc0, ay = (_gridZ1 - a.z) * Res - _br0;
             float bx = (b.x - _survey.X0) * Res - _bc0, by = (_gridZ1 - b.z) * Res - _br0;
             float cx = (c.x - _survey.X0) * Res - _bc0, cy = (_gridZ1 - c.z) * Res - _br0;
-            Mark(mask, ax, ay); Mark(mask, bx, by); Mark(mask, cx, cy);
+            Mark(mask, ax, ay, bottom); Mark(mask, bx, by, bottom); Mark(mask, cx, cy, bottom);
             int x0 = Math.Max(0, (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx))));
             int x1 = Math.Min(_bw - 1, (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))));
             int y0 = Math.Max(0, (int)Math.Floor(Math.Min(ay, Math.Min(by, cy))));
@@ -506,14 +514,43 @@ namespace SailwindVirtualCrew
                     float w1 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
                     float w2 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
                     bool inside = area > 0 ? w0 >= 0 && w1 >= 0 && w2 >= 0 : w0 <= 0 && w1 <= 0 && w2 <= 0;
-                    if (inside) mask[y * _bw + x] = true;
+                    if (!inside) continue;
+                    mask[y * _bw + x] = true;
+                    if (bottom < _under[y * _bw + x]) _under[y * _bw + x] = bottom;
                 }
         }
 
-        private void Mark(bool[] mask, float x, float y)
+        private void Mark(bool[] mask, float x, float y, float bottom)
         {
             int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
-            if (ix >= 0 && iy >= 0 && ix < _bw && iy < _bh) mask[iy * _bw + ix] = true;
+            if (ix < 0 || iy < 0 || ix >= _bw || iy >= _bh) return;
+            mask[iy * _bw + ix] = true;
+            if (bottom < _under[iy * _bw + ix]) _under[iy * _bw + ix] = bottom;
+        }
+
+        // Lowers the underside along an edge (x, z island-relative). It marks no town of its own.
+        private void LowerAlong(Vector3 a, Vector3 b, float bottom)
+        {
+            float ax = (a.x - _survey.X0) * Res - _bc0, ay = (_gridZ1 - a.z) * Res - _br0;
+            float bx = (b.x - _survey.X0) * Res - _bc0, by = (_gridZ1 - b.z) * Res - _br0;
+            int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(bx - ax), Math.Abs(by - ay)) * 2f));
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = (float)i / steps;
+                int ix = (int)Math.Floor(ax + (bx - ax) * t), iy = (int)Math.Floor(ay + (by - ay) * t);
+                if (ix >= 0 && iy >= 0 && ix < _bw && iy < _bh && bottom < _under[iy * _bw + ix]) _under[iy * _bw + ix] = bottom;
+            }
+        }
+
+        // The underside of a pixel; one the closing filter filled in has the lowest beside it.
+        private float UnderAt(int column, int row)
+        {
+            float own = _under[row * _bw + column];
+            if (!float.IsInfinity(own)) return own;
+            for (int r = Math.Max(0, row - 1); r <= Math.Min(_bh - 1, row + 1); r++)
+                for (int c = Math.Max(0, column - 1); c <= Math.Min(_bw - 1, column + 1); c++)
+                    own = Math.Min(own, _under[r * _bw + c]);
+            return own;
         }
 
         // ------------------------------------------------------------------ finish
@@ -552,11 +589,13 @@ namespace SailwindVirtualCrew
                     s.TownW = cMax - cMin + 1;
                     s.TownH = rMax - rMin + 1;
                     s.Town = new byte[s.TownW * s.TownH];
+                    s.TownUnder = new float[s.Town.Length];
                     for (int r = 0; r < s.TownH; r++)
                         for (int c = 0; c < s.TownW; c++)
                         {
                             int src = (r + rMin) * _bw + c + cMin;
                             s.Town[r * s.TownW + c] = high[src] ? (byte)2 : low[src] ? (byte)1 : (byte)0;
+                            s.TownUnder[r * s.TownW + c] = high[src] || low[src] ? UnderAt(c + cMin, r + rMin) : float.PositiveInfinity;
                         }
                     s.TownX0 = s.X0 + (_bc0 + cMin) / Res;
                     s.TownZ1 = _gridZ1 - (_br0 + rMin) / Res;

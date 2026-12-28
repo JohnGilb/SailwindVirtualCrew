@@ -549,6 +549,8 @@ namespace SailwindVirtualCrew
 
         private static void OnReading(NavigationReading e)
         {
+            // The Captain's own entry: answered in the conversation it was made in.
+            if (e.InstrumentId == Instruments.CaptainsEntry.Id) return;
             var nav = e.CrewId != null ? ChatterSystem.CrewById(e.CrewId) : VirtualCrewManager.Instance?.Navigator;
             if (nav == null) return;
             if (e.Failed)

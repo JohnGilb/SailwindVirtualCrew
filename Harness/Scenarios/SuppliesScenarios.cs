@@ -252,6 +252,251 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("supplies.pack_loose_food", "goldrock_dhow_crewed", Tags = "supplies,tasks", Dirties = true)]
+    public sealed class PackLooseFoodScenario : Scenario
+    {
+        private const int HookCrate = 104;
+
+        public override string Description => "Pack Loose Food: with two slots free in the quartermaster's crate, two of three loose pieces are carried there; the third and one nailed down stay. A piece in hand when the order is cancelled goes back.";
+        public override float TimeoutSec => 240f;
+
+        private static List<GalleyTask> Packing(ScenarioContext s) =>
+            s.Mgr.Tasks.OfType<GalleyTask>().Where(t => t.Label.StartsWith("Pack ") && t.Status != CrewTaskStatus.Finished).ToList();
+
+        private static bool Order() => (bool)TaskKit.Internal("CrewCommands", "PackLooseFood", CommandSource.Harness);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return TaskKit.ReadyRole(s, ShipRole.Quartermaster, 1);
+            // Whatever the fixture has lying about is not part of this.
+            foreach (var food in Object.FindObjectsOfType<ShipItemFood>().Where(f => f.sold).ToList())
+                if ((bool)TaskKit.Internal("LooseFood", "IsLoose", food)) food.nailed = true;
+
+            var dir = PrefabsDirectory.instance.directory;
+            int kind = System.Array.FindIndex(dir, p => p && p.GetComponent<ShipItemFood>() && !p.GetComponent<ShipItemFood>().big && !p.GetComponent<HangableItem>());
+            s.Require(kind >= 0, "a small food");
+            s.Note("food", dir[kind].name);
+
+            s.Step("crates");
+            yield return SuppliesKit.Spawn(s, HookCrate);
+            var crate = SuppliesKit.Spawned;
+            yield return SuppliesKit.Unseal(s, crate);
+            var inventory = crate.GetComponent<CrateInventory>();
+            int slots = (int)TaskKit.Internal("CrateSlots", "Visible", inventory);
+            while (inventory.containedItems.Count > slots - 2)
+            {
+                var hook = inventory.containedItems[0];
+                inventory.WithdrawItem(hook);
+                hook.DestroyItem();
+            }
+            int room = slots - inventory.containedItems.Count;
+            var foods = new List<ShipItem>();
+            for (int i = 0; i < room + 2; i++)
+            {
+                yield return SuppliesKit.Spawn(s, kind);
+                foods.Add(SuppliesKit.Spawned);
+            }
+            var nailed = foods[0];
+            nailed.nailed = true;
+            foods.RemoveAt(0);
+            s.Check(!Order() && Packing(s).Count == 0, "refused while no crate is the quartermaster's");
+            s.Mgr.CrateOwners.Assign(SuppliesKit.IdOf(crate), ShipRole.Quartermaster);
+
+            s.Step("cancel with one in hand");
+            s.Check(Order(), "ordered");
+            s.Equal(room, Packing(s).Count, "one task for each piece there is room for");
+            s.Check(!Order(), "a second order finds no room left");
+            ShipItem inHand = null;
+            GalleyTask carrying = null;
+            yield return s.WaitUntil(() =>
+            {
+                carrying = Packing(s).FirstOrDefault(t => H.Get(t, "Carried") as ShipItem);
+                inHand = carrying != null ? H.Get(carrying, "Carried") as ShipItem : null;
+                return inHand;
+            }, 60f, "a piece in hand");
+            foreach (var task in Packing(s)) s.Mgr.Tasks.Cancel(task, "scenario");
+            yield return s.WaitUntil(() => Packing(s).Count == 0, 10f, "cancelled");
+            s.Check(inHand && !inventory.containedItems.Contains(inHand) && !inHand.GetItemRigidbody().attached, "it is out of hand, loose again");
+
+            s.Step("pack");
+            s.Check(Order(), "ordered again: the slots were let go of");
+            yield return s.WaitUntil(() => Packing(s).Count == 0, 90f, "all packed", timeScale: 3f);
+            s.Equal(room, foods.Count(f => inventory.containedItems.Contains(f)), "the crate took what it had room for");
+            s.Equal(slots, inventory.containedItems.Count, "and is full");
+            s.Check(!inventory.containedItems.Contains(nailed), "the nailed piece was left");
+        }
+    }
+
+    [Scenario("supplies.loose_food_cases", "goldrock_dhow_crewed", Tags = "supplies,save", Dirties = true)]
+    public sealed class LooseFoodCasesScenario : Scenario
+    {
+        private const int HookCrate = 104, Stove = 105, DryingRack = 374;
+
+        public override string Description => "Pack Loose Food: food on a hook, a stove or a drying rack is left alone; a crate filled meanwhile sends the piece to the other, or back where it lay; a save with one in hand puts it back and it is packed after.";
+        public override float TimeoutSec => 300f;
+
+        private static List<GalleyTask> Packing(ScenarioContext s) =>
+            s.Mgr.Tasks.OfType<GalleyTask>().Where(t => t.Label.StartsWith("Pack ") && t.Status != CrewTaskStatus.Finished).ToList();
+
+        private static bool Order() => (bool)TaskKit.Internal("CrewCommands", "PackLooseFood", CommandSource.Harness);
+        private static bool Loose(ShipItem food) => (bool)TaskKit.Internal("LooseFood", "IsLoose", food);
+
+        private static IEnumerator InHand(ScenarioContext s, System.Action<GalleyTask> got)
+        {
+            GalleyTask carrying = null;
+            yield return s.WaitUntil(() => (carrying = Packing(s).FirstOrDefault(t => H.Get(t, "Carried") as ShipItem)) != null, 60f, "a piece in hand");
+            got(carrying);
+        }
+
+        // Moved as the player would by hand, so that its colliders come into the stove or rack.
+        private static IEnumerator PutInto(ScenarioContext s, ShipItem food, Transform trigger)
+        {
+            var within = trigger.GetComponent<Collider>().bounds;
+            food.transform.SetPositionAndRotation(within.center + Vector3.up * 0.03f, Quaternion.LookRotation(trigger.up, trigger.forward)); // Flat on the shelf.
+            var body = food.GetItemRigidbody();
+            body.ForceRigidbodyToWalkCol();
+            foreach (var part in food.GetComponentsInChildren<Collider>())
+                foreach (var script in trigger.GetComponents<MonoBehaviour>())
+                    if (script is StoveCookTrigger cooker) cooker.OnTriggerEnter(part);
+            var state = food.GetComponent<FoodState>();
+            if (state && trigger.GetComponent<DryingRackCol>()) state.OnTriggerEnter(trigger.GetComponent<Collider>());
+            yield return s.Seconds(1f);
+        }
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return TaskKit.ReadyRole(s, ShipRole.Quartermaster, 1);
+            foreach (var food in Object.FindObjectsOfType<ShipItemFood>().Where(f => f.sold).ToList())
+                if (Loose(food)) food.nailed = true;
+            var dir = PrefabsDirectory.instance.directory;
+            int kind = System.Array.FindIndex(dir, p => p && p.GetComponent<ShipItemFood>() && !p.GetComponent<ShipItemFood>().big && !p.GetComponent<HangableItem>()
+                && p.GetComponent<CookableFood>() && p.GetComponent<FoodState>());
+            s.Require(kind >= 0, "a small food that can be cooked and dried");
+            s.Note("food", dir[kind].name);
+
+            s.Step("two crates with a slot free in each");
+            var crates = new List<CrateInventory>();
+            ShipItem spareHook = null;
+            for (int i = 0; i < 2; i++)
+            {
+                yield return SuppliesKit.Spawn(s, HookCrate);
+                var crate = SuppliesKit.Spawned;
+                yield return SuppliesKit.Unseal(s, crate);
+                var inside = crate.GetComponent<CrateInventory>();
+                int slots = (int)TaskKit.Internal("CrateSlots", "Visible", inside);
+                while (inside.containedItems.Count > slots - 1)
+                {
+                    spareHook = inside.containedItems[0];
+                    inside.WithdrawItem(spareHook);
+                    spareHook.DestroyItem();
+                }
+                s.Mgr.CrateOwners.Assign(SuppliesKit.IdOf(crate), ShipRole.Quartermaster);
+                crates.Add(inside);
+            }
+            bool Full(CrateInventory c) => c.containedItems.Count >= (int)TaskKit.Internal("CrateSlots", "Visible", c);
+
+            s.Step("left alone");
+            var kept = new Dictionary<string, ShipItem>();
+            var hook = Object.FindObjectsOfType<ShipItemLampHook>().FirstOrDefault(h => h.sold && h.currentActualBoat == GameState.currentBoat);
+            s.Require(hook, "a lamp hook aboard");
+            foreach (var on in Object.FindObjectsOfType<HangableItem>().Where(h => h.IsHanging() && (Collider)H.Get(h, "currentHook") == hook.GetComponent<Collider>()).ToList())
+                on.DisconnectJoint();
+            yield return s.Seconds(0.5f);
+            yield return SuppliesKit.Spawn(s, kind);
+            kept["hook"] = SuppliesKit.Spawned;
+            var hang = kept["hook"].gameObject.AddComponent<HangableItem>();
+            yield return s.Seconds(0.5f);
+            hang.ConnectJoint(hook.GetComponent<Collider>());
+            foreach (var place in new[] { new { Name = "stove", Prefab = Stove }, new { Name = "drying rack", Prefab = DryingRack } })
+            {
+                yield return SuppliesKit.Spawn(s, place.Prefab);
+                var thing = SuppliesKit.Spawned;
+                if (place.Prefab == DryingRack)
+                {
+                    // It lands on its side: stood up, and nailed there.
+                    thing.transform.SetPositionAndRotation(thing.transform.position + Vector3.up * 0.3f, Quaternion.LookRotation(Vector3.up, GameState.currentBoat.forward));
+                    thing.GetItemRigidbody().ForceRigidbodyToWalkCol();
+                    thing.nailed = true;
+                }
+                Transform trigger = place.Prefab == Stove ? thing.GetComponentInChildren<StoveCookTrigger>(true)?.transform : thing.GetComponentInChildren<DryingRackCol>(true)?.transform;
+                s.Require(trigger, "a place for food in the " + place.Name);
+                yield return SuppliesKit.Spawn(s, kind);
+                kept[place.Name] = SuppliesKit.Spawned;
+                yield return s.Seconds(1.5f); // The rack or stove has come to rest.
+                yield return PutInto(s, SuppliesKit.Spawned, trigger);
+            }
+            yield return s.Seconds(3f);
+            s.Note("drying", H.Get(kept["drying rack"].GetComponent<FoodState>(), "dryingCol") + ", cooking " + kept["stove"].GetComponent<CookableFood>().isInTrigger());
+            s.Require(H.Get(kept["drying rack"].GetComponent<FoodState>(), "dryingCol") as DryingRackCol, "food stays on the rack (the test's own setup)");
+            foreach (var k in kept) s.Check(!Loose(k.Value), "on the " + k.Key + " isn't loose");
+            s.Check(!Order() && Packing(s).Count == 0, "nothing to pack but those");
+
+            s.Step("the crate filled meanwhile");
+            yield return SuppliesKit.Spawn(s, kind);
+            var first = SuppliesKit.Spawned;
+            s.Check(Loose(first), "one lying about is loose");
+            yield return SuppliesKit.Spawn(s, kind);
+            var filler = SuppliesKit.Spawned;
+            ((ShipItemFood)filler).nailed = true;
+            s.Check(Order(), "ordered");
+            GalleyTask task = null;
+            yield return InHand(s, t => task = t);
+            var claimed = Claimed(crates, first);
+            s.Require(claimed, "it is for one of the crates");
+            var other = crates.First(c => c != claimed);
+            ((ShipItemFood)filler).nailed = false;
+            claimed.InsertItem(filler);
+            s.Check(Full(claimed), "that one is full now");
+            yield return s.WaitUntil(() => Packing(s).Count == 0, 90f, "done", timeScale: 3f);
+            s.Check(other.containedItems.Contains(first), "it went in the other");
+
+            s.Step("and no other");
+            var hookOut = other.containedItems.First(i => i != first);
+            other.WithdrawItem(hookOut);
+            hookOut.DestroyItem();
+            yield return SuppliesKit.Spawn(s, kind);
+            var second = SuppliesKit.Spawned;
+            yield return SuppliesKit.Spawn(s, kind);
+            filler = SuppliesKit.Spawned;
+            ((ShipItemFood)filler).nailed = true;
+            yield return s.Seconds(1.5f);
+            var boat = GameState.currentBoat;
+            Vector3 lay = boat.InverseTransformPoint(second.transform.position);
+            s.Check(Order(), "ordered");
+            yield return InHand(s, t => task = t);
+            ((ShipItemFood)filler).nailed = false;
+            other.InsertItem(filler);
+            yield return s.WaitUntil(() => Packing(s).Count == 0, 90f, "given up", timeScale: 3f);
+            yield return s.Seconds(2f);
+            float off = Vector3.Distance(lay, boat.InverseTransformPoint(second.transform.position));
+            s.Check(second && !crates.Any(c => c.containedItems.Contains(second)) && off < 1.5f, "back where it lay (" + off.ToString("F2") + " m from it)");
+
+            s.Step("a save with one in hand");
+            hookOut = claimed.containedItems.First(i => i != filler);
+            claimed.WithdrawItem(hookOut);
+            hookOut.DestroyItem();
+            s.Check(Order(), "ordered");
+            yield return InHand(s, t => task = t);
+            s.Check((H.Get(task, "Carried") as ShipItem) == second, "the same piece");
+            yield return s.Cmd("save");
+            yield return s.Seconds(0.5f);
+            s.Check(!Packing(s).Contains(task), "that task has ended");
+            s.Check(Packing(s).Count == 1, "and there is a new one");
+            yield return s.WaitUntil(() => Packing(s).Count == 0, 90f, "packed in the end", timeScale: 3f);
+            s.Check(claimed.containedItems.Contains(second), "it is in the crate");
+            foreach (var k in kept) s.Check(k.Value && !Loose(k.Value) && !crates.Any(c => c.containedItems.Contains(k.Value)), "the one on the " + k.Key + " is still there");
+        }
+
+        private static CrateInventory Claimed(List<CrateInventory> crates, ShipItem food)
+        {
+            var claims = (IDictionary)typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.IslandScavengeService")
+                .GetField("Claims", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).GetValue(null);
+            foreach (DictionaryEntry e in claims)
+                if (crates.Contains((CrateInventory)e.Key) && ((IEnumerable)e.Value).Cast<object>().Contains(food)) return (CrateInventory)e.Key;
+            return null;
+        }
+    }
+
     [Scenario("supplies.water_barrels", "goldrock_dhow_crewed", Tags = "maintenance,supplies,quick", Dirties = true)]
     public sealed class WaterBarrelKindScenario : Scenario
     {

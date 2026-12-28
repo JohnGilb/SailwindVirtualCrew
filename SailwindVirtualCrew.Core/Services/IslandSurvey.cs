@@ -37,6 +37,13 @@ namespace SailwindVirtualCrew.Core
         public int TownW, TownH;
         public float TownX0, TownZ1, TownRes = IslandSurveyCodec.TownResolution;
 
+        /// <summary>
+        /// The lowest part of the town over each pixel of <see cref="Town"/>, metres as <see cref="Heights"/> (infinite where the
+        /// town is open): what a vessel must pass under (<see cref="CoveredWater.Opened"/>). Null when not noted: it isn't kept in
+        /// the save, as only docking asks for it and that always looks the island over anew.
+        /// </summary>
+        public float[] TownUnder;
+
         public float At(int ix, int iz) => Heights[iz * Nx + ix];
 
         /// <summary>The height with unknown cells as deep as the charted floor.</summary>

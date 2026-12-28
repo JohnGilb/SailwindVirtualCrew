@@ -33,7 +33,7 @@ namespace SailwindVirtualCrew
         QuarterDegree,
     }
 
-    /// <summary>How much paper a map is drawn on (docs/NavigatorMaps.md 2.2): the game's map item, or one scaled up.</summary>
+    /// <summary>How much paper a map is drawn on (docs/NavigatorMaps.md 2.2): the game's map item, or one scaled up or down.</summary>
     public enum NavigatorMapPaper
     {
         /// <summary>The game's own map sheet.</summary>
@@ -42,6 +42,10 @@ namespace SailwindVirtualCrew
         Larger,
         /// <summary>Twice as wide and tall.</summary>
         Huge,
+        /// <summary>Three quarters as wide and tall. (Saved as numbers: new sizes go at the end.)</summary>
+        Small,
+        /// <summary>Half as wide and tall.</summary>
+        Tiny,
     }
 
     /// <summary>What kind of chart (docs/NavigatorMaps.md 12): a navigation chart, or the depths round one island.</summary>

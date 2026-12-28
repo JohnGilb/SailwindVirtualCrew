@@ -30,6 +30,12 @@ namespace SailwindVirtualCrew.Core
             float rope = paidOut * Lies;
             return (float)Math.Sqrt(Math.Max(0f, rope * rope - height * height));
         }
+
+        /// <summary>
+        /// How far she drops back from over the anchor for it to bite, short of a taut rope. Right above it the game lets it go
+        /// again at the least pull, its own weight included: that takes some 12 degrees of slant.
+        /// </summary>
+        public static float FallBack(float paidOut, float height) => 0.6f * RunOn(paidOut, height);
     }
 
     /// <summary>A place for her to ride at anchor, or only to lie to.</summary>
