@@ -33,6 +33,8 @@ public class LoadProf : BaseUnityPlugin
         BepInEx.Logging.Logger.Listeners.Add(new Tap());
         SceneManager.sceneLoaded += (s, m) => { if (s.buildIndex == 24 || s.buildIndex == 0) Line("SCENE " + s.buildIndex + " " + s.name); };
         if (_deep) Early();
+        int trial = Array.IndexOf(a, "-lpTry"); if (trial > 0) Trials.Begin(a[trial + 1]);
+        int sample = Array.IndexOf(a, "-lpSample"); if (sample > 0) Sampler.Begin(a[sample + 1], () => Now, 75);
         var go = new GameObject("loadprof"); DontDestroyOnLoad(go); go.hideFlags = HideFlags.HideAndDontSave; go.AddComponent<Frames>();
         new Thread(Sample) { IsBackground = true }.Start();
     }
@@ -52,7 +54,7 @@ public class LoadProf : BaseUnityPlugin
                     double n = Now; if (_last != null) Line("PLUGIN\t" + (n - _at).ToString("0.0") + "\t" + _last);
                     _last = end ? null : s.Substring(9).TrimEnd(']'); _at = n; _phase = end ? "scene" : "mod " + _last;
                 }
-                if (end) { Line("PHASE chainloader complete"); if (_picked != null) Picked(); if (_deep) { double t = Now; Deep(); Line("NOTE deep timers installed in " + (Now - t).ToString("0") + " ms"); } Line("PHASE scene"); }
+                if (end) { Line("NOTE " + Trials.Plugins()); Line("PHASE chainloader complete"); if (_picked != null) Picked(); if (_deep) { double t = Now; Deep(); Line("NOTE deep timers installed in " + (Now - t).ToString("0") + " ms"); } Line("PHASE scene"); }
             }
             else if (s.StartsWith("StartMenu: calling LoadGame")) { Line("PHASE LoadGame called"); _phase = "load"; }
             else if (s.StartsWith("Loaded game.")) Line("PHASE LoadGame returned (vanilla end)");
@@ -87,7 +89,7 @@ public class LoadProf : BaseUnityPlugin
             double n = Now, dt = n - _last; _last = n; int gc = GC.CollectionCount(0);
             if (dt > 50) Line("FRAME\t" + dt.ToString("0") + "\tgc " + (gc - _gc) + "\t" + Top());
             foreach (var m in Touched) { m.Frame = 0; } Touched.Clear(); _gc = gc;
-            if (!_menu && FindMenu()) { _menu = true; Line("PHASE menu shown"); _phase = "menu"; }
+            if (!_menu && FindMenu()) { _menu = true; { Line("PHASE menu shown"); Line("NOTE " + Trials.Menu()); } _phase = "menu"; }
             if (_phase == "load" && GameState.playing && !GameState.currentlyLoading && !GameState.justStarted && !GameState.justStarted2)
             { if (_done < 0) _done = Time.realtimeSinceStartup + 10; else if (Time.realtimeSinceStartup > _done) { _phase = "after"; if (_picked != null) Islands(); Report(); Line("PHASE done"); } }
         }
