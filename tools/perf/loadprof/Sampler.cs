@@ -36,7 +36,7 @@ static unsafe class Sampler
     internal static void Begin(string file, Func<double> now, double seconds)
     {
         ulong low; GetCurrentThreadStackLimits(out low, out _high); _main = OpenThread(0x1FFFFF, false, GetCurrentThreadId());
-        _ctx = (byte*)(((long)Marshal.AllocHGlobal(CtxSize + 16) + 15) & ~15L); _stack = (byte*)(((long)Marshal.AllocHGlobal(MaxStack + 16) + 15) & ~15L);
+        _ctx = (byte*)(((long)Marshal.AllocHGlobal(CtxSize + 16) + 15) & ~15L); _stack = (byte*)(((long)Marshal.AllocHGlobal(2 * MaxStack) + 15) & ~15L);
         _out = new StreamWriter(file); _now = now; timeBeginPeriod(1);
         new Thread(() => { try { Loop(seconds); } catch (Exception e) { _out.WriteLine("ERROR " + e); } _out.Dispose(); }) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }.Start();
     }
@@ -78,8 +78,16 @@ static unsafe class Sampler
             line.Append(Id(ip)).Append(' ');
             ulong image; IntPtr entry = RtlLookupFunctionEntry(ip, out image, IntPtr.Zero);
             if (entry == IntPtr.Zero) { *(ulong*)(_ctx + Rip) = *(ulong*)sp; *(ulong*)(_ctx + Rsp) = sp + 8; }
+            // A function that finds its frame by a register has it read through that register: it must point into the copy.
+            else if (!FrameKnown((byte*)image + *(uint*)((byte*)entry + 8), to, to + n)) break;
             else { IntPtr d; ulong f; RtlVirtualUnwind(0, image, ip, entry, _ctx, out d, out f, IntPtr.Zero); }
         }
+    }
+
+    static bool FrameKnown(byte* unwind, ulong lo, ulong hi)
+    {
+        int register = unwind[3] & 15; if (register == 0) return true;
+        ulong v = *(ulong*)(_ctx + 0x78 + 8 * register); return v >= lo && v < hi;
     }
 
     static int Id(ulong ip)

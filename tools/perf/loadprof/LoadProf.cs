@@ -20,7 +20,7 @@ public class LoadProf : BaseUnityPlugin
 {
     static DateTime _born; static readonly Stopwatch Clock = Stopwatch.StartNew(); static double _offset;
     static double Now { get { return _offset + Clock.Elapsed.TotalMilliseconds; } }
-    static readonly StringBuilder Out = new StringBuilder(); static string _file; static bool _deep; static string _picked;
+    static readonly StringBuilder Out = new StringBuilder(); static string _file; static bool _deep; static double _menuAt; static string _picked;
     static string _phase = "before mods"; static int _main;
     static void Line(string s) { lock (Out) Out.Append(Now.ToString("0")).Append('\t').Append(s).Append('\n'); }
 
@@ -89,7 +89,8 @@ public class LoadProf : BaseUnityPlugin
             double n = Now, dt = n - _last; _last = n; int gc = GC.CollectionCount(0);
             if (dt > 50) Line("FRAME\t" + dt.ToString("0") + "\tgc " + (gc - _gc) + "\t" + Top());
             foreach (var m in Touched) { m.Frame = 0; } Touched.Clear(); _gc = gc;
-            if (!_menu && FindMenu()) { _menu = true; { Line("PHASE menu shown"); Line("NOTE " + Trials.Menu()); } _phase = "menu"; }
+            if (_menuAt > 0 && Now > _menuAt + 8500) { _menuAt = 0; Line("NOTE " + Trials.SwanFiles); }
+            if (!_menu && FindMenu()) { _menu = true; { Line("PHASE menu shown"); Line("NOTE " + Trials.Menu()); _menuAt = Now; } _phase = "menu"; }
             if (_phase == "load" && GameState.playing && !GameState.currentlyLoading && !GameState.justStarted && !GameState.justStarted2)
             { if (_done < 0) _done = Time.realtimeSinceStartup + 10; else if (Time.realtimeSinceStartup > _done) { _phase = "after"; if (_picked != null) Islands(); Report(); Line("PHASE done"); } }
         }

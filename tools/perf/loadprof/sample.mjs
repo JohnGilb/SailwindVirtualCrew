@@ -13,6 +13,6 @@ try {
   console.log(r.runDir);
   for (let i = 0; i < 100; i++) { const t = fs.readFileSync(times, 'utf8').split('\n'), m = t.find(l => /PHASE menu shown/.test(l)), c = t.find(l => /PHASE control/.test(l)); const mark = load ? c : m; if (mark && +t[t.length - 2].split('\t')[0] > +mark.split('\t')[0] + (+process.env.AFTER || 9000)) break; await new Promise(r => setTimeout(r, 500)); }
 } finally {
-  await h.quit({});
+  const q = Date.now(); await h.quit({}); for (let i = 0; i < 150 && h.gamePids().length; i++) await new Promise(r => setTimeout(r, 100)); console.log('closed in', ((Date.now() - q) / 1000).toFixed(1), 's');
   if (load) { for (const n of names) { fs.rmSync(path.join(box, n), { recursive: true, force: true }); if (fs.existsSync(path.join(keep, n))) fs.cpSync(path.join(keep, n), path.join(box, n), { recursive: true, preserveTimestamps: true }); } fs.rmSync(keep, { recursive: true, force: true }); }
 }
