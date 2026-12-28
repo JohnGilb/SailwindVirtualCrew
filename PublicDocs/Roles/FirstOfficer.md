@@ -55,8 +55,8 @@ new point.
   the usual use.
   - **Wake Captain** on a heel trigger rings the ship's bell and wakes you past that heel. It needs a First Officer on duty with
     Enforce Standing Orders on, and is saved per ship.
-- When the crew finish docking, the First Officer turns Enforce Standing Orders off so no sail is set at the quay, and turns it back
-  on once every line is cast off. If you change it yourself meanwhile, your choice stands.
+- While she is moored or anchored, standing orders wait, special triggers included, so no sail is set at the quay. Enforce Standing
+  Orders stays ticked, and they carry on once she is free.
 - Other mods can add triggers, and things to start with them.
 
 ## Automatic trim

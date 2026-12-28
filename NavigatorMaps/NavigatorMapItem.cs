@@ -24,6 +24,9 @@ namespace SailwindVirtualCrew
         private bool _dirty = true;
         private int _pencilRevision;
         private bool _wasUnfolded;
+        // The game folds an item from a save at the end of its first frame; until then every map looks unfolded.
+        private int _settledFrame;
+        private static int _lastDrawn = -1;
         private MeshFilter _filter;
 
         // The sheet (docs/NavigatorMaps.md 2.2). The face is widened to the sheet's shape and the paper coloured
@@ -65,6 +68,7 @@ namespace SailwindVirtualCrew
             }
             FindFace();
             MarkDirty();
+            _settledFrame = Time.frameCount + 2;
         }
 
         internal void MarkDirty() => _dirty = true;
@@ -123,7 +127,7 @@ namespace SailwindVirtualCrew
 
         private void LateUpdate()
         {
-            if (Record == null)
+            if (Record == null || Time.frameCount < _settledFrame)
                 return;
             // A few times a second is enough, but a map being unfolded shows its new face at once.
             bool unfolded = IsUnfolded;
@@ -150,8 +154,11 @@ namespace SailwindVirtualCrew
             }
             if (!_dirty)
                 return;
-            if (!IsUnfolded && _texture)
+            if (!unfolded)
                 return; // folded: drawn when next seen
+            // A redraw takes up to 70 ms: one a frame, and only of a chart somebody sees (a new face is there before that).
+            if (_texture && (_lastDrawn == Time.frameCount || (_face && !_face.isVisible)))
+                return;
             Render();
         }
 
@@ -164,6 +171,7 @@ namespace SailwindVirtualCrew
             EnsureTexture();
             NavigatorMapRenderer.Draw(Record, _texture, 1f);
             _dirty = false;
+            _lastDrawn = Time.frameCount;
         }
 
         /// <summary>Draws <paramref name="content"/> (work in progress) instead of the record, <paramref name="reveal"/> of it.</summary>

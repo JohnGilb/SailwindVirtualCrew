@@ -54,7 +54,8 @@ namespace SailwindVirtualCrew
         private readonly float rowForce;
         private readonly float maxBoatSpeed;
         // The prefabs of the ship's own oars, one for each rower to hold a copy of.
-        private readonly List<GameObject> oarPrefabs;
+        // What they hold. Empty when another mod made the task.
+        private List<GameObject> oarPrefabs = new List<GameObject>();
         private float nextOarCheck;
 
         private bool waiting;
@@ -77,6 +78,8 @@ namespace SailwindVirtualCrew
         public bool IsForceBurstActive => IsReady && IsForceBurstWindow();
         public string StatusMessage => statusMessage;
 
+        // Swan Compat finds this constructor by its exact parameters to have the crew row Swan's boats: keep them as they are,
+        // and set anything new after construction.
         private SkullingTask(
             SkullingCommand command,
             List<Crewman> selectedCrew,
@@ -86,10 +89,8 @@ namespace SailwindVirtualCrew
             Vector3 forwardLocal,
             Vector3 starboardLocal,
             float rowForce,
-            float maxBoatSpeed,
-            List<GameObject> oarPrefabs)
+            float maxBoatSpeed)
         {
-            this.oarPrefabs = oarPrefabs;
             Command = command;
             crew = selectedCrew;
             this.stations = stations;
@@ -162,8 +163,10 @@ namespace SailwindVirtualCrew
                 forwardLocal,
                 starboardLocal,
                 forceOars.Average(o => o.rowForce),
-                forceOars.Average(o => o.maxBoatSpeed),
-                oars.Select(o => CrewTemporaryItems.PrefabFor(o)).Where(p => p).ToList());
+                forceOars.Average(o => o.maxBoatSpeed))
+            {
+                oarPrefabs = oars.Select(o => CrewTemporaryItems.PrefabFor(o)).Where(p => p).ToList(),
+            };
             reason = "Skulling started.";
             return true;
         }

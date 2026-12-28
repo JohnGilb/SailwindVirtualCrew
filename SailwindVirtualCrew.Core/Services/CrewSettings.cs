@@ -33,57 +33,38 @@ namespace SailwindVirtualCrew.Core
         public bool StandingOrdersEnabled { get; private set; }
 
         /// <summary>
-        /// Standing orders were on when the crew docked her, and are off until she casts off: otherwise the next wind
-        /// shift would set sail at the quay.
+        /// She is moored or anchored, so standing orders don't run, whatever the Captain's setting: otherwise the next wind
+        /// shift would set sail at the quay. <see cref="StandingOrdersEnabled"/> is left as it is.
         /// </summary>
         public bool StandingOrdersStoodDown { get; private set; }
 
-        /// <summary>Seconds with no line fast before she counts as cast off.</summary>
+        /// <summary>Standing orders are on and she is free to sail.</summary>
+        public bool StandingOrdersActive => StandingOrdersEnabled && !StandingOrdersStoodDown;
+
+        /// <summary>Seconds with no line or anchor fast before she counts as under way.</summary>
         public const float CastOffSeconds = 3f;
-        /// <summary>The same after a load, until a line has been seen fast: the game makes them fast again some time after.</summary>
+        /// <summary>The same after a load, until one has been seen fast: the game makes them fast again some time after.</summary>
         public const float CastOffAfterLoadSeconds = 90f;
         private float _adrift;
         private bool _seenFast;
 
-        /// <summary>The Captain's own choice: it stands, whatever the First Officer meant to put back.</summary>
-        public void SetStandingOrders(bool enabled)
-        {
-            StandingOrdersEnabled = enabled;
-            StandingOrdersStoodDown = false;
-        }
+        public void SetStandingOrders(bool enabled) => StandingOrdersEnabled = enabled;
 
-        /// <summary>She is docked. False when there was nothing to turn off.</summary>
-        public bool StandDownStandingOrders()
+        /// <summary>Watches her lines and anchor. True when <see cref="StandingOrdersStoodDown"/> changed.</summary>
+        public bool TickStoodDown(bool fast, float seconds)
         {
-            if (!StandingOrdersEnabled) return false;
-            StandingOrdersEnabled = false;
-            StandingOrdersStoodDown = true;
-            _adrift = 0f;
-            _seenFast = true;
-            return true;
-        }
-
-        /// <summary>She has been ordered off the berth (Put to Sea): stood-down orders are on again now. False when none were.</summary>
-        public bool ResumeStoodDown()
-        {
-            if (!StandingOrdersStoodDown) return false;
-            SetStandingOrders(true);
-            return true;
-        }
-
-        /// <summary>Watches her lines while stood down. True when she has cast off and standing orders are on again.</summary>
-        public bool TickStoodDown(bool lineFast, float seconds)
-        {
-            if (!StandingOrdersStoodDown) return false;
-            if (lineFast)
+            if (fast)
             {
                 _seenFast = true;
                 _adrift = 0f;
-                return false;
+                if (StandingOrdersStoodDown) return false;
+                StandingOrdersStoodDown = true;
+                return true;
             }
+            if (!StandingOrdersStoodDown) return false;
             _adrift += seconds;
             if (_adrift < (_seenFast ? CastOffSeconds : CastOffAfterLoadSeconds)) return false;
-            SetStandingOrders(true);
+            StandingOrdersStoodDown = false;
             return true;
         }
 
@@ -92,12 +73,15 @@ namespace SailwindVirtualCrew.Core
         /// <summary>A compass point: 32 to the circle.</summary>
         public const float DegreesPerPoint = 11.25f;
 
-        /// <summary>Version 0 saves predate both settings: auto-trim on, standing orders off.</summary>
+        /// <summary>
+        /// Version 0 saves predate both settings: auto-trim on, standing orders off. Older saves turned standing orders off
+        /// to stand them down, so stood down means the Captain had them on.
+        /// </summary>
         public void Restore(int version, bool autoTrimEnabled, bool standingOrdersEnabled, bool standingOrdersStoodDown = false)
         {
             AutoTrimEnabled = version <= 0 || autoTrimEnabled;
-            StandingOrdersEnabled = version > 0 && standingOrdersEnabled;
-            StandingOrdersStoodDown = version > 0 && standingOrdersStoodDown && !standingOrdersEnabled;
+            StandingOrdersEnabled = version > 0 && (standingOrdersEnabled || standingOrdersStoodDown);
+            StandingOrdersStoodDown = version > 0 && standingOrdersStoodDown;
             _adrift = 0f;
             _seenFast = false;
         }

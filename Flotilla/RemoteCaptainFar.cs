@@ -27,6 +27,7 @@ namespace SailwindVirtualCrew
         private const float OverdueSeconds = 15f;
 
         private static readonly AccessTools.FieldRef<BoatHorizon, float> NextCheck = AccessTools.FieldRefAccess<BoatHorizon, float>("updateCooldown");
+        private static readonly AccessTools.FieldRef<BoatLocalItems, bool> CargoOut = AccessTools.FieldRefAccess<BoatLocalItems, bool>("itemsLoaded");
 
         private readonly SpeedTable _speeds = new SpeedTable();
         private readonly Reckoning _reckoned = new Reckoning();
@@ -279,8 +280,17 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ her hull
 
+        // The game sets her cargo down by where she lies, and it only belongs to her some physics steps later: moved in between,
+        // all of it ends up aft, a third of a metre each time she is met. The game itself counts ten steps before it trusts it.
+        private bool CargoSettling => _items && CargoOut(_items) && !_items.SafeToEnableBoatPhysics();
+
         private void Pose()
         {
+            if (CargoSettling)
+            {
+                _ready = false;
+                return;
+            }
             Vector3 at = Here;
             float dt = Time.deltaTime, y = DockingSurvey.SeaNow();
             var level = Quaternion.Euler(0f, _reckoned.Heading, 0f);

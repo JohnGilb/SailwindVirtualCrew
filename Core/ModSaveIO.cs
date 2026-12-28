@@ -145,7 +145,7 @@ namespace SailwindVirtualCrew
                 firstOfficerSettingsVersion = 1,
                 firstOfficerAutoTrimEnabled = mgr.FirstOfficerAutoTrimEnabled,
                 firstOfficerStandingOrdersEnabled = mgr.FirstOfficerStandingOrdersEnabled,
-                firstOfficerStandingOrdersStoodDown = mgr.Settings.FirstOfficer.StandingOrdersStoodDown,
+                firstOfficerStandingOrdersStoodDown = mgr.FirstOfficerStandingOrdersEnabled && mgr.Settings.FirstOfficer.StandingOrdersStoodDown,
                 firstOfficerDestinationWear = mgr.FirstOfficerDestinationWear,
                 firstOfficerMaxHeelDegrees = mgr.FirstOfficerMaxHeelDegrees,
                 flotillaFormation = (int)mgr.Settings.Flotilla.Formation,

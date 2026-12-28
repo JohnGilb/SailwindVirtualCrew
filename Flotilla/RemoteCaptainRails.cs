@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
         // Her hull where she is reckoned to be, for what reads it: several steps may be made in one frame.
         private void SetHull()
         {
-            if (Holds && _placed)
+            if (Holds && _placed && !CargoSettling)
                 MoveHull(Here, Quaternion.Euler(0f, _reckoned.Heading - Top.eulerAngles.y, 0f) * Top.rotation);
         }
 

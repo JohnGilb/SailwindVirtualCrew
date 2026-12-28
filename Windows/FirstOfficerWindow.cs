@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
             _autoTrim = body.Toggle("Enable auto-trim", false, v => Manager.SetFirstOfficerAutoTrimEnabled(v));
             _autoTrimLeft = body.Label("");
             _standingOrders = body.Toggle("Enforce Standing Orders", false, v => Manager.SetFirstOfficerStandingOrdersEnabled(v));
-            _standingOrdersStoodDown = body.Label("Off while docked; on again when you cast off.");
+            _standingOrdersStoodDown = body.Label("Waiting while moored or anchored.");
 
             // Changing Tack policy: off tacks through the wind (the default), on wears round the long way.
             _wear = body.Toggle("Wear instead of tacking", false, v => Manager.SetFirstOfficerDestinationWear(v));
@@ -194,7 +194,8 @@ namespace SailwindVirtualCrew
             _standingOrders.Interactable = any;
             _autoTrim.Value = any && manager.FirstOfficerAutoTrimEnabled;
             _standingOrders.Value = any && manager.FirstOfficerStandingOrdersEnabled;
-            _standingOrdersStoodDown.Visible = any && manager.Settings.FirstOfficer.StandingOrdersStoodDown;
+            _standingOrdersStoodDown.Visible = any && manager.FirstOfficerStandingOrdersEnabled
+                && manager.Settings.FirstOfficer.StandingOrdersStoodDown;
             _wear.Interactable = any;
             _wear.Value = manager.FirstOfficerDestinationWear;
             _maxHeel.Interactable = any;

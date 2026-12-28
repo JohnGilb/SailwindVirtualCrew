@@ -53,7 +53,7 @@ when to hand command back:
 
 They plan for the ship's sails, the wind, the other boats and, with [Simple Tides](../Integrations.md), the tide, and plan again if
 the wind shifts. If they can't find a way in, the First Officer (or the Pilot) calls loudly for you to bring her in, waking you if
-you're asleep. Once she's tied up the First Officer turns off Enforce Standing Orders until you cast off.
+you're asleep. While she's tied up, standing orders wait until you cast off.
 
 ## Kedging
 

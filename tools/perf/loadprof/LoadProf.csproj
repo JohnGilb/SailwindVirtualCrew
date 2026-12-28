@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dev-only: times launch, scene load and save load. Goes in a copy of the game, never the installed one. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>LoadProf</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <SailwindDir Condition="'$(SailwindDir)' == ''">D:\Program Files (x86)\Steam\steamapps\common\Sailwind</SailwindDir>
+    <ManagedDir>$(SailwindDir)\Sailwind_Data\Managed</ManagedDir>
+    <BaseIntermediateOutputPath>..\..\..\.harness\perf\obj\loadprof\</BaseIntermediateOutputPath>
+    <OutputPath>..\..\..\.harness\perf\plugin\loadprof\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony"><HintPath>$(SailwindDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx"><HintPath>$(SailwindDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(ManagedDir)\UnityEngine*.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

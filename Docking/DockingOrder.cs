@@ -565,7 +565,6 @@ namespace SailwindVirtualCrew
                 notice += " The ship may touch bottom in " + within + ", as the tide falls.";
             }
             Call(key, context, notice, ShipRole.ChiefOfficer, ShipRole.Pilot);
-            VirtualCrewManager.Instance.StandDownStandingOrdersAtBerth();
             End("docked");
         }
 

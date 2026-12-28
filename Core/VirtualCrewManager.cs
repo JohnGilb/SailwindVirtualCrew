@@ -2311,36 +2311,22 @@ namespace SailwindVirtualCrew
                 ResetStandingOrdersRuntimeState();
         }
 
-        /// <summary>The crew have docked her: no standing orders until she casts off (<see cref="TickStandingOrdersStoodDown"/>).</summary>
-        internal void StandDownStandingOrdersAtBerth()
-        {
-            if (!Settings.FirstOfficer.StandDownStandingOrders())
-                return;
-            ResetStandingOrdersRuntimeState();
-            CrewDebugLog.Info("StandingOrders", "Docked: standing orders are off until she casts off.");
-        }
+        /// <summary>Standing orders are on, and she is neither moored nor anchored.</summary>
+        internal bool StandingOrdersActive => Settings.FirstOfficer.StandingOrdersActive;
 
-        /// <summary>
-        /// The crew are taking her off the berth (<see cref="PutToSeaOrder"/>): standing orders stood down by an earlier docking
-        /// are on again, without waiting for the cast-off watch. Their wind orders still wait until she has got under way.
-        /// </summary>
-        internal void ResumeStandingOrdersStoodDown(string why)
-        {
-            if (Settings.FirstOfficer.ResumeStoodDown())
-                CrewDebugLog.Info("StandingOrders", "Standing orders are on again: " + why + ".");
-        }
-
+        // Moored or anchored, standing orders don't run; the Captain's setting stays as it is. Called once a second.
         private void TickStandingOrdersStoodDown()
         {
-            if (!Settings.FirstOfficer.StandingOrdersStoodDown || GameState.currentlyLoading || GameState.justStarted)
+            if (GameState.currentlyLoading || GameState.justStarted)
                 return;
             var top = CrewBoatContextResolver.GetActiveTopBoat();
             var lines = top ? top.GetComponent<BoatMooringRopes>() : null;
             if (!lines || lines.ropes == null)
                 return;
-            // Only her lines count, not her anchor. Called once a second.
-            if (Settings.FirstOfficer.TickStoodDown(lines.ropes.Any(r => r && r.IsMoored()), 1f))
-                CrewDebugLog.Info("StandingOrders", "Cast off: standing orders are on again.");
+            if (Settings.FirstOfficer.TickStoodDown(IsMooredOrAnchored(lines), 1f) && FirstOfficerStandingOrdersEnabled)
+                CrewDebugLog.Info("StandingOrders", Settings.FirstOfficer.StandingOrdersStoodDown
+                    ? "Moored or anchored: standing orders wait until she is under way."
+                    : "Under way: standing orders are carried out again.");
         }
 
         public void RestoreFirstOfficerSettings(int settingsVersion, bool autoTrimEnabled,
@@ -3917,13 +3903,14 @@ namespace SailwindVirtualCrew
             if (mooringRopes == null && context.WorldBoat)
                 mooringRopes = context.WorldBoat.GetComponentInParent<BoatMooringRopes>();
 
-            if (mooringRopes == null)
-                return false;
-            // Being hauled on her anchor she isn't lying to it: only her lines count.
-            return KedgeOperation.IsKedge(mooringRopes.anchor)
+            return mooringRopes != null && IsMooredOrAnchored(mooringRopes);
+        }
+
+        // Being hauled on her anchor she isn't lying to it: only her lines count.
+        private static bool IsMooredOrAnchored(BoatMooringRopes mooringRopes) =>
+            KedgeOperation.IsKedge(mooringRopes.anchor)
                 ? mooringRopes.ropes != null && mooringRopes.ropes.Any(r => r && r.IsMoored())
                 : mooringRopes.AnyRopeMoored();
-        }
 
         public void AddNavigationMessage(string text)
         {
@@ -5345,7 +5332,7 @@ namespace SailwindVirtualCrew
         private void TickFirstOfficerStandingOrders(float currentGameHours)
         {
             TickStandingOrdersStoodDown();
-            if (!FirstOfficerStandingOrdersEnabled)
+            if (!StandingOrdersActive)
             {
                 ResetStandingOrdersRuntimeState();
                 return;

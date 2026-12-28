@@ -25,6 +25,7 @@ Build the probe: `dotnet build PerfProbe.csproj -c Release -v q`
 | `gap.mjs`, `gap-who.mjs` | what stands between a scene and 144 FPS, each suspect alone and then cumulatively; whose body parts and ropes are drawn |
 | `same-results.mjs` | the old and new PhysicsTuning on the same sails |
 | `old-new-scenarios.sh` | harness scenarios in the modded copy with the old, then the new VirtualCrew |
+| `loadprof/` | launch and save loading: `run.mjs <label> [deep] [islands]` (`islands`: the steps of the three island mods, and how far each island is) in the copy `.harness/perf/loadprof`, `report.mjs` for the breakdown, `recompress.mjs` turns that copy's LZMA bundles into LZ4 |
 | `limits.mjs`, `tiny.mjs`, `who.mjs`, `left.mjs`, `lamps.mjs`, `particles.mjs`, `rise.mjs` | one-question tests: what switching something off saves |
 
 `.harness/perf` holds the 4.7 GB game copy and can be deleted; the `Sailperf` save folder and registry key go with it.

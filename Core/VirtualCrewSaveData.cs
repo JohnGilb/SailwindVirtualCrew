@@ -239,7 +239,7 @@ namespace SailwindVirtualCrew
         public int firstOfficerSettingsVersion;
         public bool firstOfficerAutoTrimEnabled = true;
         public bool firstOfficerStandingOrdersEnabled;
-        // Standing orders were on when the crew docked her, and go on again when she casts off; false in older saves.
+        // Standing orders are on but wait while she is moored or anchored. Saves up to 0.4.2 have the setting above off meanwhile.
         [System.Runtime.Serialization.OptionalField] public bool firstOfficerStandingOrdersStoodDown;
         // Read only, from saves before 2026-12-22: the First Officer's own closest approach to the wind, in compass points.
         // It is the Pilot's Wind Response now (PilotSettings.RestorePolicies).

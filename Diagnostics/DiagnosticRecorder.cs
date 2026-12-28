@@ -379,7 +379,7 @@ namespace SailwindVirtualCrew
             }
 
             var json = DiagJson.Record("f", GameHours())
-                .Int("so", manager.FirstOfficerStandingOrdersEnabled ? 1 : 0)
+                .Int("so", manager.StandingOrdersActive ? 1 : 0)
                 .Int("at", manager.FirstOfficerAutoTrimEnabled ? 1 : 0);
             if (pilotHeading.HasValue)
                 json.Num("pilot", Mathf.Round(pilotHeading.Value), 0);

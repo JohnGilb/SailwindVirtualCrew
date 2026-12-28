@@ -113,7 +113,7 @@ namespace SailwindVirtualCrew
             if (!Active)
                 return;
             if (!Served())
-                Abandon("standing orders are off, or there is no First Officer");
+                Abandon("standing orders are off or stood down, or there is no First Officer");
             else if (!(Autopilot.Instance?.autopilotEngaged ?? false))
                 Withdraw("the pilot let go of the helm");
             else if (PreparingAhead && DockingOrder.Current?.Now != DockingOrder.Stage.Sailing && PutToSeaOrder.Current?.Now != PutToSeaOrder.Stage.Sailing)
@@ -192,7 +192,7 @@ namespace SailwindVirtualCrew
             emergency.Clear();
         }
 
-        private bool Served() => mgr.FirstOfficerStandingOrdersEnabled && mgr.FirstOfficerOnDuty;
+        private bool Served() => mgr.StandingOrdersActive && mgr.FirstOfficerOnDuty;
 
         private static float? Wind() => WindAngleUtils.TryGetApparentWindAngle(out float angle) ? angle : (float?)null;
 
