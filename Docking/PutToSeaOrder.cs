@@ -128,7 +128,7 @@ namespace SailwindVirtualCrew
             Reset();
             _quay = ShoveOff.QuaySide();
             CrewDebugLog.Info(Phase, "Ordered to put to sea from " + _key + ", " + (_quay == null ? "no quay close enough to shove off from." : "the quay to " + _quay + "."));
-            _plan = DockingSurvey.BeginDeparture(_key, _quay, false, Planned(), Bearing(), out why);
+            _plan = DockingSurvey.BeginDeparture(_key, _quay, false, Planned(), Bearing(), out why, willTrim: true);
             if (_plan == null) return false;
             Record("ordered");
             Enter(Stage.Looking);
@@ -338,7 +338,8 @@ namespace SailwindVirtualCrew
             if (_plan == null)
             {
                 if (Time.time < _lookAt) return false;
-                _plan = DockingSurvey.BeginDeparture(_key, _quay, false, Planned(), Bearing(), out string why);
+                // Before sail is made they plan on trimming it; ready to go, by how it is really sheeted.
+                _plan = DockingSurvey.BeginDeparture(_key, _quay, false, Planned(), Bearing(), out string why, willTrim: Now == Stage.Looking);
                 if (_plan == null) Refuse("can't look the harbour over again: " + why, DepartureTrouble.Unknown);
                 return false;
             }

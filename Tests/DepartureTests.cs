@@ -92,6 +92,24 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void StowedSailsSheetedInDoNotKeepHerInWhenTheyWillBeTrimmedFirst()
+        {
+            // 2026-12-28: open water ahead, wind abeam, but the stowed lateens were sheeted hard in and drove her astern in the
+            // model. The crew called her hemmed in.
+            var sheetedIn = Model.WithRudder(1f);
+            sheetedIn.AsSheeted = new SailPush();
+            for (int i = 0; i < SailPush.Count; i++) sheetedIn.AsSheeted.Forward[i] = -Math.Abs(Model.Sails.Forward[i]) * 0.3f;
+            var harbour = Harbour();
+            var wind = Wind(180f);
+            Assert.That(DeparturePlanner.Plan(harbour, Ship, sheetedIn, wind, new[] { Shoved }, out var refusal), Is.Null);
+            Assert.That(refusal, Is.EqualTo(DepartureRefusal.NoOpening), "cast off like that she would only drift astern");
+            var route = DeparturePlanner.Plan(harbour, Ship, sheetedIn.Trimmed(), wind, new[] { Shoved }, out refusal);
+            Assert.That(route, Is.Not.Null, refusal.ToString());
+            Assert.That(route.LeastClearance, Is.GreaterThan(0.4f));
+            Assert.That(sheetedIn.AsSheeted, Is.Not.Null, "the check before casting off still goes by her sheets");
+        }
+
+        [Test]
         public void WithAVesselCloseAheadTheHelmGoesOverBeforeSheHasWayOn()
         {
             // Holding on along the quay to gather way first would put her into it.

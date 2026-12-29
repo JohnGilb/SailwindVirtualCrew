@@ -69,6 +69,8 @@ namespace SailwindVirtualCrew
         private int _dockTries, _outTries, _planFaults;
         /// <summary>A search that breaks down this often running counts as finding no way.</summary>
         private const int MostPlanFaults = 3;
+        /// <summary>Not to look for a way in from sea before this (_clock).</summary>
+        private float _sailNext;
         private float _dockNext, _dockSince, _slideLeast, _slideSince, _shipSince = -1f;
         /// <summary>She has weighed from her anchorage to go alongside; and cast off, without being clear of the port yet.</summary>
         private bool _leftAnchor, _inHarbour;
@@ -110,6 +112,7 @@ namespace SailwindVirtualCrew
             _creep = null;
             _shipSince = -1f;
             _dockNext = _clock + again;
+            _sailNext = 0f;
             if (_leftAnchor && _under != null && !Berths && _under.arrived && !_under.docked && !Anchored && !Moored(_ropes))
                 BackToAnchor();
             _leftAnchor = false;
@@ -487,7 +490,9 @@ namespace SailwindVirtualCrew
             if (_dockPlan?.Path == null && _approach)
             {
                 // On to her anchorage, and from there by the help alone if need be.
-                ForgetDocking(SailAgainSeconds);
+                // Only the next look from sea waits: once she lies there she looks at once, for an anchorage too.
+                ForgetDocking();
+                _sailNext = _clock + SailAgainSeconds;
                 return;
             }
             var tide = _dockPlan?.Tide;

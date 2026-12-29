@@ -77,6 +77,8 @@ namespace SailwindVirtualCrew.Harness
             string corePath = null;
             Assembly fresh;
             Type plugin;
+            List<Type> bridges;
+            var bridgeFailures = new List<string>();
             try
             {
                 var references = new Dictionary<string, RenamedAssembly>();
@@ -87,7 +89,7 @@ namespace SailwindVirtualCrew.Harness
                     core = RenamedCopy(coreSource, CoreName + ".g" + generation);
                     references[CoreName] = core;
                 }
-                RenamedAssembly renamed = RenamedCopy(path, "SailwindVirtualCrew.g" + generation, references);
+                RenamedAssembly renamed = RenamedCopy(path, ModName + ".g" + generation, references);
 
                 InstallResolver();
                 if (core != null)
@@ -97,6 +99,8 @@ namespace SailwindVirtualCrew.Harness
                 }
                 fresh = Load(renamed, renamedPath);
                 plugin = fresh.GetType("SailwindVirtualCrew.Plugin", true);
+                references[ModName] = renamed;
+                bridges = LoadBridges(generation, references, reloadDir, bridgeFailures);
             }
             catch (Exception e)
             {
@@ -134,6 +138,8 @@ namespace SailwindVirtualCrew.Harness
             var host = new GameObject("VC_PluginHost_g" + generation);
             Object.DontDestroyOnLoad(host);
             host.AddComponent(plugin); // Awake: config, patches, runtime
+            // Before the restore, as in a normal start: what they register is there when the save is read.
+            List<string> bridgesStarted = StartBridges(generation, bridges, bridgeFailures);
 
             // Restore before the new generation's first frame, as a game load does: its update loop would otherwise
             // scan the vessel with empty data first, and keep those empty sail groups.
@@ -163,6 +169,9 @@ namespace SailwindVirtualCrew.Harness
                 { "leftoverVcObjects", leftovers },
                 { "leftoverOldComponents", leftoverComponents },
                 { "patchFailures", patchFailures.Cast<object>().Select(o => o.ToString()).ToList() },
+                { "bridges", bridgesStarted },
+                { "bridgeFailures", bridgeFailures },
+                { "cutOffUntilRelaunch", CutOffMods() },
                 { "stateDiffs", diffs },
                 { "stateEqual", diffs.Count == 0 },
                 { "timings", timings },

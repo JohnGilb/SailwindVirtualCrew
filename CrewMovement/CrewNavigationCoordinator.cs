@@ -346,6 +346,7 @@ namespace SailwindVirtualCrew
                 {
                     CheckForRefit();
                     ResumeOrphanedPosts();
+                    LaySleepersDown();
                 }
             }
             using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.EnsureRestActors"))
@@ -418,6 +419,28 @@ namespace SailwindVirtualCrew
                 BeginLookout(lookout);
                 if (_actorsByOwner.ContainsKey(lookout))
                     CrewDebugLog.Debug(Phase, "Resumed lookout post crew='" + lookout.AssignedCrewman?.Name + "'.");
+            }
+        }
+
+        /// <summary>
+        /// Crew asleep whose body was made anew under them (a change of boat, a refit) are put back in their beds at once:
+        /// the new body stands at the rest spot, and the sleep itself only sees to the walk there.
+        /// </summary>
+        private void LaySleepersDown()
+        {
+            foreach (var sleep in VirtualCrewManager.Instance.SleepTasks.ToList())
+            {
+                var crewman = sleep.AssignedCrewman;
+                if (!sleep.Asleep || sleep.Cancelling || !sleep.AssignedBed || _actorsByOwner.ContainsKey(sleep)
+                    || !LocatorUtils.IsBedStillOnBoat(sleep.AssignedBed))
+                    continue;
+                if (_actorsByCrew.TryGetValue(crewman, out var actor) && actor.IsValid && (actor.LaidFor == sleep || actor.ActiveOwner != null))
+                    continue;
+                if (!BeginSleep(sleep, crewman, sleep.AssignedBed))
+                    continue;
+                _actorsByOwner[sleep].ArriveAtOnce();
+                Complete(sleep);
+                CrewDebugLog.Debug(Phase, "Put back to bed crew='" + crewman.Name + "'.");
             }
         }
 
@@ -935,6 +958,7 @@ namespace SailwindVirtualCrew
                 var frame = Api.CrewRestFrame.Of(bed);
                 actor.SetBodyLying(headLocal, alongLocal, Vector3.up, hammock,
                     frame ? new RestingPose(frame, headWorld, -headDirection) : null);
+                actor.LaidFor = request;
                 _actorsByOwner[request] = actor;
                 return true;
             }
@@ -946,6 +970,7 @@ namespace SailwindVirtualCrew
                 CrewDebugLog.Debug(Phase, "Bed off NavMesh, teleporting crew='" + crewman.Name + "' to bed='" + bed.name + "'");
                 actor.TeleportToRole(request, feetLocal, bodyLocalRotation, Vector3.zero);
             }
+            actor.LaidFor = request;
             _actorsByOwner[request] = actor;
             return true;
         }
@@ -1514,7 +1539,19 @@ namespace SailwindVirtualCrew
             _actorsByOwner.Clear();
         }
 
+        /// <summary>
+        /// The deck map, the work spots and the bodies are the active ship's, also while the cargo code works for another
+        /// (<see cref="CrewBoatContextResolver.For"/>): following it there would take every body down and build them anew.
+        /// </summary>
         private bool EnsureRuntimeReady()
+        {
+            if (CrewBoatContextResolver.Scope == null)
+                return PrepareRuntime();
+            using (CrewBoatContextResolver.For(null))
+                return PrepareRuntime();
+        }
+
+        private bool PrepareRuntime()
         {
             var context = CrewBoatContextResolver.Resolve();
             if (context == null)
@@ -1558,7 +1595,8 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Drops every crew body's movement, the proxy boat, its NavMesh and the work spots, to be rebuilt for the
-        /// deck as it is now. Posts (pilot, lookout) are picked up again by <see cref="ResumeOrphanedPosts"/>.
+        /// deck as it is now. Posts (pilot, lookout) are picked up again by <see cref="ResumeOrphanedPosts"/>,
+        /// and sleepers put back in their beds by <see cref="LaySleepersDown"/>.
         /// </summary>
         private void ResetForNewDeck()
         {
@@ -2041,6 +2079,8 @@ namespace SailwindVirtualCrew
 
             internal Crewman Crew { get; }
             internal object ActiveOwner { get; private set; }
+            /// <summary>The sleep this body was put to bed for, until that is called off; null: none.</summary>
+            internal SleepTask LaidFor { get; set; }
             internal CrewStation ActiveStation { get; private set; }
             internal bool IsValid => _logicAgent != null && _logicAgent.IsValid && _visualAgent != null && _visualAgent.VisualRoot;
             internal bool IsPositioningComplete => _isTeleported || (ActiveOwner != null && _logicAgent.HasArrived);
@@ -2165,6 +2205,16 @@ namespace SailwindVirtualCrew
                 _workingLogged = true;
                 CrewDebugLog.Debug(Phase, "Arrival forced crew='" + Crew.Name + "' " + _activeLabel
                     + " stuck " + LocalHorizontalDistance(stuckAt, destination).ToString("F2") + " m short");
+            }
+
+            // As ForceArrival, with no walk before it: the agent goes there too, so they get up from the bedside.
+            internal void ArriveAtOnce()
+            {
+                if (ActiveOwner == null || _workingLogged || _isTeleported)
+                    return;
+                Vector3 destination = _logicAgent.HasDestination ? _logicAgent.LastDestinationLocal : _logicAgent.CurrentLocalPosition;
+                ForceArrival();
+                _logicAgent.WarpToLocal(destination, _logicAgent.CurrentLocalRotation);
             }
 
             internal void BeginBoarding(object owner, Vector3 anchorLocal, Quaternion arrivalLocalRotation, Vector3 startWorld, Quaternion startWorldRotation)
@@ -2718,6 +2768,7 @@ namespace SailwindVirtualCrew
                 _poseSync.ClearPoseOverride();
                 _poseSync.ClearRotationOverride();
                 CrewDebugLog.Debug(Phase, "Concrete positioning cancelled crew='" + Crew.Name + "'");
+                LaidFor = null;
                 Complete();
                 ClearBodyAction();
             }

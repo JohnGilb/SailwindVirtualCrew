@@ -269,4 +269,42 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             }
         }
     }
+
+    [Scenario("crew.sleep_through_reset", "night_crew_asleep", Tags = "sleep,crew", Dirties = true)]
+    public sealed class SleepThroughReset : Scenario
+    {
+        public override string Description => "Short: work for another ship leaves the crew's bodies alone, and sleepers whose bodies are made anew (a refit) lie in their beds again.";
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var sleeps = s.Mgr.Crew.Select(c => c.CurrentTask).OfType<SleepTask>().Where(x => x.Asleep).ToList();
+            s.Require(sleeps.Count > 0, "some crew are in bed");
+            object nav = H.Get("SailwindVirtualCrew.CrewNavigationCoordinator.Instance");
+            var before = sleeps.ToDictionary(x => x, x => s.Body(x.AssignedCrewman));
+
+            s.Step("work for another ship");
+            var here = TaskKit.ActiveTopBoat();
+            object other = UnityEngine.Object.FindObjectsOfType<BoatRefs>().Where(b => b.transform != here)
+                .Select(b => TaskKit.Internal("CrewBoatContextResolver", "ResolveFor", b.transform)).FirstOrDefault(c => c != null);
+            s.Require(other != null, "another ship is in the scene");
+            using ((IDisposable)TaskKit.Internal("CrewBoatContextResolver", "For", other))
+                s.Check((bool)H.Call(nav, "EnsureRuntimeReady"), "the deck map is ready meanwhile");
+            s.Check(H.Get(nav, "_context.TopBoat") as Transform == here, "and is still the flagship's");
+            yield return s.Seconds(2f);
+            s.Check(sleeps.All(x => before[x] && s.Body(x.AssignedCrewman) == before[x]), "nobody's body was made anew");
+
+            s.Step("bodies made anew");
+            H.Call(nav, "ResetForNewDeck");
+            yield return s.Seconds(4f);
+            foreach (var x in sleeps.Where(x => x.Asleep))
+            {
+                var c = x.AssignedCrewman;
+                var body = s.Body(c);
+                s.Check(body && body != before[x], c.Name + " has a new body");
+                if (!body) continue;
+                var pose = Commands.MeasurePose(body, x.AssignedBed);
+                s.Check(pose.Posture == "lying", c.Name + " lies in bed: " + pose.Posture);
+            }
+        }
+    }
 }

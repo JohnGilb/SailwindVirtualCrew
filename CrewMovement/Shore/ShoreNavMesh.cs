@@ -294,7 +294,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Where deckhands from a boat anchored at <paramref name="boatWorld"/> can land: the nearest walkable point,
-        /// within <paramref name="maxDistance"/>, that has a complete path to <paramref name="targetWorld"/>.
+        /// within <paramref name="maxDistance"/>, that has a way to <paramref name="targetWorld"/>.
         /// </summary>
         internal static bool TryFindLanding(Vector3 boatWorld, Vector3 targetWorld, float maxDistance, out Vector3 landing) =>
             TryFindLanding(boatWorld, (Vector3?)targetWorld, maxDistance, out landing);
@@ -308,7 +308,7 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Every landing within <paramref name="radius"/> of <paramref name="centreWorld"/> as <see cref="TryFindLanding(Vector3, Vector3, float, out Vector3)"/>
-        /// finds them (walkable just above the water, with a complete path to <paramref name="targetWorld"/>), probed only where
+        /// finds them (walkable just above the water, with a way to <paramref name="targetWorld"/>), probed only where
         /// <paramref name="probeHere"/> says: for a trading anchorage (docs/flotilla/trading-anchorage.md). Empty when the
         /// NavMesh isn't ready.
         /// </summary>
@@ -331,7 +331,7 @@ namespace SailwindVirtualCrew
                     long key = ((long)Mathf.RoundToInt(hit.position.x / 2f) << 32) ^ (uint)Mathf.RoundToInt(hit.position.z / 2f);
                     if (!tried.Add(key))
                         continue;
-                    if (NavMesh.CalculatePath(hit.position, targetHit.position, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete)
+                    if (Reaches(hit.position, targetHit.position, targetWorld, path))
                         found.Add(hit.position);
                 }
             return found;
@@ -372,14 +372,26 @@ namespace SailwindVirtualCrew
                 if (distance > maxDistance || distance >= best)
                     continue;
 
-                if (target.HasValue && (!NavMesh.CalculatePath(hit.position, targetHit.position, NavMesh.AllAreas, path)
-                    || path.status != NavMeshPathStatus.PathComplete))
+                if (target.HasValue && !Reaches(hit.position, targetHit.position, targetWorld, path))
                     continue;
 
                 best = distance;
                 landing = hit.position;
             }
             return best < float.MaxValue;
+        }
+
+        // A complete path, or one that stops as close to the target as a walk may (TryBuildWalk): at Sanctuary the trader stands on
+        // a patch of NavMesh cut off from the town, 1.9 m from where every path ends (2026-12-28). Height counts here, so a path
+        // ending on the floor below doesn't pass.
+        private static bool Reaches(Vector3 from, Vector3 targetOnMesh, Vector3 target, NavMeshPath path)
+        {
+            if (!NavMesh.CalculatePath(from, targetOnMesh, NavMesh.AllAreas, path))
+                return false;
+            if (path.status == NavMeshPathStatus.PathComplete)
+                return true;
+            var corners = path.corners;
+            return corners.Length > 0 && Vector3.Distance(corners[corners.Length - 1], target) <= ReachedDistance;
         }
 
         // The nearest point on the NavMesh, searching outwards. One wide NavMesh.SamplePosition doesn't always return the

@@ -36,5 +36,37 @@ namespace SailwindVirtualCrew.Tests
                 Assert.That(pose.Constant, Is.EqualTo((int)Api.CrewPose.Work));
             }
         }
+
+        /// <summary>A bridge mod's build follows a crew reload: it needs both renamed assemblies. The bridges are peer repositories.</summary>
+        [TestCase("RealisticSkiesCrew")]
+        [TestCase("ClimateCrew")]
+        public void ABridgeIsBoundToTheReloadedCrew(string bridge)
+        {
+            string path = PeerBuild(bridge);
+            if (path == null) Assert.Ignore("no build of " + bridge + " beside this repository");
+            const string mod = "SailwindVirtualCrew";
+            var crew = new Dictionary<string, RenamedAssembly>();
+            crew[Core] = new RenamedAssembly(Core + ".g2", AssemblyRenamer.Rename(Built(Core), Core + ".g2"));
+            crew[mod] = new RenamedAssembly(mod + ".g2", AssemblyRenamer.Rename(Built(mod), mod + ".g2", crew));
+
+            using (var definition = AssemblyDefinition.ReadAssembly(new MemoryStream(AssemblyRenamer.Rename(path, bridge + ".g2", crew))))
+            {
+                Assert.That(definition.Name.Name, Is.EqualTo(bridge + ".g2"));
+                var references = definition.MainModule.AssemblyReferences.Select(r => r.Name).ToList();
+                Assert.That(references, Does.Contain(Core + ".g2").And.Not.Contain(Core).And.Not.Contain(mod));
+                Assert.That(definition.MainModule.GetType(bridge + ".Plugin"), Is.Not.Null);
+            }
+        }
+
+        private static string PeerBuild(string name)
+        {
+            for (var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); dir != null; dir = dir.Parent)
+                foreach (string configuration in new[] { "Release", "Debug" })
+                {
+                    string path = Path.Combine(dir.FullName, name, "bin", configuration, name + ".dll");
+                    if (File.Exists(path)) return path;
+                }
+            return null;
+        }
     }
 }

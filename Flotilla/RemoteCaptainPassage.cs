@@ -81,7 +81,7 @@ namespace SailwindVirtualCrew
         // ------------------------------------------------------------------ the way
 
         private bool MaySailIn() =>
-            _sailTries < MostSailTries && _windMean >= LeastWind && IslandNaming.TryGetPort(IslandNaming.FindByKey(_under.placeKey), out var port)
+            _clock >= _sailNext && _sailTries < MostSailTries && _windMean >= LeastWind && IslandNaming.TryGetPort(IslandNaming.FindByKey(_under.placeKey), out var port)
             && new Vector2(port.transform.position.x - Top.position.x, port.transform.position.z - Top.position.z).magnitude < SailInFrom;
 
         // Her sails as she could set them, the wind and the Captain's policies.

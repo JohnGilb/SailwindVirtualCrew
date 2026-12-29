@@ -55,21 +55,22 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// Plans the way out to open water. She lies made fast with the quay on one side (<paramref name="quay"/>: null when none is
         /// close enough to shove off from), or with <paramref name="underWay"/> she is off it already and goes on as she is. The
-        /// island is looked over first unless it has been. The task never throws; it is null when they can't start now.
+        /// island is looked over first unless it has been. With <paramref name="willTrim"/> the sails are yet to be set and trimmed before
+        /// she is let go, so how they are sheeted now doesn't count. The task never throws; it is null when they can't start now.
         /// </summary>
-        internal static Task<DeparturePlan> BeginDeparture(string islandKey, MooringSide? quay, bool underWay, ICollection<Sail> planned, float bearing, out string why)
+        internal static Task<DeparturePlan> BeginDeparture(string islandKey, MooringSide? quay, bool underWay, ICollection<Sail> planned, float bearing, out string why, bool willTrim = false)
         {
             if (_reading != null && _readingOf == islandKey)
             {
                 why = null;
-                return PlanDeparture(islandKey, _reading, quay, underWay, planned, bearing);
+                return PlanDeparture(islandKey, _reading, quay, underWay, planned, bearing, willTrim);
             }
             var done = new TaskCompletionSource<DeparturePlan>();
             bool started = IslandSurveyCapture.Begin(FindIsland(islandKey), reading =>
             {
                 _reading = reading;
                 _readingOf = islandKey;
-                PlanDeparture(islandKey, reading, quay, underWay, planned, bearing).ContinueWith(t => done.TrySetResult(t.Result));
+                PlanDeparture(islandKey, reading, quay, underWay, planned, bearing, willTrim).ContinueWith(t => done.TrySetResult(t.Result));
             }, problem => done.TrySetResult(NoDeparture("couldn't look the island over: " + problem)), out why);
             return started ? done.Task : null;
         }
@@ -91,7 +92,7 @@ namespace SailwindVirtualCrew
                 + (bestHelm / 1000f).ToString("0.0") + " kN m); heeled " + now + " deg now.";
         }
 
-        private static Task<DeparturePlan> PlanDeparture(string islandKey, IslandSurvey reading, MooringSide? quay, bool underWay, ICollection<Sail> planned, float bearing)
+        private static Task<DeparturePlan> PlanDeparture(string islandKey, IslandSurvey reading, MooringSide? quay, bool underWay, ICollection<Sail> planned, float bearing, bool willTrim)
         {
             HarbourInput input;
             DockingShip ship;
@@ -104,6 +105,7 @@ namespace SailwindVirtualCrew
                 if (!TryRead(islandKey, reading, planned, out input, out ship, out model, out var position, out string why))
                     return Task.FromResult(NoDeparture(why));
                 if (model == null) return Task.FromResult(NoDeparture("how she sails can't be worked out"));
+                if (willTrim) model = model.Trimmed();
                 var context = CrewBoatContextResolver.Resolve();
                 lying = new DepartureStart { X = position.x, Z = position.y, Heading = context.TopBoat.eulerAngles.y };
                 if (underWay && context.Rigidbody)
@@ -130,7 +132,7 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, "Planning the way out of " + islandKey + " from " + lying.X.ToString("0") + ", " + lying.Z.ToString("0") + " heading " + lying.Heading.ToString("0")
                 + (underWay ? ", making " + lying.Ahead.ToString("0.0") + " m/s" : quay == null ? ", no quay beside her" : ", quay to " + quay)
                 + ": sea " + input.SeaLevel.ToString("0.00") + " m (" + higher.ToString("0.00") + " higher while by the docks), " + input.Vessels.Count + " other vessels; wind from " + wind.From.ToString("0") + " at " + wind.Speed.ToString("0.0")
-                + " m/s, no closer than " + wind.Limit.ToString("0") + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + ". " + Heeling(model, wind, lying.Heading));
+                + " m/s, no closer than " + wind.Limit.ToString("0") + " degrees, " + (wind.MayTack ? "may tack" : "no tacking") + (willTrim ? "; sails to be trimmed first" : "") + ". " + Heeling(model, wind, lying.Heading));
             return Task.Run(() =>
             {
                 try

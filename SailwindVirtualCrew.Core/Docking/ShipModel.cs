@@ -142,6 +142,17 @@ namespace SailwindVirtualCrew.Core.Docking
             return other;
         }
 
+        /// <summary>
+        /// The same ship with her sails trimmed from the start: for a plan made before the crew has set and trimmed them. Stowed, they
+        /// are sheeted hard in, and that would drive her astern (2026-12-28).
+        /// </summary>
+        public ShipModel Trimmed()
+        {
+            var other = (ShipModel)MemberwiseClone();
+            other.AsSheeted = null;
+            return other;
+        }
+
         private float DragAhead(float speed) => BodyDrag + (HullDrag > 0 ? HullDrag * (2f + speed * speed) : FixedDrag);
 
         /// <summary>The heel her sails give her, degrees (+ to starboard), and the turning moment that costs (N·m, + to starboard).</summary>
