@@ -1909,6 +1909,14 @@ namespace SailwindVirtualCrew
             return crewman;
         }
 
+        /// <summary>A recruit of a role chosen beforehand, another mod's included.</summary>
+        internal Crewman NewRecruitOf(string roleId)
+        {
+            var crewman = Roster.NewRecruit(BuiltInRoles.ToShipRole(roleId));
+            crewman.SetRoleId(roleId);
+            return crewman;
+        }
+
         public Crewman CreateRandomCrewman(ShipRole role) => Roster.NewRecruit(role);
 
         public IReadOnlyList<LegendaryCrewDefinition> LegendaryCrewDefinitions => LegendaryCrewCatalog.All;

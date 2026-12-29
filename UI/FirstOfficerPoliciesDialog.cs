@@ -17,15 +17,22 @@ namespace SailwindVirtualCrew
     /// (<see cref="FirstOfficerSettings.MaxHeelDegrees"/>; 0 is the max-forward trim of old); and Formation, how the
     /// Captain's other ships keep company when they follow (<see cref="FlotillaSettings.Formation"/>, docs/Formations.md); and
     /// Flagship Stance, a list of its own: Followers, whether auto-trim eases her sail so stragglers catch up
-    /// (<see cref="FlotillaSettings.KeepTogether"/>, docs/Flotilla.md).
+    /// (<see cref="FlotillaSettings.KeepTogether"/>, docs/Flotilla.md). Last, no policy but asked for here: a docking chart
+    /// (<see cref="DockingSketches"/>).
     /// </summary>
     internal sealed class FirstOfficerPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { ChangingTack, AutomaticTrim, Formation, FlagshipStance, Followers }
+        private enum Policy { ChangingTack, AutomaticTrim, Formation, FlagshipStance, Followers, DockingChart }
 
-        private static readonly Policy[] Policies = { Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation, Policy.FlagshipStance };
+        private static readonly Policy[] Policies = { Policy.ChangingTack, Policy.AutomaticTrim, Policy.Formation, Policy.FlagshipStance, Policy.DockingChart };
+
+        /// <summary>The sheets a docking chart can be drawn on.</summary>
+        private static readonly NavigatorMapPaper[] Papers = { NavigatorMapPaper.Typical, NavigatorMapPaper.Small, NavigatorMapPaper.Larger };
+
+        private static string PaperAnswer(NavigatorMapPaper paper) =>
+            paper == NavigatorMapPaper.Small ? "A small one." : paper == NavigatorMapPaper.Larger ? "A large one." : "The usual size.";
 
         /// <summary>The policies under Flagship Stance.</summary>
         private static readonly Policy[] Stances = { Policy.Followers };
@@ -113,8 +120,26 @@ namespace SailwindVirtualCrew
                 return;
             _hint = KeyName + " policies";
             CrewLookHint.Show(c, KeyName, "policies", () => Ask(c));
+            var orders = CrewKeys.Tertiary;
+            CrewLookHint.Show(c, orders.MainKey == KeyCode.None ? "?" : orders.MainKey.ToString(),
+                mgr.FirstOfficerStandingOrdersEnabled ? "disable standing orders" : "activate standing orders", () => ToggleStandingOrders(c));
             if (Key.MainKey != KeyCode.None && Key.IsDown())
                 Ask(c);
+            else if (orders.MainKey != KeyCode.None && orders.IsDown())
+                ToggleStandingOrders(c);
+        }
+
+        /// <summary>
+        /// Enforce Standing Orders on or off, as the First Officer window's checkbox, and they say so aloud. One off watch
+        /// can take the order too: whoever is on watch carries it out.
+        /// </summary>
+        internal static string ToggleStandingOrders(Crewman officer)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            bool on = !mgr.FirstOfficerStandingOrdersEnabled;
+            mgr.SetFirstOfficerStandingOrdersEnabled(on);
+            CrewDebugLog.Info(Phase, officer.Name + ": standing orders " + (on ? "on" : "off") + ".");
+            return Say(officer, on ? "bark.fo.orders_on" : "bark.fo.orders_off", CrewChats.Situation());
         }
 
         // ------------------------------------------------------------------ open and close
@@ -166,6 +191,7 @@ namespace SailwindVirtualCrew
             : policy == Policy.Formation ? "Formation"
             : policy == Policy.FlagshipStance ? "Flagship Stance"
             : policy == Policy.Followers ? "Followers"
+            : policy == Policy.DockingChart ? "Draw me a docking chart"
             : policy.ToString();
 
         private static string TackName(bool wear) => wear ? "Wear (turn the long way round)" : "Tack (turn through the wind)";
@@ -176,6 +202,7 @@ namespace SailwindVirtualCrew
             : _policy == Policy.Formation ? "When the others follow us, how should they keep company?"
             : _policy == Policy.FlagshipStance ? "Our stance as flagship, " + CrewSpeech.Title + "? Which part?"
             : _policy == Policy.Followers ? "Should I moderate our speed to keep the Flotilla together when trimming the sails?"
+            : _policy == Policy.DockingChart ? "I'll sketch our way in and out of harbour on it. How big a sheet, " + CrewSpeech.Title + "?"
             : "When I'm adjusting the sails, what should we consider?";
 
         private List<string> Options
@@ -193,6 +220,8 @@ namespace SailwindVirtualCrew
                         TackName(true) + (wear ? "  (current)" : ""),
                     };
                 }
+                if (_policy == Policy.DockingChart)
+                    return Papers.Select(PaperAnswer).ToList();
                 if (_policy == Policy.FlagshipStance)
                     return Stances.Select(PolicyName).ToList();
                 if (_policy == Policy.Followers)
@@ -244,6 +273,13 @@ namespace SailwindVirtualCrew
                     Say(_officer, "fo.policy.tack.ask", CrewChats.Situation());
                     return;
                 }
+                if (_policy == Policy.DockingChart)
+                {
+                    _choice = 0;
+                    Changed();
+                    Say(_officer, "fo.docking_chart.ask", CrewChats.Situation());
+                    return;
+                }
                 if (_policy == Policy.FlagshipStance)
                 {
                     _choice = 0;
@@ -271,6 +307,15 @@ namespace SailwindVirtualCrew
                 _choice = FlotillaService.KeepTogether ? 1 : 0;
                 Changed();
                 Say(_officer, "fo.policy.followers.ask", CrewChats.Situation());
+                return;
+            }
+
+            if (_policy == Policy.DockingChart)
+            {
+                if (choice < 0 || choice >= Papers.Length) return;
+                var by = _officer;
+                Close();
+                GiveChart(by, Papers[choice]);
                 return;
             }
 
@@ -324,6 +369,15 @@ namespace SailwindVirtualCrew
             _choice = Math.Max(0, Array.IndexOf(Policies, _policy.Value));
             _policy = null;
             Changed();
+        }
+
+        /// <summary>A docking chart in the Captain's hands, if they're free.</summary>
+        private static string GiveChart(Crewman officer, NavigatorMapPaper paper)
+        {
+            var pointer = NavigatorMapService.PlayerPointer();
+            if (pointer == null) return "no pointer";
+            if (pointer.GetHeldItem() != null) return Say(officer, "fo.docking_chart.handsfull", CrewChats.Situation());
+            return DockingSketches.GiveToPlayer(officer, paper) ? Say(officer, "fo.docking_chart.give", CrewChats.Situation()) : "no chart";
         }
 
         private static string SetWear(Crewman officer, bool wear)
@@ -416,7 +470,7 @@ namespace SailwindVirtualCrew
             _instance == null ? "no dialog" :
             _instance._officer == null ? "closed" + (_instance._hint != null ? " (hint: " + _instance._hint + ")" : "") :
             (_instance._policy == null ? "policy" : _instance._policy == Policy.ChangingTack ? "tack" : _instance._policy == Policy.Formation ? "formation" : _instance._policy == Policy.FlagshipStance ? "stance"
-                : _instance._policy == Policy.Followers ? "followers" : "heel") + " (choice " + _instance._choice + "): "
+                : _instance._policy == Policy.Followers ? "followers" : _instance._policy == Policy.DockingChart ? "docking chart" : "heel") + " (choice " + _instance._choice + "): "
                 + string.Join(", ", _instance.Options.ToArray());
 
         internal static string HarnessAsk() => AskFor(VirtualCrewManager.Instance?.FirstOfficer);

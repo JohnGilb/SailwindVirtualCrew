@@ -37,7 +37,7 @@ namespace SailwindVirtualCrew
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds", "supercargoStandFirstLayer",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
                     "supercargoTradeOrder", "supercargoTradeAutomatic",
-                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
+                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutLeaveShipsOut", "lookoutNearestOnly", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -46,7 +46,7 @@ namespace SailwindVirtualCrew
                 }
             },
             { "roster", new[] { "shipCrew", "panicRemainingSeconds" } },
-            { "ports", new[] { "portCrewPools", "lastPortCrewRefreshDay" } },
+            { "ports", new[] { "portCrewPools", "portCrewHolds", "lastPortCrewRefreshDay" } },
             { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords", "payUnpaidDays", "payLastShareDay" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
             { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning", "navigatorSessions" } },
@@ -164,6 +164,8 @@ namespace SailwindVirtualCrew
                 tradePriceBook = mgr.PriceBook.Snapshot(),
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
+                lookoutLeaveShipsOut = mgr.Settings.Lookout.LeaveShipsOut,
+                lookoutNearestOnly = mgr.Settings.Lookout.NearestOnly,
                 lookoutSightingPolicies = mgr.Settings.Lookout.SaveSightingPolicies(),
                 navigatorDisallowedInstrumentIds = mgr.Settings.Navigator.SaveDisallowed(),
                 navigatorDisallowedInstruments = mgr.Settings.Navigator.DisallowedMask,
@@ -194,6 +196,7 @@ namespace SailwindVirtualCrew
                 portCrewPools = mgr.PortCrewPools.ToDictionary(
                     kv => kv.Key,
                     kv => kv.Value.Select(c => c.ToSaveData()).ToList()),
+                portCrewHolds = mgr.PortPools.Holds.ToDictionary(kv => kv.Key, kv => kv.Value),
                 // Without windows (-vcNoWindows) keep what was loaded rather than saving an empty layout.
                 windowPositions = runtime.HasWindows ? windows.positions : _loadedWindowPositions,
                 windowVisibility = runtime.HasWindows ? windows.open : _loadedWindowVisibility,
@@ -241,6 +244,7 @@ namespace SailwindVirtualCrew
             // Nor are triggers' conditions: "grappled" in the last game says nothing of this one.
             runtime?.Core.Triggers.ClearConditions();
             VirtualCrewManager.Instance.RestorePortPools(data.portCrewPools);
+            VirtualCrewManager.Instance.PortPools.RestoreHolds(data.portCrewHolds);
             VirtualCrewManager.Instance.RestorePortCrewRefreshDay(data.lastPortCrewRefreshDay);
             VirtualCrewManager.Instance.RestorePayData(data.totalSalaryPay, data.totalSalaryPayByCurrency, data.totalSharePayByCurrency, data.cargoPayRecords,
                 data.payUnpaidDays, data.payLastShareDay);
@@ -272,6 +276,8 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints, data.firstOfficerDestinationWindPoints);
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
+            VirtualCrewManager.Instance.Settings.Lookout.LeaveShipsOut = data.lookoutLeaveShipsOut;
+            VirtualCrewManager.Instance.Settings.Lookout.NearestOnly = data.lookoutNearestOnly;
             VirtualCrewManager.Instance.Settings.Lookout.RestoreSightingPolicies(data.lookoutSightingPolicies);
             VirtualCrewManager.Instance.Settings.Navigator.RestorePolicies(data.navigatorDisallowedInstrumentIds, data.navigatorDisallowedInstruments);
             VirtualCrewManager.Instance.Settings.Quartermaster.Restore(data.quartermasterSettingsVersion, data.quartermasterKeptMask,

@@ -139,6 +139,55 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("departure.put_to_sea", "goldrock_dhow_moored", Tags = "departure,pilot,mooring", Dirties = true)]
     public sealed class DepartureScenario : DepartureScenarioBase { protected override float WindOff => 135f; }
 
+    /// <summary>The way out drawn on a docking chart.</summary>
+    [Scenario("departure.docking_chart", "goldrock_dhow_moored", Tags = "departure,maps", Dirties = true)]
+    public sealed class DepartureDockingChartScenario : DepartureScenarioBase
+    {
+        public override string Description => "Short: a docking chart asked of the First Officer and set out aboard is blank until Put to Sea is ordered; then they walk over and sketch the shore and the way out on it, once.";
+        public override float TimeoutSec => 500f;
+        protected override float WindOff => 135f;
+        private const string Policies = "FirstOfficerPoliciesDialog";
+
+        private static object Task(object chart) => TaskKit.Internal("DockingSketches", "TaskFor", chart);
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Ready(s);
+            s.Step("asked for");
+            TaskKit.Internal(Policies, "HarnessAsk");
+            s.Note("policies", TaskKit.Internal(Policies, "State"));
+            string sizes = (string)TaskKit.Internal(Policies, "HarnessAnswer", 4);
+            s.Check(sizes.StartsWith("docking chart"), sizes);
+            TaskKit.Internal(Policies, "HarnessAnswer", 1);
+            int id = NavigatorMapsHarness.HeldMapId();
+            s.Require(id != 0, "in the Captain's hands");
+            yield return s.Seconds(0.5f);
+            s.Note("placed", NavigatorMapsHarness.PlaceHeldMap(1.2f, 0.4f));
+            yield return s.WaitUntil(() => NavigatorMapsHarness.OnDisplay(id), 10f, "set out aboard");
+            var chart = ((IEnumerable)H.Get(H.CallStatic("SailwindVirtualCrew.NavigatorMapService", "get_Instance"), "Items")).Cast<Component>().First(c => (int)H.Get(c, "InstanceId") == id);
+            s.Check(H.Get(H.Get(chart, "Record"), "docking") == null && Task(chart) == null, "blank, and nobody at it");
+            yield return s.Seconds(1f);
+            yield return s.Screenshot("blank");
+
+            s.Step("the order");
+            s.Check((bool)TaskKit.Internal("CrewCommands", "PutToSea", CommandSource.Harness), "the crew take the order");
+            yield return s.WaitUntil(() => Task(chart) != null, 60f, "the First Officer goes to draw it");
+            yield return s.WaitUntil(() => H.Get(H.Get(chart, "Record"), "docking") != null, 90f, "drawn");
+            yield return s.Seconds(2f);
+            object sketch = H.Get(H.Get(chart, "Record"), "docking");
+            s.Note("sketch", (bool)H.Get(sketch, "outward") + ", route " + ((float[])H.Get(sketch, "route")).Length / 2 + " points");
+            s.Check((bool)H.Get(sketch, "outward") && ((float[])H.Get(sketch, "route")).Length >= 4, "a way out");
+            s.Check(((IEnumerable)H.Get(sketch, "coast")).Cast<object>().Any(), "and the shore");
+            s.Check(Task(chart) == null, "drawn once");
+            var at = chart.transform.position;
+            yield return s.Cmd("screenshot", new { name = "drawn", position = at - chart.transform.forward * 0.8f + Vector3.up * 0.05f, lookAt = at, fov = 60f });
+            yield return s.Cmd("screenshot", new { name = "drawn_other_side", position = at + chart.transform.forward * 0.8f + Vector3.up * 0.05f, lookAt = at, fov = 60f });
+            TaskKit.Internal("CrewCommands", "BelayPutToSea", CommandSource.Harness);
+            yield return s.Seconds(1f);
+            s.Check(H.Get(H.Get(chart, "Record"), "docking") != null, "belayed, the drawing stays");
+        }
+    }
+
     /// <summary>Head to wind: there is no way out but by swinging her.</summary>
     [Scenario("departure.head_to_wind", "goldrock_dhow_moored", Tags = "departure,pilot,mooring", Dirties = true)]
     public sealed class DepartureHeadToWindScenario : DepartureScenarioBase

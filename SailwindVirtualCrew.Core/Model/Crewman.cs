@@ -227,6 +227,21 @@ namespace SailwindVirtualCrew
             WatchDay = new WatchDayRecord(shift);
         }
 
+        /// <summary>
+        /// The same crewman with none of <paramref name="codes"/> truly below <paramref name="least"/>. What they claim goes up with
+        /// it, so that they bluster no less, and no more, than they would have.
+        /// </summary>
+        public Crewman WithLeast(int least, IEnumerable<string> codes)
+        {
+            var raised = new HashSet<string>(codes);
+            int Up(string code, int stat) => raised.Contains(code) ? Math.Max(0, least - stat) : 0;
+            int s = Up("S", _strength), d = Up("D", _dexterity), co = Up("Co", _constitution), i = Up("I", _intelligence), w = Up("W", _wisdom), ch = Up("Ch", _charisma);
+            var better = new Crewman(Name, Role, _strength + s, _dexterity + d, _constitution + co, _intelligence + i, _wisdom + w, _charisma + ch,
+                AdvStrength + s, AdvDexterity + d, AdvConstitution + co, AdvIntelligence + i, AdvWisdom + w, AdvCharisma + ch, -1f, Id, ModelIndex, Shift);
+            better.SetRoleId(_roleId);
+            return better;
+        }
+
         private static int Advertise(int trueStat, Random rng) =>
             Math.Max(1, trueStat + rng.Next(-1, 4));
 

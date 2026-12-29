@@ -93,6 +93,8 @@ namespace SailwindVirtualCrew
         {
             internal string Port;
             internal bool HasPose;
+            /// <summary>They come from the town, not from the ship.</summary>
+            internal bool Ashore;
             internal Vector3 World;
             internal Quaternion Rotation;
             internal float Time;
@@ -250,6 +252,43 @@ namespace SailwindVirtualCrew
                 return;
             _fired[crewman.Id] = new FiredPose { Port = port, HasPose = hasPose, World = world, Rotation = rotation, Time = PlayClock.Now };
             _nextCheck = 0f;
+        }
+
+        /// <summary>There is room by the trader for one more to stand.</summary>
+        internal static bool HasRoom => _root && FreeSpot() >= 0;
+
+        /// <summary>
+        /// A crewman the trader has sent for is about to be added to the pool here: they come walking from somewhere in the town the
+        /// Captain can't see. Where no way in is known, they are simply there. Returns the metres they have to walk (0: none).
+        /// </summary>
+        internal static float Arrive(Crewman crewman)
+        {
+            _nextCheck = 0f;
+            var cam = Camera.main;
+            if (!_trader || !cam || !ShoreNavMesh.IsReady)
+                return 0f;
+            var random = new System.Random();
+            float best = 0f;
+            Vector3 from = Vector3.zero;
+            for (int i = 0; i < 40; i++)
+            {
+                if (!ShoreNavMesh.TrySampleRandom(_trader.position, 45f, random, out var point)
+                    || !ShoreNavMesh.TryPathLength(point, _trader.position, out float length) || length < 12f || length > 80f)
+                    continue;
+                // Out of sight is best; failing that, the furthest off.
+                Vector3 eye = cam.transform.position, chest = point + Vector3.up * 1.2f;
+                bool hidden = Physics.Linecast(eye, chest, SolidMask(), QueryTriggerInteraction.Ignore);
+                float score = (hidden ? 100f : 0f) + (hidden ? 40f - Mathf.Abs(30f - length) : length);
+                if (score <= best)
+                    continue;
+                best = score;
+                from = point;
+            }
+            if (best <= 0f)
+                return 0f;
+            _fired[crewman.Id] = new FiredPose { Port = _portName, HasPose = true, Ashore = true, World = from,
+                Rotation = Facing(from, _trader.position, Quaternion.identity), Time = PlayClock.Now };
+            return ShoreNavMesh.TryPathLength(from, _trader.position, out float walk) ? walk : 0f;
         }
 
         /// <summary>
@@ -560,7 +599,7 @@ namespace SailwindVirtualCrew
                 // Crew idle aboard often have no body; they come off the boat where the deckhands go ashore.
                 Vector3 from = fired.World;
                 bool haveFrom = fired.HasPose || TryGetBoatLanding(out from);
-                if (haveFrom && TryBuildWalk(from, spotWorld, out path, out jumps))
+                if (haveFrom && TryBuildWalk(from, spotWorld, fired.Ashore, out path, out jumps))
                 {
                     startWorld = from;
                     startRotation = fired.HasPose ? fired.Rotation : Facing(from, path.Count > 1 ? _root.transform.TransformPoint(path[path.Count > 2 ? 2 : 1]) : spotWorld, startRotation);
@@ -583,7 +622,7 @@ namespace SailwindVirtualCrew
                 r.Next = 1;
             }
             AddPointer(r);
-            CrewDebugLog.Debug(Phase, crewman.Name + " waits at " + _portName + (r.Walking ? " (walking from the boat, " + path.Count + " points)" : ""));
+            CrewDebugLog.Debug(Phase, crewman.Name + " waits at " + _portName + (r.Walking ? " (walking there, " + path.Count + " points)" : ""));
             return r;
         }
 
@@ -1027,12 +1066,12 @@ namespace SailwindVirtualCrew
 
         // From the deck: to the way ashore, a jump to the dock, then round the buildings to the spot. From ashore
         // (or with no way ashore), only a short walk; otherwise false and they simply appear at their spot.
-        private static bool TryBuildWalk(Vector3 from, Vector3 to, out List<Vector3> path, out List<bool> jumps)
+        private static bool TryBuildWalk(Vector3 from, Vector3 to, bool ashore, out List<Vector3> path, out List<bool> jumps)
         {
             var world = new List<Vector3> { from };
             jumps = new List<bool> { false };
             Vector3 landFrom = from;
-            if (ShoreRoute.TryFind(from, out var route))
+            if (!ashore && ShoreRoute.TryFind(from, out var route))
             {
                 Vector3 anchor = route.BoatAnchorWorld;
                 Vector3 dock = route.DockWorld;
@@ -1042,7 +1081,7 @@ namespace SailwindVirtualCrew
                 jumps.Add(true);
                 landFrom = dock;
             }
-            else if (Vector3.Distance(from, to) > MaxStraightWalk)
+            else if (!ashore && Vector3.Distance(from, to) > MaxStraightWalk)
             {
                 path = null;
                 jumps = null;

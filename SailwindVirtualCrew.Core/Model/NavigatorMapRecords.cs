@@ -55,6 +55,8 @@ namespace SailwindVirtualCrew
         Navigation,
         /// <summary>A Single Island Depth Chart, drawn from the island's survey for one vessel, tide and wind.</summary>
         IslandDepth,
+        /// <summary>A docking chart: the way in or out the First Officer has ordered, drawn by them (docs/DockingChart.md).</summary>
+        Docking,
     }
 
     /// <summary>The tide a depth chart is drawn at (Simple Tides; without it the chart is at mean sea level).</summary>
@@ -186,6 +188,8 @@ namespace SailwindVirtualCrew
         public string sketchReference;
         /// <summary>A depth chart's island and the vessel it was drawn for; null on navigation charts.</summary>
         public NavigatorDepthChartSaveData depth;
+        /// <summary>What is drawn on a docking chart; null while it is blank, and on other charts.</summary>
+        [System.Runtime.Serialization.OptionalField] public SailwindVirtualCrew.Core.Docking.DockingSketch docking;
     }
 
     /// <summary>

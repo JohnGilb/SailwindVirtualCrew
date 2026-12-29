@@ -525,7 +525,17 @@ namespace SailwindVirtualCrew
                 WatchBerth();
             }
             else if (Captains.Count == 0)
+            {
                 Pace.Reset();
+                // Nobody watches the flagship now: she may leave this berth and make fast at another port before anybody follows her
+                // again, who would then look for a berth at the first.
+                if (_berthOf)
+                {
+                    _berthOf = null;
+                    FlagshipBerth = new FlagshipBerth();
+                    FlagshipPort = null;
+                }
+            }
             // One ship plans her sails at a time.
             RemoteCaptain planning = Captains.Values.FirstOrDefault(c => c.Sails.Planning);
             foreach (var captain in Captains.Values)
@@ -564,6 +574,7 @@ namespace SailwindVirtualCrew
         {
             foreach (var captain in Captains.Values)
                 captain.FixedTick();
+            RemoteWeight.FixedTick();
             if (_boarded == null)
                 return;
             float left = 1f - (Time.time - _boardedAt) / FadeSeconds;
@@ -586,6 +597,7 @@ namespace SailwindVirtualCrew
                     Leave(left);
             }
             HandOver();
+            RemoteWeight.Tick(_flagship);
             FlotillaHomes.Tick();
             DispatchOffice.Tick();
 
@@ -731,6 +743,7 @@ namespace SailwindVirtualCrew
             RemoteCrew.Clear();
             FlotillaSea.Reset();
             SeaBed.Reset();
+            RemoteWeight.Reset();
             LandSurvey.Reset();
             TurnStowedCargo.Prune();
         }

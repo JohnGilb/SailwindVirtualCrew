@@ -351,6 +351,17 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public bool RingBellForShips { get; set; }
 
+        /// <summary>Leave other ships out of the reports the Captain asks for. Saved this way round, so older saves keep them in.</summary>
+        public bool LeaveShipsOut { get; set; }
+
+        /// <summary>Report only the nearest of each kind of thing: one island, one ship, one of each mod's kind.</summary>
+        public bool NearestOnly { get; set; }
+
+        /// <summary>What of these goes in a report: all, or only the nearest of each kind.</summary>
+        public List<T> ForReport<T>(IEnumerable<T> inSight, Func<T, string> kind, Func<T, double> distance) =>
+            !NearestOnly ? inSight.ToList()
+                : inSight.GroupBy(kind).Select(g => g.OrderBy(distance).First()).ToList();
+
         // What the lookout does about each mod's kind of sighting (docs/CrewApi.md, Lookout: sighting sources), by
         // kind id. Kept for kinds whose mod is missing, so the choice comes back with it.
         private readonly Dictionary<string, Api.SightingPolicy> _sightingPolicies = new Dictionary<string, Api.SightingPolicy>(StringComparer.Ordinal);

@@ -106,10 +106,20 @@ namespace SailwindVirtualCrew
             var c = CrewChats.LookedAt(mgr);
             if (c == null || c.Role != ShipRole.ChiefOfficer || (c.CurrentTask?.IsRest ?? false))
                 return;
-            _hint = KeyName + " set a destination";
-            CrewLookHint.Show(c, KeyName, "set a destination", () => Ask(c));
+            // One of their docking charts in hand goes back to them, as a navigator's to a navigator.
+            var chart = NavigatorMapService.HeldMap();
+            bool returns = DockingSketches.IsDockingChart(chart);
+            string what = returns ? "return the chart" : "set a destination";
+            Action asked = returns ? (Action)(() => TakeBack(c, chart)) : () => Ask(c);
+            _hint = KeyName + " " + what;
+            CrewLookHint.Show(c, KeyName, what, asked);
             if (Key.MainKey != KeyCode.None && Key.IsDown())
-                Ask(c);
+                asked();
+        }
+
+        private static void TakeBack(Crewman officer, NavigatorMapItem chart)
+        {
+            if (NavigatorMapService.Instance.ReturnMap(chart)) Say(officer, "fo.docking_chart.return", CrewChats.Situation());
         }
 
         // ------------------------------------------------------------------ open and close

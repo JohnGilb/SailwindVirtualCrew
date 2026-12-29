@@ -102,6 +102,7 @@ namespace SailwindVirtualCrew
             Host.AddComponent<NavigatorPoliciesDialog>();
             Host.AddComponent<HiringDialog>();
             Host.AddComponent<DispatchDialog>();
+            Host.AddComponent<CrewSearchDialog>();
             Host.AddComponent<IslandLogDialog>();
             Host.AddComponent<NameIslandDialog>();
             Host.AddComponent<ScrollCaseNameDialog>();
@@ -143,6 +144,7 @@ namespace SailwindVirtualCrew
             Add("LookoutShips.Tick", LookoutShips.Tick);
             Add("ModSightings.Tick", ModSightings.Tick);
             Add("NavigatorMaps.Tick", NavigatorMaps.Tick);
+            Add("DockingSketches.Tick", DockingSketches.Tick);
             Add("IslandLandings.Tick", IslandLandings.Tick);
             Add("Coastlines.Tick", Coastlines.Tick);
             Add("CrewDebugObjects.Tick", CrewDebugObjects.Tick, () => DeveloperMode.IsEnabled);

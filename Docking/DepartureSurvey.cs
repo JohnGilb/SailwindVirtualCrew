@@ -12,6 +12,8 @@ namespace SailwindVirtualCrew
     internal sealed class DeparturePlan
     {
         internal DepartureRoute Route;
+        /// <summary>The way out as the First Officer draws it (<see cref="DockingSketches"/>); null without one.</summary>
+        internal DockingSketch Sketch;
         internal DepartureRefusal Refusal;
         /// <summary>With no way out: what is to blame, as the crew tell the Captain.</summary>
         internal DepartureTrouble Trouble;
@@ -140,6 +142,11 @@ namespace SailwindVirtualCrew
                     var plan = new DeparturePlan();
                     DockingHarbour harbour = null;
                     List<DepartureStart> starts = null;
+                    DeparturePlan Drawn()
+                    {
+                        plan.Sketch = DockingSketch.Out(harbour.Picture(), plan.Route, NavigatorMapRules.Aspect);
+                        return plan;
+                    }
                     foreach (float trough in DockTroughs)
                     {
                         input.TroughAtDocks = Math.Min(trough, input.Trough) - higher; // more water there counts as less to spare
@@ -149,14 +156,14 @@ namespace SailwindVirtualCrew
                         plan.Route = starts.Count == 0 ? null : DeparturePlanner.Plan(harbour, ship, model, wind, starts, out plan.Refusal, bearing);
                         if (starts.Count == 0) plan.Refusal = DepartureRefusal.NoRoom;
                         plan.Note = starts.Count + " ways of lying, " + Math.Min(trough, input.Trough).ToString("0.00") + " m to spare for waves at the docks";
-                        if (plan.Route != null) return plan;
+                        if (plan.Route != null) return Drawn();
                     }
                     if (starts.Count > 0)
                     {
                         // Better a scrape along the quay than no way out: slow as she is, it does her no harm.
                         plan.Route = DeparturePlanner.Plan(harbour, ship, model, wind, starts, out plan.Refusal, bearing, mayRub: true);
                         plan.Note += ", rubbing along the quay if need be";
-                        if (plan.Route != null) return plan;
+                        if (plan.Route != null) return Drawn();
                     }
                     plan.Trouble = DepartureDiagnosis.Explain(harbour, ship, model, wind, starts, plan.Refusal);
                     return plan;

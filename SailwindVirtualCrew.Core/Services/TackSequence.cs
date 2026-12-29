@@ -11,6 +11,8 @@ namespace SailwindVirtualCrew.Core
         ComingAbout,
         /// <summary>Through the wind: Post-Tack orders, until she is past close-hauled.</summary>
         Settling,
+        /// <summary>Stuck head to wind: In Irons orders (backed sails) drive her astern until she has paid off.</summary>
+        InIrons,
     }
 
     /// <summary>What a reading of the <see cref="TackSequence"/> calls for now.</summary>
@@ -25,10 +27,12 @@ namespace SailwindVirtualCrew.Core
         Completed,
         /// <summary>She didn't come round: the same, for the side she is on, and no new try for a while.</summary>
         Failed,
+        /// <summary>She is stuck head to wind: issue the In Irons orders.</summary>
+        InIrons,
     }
 
     /// <summary>
-    /// The phases of a tack with Pre-Tack and Post-Tack standing orders (docs/TackStandingOrders.md), from readings of the
+    /// The phases of a tack with Pre-Tack, In Irons and Post-Tack standing orders (docs/TackStandingOrders.md), from readings of the
     /// apparent wind. Sides are +1 for wind on the starboard side, -1 for port; times are game seconds.
     /// </summary>
     public sealed class TackSequence
@@ -41,6 +45,15 @@ namespace SailwindVirtualCrew.Core
         /// <summary>After a failed tack no new sequence starts for this long, unless the Captain gives a new helm order.</summary>
         public const double RetrySeconds = 120;
         public const float ThroughDegrees = 5f;
+        /// <summary>In irons, she has this long to back out of it.</summary>
+        public const double IronsSeconds = 120;
+        /// <summary>
+        /// Slow and near head to wind, she is in irons once this long passes with no gain: neither
+        /// <see cref="StallGainDegrees"/> toward the new side nor <see cref="StallGainSpeed"/> of headway.
+        /// </summary>
+        public const double StallSeconds = 5;
+        public const float StallGainDegrees = 3f;
+        public const float StallGainSpeed = 0.15f;
         /// <summary>
         /// Close-hauled counts as reached this far short of it: beating, the pilot steers just that angle and might never
         /// get past it.
@@ -52,6 +65,9 @@ namespace SailwindVirtualCrew.Core
         private double _phaseSince;
         private double _notBefore = double.NegativeInfinity;
         private HeldLatch _angle = new HeldLatch(AngleHoldSeconds);
+        private bool _stalling, _ironsTried;
+        private double _stallSince;
+        private float _stallAngle, _stallSpeed;
 
         public TackPhase Phase { get; private set; }
         /// <summary>The side the wind is bound for (+1 starboard, -1 port); 0 when not tacking.</summary>
@@ -75,6 +91,10 @@ namespace SailwindVirtualCrew.Core
         public static StandingOrderWindState PostTack(int side) =>
             side > 0 ? StandingOrderWindState.StbdPostTack : StandingOrderWindState.PortPostTack;
 
+        /// <summary>The In Irons orders of a tack that starts with the wind on <paramref name="oldSide"/>.</summary>
+        public static StandingOrderWindState Irons(int oldSide) =>
+            oldSide > 0 ? StandingOrderWindState.StbdInIrons : StandingOrderWindState.PortInIrons;
+
         /// <summary>The wind state whose orders she takes when the sequence ends; dead ahead, close-hauled on <paramref name="side"/>.</summary>
         public static StandingOrderWindState ClosingState(float? windAngle, int side)
         {
@@ -91,6 +111,7 @@ namespace SailwindVirtualCrew.Core
         {
             HelmWaits = helmWaits;
             NewSide = newSide > 0 ? 1 : -1;
+            _ironsTried = false;
             Enter(TackPhase.Preparing, now);
         }
 
@@ -114,7 +135,10 @@ namespace SailwindVirtualCrew.Core
         /// <param name="windAngle">The apparent wind angle, or null when it couldn't be read.</param>
         /// <param name="workFinished">The Pre-Tack work is off the board.</param>
         /// <param name="closeHauled">The pilot's close-hauled angle, in degrees.</param>
-        public TackStep Tick(double now, float? windAngle, bool workFinished, float closeHauled)
+        /// <param name="forwardSpeed">Her speed along the bow in m/s, negative going astern.</param>
+        /// <param name="canBack">There are In Irons orders to give and room to go astern. She tries it once a tack.</param>
+        public TackStep Tick(double now, float? windAngle, bool workFinished, float closeHauled, float forwardSpeed = float.MaxValue,
+            bool canBack = false)
         {
             float onNewSide = windAngle.HasValue ? windAngle.Value * NewSide : float.NegativeInfinity;
             double elapsed = now - _phaseSince;
@@ -133,10 +157,15 @@ namespace SailwindVirtualCrew.Core
                         Enter(TackPhase.Settling, now);
                         return TackStep.ThroughTheWind;
                     }
-                    return elapsed >= ComeAboutSeconds ? Fail(now) : TackStep.None;
+                    bool late = elapsed >= ComeAboutSeconds;
+                    if (canBack && (Stuck(now, windAngle, onNewSide, forwardSpeed) || late && _stalling))
+                        return BackOut(now);
+                    return late ? Fail(now) : TackStep.None;
 
                 case TackPhase.Settling:
                     _angle.Update(onNewSide >= closeHauled - CloseHauledMargin, now);
+                    if (canBack && !_angle.On && Stuck(now, windAngle, onNewSide, forwardSpeed))
+                        return BackOut(now);
                     if (!_angle.On && elapsed < SettleSeconds)
                         return TackStep.None;
                     // Out of time on the side she came from: she fell back.
@@ -145,9 +174,46 @@ namespace SailwindVirtualCrew.Core
                     End();
                     return TackStep.Completed;
 
+                case TackPhase.InIrons:
+                    // Not merely through the wind: the sails must fill when they are set again, or she falls back.
+                    _angle.Update(onNewSide >= closeHauled - CloseHauledMargin, now);
+                    if (_angle.On)
+                    {
+                        Enter(TackPhase.Settling, now);
+                        return TackStep.ThroughTheWind;
+                    }
+                    bool sailingOff = windAngle.HasValue && onNewSide <= -closeHauled && forwardSpeed >= Core.Irons.SlowMetresPerSecond;
+                    return sailingOff || elapsed >= IronsSeconds ? Fail(now) : TackStep.None;
+
                 default:
                     return TackStep.None;
             }
+        }
+
+        // Slow, near head to wind, and no better off for a while.
+        private bool Stuck(double now, float? windAngle, float onNewSide, float forwardSpeed)
+        {
+            if (_ironsTried || !windAngle.HasValue || Math.Abs(windAngle.Value) >= Core.Irons.NoGoDegrees
+                || forwardSpeed >= Core.Irons.SlowMetresPerSecond)
+            {
+                _stalling = false;
+                return false;
+            }
+            if (!_stalling || onNewSide >= _stallAngle + StallGainDegrees || forwardSpeed >= _stallSpeed + StallGainSpeed)
+            {
+                _stalling = true;
+                _stallSince = now;
+                _stallAngle = onNewSide;
+                _stallSpeed = forwardSpeed;
+            }
+            return now - _stallSince >= StallSeconds;
+        }
+
+        private TackStep BackOut(double now)
+        {
+            _ironsTried = true;
+            Enter(TackPhase.InIrons, now);
+            return TackStep.InIrons;
         }
 
         private TackStep Fail(double now)
@@ -161,6 +227,7 @@ namespace SailwindVirtualCrew.Core
         {
             Phase = phase;
             _phaseSince = now;
+            _stalling = false;
             _angle = new HeldLatch(AngleHoldSeconds);
         }
     }

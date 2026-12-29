@@ -96,12 +96,18 @@ namespace SailwindVirtualCrew.Core
         public static bool IsDepthChart(NavigatorMapSaveData map) =>
             map?.settings != null && map.settings.kind == NavigatorMapKind.IslandDepth;
 
+        /// <summary>A docking chart (docs/DockingChart.md): the First Officer's to draw, not the navigators'.</summary>
+        public static bool IsDockingChart(NavigatorMapSaveData map) =>
+            map?.settings != null && map.settings.kind == NavigatorMapKind.Docking;
+
         /// <summary>What a map goes by: the Captain's name for it, else what kind of chart it is.</summary>
         public static string ChartName(NavigatorMapSaveData map) =>
             IslandNames.CleanGivenName(map?.name) ?? DefaultChartName(map);
 
         public static string DefaultChartName(NavigatorMapSaveData map)
         {
+            if (IsDockingChart(map))
+                return "Docking Chart";
             if (!IsDepthChart(map))
                 return "Navigation Chart";
             string island = map.depth?.islandName;
@@ -177,9 +183,9 @@ namespace SailwindVirtualCrew.Core
                                      IEnumerable<KnownIsland> islands, double lastPortHours, string underWay = null,
                                      Func<NavigatorMapSaveData, IEnumerable<NavigatorMapDrawnReckoning>> reckoning = null)
         {
-            if (IsDepthChart(map))
+            if (IsDepthChart(map) || IsDockingChart(map))
             {
-                // A depth chart is drawn from its island's survey alone: no track, islands or reckoning.
+                // Drawn from its island's survey, or the First Officer's sketch, alone: no track, islands or reckoning.
                 map.fixes.Clear();
                 map.islands.Clear();
                 map.reckoning = new List<NavigatorMapDrawnReckoning>();
@@ -233,7 +239,7 @@ namespace SailwindVirtualCrew.Core
                                                     IEnumerable<KnownIsland> islands, string underWay = null,
                                                     IEnumerable<NavigatorMapDrawnReckoning> reckoning = null)
         {
-            if (IsDepthChart(map))
+            if (IsDepthChart(map) || IsDockingChart(map))
                 return Handled(map); // never updated
             var add = PendingAdditionsInner(map, track, islands, underWay);
             if (reckoning != null && map.settings.reckoning != NavigatorMapReckoning.None && map.settings.keepCurrent)

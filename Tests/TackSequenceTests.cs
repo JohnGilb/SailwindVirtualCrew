@@ -120,6 +120,96 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(Tick(60, null), Is.EqualTo(TackStep.Failed));
         }
 
+        // ------------------------------------------------------------------ in irons
+
+        private TackStep Sail(double now, float angle, float speed, bool canBack = true) => _s.Tick(now, angle, true, CloseHauled, speed, canBack);
+
+        /// <summary>Holds an angle and speed, and returns the steps called for with their times.</summary>
+        private List<(double At, TackStep Step)> Drift(double from, double to, Func<double, float> angle, Func<double, float> speed, bool canBack = true)
+        {
+            var steps = new List<(double, TackStep)>();
+            for (double t = from; t <= to && _s.Active; t += 0.25)
+            {
+                var step = Sail(t, angle(t), speed(t), canBack);
+                if (step != TackStep.None) steps.Add((t, step));
+            }
+            return steps;
+        }
+
+        private void ToIrons()
+        {
+            Sail(0, -35f, 2f);
+            Assert.That(Drift(1, 6, _ => -8f, _ => 0.2f), Is.EqualTo(new[] { (6.0, TackStep.InIrons) }));
+            Assert.That(_s.Phase, Is.EqualTo(TackPhase.InIrons));
+        }
+
+        [Test]
+        public void StuckShortOfTheWindSheIsInIrons() => ToIrons();
+
+        [Test]
+        public void StuckJustPastTheWindSheIsInIronsToo()
+        {
+            ToSettling();
+            Assert.That(Drift(12, 20, _ => 12f, _ => 0.3f), Is.EqualTo(new[] { (17.0, TackStep.InIrons) }));
+        }
+
+        [Test]
+        public void ASlowTackStillTurningIsLeftAlone()
+        {
+            Sail(0, -35f, 2f);
+            Assert.That(Drift(1, 25, t => -24f + (float)t, _ => 0.3f), Is.Empty, "a degree a second");
+        }
+
+        [Test]
+        public void GatheringWayPastTheWindIsNotIrons()
+        {
+            ToSettling();
+            Assert.That(Drift(12, 24, _ => 20f, t => (float)(t - 12) * 0.05f), Is.Empty);
+        }
+
+        [Test]
+        public void WithoutOrdersOrRoomToGoAsternItFailsAsBefore()
+        {
+            Sail(0, -35f, 2f);
+            Assert.That(Drift(1, 70, _ => -8f, _ => 0f, canBack: false), Is.EqualTo(new[] { (60.0, TackStep.Failed) }));
+        }
+
+        [Test]
+        public void SheMustReachCloseHauledToBeOutOfIrons()
+        {
+            ToIrons();
+            Assert.That(Drift(7, 60, _ => 20f, _ => -0.5f), Is.Empty, "through the wind isn't enough");
+            Assert.That(Drift(60.25, 62, _ => 32f, _ => -0.5f), Is.EqualTo(new[] { (61.25, TackStep.ThroughTheWind) }));
+            Assert.That(_s.Phase, Is.EqualTo(TackPhase.Settling));
+        }
+
+        [Test]
+        public void SheTriesItOnceATack()
+        {
+            ToIrons();
+            Drift(7, 9, _ => 32f, _ => -0.5f);
+            Assert.That(Drift(9.25, 60, _ => 10f, _ => 0f).Select(x => x.Step), Is.EqualTo(new[] { TackStep.Completed }));
+            _s.Begin(1, 100);
+            Sail(100, -35f, 2f);
+            Assert.That(Drift(101, 107, _ => -8f, _ => 0f).Single().Step, Is.EqualTo(TackStep.InIrons), "the next tack has its own");
+        }
+
+        [Test]
+        public void IronsRunsOutOfTime()
+        {
+            ToIrons();
+            Assert.That(Drift(7, 200, _ => -8f, _ => -0.2f), Is.EqualTo(new[] { (126.0, TackStep.Failed) }));
+            Assert.That(_s.CanBegin(130), Is.False);
+        }
+
+        [Test]
+        public void SailingOffOnTheOldTackEndsIt()
+        {
+            ToIrons();
+            Assert.That(Drift(7, 20, _ => -45f, _ => -0.5f), Is.Empty, "still going astern");
+            Assert.That(Sail(21, -45f, 1f), Is.EqualTo(TackStep.Failed));
+        }
+
         [Test]
         public void PortTackMirrorsTheAngles()
         {
@@ -163,6 +253,8 @@ namespace SailwindVirtualCrew.Tests
             Assert.That((int)StandingOrderWindState.PortPreTack, Is.EqualTo(12));
             Assert.That((int)StandingOrderWindState.StbdPostTack, Is.EqualTo(15));
             Assert.That((int)StandingOrderWindState.HeelAbove30, Is.EqualTo(16));
+            Assert.That((int)StandingOrderWindState.PortInIrons, Is.EqualTo(17));
+            Assert.That((int)StandingOrderWindState.StbdInIrons, Is.EqualTo(18));
         }
 
         [Test]
@@ -170,7 +262,7 @@ namespace SailwindVirtualCrew.Tests
         {
             var states = Enum.GetValues(typeof(StandingOrderWindState)).Cast<StandingOrderWindState>()
                 .Where(StandingOrderStates.IsTackOrder).ToList();
-            Assert.That(states.Count, Is.EqualTo(4));
+            Assert.That(states.Count, Is.EqualTo(6));
             Assert.That(states.Select(StandingOrderStates.Label), Is.Unique.And.No.Member("Ahead"));
             Assert.That(states.Any(StandingOrderStates.IsSpecialTrigger), Is.False);
         }
@@ -181,6 +273,8 @@ namespace SailwindVirtualCrew.Tests
             // The window's rows: from port, she prepares with the wind on port and ends with it on starboard.
             Assert.That(StandingOrderStates.Label(TackSequence.PreTack(-1)), Is.EqualTo("Before Port-to-Stbd Tack"));
             Assert.That(StandingOrderStates.Label(TackSequence.PostTack(1)), Is.EqualTo("After Port-to-Stbd Tack"));
+            Assert.That(StandingOrderStates.Label(TackSequence.Irons(-1)), Is.EqualTo("In Irons, Port-to-Stbd Tack"));
+            Assert.That(StandingOrderStates.Label(TackSequence.Irons(1)), Is.EqualTo("In Irons, Stbd-to-Port Tack"));
             Assert.That(StandingOrderStates.Label(TackSequence.PreTack(1)), Is.EqualTo("Before Stbd-to-Port Tack"));
             Assert.That(StandingOrderStates.Label(TackSequence.PostTack(-1)), Is.EqualTo("After Stbd-to-Port Tack"));
         }
@@ -192,7 +286,9 @@ namespace SailwindVirtualCrew.Tests
             var book = new StandingOrderBook(() => orders);
             book.Save(StandingOrderWindState.PortPreTack, "jib", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.2f });
             book.Save(StandingOrderWindState.StbdPostTack, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f });
+            book.Save(StandingOrderWindState.PortInIrons, "jib", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0f });
             book.MirrorPortToStarboard(id => id == "jib");
+            Assert.That(book.TryGet(StandingOrderWindState.StbdInIrons, "jib", out var backed) && backed.HasStarboardSheet && !backed.HasPortSheet, Is.True);
             Assert.That(book.TryGet(StandingOrderWindState.StbdPreTack, "jib", out var jib) && jib.HasStarboardSheet && !jib.HasPortSheet, Is.True);
             Assert.That(book.TryGet(StandingOrderWindState.PortPostTack, "main", out var main) && main.Halyard == 0.5f, Is.True, "after the opposite tack");
             Assert.That(book.TryGet(StandingOrderWindState.StbdPostTack, "main", out main) && main.Halyard == 0.5f, Is.True, "the tack copied from is left alone");

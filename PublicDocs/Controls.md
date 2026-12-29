@@ -11,9 +11,9 @@ configuration manager). The setting name is in brackets.
 |---|---|
 | **B** (`CrewHotkeys.ToggleCrewWindow`) | Tap to show or hide the crew windows. Hold it to show them and free the mouse so you can click them. |
 | **\\** (`ResetWindowPositions`) | Put every window back in its default place. |
-| **J** (`Crew - Primary`) | Looking at a crewman: their main conversation (see below). Looking at the port trader: send a dispatch to another of your ships ([Flotilla](Features/Flotilla.md)). Looking at a chart set out aboard: ask the navigator to redraw it. Looking at a recruit by the port trader: hire them. Looking at cargo aboard, empty-handed: mark it **Keep** (never sold by the crew), or unmark it. Looking at a scroll case, empty-handed: rename it. |
-| **K** (`Crew - Secondary`) | Looking at a crewman: their second conversation, usually their policies. Looking at a bed aboard: choose who it is reserved for (`ReserveBed`). |
-| **L** (`Crew - Tertiary`) | Looking at a navigator: their policies. Looking at an opened crate aboard, empty-handed: choose who it belongs to (`CrateOwner`). The Quartermaster stows supplies in crates that are theirs. |
+| **J** (`Crew - Primary`) | Looking at a crewman: their main conversation (see below). Looking at the port trader: send a dispatch to another of your ships ([Flotilla](Features/Flotilla.md)). Looking at the one who deals in rumors at a tavern: ask about crew ([Crew](Crew.md#looking-for-someone-in-particular)). Looking at a chart set out aboard: ask the navigator to redraw it. Looking at a recruit by the port trader: hire them. Looking at cargo aboard, empty-handed: mark it **Keep** (never sold by the crew), or unmark it. Looking at a scroll case, empty-handed: rename it. |
+| **K** (`Crew - Secondary`) | Looking at a crewman: their second conversation, usually their policies. Looking at the port trader: commission crew. Looking at a bed aboard: choose who it is reserved for (`ReserveBed`). |
+| **L** (`Crew - Tertiary`) | Looking at a navigator: their policies. Looking at a First Officer: standing orders on or off. Looking at an opened crate aboard, empty-handed: choose who it belongs to (`CrateOwner`). The Quartermaster stows supplies in crates that are theirs. |
 | **P** (`PanicAllHandsOnDeck`) | All Hands on Deck. See [Crew](Crew.md#all-hands-on-deck). |
 | **X** (`SupercargoSellAtPort`) | Looking at cargo aboard, empty-handed: mark it to sell at port, or unmark it. Looking at your cargo on the dock: mark it to load aboard. Needs a Supercargo. See [Cargo](Features/Cargo.md). |
 | **;** (`CargoPaintCycleMode`) | Cycle the cargo-area brush: Paint, Erase, Off. |
@@ -34,7 +34,7 @@ highlight one of those lines and left-click to choose it.
 | [Navigator](Roles/Navigator.md) | Charts | My Records (naming land, Island Log) | Policies |
 | [Pilot](Roles/Pilot.md) | – | Policies | – |
 | [Lookout](Roles/Lookout.md) | – | Policies | – |
-| [First Officer](Roles/FirstOfficer.md) | Set a destination | Policies | – |
+| [First Officer](Roles/FirstOfficer.md) | Set a destination | Policies | Standing orders on / off |
 | [Quartermaster](Roles/Quartermaster.md) | Resupply (at a port) | Policies | – |
 | [Supercargo](Roles/Supercargo.md) | Cargo: Plan, Sell, Load | Policies | – |
 | [Steward](Roles/Steward.md) | Refreshments | Policies | – |

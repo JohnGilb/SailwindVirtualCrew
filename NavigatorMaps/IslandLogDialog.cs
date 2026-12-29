@@ -37,6 +37,12 @@ namespace SailwindVirtualCrew
         /// </summary>
         internal static Func<string, string, IslandGuessInput> PortGuess;
 
+        /// <summary>
+        /// Whether what <see cref="PortGuess"/> goes by, from the port <c>here</c>, is still being worked out (asking
+        /// also sets that going): the report waits for it, and the game doesn't.
+        /// </summary>
+        internal static Func<string, bool> PortSolving;
+
         /// <summary>Further islands the navigator can talk about in port (the boards' ports), by key and name.</summary>
         internal static Func<IEnumerable<KeyValuePair<string, string>>> PortIslands;
 
@@ -51,6 +57,8 @@ namespace SailwindVirtualCrew
         private Entry _island;
         private string _hereKey, _hereName;
         private string _report;
+        // The report waits for the boards to be worked out.
+        private bool _working;
         private int _choice;
         private int _sight = -1;
         private int _confirm = -1;
@@ -113,6 +121,11 @@ namespace SailwindVirtualCrew
                 return;
             }
             TickKeys();
+            if (_working && _stage == Stage.Report && !Working())
+            {
+                Report();
+                Changed();
+            }
         }
 
         private void TickLook()
@@ -274,6 +287,7 @@ namespace SailwindVirtualCrew
             _stage = Stage.Closed;
             _navigator = null;
             _island = null;
+            _working = false;
             _entries = new List<Entry>();
             _regions = new List<ChartRegion>();
             _confirm = -1;
@@ -350,6 +364,12 @@ namespace SailwindVirtualCrew
         /// <summary>The navigator's report on the chosen island: spoken, and shown in the dialog.</summary>
         private void Report()
         {
+            _working = Working();
+            if (_working)
+            {
+                _report = "One moment, " + CrewSpeech.Title + ". I'm working it out from the boards...";
+                return;
+            }
             var parts = new List<string>();
             var said = new List<string>();
             var ctx = Ctx();
@@ -367,6 +387,17 @@ namespace SailwindVirtualCrew
             if (parts.Count > 0 && ChatterSystem.CanTalk(_navigator))
                 ChatterSystem.SayParts(_navigator, parts, key, 0f);
             CrewDebugLog.Debug(Phase, _navigator.Name + " [" + key + "]: " + _report);
+        }
+
+        private bool Working()
+        {
+            if (_hereKey == null || _island == null || _island.Key == _hereKey || PortSolving == null) return false;
+            try { return PortSolving(_hereKey); }
+            catch (Exception e)
+            {
+                CrewDebugLog.Warn(Phase, "Working out the boards failed: " + e.Message);
+                return false;
+            }
         }
 
         private void Pick(string key, LineContext ctx, List<string> parts)
@@ -540,6 +571,7 @@ namespace SailwindVirtualCrew
         private void BackToIslands()
         {
             _stage = Stage.Island;
+            _working = false;
             _choice = Math.Max(0, Islands().IndexOf(_island));
             _confirm = -1;
             Changed();

@@ -783,7 +783,11 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(there > 0 && json.IndexOf("\"speeds\":[", there, System.StringComparison.Ordinal) > 0, "how she gets on is in the save");
             s.Note("saved", there > 0 ? json.Substring(there, System.Math.Min(300, json.Length - there)) : "not found");
 
-            s.Step("back within reach");
+            s.Step("back within reach, with the marks of an origin shift left on her");
+            // What the game does to a ship that it has switched off when its origin moves: marked, and never told that it is over.
+            foreach (var part in _ship.Top.GetComponentsInChildren<ShiftingRigidbody>()) part.PrepareForShifting();
+            var hull = _ship.Top.GetComponent<ShiftingRigidbody>();
+            s.Check(hull.IsShifting() && Marked(), "she is marked");
             cam = Camera.main.transform.position;
             off = Quaternion.Euler(0f, 135f, 0f) * Vector3.forward * 840f;
             _ship.Put(new Vector3(cam.x + off.x, _ship.Top.position.y, cam.z + off.z), 225f);
@@ -793,16 +797,19 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Equal("Live", Mode, "and let go");
             float height = _ship.Top.position.y, speed = _ship.Speed, lowest = height, highest = height, heel = 0f;
             s.Note("let go", "after " + (Time.time - asked).ToString("F1") + " s: " + State());
-            float until = Time.time + 12f;
+            float until = Time.time + 12f, aside = 0f;
             while (Time.time < until)
             {
                 yield return new WaitForFixedUpdate();
+                aside = Mathf.Lerp(aside, Vector3.Dot(_ship.Body.velocity, _ship.Top.right), Time.fixedDeltaTime / 2f);
                 lowest = Mathf.Min(lowest, _ship.Top.position.y);
                 highest = Mathf.Max(highest, _ship.Top.position.y);
                 heel = Mathf.Max(heel, Mathf.Abs(_ship.Heel));
             }
             s.Note("after", State() + "; height " + (lowest - height).ToString("F2") + " to " + (highest - height).ToString("F2") + " m, most heel " + heel.ToString("F0"));
             s.Check(highest - lowest < 2.5f && heel < 25f, "without a leap");
+            s.Check(!Marked() && _ship.Top.GetComponentsInChildren<ShiftingRigidbody>().All(p => !p.IsShifting()), "the marks are off her");
+            s.Check(Mathf.Abs(aside) < 2f, "and the water holds her: she doesn't slide (" + aside.ToString("F1") + " m/s sideways)");
             s.Check(_ship.Speed > 0.3f * speed, "and keeps her way (" + speed.ToString("F1") + " then " + _ship.Speed.ToString("F1") + " m/s)");
             crate = Crate();
             s.Require(crate, "her cargo is back");
@@ -817,6 +824,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
 
         private Vector2 Place() => (Vector2)TaskKit.Internal("FlotillaSea", "Place", _ship.Top.position);
+        // Her speed through the water counts as nothing.
+        private bool Marked() => (bool)H.Get(_ship.Top.GetComponent("BoatProbes"), "dontUpdateVelocity");
 
         private IEnumerator Watch(float seconds)
         {

@@ -130,6 +130,9 @@ namespace SailwindVirtualCrew
                 var row = body.Row(ButtonGap);
                 // Fixed-size squares, left aligned (a short last row stays square).
                 row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                // The window is never narrower than its content's minimum. A row asks for one button's width, not all of
+                // its buttons', or the window could be widened but never narrowed again (OnResized re-flows the grid).
+                (row.Go.GetComponent<LayoutElement>() ?? row.Go.AddComponent<LayoutElement>()).minWidth = ButtonSize;
                 for (int column = 0; column < _columns && i + column < entries.Length; column++)
                 {
                     int index = i + column;

@@ -72,9 +72,9 @@ namespace SailwindVirtualCrew
             StateButton(port, "Port Beam", StandingOrderWindState.PortBeam, "P Beam", "P Bm");
             StateButton(port, "Port Broad", StandingOrderWindState.PortBroad, "P Broad", "P Br");
             StateButton(port, "Port Run", StandingOrderWindState.PortRun, "P Run", "P Rn");
-            // Each side ends with the tack that starts there: its orders with the wind still on the old side, and those once
-            // it is on the new one. The port one is above the mirror button, which copies it too.
-            TackRow(body, "Tack from Port Close to Stbd Close", StandingOrderWindState.PortPreTack, StandingOrderWindState.StbdPostTack);
+            // Each side ends with the tack that starts there: its orders with the wind still on the old side, those if
+            // she sticks head to wind, and those once it is on the new one. The port one is above the mirror button, which copies it too.
+            TackRow(body, "Tack from Port Close to Stbd Close", StandingOrderWindState.PortPreTack, StandingOrderWindState.PortInIrons, StandingOrderWindState.StbdPostTack);
 
             body.Button("Mirror All Port commands to Starboard", () => Manager.MirrorPortStandingOrdersToStarboard())
                 .Short("Mirror Port to Starboard", "Mirror Port to Stbd", "Mirror P to S");
@@ -84,7 +84,7 @@ namespace SailwindVirtualCrew
             StateButton(stbd, "Stbd Beam", StandingOrderWindState.StbdBeam, "S Beam", "S Bm");
             StateButton(stbd, "Stbd Broad", StandingOrderWindState.StbdBroad, "S Broad", "S Br");
             StateButton(stbd, "Stbd Run", StandingOrderWindState.StbdRun, "S Run", "S Rn");
-            TackRow(body, "Tack from Stbd Close to Port Close", StandingOrderWindState.StbdPreTack, StandingOrderWindState.PortPostTack);
+            TackRow(body, "Tack from Stbd Close to Port Close", StandingOrderWindState.StbdPreTack, StandingOrderWindState.StbdInIrons, StandingOrderWindState.PortPostTack);
 
             body.Label("Special Triggers");
             var special = body.Row();
@@ -194,20 +194,22 @@ namespace SailwindVirtualCrew
             _wakeToggles.Add(new KeyValuePair<StandingOrderWindState, KitToggle>(state,
                 row.Toggle(label, false, on => Manager.StandingOrders.SetWakesCaptain(state, on))));
 
-        private void TackRow(KitPanel body, string label, StandingOrderWindState before, StandingOrderWindState after)
+        private void TackRow(KitPanel body, string label, StandingOrderWindState before, StandingOrderWindState irons, StandingOrderWindState after)
         {
             if (!_tacksOnOneLine)
             {
                 body.Label(label, KitTextStyle.Small);
                 var under = body.Row();
                 StateButton(under, "Before", before);
+                StateButton(under, "In Irons", irons, "Irons");
                 StateButton(under, "After", after);
                 return;
             }
             var row = body.Row();
             row.Label(label, KitTextStyle.Small, TextAnchor.MiddleLeft);
-            StateButton(row, "Before", before).Size(width: 74f);
-            StateButton(row, "After", after).Size(width: 74f);
+            StateButton(row, "Before", before).Size(width: 62f);
+            StateButton(row, "In Irons", irons, "Irons").Size(width: 62f);
+            StateButton(row, "After", after).Size(width: 62f);
         }
 
         private bool _tacksOnOneLine;

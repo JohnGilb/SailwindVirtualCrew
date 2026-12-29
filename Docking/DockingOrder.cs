@@ -139,6 +139,7 @@ namespace SailwindVirtualCrew
                 CloseRecord();
             }
             Now = Stage.None;
+            if (_route != null) DockingSketches.Over();
             _plan = null;
             _helm = null;
             _route = null;
@@ -308,6 +309,7 @@ namespace SailwindVirtualCrew
                 + F(berth.ArriveHeading, "0") + ", " + (berth.Starboard ? "starboard" : "port") + " side to" + (berth.InArea ? ", in the shipyard" : _missesYard ? ", not in the shipyard" : "") + "; wind from " + F(_route.Wind.From, "0")
                 + " at " + F(_route.Wind.Speed, "0.0") + " m/s (" + plan.Note + ").";
             CrewDebugLog.Info(Phase, text);
+            DockingSketches.Ordered(plan.Sketch, _key);
             OpenRecord();
             Record(text);
             Record("points: " + string.Join(" ", _route.Points.Select(p => F(p.X, "0") + "," + F(p.Z, "0") + (p.Tack ? "t" : "")).ToArray()));

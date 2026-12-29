@@ -186,6 +186,7 @@ namespace SailwindVirtualCrew
             if (Records.Count > MostRecords) Records.RemoveAt(0);
             _record = null;
             Now = Stage.None;
+            if (_route != null) DockingSketches.Over();
             _plan = null;
             _helm = null;
             _route = null;
@@ -807,6 +808,7 @@ namespace SailwindVirtualCrew
                 + "opening " + F(r.OpeningSeconds, "0") + " s: " + string.Join(", ", r.Opening.Select(o => "at " + F(o.At, "0") + " s " + F(Mathf.Repeat(o.Heading, 360f), "0")).ToArray())
                 + "; wind from " + F(r.Wind.From, "0") + " at " + F(r.Wind.Speed, "0.0") + " m/s (" + plan.Note + ").";
             CrewDebugLog.Info(Phase, text);
+            DockingSketches.Ordered(plan.Sketch, _key);
             Record(text);
             Record("points: " + string.Join(" ", r.Points.Select(p => F(p.X, "0") + "," + F(p.Z, "0") + (p.Tack ? "t" : "")).ToArray()));
         }

@@ -184,6 +184,14 @@ namespace SailwindVirtualCrew
                     OpaqueAlpha();
                     return;
                 }
+                if (NavigatorMapRules.IsDockingChart(map))
+                {
+                    DockingChartRenderer.DrawBody(map, _w, _h, reveal, texts);
+                    DrawBorder();
+                    DrawTexts(texts);
+                    OpaqueAlpha();
+                    return;
+                }
                 // Pixels a degree are the same both ways: the frame's height holds the span, its width span × aspect.
                 float inner = _h - 2f * Margin;
                 float innerW = _w - 2f * Margin;

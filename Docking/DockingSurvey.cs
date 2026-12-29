@@ -32,6 +32,8 @@ namespace SailwindVirtualCrew
         internal bool NoBollards;
         /// <summary>The harbour it was planned in, for the docking chart; null when it couldn't be read.</summary>
         internal HarbourPicture Harbour;
+        /// <summary>The way in as the First Officer draws it (<see cref="DockingSketches"/>); null without one.</summary>
+        internal DockingSketch Sketch;
         /// <summary>Bound for the shipyard, but she can't be brought in where it takes ships: the berth is the next best.</summary>
         internal bool MissesYard;
         /// <summary>And it is the other ships there that keep her out: without them she could get in.</summary>
@@ -279,6 +281,7 @@ namespace SailwindVirtualCrew
                     }
                     var plan = new DockingPlan { Route = route, Refusal = refusal, Note = note, Harbour = harbour.Picture(), NoBollards = input.Bollards.Count == 0,
                         MissesYard = route != null && yard != null && !route.Berth.InArea };
+                    if (route != null) plan.Sketch = DockingSketch.In(plan.Harbour, route, NavigatorMapRules.Aspect);
                     if (plan.MissesYard && input.Vessels.Count > 0)
                     {
                         input.Vessels = new List<MooredVessel>();

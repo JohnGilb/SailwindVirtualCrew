@@ -75,6 +75,9 @@ A ship with a [Supercargo](../Roles/Supercargo.md) posted to her has **Load** an
 - **Sell** sells everything aboard her not marked Keep, to the trader within 150 m.
 - She needs a deckhand, her lines ashore or anchor down, and you within 800 m.
 
+What she carries weighs on her: heavily laden, she lies lower and sails accordingly. While you're away from her she won't heel past
+30°.
+
 You can also ask your own Supercargo for a trade plan and buy it for another ship.
 
 ## Dispatches

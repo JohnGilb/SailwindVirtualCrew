@@ -15,6 +15,19 @@ page, linked from the [README](../README.md#your-crew).
 
 Fire someone while your ship is moored or anchored at a port, or while you stand on an island with a port trader, and they walk ashore to the trader and wait to be hired again.
 
+### Looking for someone in particular
+
+Crew of every trade but Deckhand can be asked after:
+
+- **At a tavern:** stand by the one who deals in rumors, look at them and press **J** (*ask about crew*), then pick a trade.
+  - If one is waiting for hire in the same island group, you're told which port.
+  - If not, they can be helped to remember one, for the worth of 25 gold in the port's own coin.
+- **At a port trader**, with your ship moored or anchored there: look at them and press **K** (*commission crew*). For the worth of
+  100 gold in the port's own coin they send for someone, who walks up in a moment. They may boast like anyone else, but they do
+  know their trade.
+
+Either way they wait at that port for 14 days. Hire them as you would any recruit.
+
 ## Stats and bluster
 
 Every crewman has six stats from 1 to 5: Strength, Dexterity, Constitution, Intelligence, Wisdom and Charisma. Each role page

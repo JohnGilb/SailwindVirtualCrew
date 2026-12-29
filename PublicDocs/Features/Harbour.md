@@ -40,6 +40,8 @@ Moored at an island you have a [sounding](Charts.md#depth-charts) of, **Put to S
 - Your First Officer's Changing Tack policy and your Pilot's Wind Response limit the routes they'll take: if you've said she can't
   tack, they won't.
 
+To see the way they've picked, out or in, set out a [docking chart](Charts.md#docking-charts).
+
 ## Docking
 
 *New, and still being improved. Reports of where it goes wrong are very welcome ([Troubleshooting](../Troubleshooting.md)).*

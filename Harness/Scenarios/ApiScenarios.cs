@@ -773,7 +773,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 string state = (string)TaskKit.Internal("LookoutPoliciesDialog", "State");
                 s.Note("policies", state);
                 s.Check(state.Contains("Ship Bell") && state.Contains("Rafts") && state.Contains("Flares"), "a row per kind");
-                state = (string)TaskKit.Internal("LookoutPoliciesDialog", "HarnessAnswer", 1);
+                state = (string)TaskKit.Internal("LookoutPoliciesDialog", "HarnessAnswer", 3);
                 s.Note("rafts", state);
                 s.Check(state.Contains("Leave them be.  (current)"), "the Ignore policy is current");
                 TaskKit.Internal("LookoutPoliciesDialog", "HarnessAnswer", 0);

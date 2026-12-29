@@ -146,6 +146,12 @@ namespace SailwindVirtualCrew
             var service = NavigatorMapService.Instance;
             if (service == null || !map.IsOnDisplay)
                 return false;
+            if (DockingSketches.IsDockingChart(map))
+            {
+                // The First Officer draws it when there is something to draw: nothing to ask for.
+                line = DockingSketches.TaskFor(map) != null ? "being drawn" : null;
+                return line != null;
+            }
             var task = service.TaskFor(map);
             if (task != null)
             {

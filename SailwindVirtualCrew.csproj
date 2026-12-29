@@ -190,6 +190,8 @@
     <Compile Include="Flotilla\FlotillaSea.cs" />
     <Compile Include="Flotilla\FlotillaService.cs" />
     <Compile Include="Flotilla\FlotillaShips.cs" />
+    <Compile Include="Flotilla\ShiftMarks.cs" />
+    <Compile Include="Flotilla\RemoteWeight.cs" />
     <Compile Include="Flotilla\RemoteCaptain.cs" />
     <Compile Include="Flotilla\RemoteCaptainFar.cs" />
     <Compile Include="Flotilla\RemoteCaptainVoyage.cs" />
@@ -215,6 +217,8 @@
     <Compile Include="UI\WindowLayoutStore.cs" />
     <Compile Include="UI\BedReservationDialog.cs" />
     <Compile Include="UI\DispatchDialog.cs" />
+    <Compile Include="UI\CrewSearchDialog.cs" />
+    <Compile Include="Crew\CrewSearch.cs" />
     <Compile Include="Flotilla\DispatchOffice.cs" />
     <Compile Include="Core\FavoriteAction.cs" />
     <Compile Include="Core\ModIntegrations.cs" />
@@ -351,6 +355,7 @@
     <Compile Include="Speech\HelmDrowsiness.cs" />
     <Compile Include="Speech\LookoutReports.cs" />
     <Compile Include="Speech\RoleWatch.cs" />
+    <Compile Include="Speech\SightNarration.cs" />
     <Compile Include="Speech\CrewAnnounce.cs" />
     <Compile Include="UI\CommandWheelController.cs" />
     <Compile Include="UI\CommandWheelOverlay.cs" />
@@ -410,6 +415,9 @@
     <Compile Include="Docking\DepartureSurvey.cs" />
     <Compile Include="Docking\DockingChart.cs" />
     <Compile Include="Docking\DockingOrder.cs" />
+    <Compile Include="Docking\DockingSketches.cs" />
+    <Compile Include="NavigatorMaps\DockingChartRenderer.cs" />
+    <Compile Include="Requests\DockingChartTask.cs" />
     <Compile Include="UI\Kit\KitDockingChart.cs" />
     <Compile Include="Windows\DockingChartWindow.cs" />
     <Compile Include="Docking\DockingSurvey.cs" />

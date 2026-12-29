@@ -7,8 +7,8 @@ using UnityEngine;
 namespace SailwindVirtualCrew
 {
     /// <summary>
-    /// A tack with Pre-Tack and Post-Tack standing orders (docs/TackStandingOrders.md): the sails are set for it before the
-    /// pilot puts the helm over, and again once she is through the wind. While it lasts (<see cref="Active"/>) the other
+    /// A tack with Pre-Tack, In Irons and Post-Tack standing orders (docs/TackStandingOrders.md): the sails are set for it
+    /// before the pilot puts the helm over, backed if she sticks head to wind, and set again once she is through. While it lasts (<see cref="Active"/>) the other
     /// automatic sail work stands aside, except the heel and water orders. The phases are <see cref="TackSequence"/>'s;
     /// this gives the orders, and the autopilot holds or releases the helm by <see cref="HoldsHelm"/>.
     /// </summary>
@@ -19,6 +19,8 @@ namespace SailwindVirtualCrew
         // Work the helm waits for, and the part of it given for this tack (withdrawn with it).
         private readonly List<CrewTask> awaited = new List<CrewTask>();
         private readonly List<CrewTask> preTack = new List<CrewTask>();
+        // Work given for the In Irons orders: sails still to be backed are no use once she is out of irons.
+        private readonly List<CrewTask> backing = new List<CrewTask>();
         // What heel and water orders set during the tack, by sail: nothing later in the sequence touches those settings.
         private readonly Dictionary<string, StandingOrderTargets> emergency = new Dictionary<string, StandingOrderTargets>();
 
@@ -35,6 +37,8 @@ namespace SailwindVirtualCrew
         internal bool HoldsHelm => sequence.Phase == TackPhase.Preparing && sequence.HelmWaits;
         /// <summary>The sails are being got ready on the way to the spot where she tacks (docking).</summary>
         internal bool PreparingAhead => sequence.Phase == TackPhase.Preparing && !sequence.HelmWaits;
+        /// <summary>She stuck head to wind, and the crew are backing her out of it.</summary>
+        internal bool InIrons => sequence.Phase == TackPhase.InIrons;
 
         // How long the Pre-Tack work took the last time, on this vessel: when to start it for a tack at a set spot.
         private const float FirstGuessSeconds = 20f, LeastLeadSeconds = 5f, MostLeadSeconds = 45f, SpareSeconds = 3f;
@@ -90,7 +94,8 @@ namespace SailwindVirtualCrew
                 || (DockingOrder.Current?.SailsStruck ?? false))
                 return false;
             var pre = TackSequence.PreTack(-newSide);
-            if (!mgr.HasStandingOrders(pre) && !mgr.HasStandingOrders(TackSequence.PostTack(newSide)))
+            if (!mgr.HasStandingOrders(pre) && !mgr.HasStandingOrders(TackSequence.PostTack(newSide))
+                && !(helmWaits && mgr.HasStandingOrders(TackSequence.Irons(-newSide))))
                 return false;
 
             Clear();
@@ -118,9 +123,16 @@ namespace SailwindVirtualCrew
                 Withdraw("the pilot let go of the helm");
             else if (PreparingAhead && DockingOrder.Current?.Now != DockingOrder.Stage.Sailing && PutToSeaOrder.Current?.Now != PutToSeaOrder.Stage.Sailing)
                 Withdraw("no longer sailing a planned route");
+            else if (InIrons && OnPlannedRoute())
+                Withdraw("no room to go astern on a planned route");
             else
                 Step(Wind());
         }
+
+        // Docking or putting to sea: there may be land close astern, so she isn't backed out of irons.
+        private static bool OnPlannedRoute() =>
+            Autopilot.Instance?.DockingSteers == true
+            || DockingOrder.Current?.Now == DockingOrder.Stage.Sailing || PutToSeaOrder.Current?.Now == PutToSeaOrder.Stage.Sailing;
 
         private void Step(float? angle)
         {
@@ -132,13 +144,22 @@ namespace SailwindVirtualCrew
                 preparedIn = Time.time - beganAt;
                 preparedOn = mgr.CurrentVesselKey;
             }
-            switch (sequence.Tick(Time.time, angle, ready, Autopilot.DestinationMinWindAngleDegrees))
+            var irons = TackSequence.Irons(-newSide);
+            bool canBack = Phase != TackPhase.Preparing && sequence.HelmWaits && !OnPlannedRoute() && mgr.HasStandingOrders(irons);
+            float speed = Autopilot.Instance?.ForwardSpeed ?? float.MaxValue;
+            switch (sequence.Tick(Time.time, angle, ready, Autopilot.DestinationMinWindAngleDegrees, speed, canBack))
             {
+                case TackStep.InIrons:
+                    Note("in irons at " + Degrees(angle) + ", " + speed.ToString("0.0", CultureInfo.InvariantCulture) + " m/s: backing the sails");
+                    mgr.IssueTackOrders(irons, backing, null);
+                    RoleWatch.OnBackSails();
+                    break;
                 case TackStep.HelmOver:
                     NoteHelmOver();
                     break;
                 case TackStep.ThroughTheWind:
                     Note("through the wind at " + Degrees(angle));
+                    CancelWork(backing);
                     mgr.IssueTackOrders(TackSequence.PostTack(newSide), null, null);
                     break;
                 case TackStep.Completed:
@@ -177,16 +198,26 @@ namespace SailwindVirtualCrew
         {
             Note(how);
             if (withdrawWork)
-                foreach (var task in preTack)
-                    if (task.Status != CrewTaskStatus.Finished && task.Replaceable)
-                        mgr.Tasks?.Cancel(task, "the tack is off");
+            {
+                CancelWork(preTack);
+                CancelWork(backing);
+            }
             mgr.IssueClosingOrders(TackSequence.ClosingState(angle, side));
             mgr.HeelTrim.OnTackOver();
             Clear();
         }
 
+        private void CancelWork(List<CrewTask> work)
+        {
+            foreach (var task in work)
+                if (task.Status != CrewTaskStatus.Finished && task.Replaceable)
+                    mgr.Tasks?.Cancel(task, "the tack has moved on");
+            work.Clear();
+        }
+
         private void Clear()
         {
+            backing.Clear();
             awaited.Clear();
             preTack.Clear();
             emergency.Clear();

@@ -135,6 +135,13 @@ namespace SailwindVirtualCrew
             if (fo != null) ChatterSystem.TrySay(fo, "bark.fo.ready_about", new LineContext(), 0.8, "fo.ready_about", 120);
         });
 
+        /// <summary>She stuck head to wind in a tack: the In Irons orders are given.</summary>
+        internal static void OnBackSails() => CrewReactions.Queue(() =>
+        {
+            var fo = VirtualCrewManager.Instance?.FirstOfficer;
+            if (fo != null) ChatterSystem.TrySay(fo, "bark.fo.back_sails", new LineContext(), 1, "fo.back_sails", 120);
+        });
+
         /// <summary>The first officer's auto-trim pass (every two game hours): rarely remarked on.</summary>
         internal static void OnAutoTrim() => CrewReactions.Queue(() =>
         {
@@ -547,12 +554,19 @@ namespace SailwindVirtualCrew
                 Later(2.5f, () => ChatterSystem.TrySay(fo, "bark.fo.praise", new LineContext().Set("target", crew.Name), 0.5, "fo.praise", 600));
         }
 
-        private static void OnReading(NavigationReading e)
+        private static void OnReading(NavigationReading e, bool waited = false)
         {
             // The Captain's own entry: answered in the conversation it was made in.
             if (e.InstrumentId == Instruments.CaptainsEntry.Id) return;
             var nav = e.CrewId != null ? ChatterSystem.CrewById(e.CrewId) : VirtualCrewManager.Instance?.Navigator;
             if (nav == null) return;
+            // Still on about how they took it: what it gave comes after, not never.
+            float wait = waited || !SightNarration.LastToldBy(nav.Id) ? 0f : (float)ChatterSystem.Gate.ReadyIn(nav.Id);
+            if (wait > 0f)
+            {
+                Later(wait + 0.2f, () => OnReading(e, waited: true));
+                return;
+            }
             if (e.Failed)
             {
                 ChatterSystem.TrySay(nav, "bark.nav.blocked", new LineContext().Set("reason", e.Reason ?? "weather").Set("time", CrewChats.TimeOfDay()), 1, null, 0);

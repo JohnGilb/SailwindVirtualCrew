@@ -646,6 +646,11 @@ namespace SailwindVirtualCrew
             return 0f;
         }
 
+        internal float ForwardSpeed => GetForwardSpeed();
+
+        /// <summary>The docking rules are giving the pilot their heading.</summary>
+        internal bool DockingSteers => _dockingHeading.HasValue;
+
         private void ApplyStiffRudder()
         {
             HingeJoint hinge = steeringWheel != null ? steeringWheel.attachedRudder : null;

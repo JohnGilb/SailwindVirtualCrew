@@ -54,6 +54,16 @@ namespace SailwindVirtualCrew
 
         /// <summary>What is being measured now with a mod's instrument; else null.</summary>
         internal string Measuring => _turn?.Current?.Name;
+        /// <summary>Which sight of the turn this is, from 1; ours take only one.</summary>
+        internal int SightNumber { get; private set; } = 1;
+
+        /// <summary>The reading goes on for this many seconds yet, if it would end sooner.</summary>
+        internal void TakeAtLeast(float seconds)
+        {
+            if (Status == CrewTaskStatus.Working)
+                duration = Mathf.Max(duration, Time.time - startTime + seconds);
+        }
+
         /// <summary>A mod's instrument is in use.</summary>
         internal bool TakingSights => _turn != null && Status == CrewTaskStatus.Working;
 
@@ -178,6 +188,8 @@ namespace SailwindVirtualCrew
                     EndSights();
                     return;
                 }
+                if (!first)
+                    SightNumber++;
                 if (!GameState.sleeping)
                 {
                     duration = ModInstruments.SightSeconds(Instrument, Navigator);

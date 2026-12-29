@@ -40,6 +40,16 @@ A chart of one island showing where your ship would run aground.
 
 A sounding of an island is also what lets the crew [put to sea](Harbour.md#putting-to-sea) and [dock](Harbour.md#docking) there.
 
+### Docking charts
+
+A sketch by the First Officer of the way they mean to take in or out of harbour: the shore, the route, the wind and which way is
+north.
+
+- Look at the First Officer, press **K** and choose **Draw me a docking chart**, then a size. It's blank until they have a route.
+- Set it out aboard. Whenever they order a [docking](Harbour.md#docking) or a [departure](Harbour.md#putting-to-sea), or change the
+  way, they walk over and draw it.
+- The last sketch stays on it until the next. Holding it, **J** on the First Officer gives it back.
+
 ## Scroll cases
 
 A scroll case holds eight of the Navigator's charts, sorted by how close each is to where the Navigator thinks you are.

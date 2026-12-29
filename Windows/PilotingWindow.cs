@@ -59,6 +59,8 @@ namespace SailwindVirtualCrew
         private readonly List<KitButton> _windAdjustButtons = new List<KitButton>();
         private readonly List<KitButton> _headingAdjustButtons = new List<KitButton>();
         private KitSlider _p, _i, _d;
+        // The gains are for tinkerers: shown on demand, until the game is closed.
+        private static bool _editGains;
         private KitSlider _windResponse;
 
         // Snapshot read by the compass plot when it rebuilds its mesh.
@@ -73,6 +75,7 @@ namespace SailwindVirtualCrew
                 if (a == null) return 0;
                 int hash = VirtualCrewManager.Instance.ActivePilotTask != null ? 1 : 2;
                 hash = hash * 31 + (DeveloperMode.IsEnabled ? 1 : 0);
+                hash = hash * 31 + (_editGains ? 1 : 0);
                 hash = hash * 31 + Plugin.PidMaxP.Value.GetHashCode();
                 hash = hash * 31 + Plugin.PidMaxI.Value.GetHashCode();
                 hash = hash * 31 + Plugin.PidMaxD.Value.GetHashCode();
@@ -195,17 +198,12 @@ namespace SailwindVirtualCrew
                 v => VirtualCrewManager.Instance.SetPilotWindResponsePoints(Mathf.RoundToInt(v)), FormatWindResponse, wholeNumbers: true);
 
             // ── PID parameters ─────────────────────────────────────────────
-            Func<float, string> f3 = v => v.ToString("F3");
-            _p = right.Slider("P", 0f, Plugin.PidMaxP.Value, Mathf.Clamp(a.kp, 0f, Plugin.PidMaxP.Value),
-                v => { ap.kp = v; ap.controller.Kp = v; }, f3);
-            _i = right.Slider("I", 0f, Plugin.PidMaxI.Value, Mathf.Clamp(a.ki, 0f, Plugin.PidMaxI.Value),
-                v => { ap.ki = v; ap.controller.Ki = v; }, f3);
-            _d = right.Slider("D", 0f, Plugin.PidMaxD.Value, Mathf.Clamp(a.kd, 0f, Plugin.PidMaxD.Value),
-                v => { ap.kd = v; ap.controller.Kd = v; }, f3);
+            right.Button(_editGains ? "Hide PID Values" : "(Advanced) Edit PID Values", () => _editGains = !_editGains).Short("PID Values", "PID");
+            if (_editGains)
+                BuildGains(right, a);
 
             var liveOut = LivePanel(left);
             _output = liveOut.Label("");
-
             // ── History graph (developer mode only) ───────────────────────
             if (dev)
             {
@@ -215,6 +213,17 @@ namespace SailwindVirtualCrew
                 legend.Label("■ Output", KitTextStyle.Plain).Color = Color.red;
                 liveOut.Add(BuildGraph);
             }
+        }
+
+        private void BuildGains(KitPanel right, Autopilot a)
+        {
+            Func<float, string> f3 = v => v.ToString("F3");
+            _p = right.Slider("P", 0f, Plugin.PidMaxP.Value, Mathf.Clamp(a.kp, 0f, Plugin.PidMaxP.Value),
+                v => { ap.kp = v; ap.controller.Kp = v; }, f3);
+            _i = right.Slider("I", 0f, Plugin.PidMaxI.Value, Mathf.Clamp(a.ki, 0f, Plugin.PidMaxI.Value),
+                v => { ap.ki = v; ap.controller.Ki = v; }, f3);
+            _d = right.Slider("D", 0f, Plugin.PidMaxD.Value, Mathf.Clamp(a.kd, 0f, Plugin.PidMaxD.Value),
+                v => { ap.kd = v; ap.controller.Kd = v; }, f3);
         }
 
         protected override void Refresh()
@@ -280,9 +289,12 @@ namespace SailwindVirtualCrew
             a.kp = Mathf.Clamp(a.kp, 0f, Plugin.PidMaxP.Value);
             a.ki = Mathf.Clamp(a.ki, 0f, Plugin.PidMaxI.Value);
             a.kd = Mathf.Clamp(a.kd, 0f, Plugin.PidMaxD.Value);
-            _p.Value = a.kp;
-            _i.Value = a.ki;
-            _d.Value = a.kd;
+            if (_p != null)
+            {
+                _p.Value = a.kp;
+                _i.Value = a.ki;
+                _d.Value = a.kd;
+            }
             a.controller.Kp = a.kp;
             a.controller.Ki = a.ki;
             a.controller.Kd = a.kd;

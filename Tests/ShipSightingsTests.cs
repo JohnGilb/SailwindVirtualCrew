@@ -245,6 +245,16 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(ShipBellRules.Rings(wanted, moored, since), Is.EqualTo(rings));
 
         [Test]
+        public void AReportHoldsTheNearestOfEachKindWhenAsked()
+        {
+            var lookout = new CrewSettings().Lookout;
+            var seen = new[] { ("pirate", 900.0), ("whale", 50.0), ("pirate", 300.0) };
+            Assert.That(lookout.ForReport(seen, x => x.Item1, x => x.Item2), Is.EqualTo(seen), "everything, by default");
+            lookout.NearestOnly = true;
+            Assert.That(lookout.ForReport(seen, x => x.Item1, x => x.Item2), Is.EqualTo(new[] { ("pirate", 300.0), ("whale", 50.0) }));
+        }
+
+        [Test]
         public void TheBellIsOffByDefault() => Assert.That(new CrewSettings().Lookout.RingBellForShips, Is.False);
     }
 }

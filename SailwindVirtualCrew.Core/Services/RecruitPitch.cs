@@ -85,6 +85,9 @@ namespace SailwindVirtualCrew.Core
         public static string Phrase(LineLibrary lines, Crewman crewman, string code, int advertised) =>
             Pick(lines, AbilityKey(code, advertised), Context(crewman), crewman);
 
+        /// <summary>"a Navigator".</summary>
+        public static string WithArticle(string roleName) => Article(roleName) + " " + roleName;
+
         /// <summary>The role's two stats as words, e.g. "Strength: good, Dexterity: excellent".</summary>
         public static string QualityLine(Crewman crewman)
         {
@@ -108,7 +111,7 @@ namespace SailwindVirtualCrew.Core
                 ctx = ctx.WithSpeaker(crewman, false);
             var role = crewman.RoleInfo;
             string roleName = role?.DisplayName ?? crewman.RoleId ?? "";
-            ctx.Set("role_name", roleName).Set("a_role", Article(roleName) + " " + roleName);
+            ctx.Set("role_name", roleName).Set("a_role", WithArticle(roleName));
             if (role != null)
                 ctx.Set("share", role.ProfitSharePercent);
             return ctx;

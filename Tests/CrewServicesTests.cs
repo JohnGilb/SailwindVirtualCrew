@@ -409,6 +409,14 @@ namespace SailwindVirtualCrew.Tests
         private readonly HashSet<string> _aboard = new HashSet<string>();
         private int _drawn;
 
+        // One fixture runs them all: each begins on day 10, with nobody aboard.
+        [SetUp]
+        public void Begin()
+        {
+            _day = 10;
+            _aboard.Clear();
+        }
+
         private PortCrewPools NewPools() => new PortCrewPools(() => _day,
             hub => new Crewman("Recruit" + (++_drawn), hub ? ShipRole.Navigator : ShipRole.Deckhand, new System.Random(_drawn)),
             id => _aboard.Contains(id));
@@ -421,6 +429,68 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(hub.Count, Is.EqualTo(5));
             Assert.That(pools.PoolAt("Fort Aestrin", hub: true), Is.SameAs(hub), "drawn once");
             Assert.That(pools.PoolAt("Gold Rock", hub: false).Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void CrewHeldOutlastTheWeeklyDrawUntilTheirDaysAreUp()
+        {
+            var pools = NewPools();
+            pools.IsRefreshDue();
+            var others = pools.PoolAt("Fort Aestrin", hub: true).ToList();
+            var held = new Crewman("Held", ShipRole.Steward, new System.Random(1));
+            pools.Add("Gold Rock", false, held, 14);
+            pools.Hold(others[0].Id, 14);
+            foreach (int day in new[] { 17, 23 })
+            {
+                _day = day;
+                pools.RefreshAll(null);
+                Assert.That(pools.PoolAt("Gold Rock", false), Is.EqualTo(new[] { held }), "day " + day);
+                Assert.That(pools.PoolAt("Fort Aestrin", true).Count, Is.EqualTo(5));
+                Assert.That(pools.PoolAt("Fort Aestrin", true).Intersect(others), Is.EqualTo(new[] { others[0] }));
+            }
+            _day = 24;
+            pools.RefreshAll(null);
+            Assert.That(pools.PoolAt("Gold Rock", false), Has.No.Member(held));
+            Assert.That(pools.Holds, Is.Empty);
+        }
+
+        [Test]
+        public void HoldsAreSaved()
+        {
+            var pools = NewPools();
+            pools.Add("Gold Rock", false, new Crewman("Held", ShipRole.Steward, new System.Random(1)), 14);
+            var back = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { portCrewHolds = pools.Holds }));
+            Assert.That(back.portCrewHolds, Is.EqualTo(pools.Holds));
+            var old = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData()));
+            pools.RestoreHolds(old.portCrewHolds);
+            Assert.That(pools.Holds, Is.Empty, "a save from before");
+        }
+
+        [Test]
+        public void OneHiredIsNoLongerHeld()
+        {
+            var pools = NewPools();
+            var held = new Crewman("Held", ShipRole.Steward, new System.Random(1));
+            pools.Add("Gold Rock", false, held, 14);
+            pools.Pools["Gold Rock"].Remove(held);
+            pools.RefreshAll(null);
+            Assert.That(pools.Holds, Is.Empty);
+        }
+
+        [Test]
+        public void OneSentForIsNoFoolAtTheirTradeAndBlustersNoLess()
+        {
+            for (int seed = 0; seed < 50; seed++)
+            {
+                var plain = new Crewman("Sent", ShipRole.Navigator, new System.Random(seed));
+                var sent = plain.WithLeast(3, new[] { "D", "I" });
+                Assert.That((sent.Id, sent.Name, sent.Role, sent.ModelIndex), Is.EqualTo((plain.Id, plain.Name, plain.Role, plain.ModelIndex)));
+                Assert.That(sent.BaseDexterity, Is.EqualTo(System.Math.Max(3, plain.BaseDexterity)));
+                Assert.That(sent.BaseIntelligence, Is.EqualTo(System.Math.Max(3, plain.BaseIntelligence)));
+                Assert.That(sent.AdvIntelligence - sent.BaseIntelligence, Is.EqualTo(plain.AdvIntelligence - plain.BaseIntelligence));
+                Assert.That((sent.BaseStrength, sent.BaseConstitution, sent.BaseWisdom, sent.BaseCharisma),
+                    Is.EqualTo((plain.BaseStrength, plain.BaseConstitution, plain.BaseWisdom, plain.BaseCharisma)));
+            }
         }
 
         [Test]

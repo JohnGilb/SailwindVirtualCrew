@@ -90,7 +90,7 @@ namespace SailwindVirtualCrew
         }
 
         // The view passes close by a man standing there, with nothing solid well in front of him.
-        private static bool LooksAt(Vector3 feet)
+        internal static bool LooksAt(Vector3 feet)
         {
             var cam = Camera.main;
             if (!cam || GameState.sleeping)

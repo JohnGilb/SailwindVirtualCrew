@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -261,6 +262,10 @@ namespace SailwindVirtualCrew
             ropeInfo = scan.Ropes.FirstOrDefault(r => r.Rope == targetRope);
             return ropeInfo != null;
         }
+
+        /// <summary>What a sailor calls the line: "port bow line".</summary>
+        internal static string SpokenName(PickupableBoatMooringRope rope) =>
+            !rope ? "line" : MooringLineNames.Spoken(rope.name, TryFindRope(rope, out var info) ? info.Side.ToString() : null);
 
         internal static bool TryFindClosestDock(PickupableBoatMooringRope targetRope, MooringSide side, out MooringDockInfo dockInfo)
         {

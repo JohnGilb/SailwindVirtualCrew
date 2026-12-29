@@ -20,7 +20,7 @@ namespace SailwindVirtualCrew.Api
         /// <param name="key">Letters and "_" only, starting with your mod's name: "mymod_heat". Our own keys are refused.</param>
         /// <param name="value">What it is now, or null when there is nothing to say: a line that tests it is then left out.</param>
         /// <remarks>
-        /// <paramref name="value"/> is asked at most once a second while someone might speak. If it throws, the fact is dropped.
+        /// <paramref name="value"/> is asked at most once a second while someone might speak, and as each sight with a mod's instrument begins. If it throws, the fact is dropped.
         /// Add facts from your Awake: lines read before the fact was known are read again, which takes a moment.
         /// </remarks>
         /// <exception cref="ArgumentException">The key isn't of that form, or is one of ours.</exception>

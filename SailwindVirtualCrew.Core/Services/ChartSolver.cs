@@ -201,7 +201,85 @@ namespace SailwindVirtualCrew.Core
             for (int i = 0; i < cx.Length; i++) { cx[i] = input.X0 + (i % nx + 0.5) * C; cy[i] = input.Y0 + (i / nx + 0.5) * C; }
         }
 
-        private sealed class Sample { public double X, Y, Tol; }
+        private struct Sample { public double X, Y; }
+
+        /// <summary>
+        /// Where an island may be: cells of the sheet, in order. Never changed once made (trimming makes a new one), so
+        /// what is worked out from it is worked out once, and the same zone twice means nothing has changed.
+        /// </summary>
+        private sealed class Zone
+        {
+            public readonly int[] Cells;
+            private readonly int _n;
+            private bool[] _mask;
+            private Sample[] _samples;
+            private double _tolerance;
+            private bool _measured;
+            private KeyValuePair<double, double> _centre;
+            private double _spread;
+
+            public Zone(int[] cells, int n) { Cells = cells; _n = n; }
+
+            public Zone(bool[] mask)
+            {
+                _mask = mask;
+                _n = mask.Length;
+                int k = 0;
+                for (int i = 0; i < mask.Length; i++) if (mask[i]) k++;
+                Cells = new int[k];
+                k = 0;
+                for (int i = 0; i < mask.Length; i++) if (mask[i]) Cells[k++] = i;
+            }
+
+            public bool[] Mask
+            {
+                get
+                {
+                    if (_mask != null) return _mask;
+                    var m = new bool[_n];
+                    foreach (int i in Cells) m[i] = true;
+                    return _mask = m;
+                }
+            }
+
+            /// <summary>Points standing for the zone, and the slack a link from one of them needs.</summary>
+            public Sample[] Samples(double[] cx, double[] cy, double C, out double tolerance)
+            {
+                if (_samples == null)
+                {
+                    int count = Cells.Length, K = count > 3000 ? 110 : 260;
+                    double st = Math.Max(1.0, count / (double)K);
+                    double sp = count > K ? C * Math.Sqrt(count / (double)K) : C * 0.5;
+                    // A link's slack must cover the cell-centre error at both ends (C·√2) and the sample spacing.
+                    _tolerance = 1 + C * 1.42 + sp * 0.6;
+                    var outp = new List<Sample>();
+                    for (double k = 0; k < count; k += st) { int i = Cells[(int)k]; outp.Add(new Sample { X = cx[i], Y = cy[i] }); }
+                    _samples = outp.ToArray();
+                }
+                tolerance = _tolerance;
+                return _samples;
+            }
+
+            /// <summary>The zone's centre and the root-mean-square distance of its cells from it.</summary>
+            public void Measure(double[] cx, double[] cy, out KeyValuePair<double, double> centre, out double spread)
+            {
+                if (!_measured)
+                {
+                    double sx = 0, sy = 0, s = 0;
+                    foreach (int i in Cells) { sx += cx[i]; sy += cy[i]; }
+                    if (Cells.Length > 0) _centre = new KeyValuePair<double, double>(sx / Cells.Length, sy / Cells.Length);
+                    foreach (int i in Cells)
+                    {
+                        double dx = cx[i] - _centre.Key, dy = cy[i] - _centre.Value;
+                        s += dx * dx + dy * dy;
+                    }
+                    _spread = Cells.Length == 0 ? 0 : Math.Sqrt(s / Cells.Length);
+                    _measured = true;
+                }
+                centre = _centre;
+                spread = _spread;
+            }
+        }
 
         private static ChartSolution Solve(ChartSolverInput input, bool plain, Start start)
         {
@@ -214,25 +292,26 @@ namespace SailwindVirtualCrew.Core
             foreach (var l in input.Links) { ids.Add(l.From); ids.Add(l.To); }
             foreach (var f in input.Fixes.Keys) ids.Add(f);
             foreach (var b in input.Boxes.Keys) ids.Add(b);
-            var R = new Dictionary<string, bool[]>();
+            var R = new Dictionary<string, Zone>();
+            // The zone each link last trimmed its other end from (both ways): from the same one again it would trim nothing.
+            var settled = new Zone[input.Links.Count * 2];
             if (start != null)
                 foreach (var kv in start.Masks)
-                    if (ids.Contains(kv.Key)) R[kv.Key] = (bool[])kv.Value.Clone();
+                    if (ids.Contains(kv.Key)) R[kv.Key] = new Zone(kv.Value);
 
-            bool[] Get(string id)
+            Zone anywhere = null;
+            Zone Get(string id)
             {
                 if (!R.TryGetValue(id, out var r))
-                {
-                    r = new bool[n];
-                    for (int i = 0; i < n; i++) r[i] = true;
-                    R[id] = r;
-                }
+                    R[id] = r = anywhere ?? (anywhere = new Zone(Enumerable.Range(0, n).ToArray(), n));
                 return r;
             }
             void Restrict(string id, Func<double, double, bool> keep)
             {
                 var r = Get(id);
-                for (int i = 0; i < n; i++) if (r[i] && !keep(cx[i], cy[i])) r[i] = false;
+                var left = new List<int>();
+                foreach (int i in r.Cells) if (keep(cx[i], cy[i])) left.Add(i);
+                if (left.Count != r.Cells.Length) R[id] = new Zone(left.ToArray(), n);
             }
 
             int fixN = input.Fixes.Count;
@@ -268,22 +347,6 @@ namespace SailwindVirtualCrew.Core
             else if (fixN > 0)
                 reference = input.PreferredReference != null && input.Fixes.ContainsKey(input.PreferredReference) ? input.PreferredReference : input.Fixes.Keys.First();
 
-            List<Sample> Samples(string id)
-            {
-                if (!R.TryGetValue(id, out var r)) return null;
-                var cells = new List<int>();
-                for (int i = 0; i < n; i++) if (r[i]) cells.Add(i);
-                if (cells.Count == 0) return null;
-                int K = cells.Count > 3000 ? 110 : 260;
-                double st = Math.Max(1.0, cells.Count / (double)K);
-                double sp = cells.Count > K ? C * Math.Sqrt(cells.Count / (double)K) : C * 0.5;
-                // A link's slack must cover the cell-centre error at both ends (C·√2) and the sample spacing.
-                double tol = 1 + C * 1.42 + sp * 0.6;
-                var outp = new List<Sample>();
-                for (double k = 0; k < cells.Count; k += st) { int i = cells[(int)k]; outp.Add(new Sample { X = cx[i], Y = cy[i], Tol = tol }); }
-                return outp;
-            }
-
             // Sparse bearings wait until the sketch has been solved and turned to them (below).
             bool useSectors = start != null || !sparse || coords;
 
@@ -301,41 +364,119 @@ namespace SailwindVirtualCrew.Core
                 return true;
             }
 
+            var reached = new bool[n];
+
+            // The cells of a zone that some sample of the link's other end allows.
+            int[] Trim(SolverLink l, bool back, Zone from, Zone zone)
+            {
+                var sm = from.Samples(cx, cy, C, out double tol);
+                var cells = zone.Cells;
+                // Rings a hair wide of the link's, to pass over most cells without a square root; Ok has the last word.
+                double lo = l.Miles.HasValue ? l.Miles.Value - tol - l.Tolerance - 1e-6 : 0;
+                double hi = l.Miles.HasValue ? l.Miles.Value + tol + l.Tolerance + 1e-6 : double.PositiveInfinity;
+                if (l.MaxMiles.HasValue) hi = Math.Min(hi, l.MaxMiles.Value + tol + l.Tolerance + 1e-6);
+                if (hi < 0) return new int[0];
+                double lo2 = lo > 0 ? lo * lo : 0, hi2 = hi * hi;
+                // Likewise the bearing, without its angle: how far outside the edge of its sweep a cell lies. Ok allows less than tol.
+                bool swept = l.HasBearing && useSectors, sweptOnly = swept && !l.Miles.HasValue && !l.MaxMiles.HasValue;
+                double centre = swept ? l.BearingCentre * Math.PI / 180 : 0, half = swept ? l.BearingHalf * Math.PI / 180 : 0;
+                double ux = Math.Sin(centre), uy = Math.Cos(centre), hs = Math.Sin(half), hc = Math.Cos(half);
+                bool Reaches(in Sample p, int i)
+                {
+                    double dx = cx[i] - p.X, dy = cy[i] - p.Y, d2 = dx * dx + dy * dy;
+                    if (d2 < lo2 || d2 > hi2) return false;
+                    if (swept)
+                    {
+                        if (back) { dx = -dx; dy = -dy; }
+                        double outside = Math.Abs(dx * uy - dy * ux) * hc - (dx * ux + dy * uy) * hs;
+                        if (outside > tol + 1e-6) return false;
+                        if (sweptOnly && outside < -1e-6) return true;
+                    }
+                    return back ? Ok(l, cx[i], cy[i], tol, p.X, p.Y) : Ok(l, p.X, p.Y, tol, cx[i], cy[i]);
+                }
+
+                var left = new List<int>();
+                if (double.IsInfinity(hi) || (long)cells.Length * sm.Length < 100000)
+                {
+                    // Neighbouring cells are mostly reached from the same sample: try the last one first.
+                    int last = 0;
+                    foreach (int i in cells)
+                    {
+                        bool good = Reaches(sm[last], i);
+                        for (int k = 0; k < sm.Length && !good; k++)
+                            if (Reaches(sm[k], i)) { good = true; last = k; }
+                        if (good) left.Add(i);
+                    }
+                }
+                else
+                {
+                    // A wide zone: only the cells near each sample's ring, row by row, not every cell against every sample.
+                    var mask = zone.Mask;
+                    Array.Clear(reached, 0, n);
+                    for (int s = 0; s < sm.Length; s++)
+                    {
+                        var p = sm[s];
+                        int y0 = (int)Math.Max(0, Math.Floor((p.Y - hi - input.Y0) / C) - 1), y1 = (int)Math.Min(ny - 1, Math.Ceiling((p.Y + hi - input.Y0) / C) + 1);
+                        for (int y = y0; y <= y1; y++)
+                        {
+                            double dy = cy[y * nx] - p.Y, dy2 = dy * dy;
+                            if (dy2 > hi2) continue;
+                            double wide = Math.Sqrt(hi2 - dy2), hole = dy2 < lo2 ? Math.Sqrt(lo2 - dy2) : 0;
+                            void Span(double from0, double to0)
+                            {
+                                int x0 = (int)Math.Max(0, Math.Floor((from0 - input.X0) / C) - 1), x1 = (int)Math.Min(nx - 1, Math.Ceiling((to0 - input.X0) / C) + 1);
+                                for (int i = y * nx + x0; i <= y * nx + x1; i++)
+                                    if (mask[i] && !reached[i] && Reaches(p, i)) reached[i] = true;
+                            }
+                            if (hole > 2 * C) { Span(p.X - wide, p.X - hole); Span(p.X + hole, p.X + wide); }
+                            else Span(p.X - wide, p.X + wide);
+                        }
+                    }
+                    foreach (int i in cells) if (reached[i]) left.Add(i);
+                }
+                return left.Count == cells.Length ? cells : left.ToArray();
+            }
+
             void Propagate()
             {
                 for (int pass = 0; pass < MaxPasses; pass++)
                 {
                     bool changed = false;
-                    foreach (var l in input.Links)
+                    for (int k = 0; k < input.Links.Count; k++)
                     {
+                        var l = input.Links[k];
                         for (int dir = 0; dir < 2; dir++)
                         {
                             string tgt = dir == 1 ? l.From : l.To, src = dir == 1 ? l.To : l.From;
                             if (start != null && (start.Passive.Contains(src) || start.Frozen.Contains(tgt))) continue;
-                            var sm = Samples(src);
-                            if (sm == null) continue;
+                            if (!R.TryGetValue(src, out var from) || from.Cells.Length == 0) continue;
+                            if (settled[k * 2 + dir] == from) continue;
+                            settled[k * 2 + dir] = from;
                             var r = Get(tgt);
-                            for (int i = 0; i < n; i++)
-                            {
-                                if (!r[i]) continue;
-                                bool good = false;
-                                foreach (var p in sm)
-                                {
-                                    if (dir == 1 ? Ok(l, cx[i], cy[i], p.Tol, p.X, p.Y) : Ok(l, p.X, p.Y, p.Tol, cx[i], cy[i])) { good = true; break; }
-                                }
-                                if (!good) { r[i] = false; changed = true; }
-                            }
+                            // A bearing that waits says nothing yet.
+                            if (!l.Miles.HasValue && !l.MaxMiles.HasValue && !(l.HasBearing && useSectors)) continue;
+                            var left = Trim(l, dir == 1, from, r);
+                            if (left.Length == r.Cells.Length) continue;
+                            R[tgt] = new Zone(left, n);
+                            changed = true;
                         }
                     }
                     if (!changed) break;
                 }
             }
 
+            // The bearings have their say from here on, over every link.
+            void UseBearings()
+            {
+                useSectors = true;
+                Array.Clear(settled, 0, settled.Length);
+            }
+
             Propagate();
             bool free = !head && !coords;
             if (start == null && reference != null && R.ContainsKey(reference))
             {
-                var rp = Centroid(R[reference], cx, cy);
+                R[reference].Measure(cx, cy, out var rp, out _);
                 bool haveAxis = false;
                 double ax = rp.Key, ay = rp.Value, ux = 1, uy = 0;
                 if (free && origins.Count > 1)
@@ -362,30 +503,34 @@ namespace SailwindVirtualCrew.Core
                     // R holds the convention's north side.
                     bool Sides(string o)
                     {
-                        var before = R.ToDictionary(kv => kv.Key, kv => (bool[])kv.Value.Clone());
+                        var before = new Dictionary<string, Zone>(R);
+                        var settledBefore = (Zone[])settled.Clone();
                         Restrict(o, North);
                         Propagate();
                         var turnA = BearingTurn(headLinks, R, cx, cy, out double worstA, out _);
                         var north = R;
+                        var settledNorth = settled;
                         R = before;
+                        settled = settledBefore;
                         Restrict(o, (x, y) => !North(x, y));
                         Propagate();
                         var turnB = BearingTurn(headLinks, R, cx, cy, out double worstB, out _);
                         bool okA = turnA.HasValue && worstA <= BearingSlack, okB = turnB.HasValue && worstB <= BearingSlack;
                         if (okA != okB)
                         {
-                            if (okA) R = north;
+                            if (okA) { R = north; settled = settledNorth; }
                             turn = okA ? turnA : turnB;
                             return true;
                         }
                         R = north;
+                        settled = settledNorth;
                         turn = turnA;
                         mirrorTurn = turnB;
                         return false;
                     }
 
                     // The convention: the first board port that could lie either side of the line goes on its north side.
-                    string twin = origins.Concat(headLinks.Where(l => l.Heading.HasValue).Select(l => l.To)).FirstOrDefault(o => o != reference && R.ContainsKey(o) && Clusters(R[o], nx, ny).Count == 2);
+                    string twin = origins.Concat(headLinks.Where(l => l.Heading.HasValue).Select(l => l.To)).FirstOrDefault(o => o != reference && R.ContainsKey(o) && Clusters(R[o].Mask, nx, ny).Count == 2);
                     if (twin != null)
                     {
                         sol.MirroredBy = twin;
@@ -409,7 +554,7 @@ namespace SailwindVirtualCrew.Core
                         BearingTurn(headLinks, R, cx, cy, out _, out double turnError);
                         double t = turn.Value * Math.PI / 180, cos = Math.Cos(t), sin = Math.Sin(t);
                         foreach (var id in R.Keys.ToList())
-                            if (id != reference) R[id] = Turned(R[id], rp.Key, rp.Value, cos, sin, input.X0, input.Y0, C, nx, ny, cx, cy);
+                            if (id != reference) R[id] = new Zone(Turned(R[id].Mask, rp.Key, rp.Value, cos, sin, input.X0, input.Y0, C, nx, ny, cx, cy));
                         // The mirror image, turned to the same bearings by its own turn, lies across the line halfway
                         // between the two turns of this one.
                         double lean = mirrorTurn.HasValue ? (((mirrorTurn.Value - turn.Value) % 360 + 540) % 360 - 180) / 2 : 0;
@@ -420,7 +565,7 @@ namespace SailwindVirtualCrew.Core
                         sol.NorthByBearing = headLinks.Any(l => l.Sector.HasValue);
                         sol.NorthByFixes = !sol.NorthByBearing;
                     }
-                    useSectors = true;
+                    UseBearings();
                     Propagate();
                 }
                 if (haveAxis) { sol.HasAxis = true; sol.AxisX = ax; sol.AxisY = ay; sol.AxisUx = ux; sol.AxisUy = uy; }
@@ -428,7 +573,7 @@ namespace SailwindVirtualCrew.Core
             if (!useSectors)
             {
                 // No sketch to turn (one board's rings, which any turn leaves alone): the bearings apply as they stand.
-                useSectors = true;
+                UseBearings();
                 Propagate();
                 sol.NorthByBearing = headLinks.Any(l => l.Sector.HasValue);
                 sol.NorthByFixes = !sol.NorthByBearing;
@@ -437,14 +582,14 @@ namespace SailwindVirtualCrew.Core
             foreach (var id in ids)
             {
                 R.TryGetValue(id, out var r);
-                sol.Regions[id] = Summarise(id, r, input, nx, ny, cx, cy);
-                if (r != null) sol.Masks[id] = r;
+                sol.Regions[id] = Summarise(id, r?.Mask, input, nx, ny, cx, cy);
+                if (r != null) sol.Masks[id] = r.Mask;
             }
 
             if (!plain)
             {
                 var emptied = ids.Where(id => (start == null || !start.Frozen.Contains(id)) && sol.Regions[id].Kind == RegionKind.Off
-                    || (sol.Regions[id].Kind == RegionKind.Fixed && (!R.ContainsKey(id) || !R[id].Any(v => v)))).ToList();
+                    || (sol.Regions[id].Kind == RegionKind.Fixed && (!R.ContainsKey(id) || R[id].Cells.Length == 0))).ToList();
                 if (emptied.Count > 0 && (fixN > 0 || start != null))
                 {
                     var loose = Solve(new ChartSolverInput
@@ -523,7 +668,7 @@ namespace SailwindVirtualCrew.Core
         /// <paramref name="worst"/> is how far, after the turn, the worst bearing is off its own half-width (0 or less:
         /// within it), and <paramref name="bound"/> how far the mean itself may be off.
         /// </summary>
-        private static double? BearingTurn(List<SolverLink> bearings, Dictionary<string, bool[]> R, double[] cx, double[] cy, out double worst, out double bound)
+        private static double? BearingTurn(List<SolverLink> bearings, Dictionary<string, Zone> R, double[] cx, double[] cy, out double worst, out double bound)
         {
             worst = double.NegativeInfinity;
             bound = 0;
@@ -531,11 +676,10 @@ namespace SailwindVirtualCrew.Core
             var read = new List<KeyValuePair<double, double>>();
             foreach (var l in bearings)
             {
-                if (!R.TryGetValue(l.From, out var a) || !R.TryGetValue(l.To, out var b) || !a.Any(v => v) || !b.Any(v => v)) continue;
-                var pa = Centroid(a, cx, cy);
-                var pb = Centroid(b, cx, cy);
+                if (!R.TryGetValue(l.From, out var a) || !R.TryGetValue(l.To, out var b) || a.Cells.Length == 0 || b.Cells.Length == 0) continue;
+                a.Measure(cx, cy, out var pa, out double ra);
+                b.Measure(cx, cy, out var pb, out double rb);
                 double dx = pb.Key - pa.Key, dy = pb.Value - pa.Value, d = Hyp(dx, dy);
-                double ra = Spread(a, pa, cx, cy), rb = Spread(b, pb, cx, cy);
                 if (d < 1e-6 || ra > d || rb > d) continue;
                 double half = Math.Max(1, l.BearingHalf);
                 if (l.Heading.HasValue) half += Math.Atan(Hyp(ra, rb) / d) * 180 / Math.PI;

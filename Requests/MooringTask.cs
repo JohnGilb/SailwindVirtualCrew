@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
 
         public string CommandName =>
             (Kind == MooringRequestKind.Unmoor ? "Unmoor " : "Moor ")
-            + Side + " Line" + (TargetRope ? " (" + TargetRope.name + ")" : "");
+            + System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(MooringLineNames.Spoken(TargetRope ? TargetRope.name : null, Side.ToString()));
 
         private const float PositioningGraceSeconds = 6f;
         private const float JumpHeight = 1.15f;

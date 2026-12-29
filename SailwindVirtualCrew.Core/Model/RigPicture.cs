@@ -166,6 +166,8 @@ namespace SailwindVirtualCrew.Core
                 case StandingOrderWindState.StbdClose: case StandingOrderWindState.StbdPreTack: return 35f;
                 case StandingOrderWindState.PortPostTack: return -15f; // just through the wind
                 case StandingOrderWindState.StbdPostTack: return 15f;
+                case StandingOrderWindState.PortInIrons: return -5f; // all but dead ahead
+                case StandingOrderWindState.StbdInIrons: return 5f;
                 case StandingOrderWindState.PortBeam: return -90f;
                 case StandingOrderWindState.StbdBeam: return 90f;
                 case StandingOrderWindState.PortBroad: return -135f;

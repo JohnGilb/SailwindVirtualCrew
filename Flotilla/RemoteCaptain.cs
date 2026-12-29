@@ -43,6 +43,7 @@ namespace SailwindVirtualCrew
         private readonly BoatMooringRopes _ropes;
         private readonly ShipRig _rig;
         private readonly RemoteHelm _helm;
+        private readonly ShiftMarks _marks;
         private readonly RemoteCourse _course = new RemoteCourse();
 
         private readonly AssistDrive _ahead = new AssistDrive(0.15f, 0.3f, 0.5f, floor: true);
@@ -83,6 +84,7 @@ namespace SailwindVirtualCrew
             _ropes = top.GetComponent<BoatMooringRopes>();
             _rig = rig;
             _helm = new RemoteHelm(top, Body);
+            _marks = new ShiftMarks(top, _ropes);
             Sails = new RemoteSails(rig, ShipReader.Keeper(Body), () => VirtualCrewManager.Instance.Vessels.GetOrCreate(key));
             _water = _damage ? _damage.waterLevel : 0f;
             _float = new HullFloat(top);
@@ -501,6 +503,9 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ ships and shoals
 
+        /// <summary>Cargo went aboard or ashore: how deep she lies is worked out anew.</summary>
+        internal void Reweighed() => _draughtAt = float.NegativeInfinity;
+
         private float HalfBeam => FlotillaSea.Find(Top)?.HalfBeam ?? UnknownHalfBeam;
 
         private float WaterNeeded(float wind)
@@ -660,6 +665,8 @@ namespace SailwindVirtualCrew
 
         internal void FixedTick()
         {
+            // Before she is let go.
+            _marks.FixedTick(Key);
             if (_mode == RemoteMode.Held)
                 Wake();
             // Whatever she is doing, and while the Captain sleeps too.

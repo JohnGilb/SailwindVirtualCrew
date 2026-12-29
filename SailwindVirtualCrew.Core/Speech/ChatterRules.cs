@@ -12,6 +12,16 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The lines of a mod's own for the navigator taking a sight with its instrument; the dots in an id are written _.</summary>
         public static string TakeSight(string instrumentId) => "bark.nav.take." + instrumentId.Replace('.', '_');
 
+        /// <summary>The navigator talks through a sight with an instrument, ours or a mod's, as it begins ("bark.nav.narrate.vc_quadrant").</summary>
+        public static string Narrate(string instrumentId) => "bark.nav.narrate." + instrumentId.Replace('.', '_');
+
+        /// <summary>The same halfway through a long one.</summary>
+        public static string NarrateReading(string instrumentId) => Narrate(instrumentId) + ".reading";
+
+        /// <summary>The sections to try in turn for a speaker as clever as this: the simplest and the sharpest have their own.</summary>
+        public static string[] ByWits(string key, int intelligence) =>
+            intelligence <= 1 ? new[] { key + ".int1", key } : intelligence >= 7 ? new[] { key + ".int7", key } : new[] { key };
+
         /// <summary>
         /// The section for winch work. <paramref name="hasSail"/> false is the anchor. Rope lengths run 0..1, longer
         /// meaning paid out: a halyard (and the anchor) going longer is raising the sail (dropping the anchor); a
@@ -132,6 +142,15 @@ namespace SailwindVirtualCrew.Core
             if (family != null && familyCooldownSeconds > 0 && _familyLast.TryGetValue(family, out double f) && now - f < familyCooldownSeconds)
                 return family + " said " + (now - f).ToString("F0") + " s ago";
             return null;
+        }
+
+        /// <summary>Seconds until nothing <paramref name="crewId"/> said holds them back; 0 for now.</summary>
+        public double ReadyIn(string crewId)
+        {
+            double now = _now(), at = now;
+            if (crewId != null && _speakerLast.TryGetValue(crewId, out double last)) at = Math.Max(at, last + SpeakerGapSeconds);
+            if (crewId != null && _speakingUntil.TryGetValue(crewId, out double until)) at = Math.Max(at, until);
+            return at - now;
         }
 
         /// <summary>The chance a situation produces speech: section chance × chattiness × charisma (1–5 → 0.7–1.1).</summary>

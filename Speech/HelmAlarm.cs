@@ -48,7 +48,8 @@ namespace SailwindVirtualCrew
         // Head to wind with no way on, when she should be sailing: the harbour orders bring her to a stop on purpose.
         private static bool IsStalled(Autopilot ap)
         {
-            if (!ap.autopilotEngaged || DockingOrder.Current?.SailsStruck == true || PutToSeaOrder.Current != null && PutToSeaOrder.Current.Now != PutToSeaOrder.Stage.None)
+            // While the crew are backing her out of irons they have it in hand.
+            if (!ap.autopilotEngaged || VirtualCrewManager.Instance?.Tack.InIrons == true || DockingOrder.Current?.SailsStruck == true || PutToSeaOrder.Current != null && PutToSeaOrder.Current.Now != PutToSeaOrder.Stage.None)
                 return false;
             var body = ap.GetSailInfoBoatRigidbody(ap.GetSailInfoBoatTransform());
             if (body == null)

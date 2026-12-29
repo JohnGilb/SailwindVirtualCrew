@@ -250,6 +250,7 @@ Put `.txt` files in a `VirtualCrewLines` folder beside your DLL. The format is d
 |---|---|
 | `bark.task.<label>` | A crewman starts your task ("Serve gun": `bark.task.serve_gun`) |
 | `bark.nav.take.<id>` | The navigator takes a sight with your [instrument](#21-an-instrument-for-the-navigator) ("mymod.star_fix": `bark.nav.take.mymod_star_fix`). `{measured}` is what they sight on, `{instrument}` its name |
+| `bark.nav.narrate.<id>` | About one turn in four, in place of the above: the navigator [talks it through](#21-an-instrument-for-the-navigator) |
 | `bark.downtime.<activity id>` | A crewman begins your [pastime](#20-downtime-furniture-and-pastimes) ("shanty.sing": `bark.downtime.shanty.sing`) |
 | `bark.browse.<class>`, else `bark.browse` | A crewman stops to look something over: `art`, `model`, `tool` or `furniture`, for your Browse places by the `ShipItem`'s shop category. `{item}` is its name; `(price_band=dear)` tests its worth (cheap, fair, dear, fortune) |
 | `bark.lookout.sight.<kind>`, and `.identified`, `.lost` | The lookout calls your sighting |
@@ -283,7 +284,8 @@ CrewLines.AddFact("mymod_heat", () => Degrees > 28 ? "hot" : Degrees < 10 ? "col
 ```
 
 New in API 1.3: check `VirtualCrewApi.ApiVersion >= new Version(1, 3)` first, and call it from a method of its own. Keys are letters and `_`, starting with your mod's name. Add them in your `Awake`. The function is asked at most once a second. Your
-facts are known in idle muttering, conversations, and what the crew answer when looked at or asked.
+facts are known in idle muttering, conversations, what the crew answer when looked at or asked, and the navigator's lines about
+your instrument.
 
 Write "Captain", with a capital, for the player: it becomes one of the titles in the player's `PlayerTitles.txt` when the
 line is said. A small "captain" is left as it is, so use that for anyone else's.
@@ -1104,6 +1106,27 @@ places, and the navigator takes the nearer to where they thought they were.
 - `CanUse` is asked last, about once a second while the window is open. Say why not in a sentence for the player.
 - `NeedsSky => false` for one that works in the rain. `SpentFor` is how long before it can be used again (2 hours by default).
 - An instrument that throws, or gives no number, is logged and left out until the next load.
+
+**Talking it through.** After 0.4.3, a navigator now and then talks a turn through, if your lines have the section. It is drawn once a
+turn (`@chance`, 25% by default), so they talk through every sight of it or none.
+
+| Section | Said |
+|---|---|
+| `bark.nav.narrate.<id>` | As each sight begins |
+| `bark.nav.narrate.<id>.reading` | Halfway through one of 15 seconds or more |
+| Either with `.int1` or `.int7` after it | In place of it, by a navigator whose Intelligence is 1 or 7 just now. Exhausted counts as 1 |
+
+They know `{measured}`, `{instrument}`, `(sight=1)` for the first of the turn, and your facts. To say why this star, set what a fact of
+yours gives just before you `yield return` it:
+
+```
+[bark.nav.narrate.mymod_star_fix]
+(sight=1) {measured} first, low in the {mymod_where}.
+(sight>1, mymod_why=crossing) Now {measured}. Its line cuts across the last one.
+
+[bark.nav.narrate.mymod_star_fix.int1]
+That's {measured}. Or the one next to it.
+```
 
 **Traps.**
 - All but `Take`, `CanUse`, `SightTime` and `SightSpeed` are read once, at `Register`.

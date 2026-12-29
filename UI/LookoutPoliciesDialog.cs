@@ -12,24 +12,60 @@ namespace SailwindVirtualCrew
     /// The Lookout's standing policies, set in person (as <see cref="FirstOfficerPoliciesDialog"/> for the First Officer,
     /// on the same key). Looking at a lookout, on watch or off, offers the key ("policies"). Ship Bell: whether they ring
     /// the bell, and wake the Captain, for a new ship (<see cref="LookoutSettings.RingBellForShips"/>); the Lookout window
-    /// has the same choice as a checkbox. After it, a row per kind of sighting other mods registered (docs/CrewApi.md,
+    /// has the same choice as a checkbox. Ships in Reports and Report All, or the Nearest: what goes in a report
+    /// (<see cref="LookoutSettings.LeaveShipsOut"/>, <see cref="LookoutSettings.NearestOnly"/>). After them, a row per kind of sighting other mods registered (docs/CrewApi.md,
     /// Lookout: sighting sources): ring the bell, call it out, or leave it be.
     /// </summary>
     internal sealed class LookoutPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        // A row: Ship Bell (no source), or a mod's kind of sighting.
+        // A yes-or-no of the lookout's own. The answers are the Captain's, as said aloud: on, then off.
+        private sealed class Choice
+        {
+            internal string Name, Question, Ask, Set;
+            internal string[] Answers;
+            internal Func<LookoutSettings, bool> Get;
+            internal Action<LookoutSettings, bool> Put;
+        }
+
+        private static readonly Choice[] Choices =
+        {
+            new Choice
+            {
+                Name = "Ship Bell", Question = "Shall I ring the bell when I sight another ship?",
+                Answers = new[] { "Yes, ring for any new sail.", "No, the bell's for land." },
+                Ask = "lookout.policy.bell.ask", Set = "lookout.policy.bell.set",
+                Get = s => s.RingBellForShips, Put = (s, on) => s.RingBellForShips = on,
+            },
+            new Choice
+            {
+                Name = "Ships in Reports", Question = "When you ask what's in sight, shall I tell you of ships as well as land?",
+                Answers = new[] { "Yes, ships too.", "No, only the land." },
+                Ask = "lookout.policy.ships.ask", Set = "lookout.policy.ships.set",
+                Get = s => !s.LeaveShipsOut, Put = (s, on) => s.LeaveShipsOut = !on,
+            },
+            new Choice
+            {
+                Name = "Nearest Only", Question = "Shall I tell you only of the nearest: one island, one ship?",
+                Answers = new[] { "Yes, only the nearest of each.", "No, everything in sight." },
+                Ask = "lookout.policy.nearest.ask", Set = "lookout.policy.nearest.set",
+                Get = s => s.NearestOnly, Put = (s, on) => s.NearestOnly = on,
+            },
+        };
+
+        // A row: one of the lookout's own choices, or a mod's kind of sighting.
         private sealed class Policy
         {
             internal Api.ISightingSource Source;
-            internal string Name => Source == null ? "Ship Bell" : Source.DisplayName;
+            internal Choice Own;
+            internal string Name => Own != null ? Own.Name : Source.DisplayName;
         }
 
         private List<Policy> _policies = new List<Policy>();
 
         private static List<Policy> CurrentPolicies() =>
-            new[] { new Policy() }.Concat(Api.CrewLookout.Sources.Select(s => new Policy { Source = s })).ToList();
+            Choices.Select(c => new Policy { Own = c }).Concat(Api.CrewLookout.Sources.Select(s => new Policy { Source = s })).ToList();
 
         private static LookoutPoliciesDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._lookout != null;
@@ -148,11 +184,8 @@ namespace SailwindVirtualCrew
 
         private string Question =>
             _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
-            : _policy.Source == null ? "Shall I ring the bell when I sight another ship?"
+            : _policy.Own != null ? _policy.Own.Question
             : "What shall I do when I sight " + _policy.Name + "?";
-
-        // The Captain's answers, as said aloud, in order: yes, no.
-        private static readonly string[] Answers = { "Yes, ring for any new sail.", "No, the bell's for land." };
 
         // For a mod's kind, in order: bell, call, ignore.
         private static readonly string[] SightAnswers = { "Ring the bell for them.", "Call them out, no bell.", "Leave them be." };
@@ -164,13 +197,13 @@ namespace SailwindVirtualCrew
             {
                 var settings = VirtualCrewManager.Instance.Settings.Lookout;
                 if (_policy?.Source == null)
-                    return settings.RingBellForShips ? 0 : 1;
+                    return _policy?.Own != null && _policy.Own.Get(settings) ? 0 : 1;
                 var source = _policy.Source;
                 return Array.IndexOf(SightPolicies, settings.SightingPolicy(source.Kind, ModSightings.SafeImportance(source)));
             }
         }
 
-        private string[] CurrentAnswers => _policy?.Source == null ? Answers : SightAnswers;
+        private string[] CurrentAnswers => _policy?.Own != null ? _policy.Own.Answers : SightAnswers;
 
         private List<string> Options
         {
@@ -192,8 +225,8 @@ namespace SailwindVirtualCrew
                 // Start on the standing value.
                 _choice = Math.Max(0, Standing);
                 Changed();
-                if (_policy.Source == null)
-                    Say(_lookout, "lookout.policy.bell.ask", CrewChats.Situation());
+                if (_policy.Own != null)
+                    Say(_lookout, _policy.Own.Ask, CrewChats.Situation());
                 else
                     Say(_lookout, "lookout.policy.sight.ask", CrewChats.Situation().Set("kind_name", _policy.Name));
                 return;
@@ -203,8 +236,8 @@ namespace SailwindVirtualCrew
             var by = _lookout;
             var policy = _policy;
             Close();
-            if (policy.Source == null)
-                SetShipBell(by, choice == 0);
+            if (policy.Own != null)
+                SetOwn(by, policy.Own, choice == 0);
             else
                 SetSightPolicy(by, policy, SightPolicies[choice]);
         }
@@ -221,15 +254,16 @@ namespace SailwindVirtualCrew
             Changed();
         }
 
-        private static string SetShipBell(Crewman lookout, bool ring)
+        private static string SetOwn(Crewman lookout, Choice policy, bool on)
         {
             var settings = VirtualCrewManager.Instance.Settings.Lookout;
-            bool was = settings.RingBellForShips;
-            settings.RingBellForShips = ring;
-            CrewDebugLog.Info(Phase, lookout.Name + ": Ship Bell " + (was ? "on" : "off") + " -> " + (ring ? "on" : "off") + ".");
-            return Say(lookout, "lookout.policy.bell.set", CrewChats.Situation()
-                .Set("ship_bell", ring ? "yes" : "no")
-                .Set("changed", ring == was ? "no" : "yes"));
+            bool was = policy.Get(settings);
+            policy.Put(settings, on);
+            CrewDebugLog.Info(Phase, lookout.Name + ": " + policy.Name + " " + (was ? "on" : "off") + " -> " + (on ? "on" : "off") + ".");
+            return Say(lookout, policy.Set, CrewChats.Situation()
+                .Set("ship_bell", on ? "yes" : "no") // the bell's lines, players' own among them, know it by this
+                .Set("wanted", on ? "yes" : "no")
+                .Set("changed", on == was ? "no" : "yes"));
         }
 
         private static string SetSightPolicy(Crewman lookout, Policy row, Api.SightingPolicy policy)

@@ -54,6 +54,20 @@ namespace SailwindVirtualCrew.Tests
         // ------------------------------------------------------------------ gate
 
         private double _now;
+        [Test]
+        public void ReadyOnceTheLineIsOverAndTheGapHasPassed()
+        {
+            var gate = Gate();
+            Assert.That(gate.ReadyIn("a"), Is.EqualTo(0));
+            gate.Spoke("a", 3);
+            Assert.That(gate.ReadyIn("a"), Is.EqualTo(8), "the gap");
+            gate.Spoke("a", 12);
+            _now += 2;
+            Assert.That(gate.ReadyIn("a"), Is.EqualTo(10), "the line");
+            _now += 11;
+            Assert.That(gate.ReadyIn("a"), Is.EqualTo(0));
+        }
+
         private ChatterGate Gate() => new ChatterGate(() => _now) { SpeakerGapSeconds = 8, MaxSpeakers = 2 };
 
         [SetUp]

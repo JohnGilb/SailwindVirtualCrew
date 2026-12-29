@@ -79,6 +79,7 @@ namespace SailwindVirtualCrew
                     {
                         ctx.Set("instrument", n.Instrument.Label);
                         if (n.Measuring != null) ctx.Set("measured", n.Measuring);
+                        Api.CrewLines.AddTo(ctx);
                         string own = BarkKeys.TakeSight(n.Instrument.Id);
                         return CrewSpeech.Lines.Section(own) != null ? own
                             : WatchClock.IsHourInWindow(Sun.sun != null ? Sun.sun.localTime : 12f, 18f, 6f) ? "bark.nav.star_sight" : "bark.nav.noon_sight";
@@ -330,6 +331,8 @@ namespace SailwindVirtualCrew
                             + (!mayTalk ? "crew may not talk (" + MayNotTalkReason() + ")" : "job barks are off"));
             }
 
+            if (mayTalk && ActionBarks)
+                SightNarration.Tick();
             CrewReactions.Tick(mayTalk);
             CrewChats.TickLook(mayTalk);
             CrewAnnounce.Tick();
@@ -428,12 +431,12 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The navigator goes on to another sight of the same turn: they may say so, if the mod's instrument has lines of
-        /// its own (they can name what is measured; the general ones only announce a turn).
+        /// its own (they can name what is measured; the general ones only announce a turn), or if they talk this turn through.
         /// </summary>
         internal static void SightBegan(NavigateTask task)
         {
             string key = BarkKeys.TakeSight(task.Instrument.Id);
-            if (task.Navigator != null && CrewSpeech.Lines?.Section(key) != null)
+            if (task.Navigator != null && (SightNarration.Telling(task) || CrewSpeech.Lines?.Section(key) != null))
                 _pending.Add(new Pending { TaskId = task.Id });
         }
 
@@ -488,6 +491,9 @@ namespace SailwindVirtualCrew
                     TrySay(crew, "ack", new LineContext(), DefaultAckChance, null, 0);
                 return;
             }
+
+            if (task is NavigateTask reading && SightNarration.Begin(reading, crew))
+                return;
 
             var ctx = new LineContext();
             string key = BarkCatalog.For(task, ctx);

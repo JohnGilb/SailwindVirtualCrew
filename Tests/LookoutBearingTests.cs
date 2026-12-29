@@ -82,6 +82,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheOneTheCaptainWaitsForGoesFirst()
+        {
+            var queue = new SolveQueue();
+            queue.Want("chart");
+            queue.Want("here");
+            for (int i = 0; i < 3; i++) queue.Want("here", true); // asked every frame
+            queue.Want("here");
+            Assert.That(queue.Count, Is.EqualTo(2));
+            Assert.That(queue.Next(false, false, r => true), Is.EqualTo("here"));
+            Assert.That(queue.Next(false, false, r => true), Is.EqualTo("chart"));
+        }
+
+        [Test]
         public void WhileABoardIsCopiedOnlyAReferenceWithNothingToShowIsSolved()
         {
             var queue = new SolveQueue();

@@ -306,7 +306,7 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>
         /// Fills the tokens of one part; null when a token has no value and no fallback (the line is then skipped,
-        /// so a player never sees "{sail}"). The first letter is capitalised, for lines that open with a token.
+        /// so a player never sees "{sail}"). The first letter is capitalised, and a token that opens a later sentence.
         /// </summary>
         public static string Fill(string text, LineContext ctx)
         {
@@ -318,13 +318,22 @@ namespace SailwindVirtualCrew.Core
             {
                 sb.Append(text, at, t.Start - at);
                 string v = ctx.Get(t.Name);
-                if (!string.IsNullOrEmpty(v)) sb.Append(v);
-                else if (t.Fallback != null) sb.Append(t.Fallback);
-                else return null;
+                if (string.IsNullOrEmpty(v)) v = t.Fallback;
+                if (v == null) return null;
+                sb.Append(OpensSentence(sb) ? Capitalize(v) : v);
                 at = t.Start + t.Length;
             }
             sb.Append(text, at, text.Length - at);
             return Capitalize(sb.ToString().Trim());
+        }
+
+        // After ". ", "? " or "! ", not after an ellipsis: that carries on.
+        private static bool OpensSentence(StringBuilder sb)
+        {
+            int i = sb.Length - 1;
+            if (i < 1 || sb[i] != ' ') return false;
+            char end = sb[i - 1];
+            return end == '?' || end == '!' || end == '.' && (i < 2 || sb[i - 2] != '.');
         }
 
         private static string Capitalize(string s) =>

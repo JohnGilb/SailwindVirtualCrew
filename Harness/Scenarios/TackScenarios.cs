@@ -128,4 +128,118 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             return (bool)m.Invoke(null, args);
         }
     }
+
+    /// <summary>
+    /// In Irons standing orders (docs/TackStandingOrders.md) on the brig, which can back her squares. On plain sail she
+    /// sticks short of the wind by herself; if she gets that far, her way is taken off there. With the squares braced square for In Irons she must go astern, pay off on the new
+    /// side and take up the closing orders. Then the other tack, stopped the same way with no In Irons orders, for comparison.
+    /// </summary>
+    [Scenario("trim.tack_in_irons", "at_sea_brig", Tags = "sails,crew,pilot,brig", Dirties = true)]
+    public sealed class TackInIronsScenario : Scenario
+    {
+        public override string Description => "In Irons standing orders: a brig stopped head to wind backs her squares, gathers sternway and finishes the tack.";
+        public override float TimeoutSec => 900f;
+
+        private const float WindSpeed = 10f, Angle = 50f, StopWithin = 8f;
+
+        private ScenarioContext s;
+        private object autopilot, tack;
+        private Rigidbody rb;
+
+        private string Phase => Services.Read(tack, "Phase").ToString();
+        private bool Active => (bool)Services.Read(tack, "Active");
+        private float Wind => (float)Services.Call(autopilot, "GetApparentWindAngle");
+        private float Ahead => rb.transform.InverseTransformDirection(rb.velocity).z;
+
+        public override IEnumerator Run(ScenarioContext ctx)
+        {
+            s = ctx;
+            var mgr = s.Mgr;
+
+            s.Step("crew on deck, plain sail, pilot close-hauled on the port side of the wind");
+            yield return s.Cmd("weather", new { preset = "clear" });
+            yield return s.Cmd("crew", new { action = "wake", shift = "AdHoc" });
+            rb = GameState.currentBoat.GetComponentInParent<Rigidbody>();
+            var sails = mgr.AllSails.Where(x => x.getRealSail() != null && x.getHalyardWinch()?.rope != null).ToList();
+            var squares = sails.OfType<DualSheetSail>().Where(x => x.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square).ToList();
+            s.Require(squares.Count > 0, "the vessel has square sails");
+            foreach (var sail in sails) SailPlanDiagnostics.SetHoist(sail, 1f);
+            if (mgr.ActivePilotTask != null) mgr.StopPilot();
+            Crewman pilot = null;
+            yield return s.ReadyCrew(ShipRole.Pilot, c => pilot = c);
+            s.Require(Command("PostPilot", CommandSource.Harness, pilot), "pilot posted");
+            autopilot = Services.Get("Autopilot");
+            tack = Services.Read(mgr, "Tack");
+            yield return s.WaitUntil(() => Services.Read(autopilot, "steeringWheel") as UnityEngine.Object != null, 60f, "the pilot has the wheel");
+            mgr.SetFirstOfficerAutoTrimEnabled(false);
+            foreach (var sail in sails) mgr.StandingOrders.ClearSail(sail.getDefaultIdentifier());
+            yield return s.Cmd("wind", new { from = rb.rotation.eulerAngles.y - Angle, speed = WindSpeed });
+            s.Check(Command("SetWindAngle", CommandSource.Harness, -Angle), "wind angle ordered");
+            s.Check(Command("EngageAutopilot", CommandSource.Harness), "autopilot engaged");
+            yield return s.Seconds(5f);
+            var built = SailPlanDiagnostics.BuildNow();
+            s.Require(built.Error == null, "sail plan built (" + built.Error + ")");
+            SailPlanDiagnostics.ApplyPlan(built, SailPlanDiagnostics.FreePlan(built));
+            yield return s.WaitUntil(() => Mathf.Abs(Wind + Angle) < 10f && Ahead > 1f, 120f, "she sails on the port side");
+            yield return s.Seconds(5f);
+
+            s.Step("save the orders: Close as she is, squares braced square for In Irons, mirrored");
+            var all = new SailGroup("harness", isAllSails: true);
+            s.Check(mgr.SetStandingOrdersAsNow(StandingOrderWindState.PortClose, all) == sails.Count, "Close saved for every sail");
+            foreach (var square in squares)
+                mgr.StandingOrders.Save(StandingOrderWindState.PortInIrons, square.getDefaultIdentifier(),
+                    new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.5f, HasStarboardSheet = true, StarboardSheet = 0.5f });
+            mgr.MirrorPortStandingOrdersToStarboard();
+            mgr.SetFirstOfficerStandingOrdersEnabled(true);
+
+            s.Step("stopped head to wind, with In Irons orders");
+            yield return StopInTheWind(1);
+            yield return s.WaitUntil(() => Phase == "InIrons", 30f, "she is found to be in irons");
+            float since = Time.time, astern = 0f, next = since;
+            var track = new List<string>();
+            yield return s.WaitUntil(() => { astern = Mathf.Min(astern, Ahead); if (Time.time >= next) { next += 5f; track.Add((Time.time - since).ToString("F0") + "s wind " + Wind.ToString("F0") + ", " + Ahead.ToString("F2") + " m/s"); } return Phase != "InIrons"; }, 130f, "out of irons, or given up");
+            s.Note("track", string.Join("; ", track));
+            s.Note("ironsSeconds", (Time.time - since).ToString("F0"));
+            s.Note("mostSternway", astern.ToString("F2"));
+            s.Note("windOutOfIrons", Wind.ToString("F0"));
+            s.Check(astern < -0.1f, "the backed squares drove her astern (" + astern.ToString("F2") + " m/s)");
+            s.Require(Phase == "Settling", "she paid off on the new side (wind " + Wind.ToString("F0") + ")");
+            yield return s.WaitUntil(() => !Active, 40f, "the tack is over");
+            yield return s.WaitUntil(() => Ahead > 1f && Wind > 25f, 120f, "she sails on, the wind to starboard");
+
+            s.Step("the other tack, stopped the same way, without");
+            foreach (var square in squares)
+            {
+                mgr.StandingOrders.Clear(StandingOrderWindState.StbdInIrons, square.getDefaultIdentifier());
+                // Something for the tack, or there is no sequence to watch: the halyard as it is.
+                mgr.StandingOrders.Save(StandingOrderWindState.StbdPreTack, square.getDefaultIdentifier(), new StandingOrderTargets { HasHalyard = true, Halyard = 1f });
+            }
+            yield return StopInTheWind(-1);
+            since = Time.time;
+            bool irons = false;
+            yield return s.WaitUntil(() => { irons |= Phase == "InIrons"; return !Active; }, 100f, "the tack ends one way or the other");
+            s.Check(!irons, "no In Irons phase without orders");
+            s.Note("withoutOrdersSeconds", (Time.time - since).ToString("F0"));
+            s.Note("withoutOrdersWind", Wind.ToString("F0"));
+        }
+
+        // Orders the tack and takes all way off her as the bow comes to the wind.
+        private IEnumerator StopInTheWind(int newSide)
+        {
+            s.Check(Command("SetWindAngle", CommandSource.Harness, newSide * Angle), "the other side ordered");
+            yield return s.WaitUntil(() => Phase == "ComingAbout", 70f, "the helm goes over");
+            yield return s.WaitUntil(() => Mathf.Abs(Wind) < StopWithin || Phase != "ComingAbout", 65f, "head to wind, or stuck short of it");
+            s.Note(newSide > 0 ? "stuckByHerself" : "stuckByHerselfWithout", Phase != "ComingAbout");
+            if (Phase != "ComingAbout") yield break;
+            rb.velocity = new Vector3(0f, rb.velocity.y, 0f);
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        private static bool Command(string method, params object[] args)
+        {
+            Type commands = typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.CrewCommands", true);
+            MethodInfo m = commands.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).First(x => x.Name == method && x.GetParameters().Length == args.Length);
+            return (bool)m.Invoke(null, args);
+        }
+    }
 }

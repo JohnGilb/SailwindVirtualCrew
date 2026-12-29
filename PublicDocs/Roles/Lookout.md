@@ -34,6 +34,8 @@ Lookouts on watch go there.
 ## Policies (look at them, K)
 
 - **Ship bell:** the same as Ring the bell for ships.
+- **Ships in reports:** whether reports tell of other ships, or only land. They still call out and ring as before.
+- **Nearest only:** reports give only the nearest island and the nearest ship. The Lookout window has both as checkboxes.
 - Other mods may add kinds of sighting here: ring the bell, call it out, or leave it be.
 
 ## Reports

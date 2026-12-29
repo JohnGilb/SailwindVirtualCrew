@@ -25,6 +25,8 @@ Most instruments can be used once a day: that's their best effort. Rain and stor
 A [First Officer](FirstOfficer.md) has them take sights at the right times. Otherwise press the instrument's button in the
 Navigator window.
 
+Now and then the navigator talks a reading through as they take it: what they sight on, and why.
+
 ### Sights add up
 
 Every sight of your position within three hours of the first makes **one fix**: the readings are averaged, and earlier ones are

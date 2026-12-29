@@ -792,6 +792,34 @@ And if I see {kind_name}?
 (changed=yes, ship_bell=no) Aye. The bell's for land, then.
 (changed=yes, ship_bell=no) No bell for ships. I'll let you sleep, Captain.
 
+[lookout.policy.ships.ask]
+# Whether other ships go in the reports the Captain asks for.
+@cooldown 0s
+When you ask what's in sight, do you want the ships too?
+Land I'll always give you, Captain. Ships as well?
+
+[lookout.policy.ships.set]
+# wanted: yes for ships in the reports; changed: no when the Captain kept it as it was.
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, wanted=yes) Aye. Land and sails both.
+(changed=yes, wanted=no) Aye. I'll stick to the land, Captain.
+(changed=yes, wanted=no) No ships, then. I'll still sing out if one's in our way.
+
+[lookout.policy.nearest.ask]
+# Whether a report holds only the nearest island and the nearest ship.
+@cooldown 0s
+Do you want everything I can see, or just the nearest?
+Shall I keep it short, Captain? Just what's closest?
+
+[lookout.policy.nearest.set]
+# wanted: yes for the nearest only.
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, wanted=yes) Short and sweet. Only what's closest.
+(changed=yes, wanted=yes) Aye. The nearest of each, no more.
+(changed=yes, wanted=no) Aye. You'll hear of everything in sight.
+
 ## ---------------------------------------------------------------- orders: failures, preemption, long jobs done
 [fail.no_path]
 # A job given up because they couldn't get there. {task}.
@@ -923,6 +951,22 @@ We couldn't manage it, Captain: {reason}.
 Belay that! {operation} is off.
 Avast, lads, leave it.
 
+[bark.fo.orders_on]
+# The Captain had them enforce the standing orders (the key on the First Officer).
+@cooldown 0s
+I'll watch the wind and keep the sails as you like them, Captain.
+I'll keep the ship under way, Captain.
+Standing orders it is. I have the sails, Captain.
+(cha<=2) Fine. I'll mind the sails.
+
+[bark.fo.orders_off]
+# The Captain had them stop enforcing the standing orders.
+@cooldown 0s
+I'm standing down. You are in command, Captain.
+Your ship, your orders. Ready when you need me.
+The sails are yours, Captain. I'll be here.
+(cha<=2) All yours, then.
+
 [bark.fo.ready_about]
 # Before a tack with Pre-Tack standing orders: the deckhands set the sails, then the pilot puts the helm over.
 @chance 80%
@@ -930,6 +974,12 @@ Ready about! Set her for the tack!
 Stand by to tack! To your lines!
 Make ready to come about!
 (cha<=2) Ready about! Look lively!
+
+[bark.fo.back_sails]
+# She stuck head to wind in a tack, with In Irons standing orders: the deckhands back the sails to push her astern.
+She's in irons! Back the sails!
+She's missed stays! We'll back her round!
+Back your canvas! Let the wind shove her about!
 
 [bark.fo.trim]
 # The first officer's auto-trim pass (rare).
@@ -1357,6 +1407,35 @@ She's yours, Captain! Mind the shore!
 Which policy, Captain?
 Our policies, Captain? Which one?
 (cha<=2) What about them?
+
+# A docking chart (docs/DockingChart.md): asked for among the policies; they draw the way in or out on it whenever they order one.
+[fo.docking_chart.ask]
+@cooldown 0s
+A docking chart? Gladly, Captain. How big a sheet?
+I can do that, Captain. How much paper shall I use?
+
+[fo.docking_chart.give]
+@cooldown 0s
+Here you are, Captain. Hang it where I can reach it, and I'll keep our way in and out on it.
+There. Set it out somewhere aboard, and I'll draw on it whenever we make or leave a harbour.
+
+[fo.docking_chart.handsfull]
+@cooldown 0s
+You've your hands full, Captain. Put that down and I'll give you the chart.
+
+[fo.docking_chart.return]
+@cooldown 0s
+I'll put it away, Captain.
+Thank you, Captain. Ask when you want another.
+
+# While they draw.
+#   way            in or out
+[bark.fo.docking_chart]
+@chance 70%
+(way=in) Here's how we'll go in.
+(way=in) I'll mark our way in on the chart.
+(way=out) Here's how we'll get out.
+(way=out) I'll mark our way out on the chart.
 
 [fo.policy.tack.ask]
 @cooldown 0s
@@ -1890,6 +1969,178 @@ Log reads {speed}, Captain.
 Taking a star sight.
 Clear stars tonight. Fetching the quadrant.
 Let's ask the stars where we are.
+
+## ---------------------------------------------------------------- talking a reading through
+# Now and then the navigator talks through a reading as they take it, in place of the lines above: [bark.nav.narrate.<id>],
+# the dot in the instrument's id written "_". @chance is drawn once for each reading. Those of Intelligence 1 have lines
+# of their own (.int1), and those of 7 (.int7): as they are now, so an exhausted navigator counts as 1. Keep the parts
+# short: the reading waits for them. With another mod's instrument each sight of the turn is talked through ({measured},
+# (sight=1) for the first), and a long one gets a second remark halfway: [bark.nav.narrate.<id>.reading].
+
+[bark.nav.narrate.vc_quadrant]
+# The North Star's height above the horizon is the latitude.
+@chance 25%
+Up the edge to the North Star, and let the plumb line hang.
++ Her height in the sky is our latitude.
+It has to be the North Star. All the others wander.
++ She stays put, so one look will do.
+Sighting on the North Star. Wait for the bob to settle...
++ Pinch the string, read the arc.
+The higher the North Star, the farther north we are.
++ Now, where does the string cross?
+(wind>=12) This wind keeps swinging my plumb bob.
++ I'll take the middle of the swing.
+(weather=calm) A calm night, and the bob hangs like a stone.
++ The North Star couldn't be easier.
+
+[bark.nav.narrate.vc_quadrant.int1]
+That's the North Star. The bright one. No, the other bright one.
++ Ah, they're all north of something.
+String goes down, star goes up. Easy.
++ Is it meant to swing this much?
+I don't need to wait for the bob. I've got a feel for it.
++ There. Near enough!
+Which end do I look through?
++ Never mind. I can see a star in it.
+I'll just pick a star I like.
++ That one's twinkling at me. That one.
+
+[bark.nav.narrate.vc_quadrant.int7]
+The North Star, a hair off the true pole tonight. I'll allow for it.
++ Bob's still. Read on the top of the roll... mark.
+Three sights of the North Star, and I keep the middle one.
++ Agreeing to a hair. As they should.
+I breathe out, the bob settles, the star sits on the edge.
++ There's our latitude, and I'd stake my pay on it.
+She's the one star that never leaves her post.
++ Eye, edge, star, string. Now.
+
+[bark.nav.narrate.vc_sun_compass]
+# The shortest shadow of the day, at noon, gives the latitude.
+@chance 25%
+Level it first, or the shadow lies.
++ Now, how long is it at noon?
+Watching the shadow shrink. When it stops, that's noon.
++ And its length is our latitude.
+Noon's the time for this one: the sun's as high as she'll go.
++ Long shadow, far north. Short shadow, far south.
+Turn it to the sun. Shadow falls true.
++ Now to read where the tip lands.
+(wind>=12) Hold still, deck. I'm reading a shadow here.
++ There, between two waves.
+
+[bark.nav.narrate.vc_sun_compass.int1]
+There's the shadow! No, that's my thumb.
++ Right. There's the shadow.
+The shadow points at where we are. I think.
++ Or away from it. One of those.
+Level? It's a ship. Nothing's level.
++ I'll just tilt my head.
+I looked at the sun to be sure it's there.
++ It is. Now I can't see the dial.
+
+[bark.nav.narrate.vc_sun_compass.int7]
+Shortest shadow of the day, to the breadth of a hair.
++ The sun keeps to the equator, so the rest is easy.
+I started watching early. The shadow shrinks, stands, grows.
++ It's the standing I want. There. Mark.
+Level on the roll, tip of the shadow, not the blur beyond it.
++ That's where everyone else goes wrong.
+One clean noon shadow is worth ten hurried ones.
++ And this is a clean one.
+
+[bark.nav.narrate.vc_chronometer]
+# The clock keeps the hour at longitude 0: local noon against it gives the longitude.
+@chance 25%
+The sun says noon. What does the clock say?
++ The difference is how far east or west we are.
+This clock keeps the hour of the zero line, wherever we sail.
++ Set it against our own noon, and there's our longitude.
+Waiting for the sun to top out... now. Read the clock!
+Fifteen degrees to the hour, so mind the minutes.
++ Clock's ticking sweetly. Good.
+Noon comes early in the east and late in the west.
++ Let's see how early it came today.
+
+[bark.nav.narrate.vc_chronometer.int1]
+This clock's wrong again. It's plainly noon.
++ I'd fix it, but the Captain said not to touch.
+Big hand, little hand... what's this hand?
++ I'll go with the big one.
+Is it noon there, or noon here?
++ Noon's noon. Write it down.
+I gave it a good shake to wake it up.
++ It's fine. It's still ticking. Mostly.
+
+[bark.nav.narrate.vc_chronometer.int7]
+Our noon against the clock's. Four minutes to the degree.
++ I count the seconds too. They're worth having.
+I took the sun at equal heights, before and after.
++ Halfway between is true noon. No guessing.
+Eye on the sun, ear on the tick.
++ Three, two, one... mark. Lovely.
+The sun hangs at the top, so noon is easy to misjudge.
++ I don't misjudge it.
+
+[bark.nav.narrate.vc_chronocompass]
+# Clock and sun dial in one: latitude and longitude together, most of the day.
+@chance 25%
+Clock and shadow in one. Clever thing.
++ The dial for our latitude, the clock for our longitude.
+Line it up with the sun, then read the clock.
++ North and east, both at once.
+With this there's no waiting for noon.
++ I only need a clean shadow, and there it is.
+Turn the ring until the shadow sits right.
++ Now both dials agree with the sky. Reading them off.
+(time=morning) The sun's low yet, but her shadow is long and sharp.
++ That'll read nicely.
+
+[bark.nav.narrate.vc_chronocompass.int1]
+So many dials. I'll read the prettiest.
++ That's a number. That'll do.
+Latitude's the up one. Or the along one.
++ I'll write both, somebody will sort it out.
+You just point it at the sun and it does the thinking.
++ Good. One of us should.
+I turned all the rings. Now it's more accurate.
++ Don't ask me which way they were before.
+
+[bark.nav.narrate.vc_chronocompass.int7]
+Ring to the sun, shadow on the line, then the clock. In that order.
++ Everyone reads the clock too soon.
+I read it, turn it away, and read it again.
++ Twice the same. That's a position, not a guess.
+Latitude by the shadow, longitude by the hour. Each checks the other.
++ And they agree to the finest mark on the ring.
+A fine instrument deserves a steady hand.
++ There. Not a hair's breadth in it.
+
+[bark.nav.narrate.vc_chip_log]
+# The ship's speed: a board that stays put in the water, and a knotted line run out over a set time.
+@chance 25%
+Board's over. It sits still, and we sail away from it.
++ Count the knots through my fingers...
+Turn the glass, let the line run.
++ Knots out when the sand's out: that's our speed.
+I let the first of it run clear of our wake.
++ Now I start counting.
+
+[bark.nav.narrate.vc_chip_log.int1]
+One knot, two knots... four knots...
++ There was a gull. I'll say four.
+Over she goes! Wait, was I meant to hold the end?
++ Got it. Got it.
+I'll count in my head, never mind the glass.
++ One. Two. Whatever comes next.
+
+[bark.nav.narrate.vc_chip_log.int7]
+Clear of the wake, line slack, glass turned... mark.
++ Sand's out. I read the part knot too.
+The line shrinks when it's wet, so I measured it wet.
++ An honest line gives an honest speed.
+I cast on the crest, and stop on the crest.
++ Otherwise you're only timing the waves.
 
 [bark.nav.fix]
 # A position at sea. {lat}: "34 degrees north", {lon}: "12 degrees east"; either may be missing.

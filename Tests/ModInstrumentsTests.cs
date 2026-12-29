@@ -299,5 +299,47 @@ namespace SailwindVirtualCrew.Tests
         [Test]
         public void AModsLinesHaveItsIdInTheirName() =>
             Assert.That(BarkKeys.TakeSight("mymod.star_fix"), Is.EqualTo("bark.nav.take.mymod_star_fix"));
+
+        [Test]
+        public void AModsNarrationMayTellTheFirstSightFromTheRest()
+        {
+            var lib = LineLibrary.Parse("[bark.nav.narrate.mymod_star_fix.reading.int7]\n(sight=1) First {measured}.\n(sight>1) Then {measured}.");
+            Assert.That(lib.Warnings, Is.Empty);
+            string key = BarkKeys.ByWits(BarkKeys.NarrateReading("mymod.star_fix"), 7)[0];
+            var picker = new LinePicker(lib, new SystemRandom(3), new ManualClock());
+            Assert.That(picker.Pick(key, new LineContext().Set("sight", 2).Set("measured", "Vega")).Text, Is.EqualTo("Then Vega."));
+        }
+
+        [TestCase("Gone. {measured} next.", "Gone. Star A next.")]
+        [TestCase("Now... {measured}.", "Now... star A.")]
+        [TestCase("Next, {measured}.", "Next, star A.")]
+        [TestCase("Ready? {other|the next}!", "Ready? The next!")]
+        public void AStarThatOpensASentenceHasACapital(string line, string said) =>
+            Assert.That(LinePicker.Fill(line, new LineContext().Set("measured", "star A")), Is.EqualTo(said));
+
+        [TestCase(0, "k.int1,k")]
+        [TestCase(1, "k.int1,k")]
+        [TestCase(2, "k")]
+        [TestCase(6, "k")]
+        [TestCase(7, "k.int7,k")]
+        [TestCase(8, "k.int7,k")]
+        public void TheSimplestAndTheSharpestTalkASightThroughInTheirOwnWords(int intelligence, string keys) =>
+            Assert.That(string.Join(",", BarkKeys.ByWits("k", intelligence)), Is.EqualTo(keys));
+
+        /// <summary>A quarter of the readings with any of ours, whoever takes them, and something always fits.</summary>
+        [Test]
+        public void EveryInstrumentOfOursIsTalkedThrough()
+        {
+            var lib = new LineLibrary();
+            lib.LoadFolder(System.IO.Path.Combine(ModSaveTests.RepoRoot(), "Lines"));
+            var picker = new LinePicker(lib, new SystemRandom(3), new ManualClock());
+            foreach (var instrument in new[] { Instruments.Quadrant, Instruments.SunCompass, Instruments.Chronometer, Instruments.Chronocompass, Instruments.ChipLog })
+            {
+                string key = BarkKeys.Narrate(instrument.Id);
+                Assert.That(lib.Section(key)?.Chance(), Is.EqualTo(0.25), key);
+                foreach (string section in new[] { key, key + ".int1", key + ".int7" })
+                    Assert.That(picker.Pick(section, new LineContext()), Is.Not.Null, section);
+            }
+        }
     }
 }

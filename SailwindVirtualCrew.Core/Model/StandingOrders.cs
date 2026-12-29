@@ -31,7 +31,10 @@ namespace SailwindVirtualCrew
         StbdPreTack,
         StbdPostTack,
         // A special trigger, like HeelAbove20 and HeelAbove40.
-        HeelAbove30
+        HeelAbove30,
+        // Tack orders again: stuck head to wind in a tack that began with the wind on this side.
+        PortInIrons,
+        StbdInIrons
     }
 
     [Serializable]
@@ -263,7 +266,7 @@ namespace SailwindVirtualCrew
         {
             StandingOrderWindState.PortClose, StandingOrderWindState.PortBeam,
             StandingOrderWindState.PortBroad, StandingOrderWindState.PortRun,
-            StandingOrderWindState.PortPreTack, StandingOrderWindState.StbdPostTack,
+            StandingOrderWindState.PortPreTack, StandingOrderWindState.PortInIrons, StandingOrderWindState.StbdPostTack,
         };
 
         /// <summary>Orders for changing tack, given by the tack sequence and never by the wind's angle.</summary>
@@ -271,7 +274,9 @@ namespace SailwindVirtualCrew
             state == StandingOrderWindState.PortPreTack
             || state == StandingOrderWindState.PortPostTack
             || state == StandingOrderWindState.StbdPreTack
-            || state == StandingOrderWindState.StbdPostTack;
+            || state == StandingOrderWindState.StbdPostTack
+            || state == StandingOrderWindState.PortInIrons
+            || state == StandingOrderWindState.StbdInIrons;
 
         /// <summary>The heel triggers, gentlest first.</summary>
         public static readonly StandingOrderWindState[] HeelStates =
@@ -335,6 +340,8 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.PortPostTack: return "After Stbd-to-Port Tack";
                 case StandingOrderWindState.StbdPreTack: return "Before Stbd-to-Port Tack";
                 case StandingOrderWindState.StbdPostTack: return "After Port-to-Stbd Tack";
+                case StandingOrderWindState.PortInIrons: return "In Irons, Port-to-Stbd Tack";
+                case StandingOrderWindState.StbdInIrons: return "In Irons, Stbd-to-Port Tack";
                 default:
                     if (SailwindVirtualCrew.Core.StandingOrderTriggers.IsModState(state))
                         return SailwindVirtualCrew.Core.StandingOrderTriggers.Current?.Label(state) ?? state.ToString();
@@ -378,6 +385,7 @@ namespace SailwindVirtualCrew
                 case StandingOrderWindState.PortBroad: starboardState = StandingOrderWindState.StbdBroad; return true;
                 case StandingOrderWindState.PortRun: starboardState = StandingOrderWindState.StbdRun; return true;
                 case StandingOrderWindState.PortPreTack: starboardState = StandingOrderWindState.StbdPreTack; return true;
+                case StandingOrderWindState.PortInIrons: starboardState = StandingOrderWindState.StbdInIrons; return true;
                 case StandingOrderWindState.StbdPostTack: starboardState = StandingOrderWindState.PortPostTack; return true;
                 default: starboardState = StandingOrderWindState.None; return false;
             }

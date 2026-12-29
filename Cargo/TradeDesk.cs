@@ -150,6 +150,16 @@ namespace SailwindVirtualCrew
             return groups.OrderBy(g => g.IsSingle).ThenBy(g => g.Name).ToList();
         }
 
+        /// <summary>The ports in the same region or island group as <paramref name="here"/>, itself left out; none for one that lies on its own.</summary>
+        internal static List<Port> Neighbours(Port here)
+        {
+            var scrambled = ScrambledGroups();
+            string Key(Port p) => scrambled != null ? ScrambledKey(scrambled, p) : RegionKey(p);
+            string group = here ? Key(here) : null;
+            return group == null || Port.ports == null ? new List<Port>()
+                : Port.ports.Where(p => p != here && GamePorts.IsReal(p) && p.GetDude() && Key(p) == group).ToList();
+        }
+
         private static string PortNames(List<Port> ports) => string.Join(" and ", ports.Select(p => p.GetPortName()).ToArray());
 
         private static ChartRegion RegionOf(Port port) => ChartRegions.Classify(port.localMap.ToString(), port.region.ToString(), null);

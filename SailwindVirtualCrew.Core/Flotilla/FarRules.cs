@@ -31,6 +31,31 @@ namespace SailwindVirtualCrew.Core
         }
     }
 
+    /// <summary>
+    /// The game marks a ship while it moves its origin, and leaves the mark on for some 24 physics steps after. One still there
+    /// well after that was left behind.
+    /// </summary>
+    public sealed class LeftMarkWatch
+    {
+        /// <summary>Physics steps: fewer than there are in <see cref="WakeRules.HeldAtLeast"/>, so it is off before she is let go.</summary>
+        public const int Steps = 40;
+        private int _steps;
+
+        /// <param name="busy">The game or a mod is moving her just now, or she is switched off.</param>
+        /// <returns>Take it off now. Not again for as many steps.</returns>
+        public bool Step(bool marked, bool busy)
+        {
+            if (!marked || busy)
+                _steps = 0;
+            else if (++_steps > Steps)
+            {
+                _steps = 0;
+                return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>When a ship made fast and ordered away just drops her lines, to be reckoned from there, rather than work her way out.</summary>
     public static class CastOffRules
     {

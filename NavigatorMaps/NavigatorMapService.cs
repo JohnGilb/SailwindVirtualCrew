@@ -470,6 +470,7 @@ namespace SailwindVirtualCrew
             reason = null;
             var board = VirtualCrewManager.Instance?.Tasks;
             if (!item || board == null) { reason = "no map"; return false; }
+            if (NavigatorMapRules.IsDockingChart(item.Record)) { reason = "the First Officer draws this one"; return false; }
             if (!Navigators().Any()) { reason = "no navigator aboard"; return false; }
             if (!item.IsOnDisplay) { reason = "the map must be unfolded and set up aboard"; return false; }
             var existing = TaskFor(item);

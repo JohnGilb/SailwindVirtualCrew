@@ -295,6 +295,9 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
         // Lookout policies: ring the bell for ships; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
+        // Lookout policies: what goes in a report; everything in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool lookoutLeaveShipsOut;
+        [System.Runtime.Serialization.OptionalField] public bool lookoutNearestOnly;
         // Lookout policies for mods' kinds of sighting: "dw.pirate=Bell" (none, every kind on its default, in older saves).
         [System.Runtime.Serialization.OptionalField] public List<string> lookoutSightingPolicies;
         // Navigator policies: the ids of the instruments not used for the First Officer, those of missing mods kept (null in older
@@ -326,6 +329,8 @@ namespace SailwindVirtualCrew
         public Dictionary<string, VesselSaveData> vessels = new Dictionary<string, VesselSaveData>();
         public List<CrewmanSaveData> shipCrew;
         public Dictionary<string, List<CrewmanSaveData>> portCrewPools;
+        /// <summary>The day until which crew the Captain has heard of or sent for wait at their port, by crew id; null in older saves.</summary>
+        [System.Runtime.Serialization.OptionalField] public Dictionary<string, int> portCrewHolds;
         public Dictionary<string, float[]> windowPositions;
         public Dictionary<string, bool> windowVisibility;
         /// <summary>Al'Ankh Lions paid in salary (all salary, in saves from before <see cref="totalSalaryPayByCurrency"/>).</summary>

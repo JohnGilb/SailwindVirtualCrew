@@ -143,6 +143,12 @@ namespace SailwindVirtualCrew.Core
             // The lookout's ships (docs/LookoutShipReport.md): other ships in sight, yes or no; the Ship Bell policy's answer;
             // whether a ship flies colors the lookout knows: yes, none (an independent trader), or no (nothing to say of them).
             "has_ships", "ship_bell", "flagged",
+            // The Captain's answer on what goes in the lookout's reports (lookout.policy.ships.set, .nearest.set): yes or no.
+            "wanted",
+            // Which sight of a turn with a mod's instrument the navigator talks through (bark.nav.narrate.<id>): 1 for the first.
+            "sight",
+            // The way the First Officer is drawing on a docking chart (bark.fo.docking_chart): in or out.
+            "way",
             // The Lookout's policy for a mod's kind of sighting (lookout.policy.sight.set): bell, call or ignore.
             "sight_policy",
             // The Supercargo's Cargo Load Direction policy (supercargo.policy.load.set): yes when aft to fore.

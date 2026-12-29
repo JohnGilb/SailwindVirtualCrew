@@ -18,6 +18,56 @@
 #
 # [recruit.hail] is a quick call when you walk past without looking at them, once per recruit per visit.
 
+## ---------------------------------------------------------------- looking for crew (docs/CrewSearch.md)
+# Not said by crew: the man who deals in rumors at a tavern (rumor.crew.*) and a port's trader (commission.*), in their windows.
+# Tokens: {role_name}, {a_role}, {price} ("917 Al'Ankh Lions"), and {port}: where the one looked for is.
+[rumor.crew.ask]
+@cooldown 0s
+Oh, looking for talented folk? What profession do you seek?
+Crew, is it? I hear most of who comes and goes. What trade?
+Short a hand, are you? Tell me what sort, and I'll tell you what I've heard.
+
+[rumor.crew.known]
+@cooldown 0s
+Aye, I did hear of {a_role} looking for a berth. Last I heard, they were at {port}. They'll probably be there for a week or two before hiring on with some other ship.
+{a_role}? There's one at {port}, or so a sailor told me. Go within the fortnight, or some other ship will have them.
+Funny you should ask. Somebody was in here saying they'd met {a_role} at {port}, between ships. They'll wait a week or two, I'd think.
+
+[rumor.crew.here]
+@cooldown 0s
+{a_role}? You needn't go far. There's one here at {port}, waiting by the trader.
+Why, there's {a_role} right here in port. Try by the trader's office.
+
+[rumor.crew.forgot]
+@cooldown 0s
+Hmm, I think I know of {a_role}, but my memory isn't what it used to be...
+{a_role}, {a_role}... The name's on the tip of my tongue. If only something would loosen it.
+I did hear something about {a_role}. Now what was it? So much slips my mind, these days.
+
+[rumor.crew.remembered]
+@cooldown 0s
+Ah, I feel a sudden clarity has dawned on me. Yes, you can find {a_role} at {port}. I suspect they'll be there for a week or so before moving on.
+It all comes back to me! {port}, that's where. {a_role}, looking for a ship. Don't leave it past a fortnight.
+
+[commission.ask]
+@cooldown 0s
+You want somebody found? I know a good many people. What trade?
+Looking for a particular sort of hand? Tell me which, and I'll see who I can send for.
+
+[commission.offer]
+@cooldown 0s
+{a_role}? I could send for one who knows the work. It would be {price} for my trouble.
+I can find you {a_role}. {price}, and you settle the terms with them yourself.
+
+[commission.full]
+@cooldown 0s
+I'd send for {a_role}, but look around: there's no room for one more to stand. Hire some of these first.
+
+[commission.sent]
+@cooldown 0s
+Yes, I do know of {a_role} who retired recently; they know their craft well enough. Let me send a message; they should be here in a moment.
+Good. There's {a_role} lives not far from here, tired of being ashore. I'll send a boy round; they won't be long.
+
 [recruit.hail]
 Looking for hands, Captain?
 Need crew, Captain?

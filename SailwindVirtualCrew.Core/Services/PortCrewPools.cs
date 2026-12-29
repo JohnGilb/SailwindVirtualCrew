@@ -8,6 +8,7 @@ namespace SailwindVirtualCrew.Core
     /// Crew waiting for hire at each port (architecture step 6): five at a hub, one elsewhere, drawn afresh for
     /// every known port once a week. Legendary crew wait only at their home port, and only while they are neither
     /// aboard nor already waiting there; a fired legendary goes home, anyone else stays where they were let go.
+    /// Crew the Captain has heard of or sent for are held: the weekly draw leaves them until their days are up.
     /// </summary>
     public sealed class PortCrewPools
     {
@@ -40,6 +41,36 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>Each port's pool, by port name. The lists are live: hiring takes from them.</summary>
         public Dictionary<string, List<Crewman>> Pools { get; } = new Dictionary<string, List<Crewman>>();
+
+        /// <summary>The day until which each crewman held waits, by id.</summary>
+        public Dictionary<string, int> Holds { get; } = new Dictionary<string, int>();
+
+        /// <summary>Keeps a crewman waiting where they are for so many days from now.</summary>
+        public void Hold(string crewId, int days) => Holds[crewId] = _today() + days;
+
+        /// <summary>Adds a crewman to those waiting at a port, and holds them there.</summary>
+        public void Add(string port, bool hub, Crewman crewman, int holdDays)
+        {
+            PoolAt(port, hub).Add(crewman);
+            Hold(crewman.Id, holdDays);
+        }
+
+        public void RestoreHolds(IDictionary<string, int> holds)
+        {
+            Holds.Clear();
+            if (holds == null)
+                return;
+            foreach (var kv in holds)
+                Holds[kv.Key] = kv.Value;
+        }
+
+        // Those hired since, and those whose days are up, are forgotten.
+        private void ForgetHolds()
+        {
+            var waiting = new HashSet<string>(Pools.Values.SelectMany(p => p).Select(c => c.Id));
+            foreach (string id in Holds.Where(h => h.Value <= _today() || !waiting.Contains(h.Key)).Select(h => h.Key).ToList())
+                Holds.Remove(id);
+        }
 
         /// <summary>The day pools were last drawn, or -1 before the first day is seen.</summary>
         public int LastRefreshDay { get; private set; } = -1;
@@ -94,6 +125,7 @@ namespace SailwindVirtualCrew.Core
             if (ports.Count == 0)
                 return;
 
+            ForgetHolds();
             foreach (var kv in ports)
             {
                 Pools[kv.Key] = Draw(kv.Key, kv.Value);
@@ -146,8 +178,8 @@ namespace SailwindVirtualCrew.Core
         private List<Crewman> Draw(string port, bool hub)
         {
             int count = hub ? HubPoolSize : PortPoolSize;
-            var pool = new List<Crewman>(count);
-            for (int i = 0; i < count; i++)
+            var pool = Pools.TryGetValue(port, out var before) ? before.Where(c => Holds.ContainsKey(c.Id)).ToList() : new List<Crewman>(count);
+            for (int i = pool.Count; i < count; i++)
                 pool.Add(_recruit(port, hub));
             return pool;
         }

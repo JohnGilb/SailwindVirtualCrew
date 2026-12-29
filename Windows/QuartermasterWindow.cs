@@ -21,7 +21,7 @@ namespace SailwindVirtualCrew
         protected override int StructureVersion => DeveloperMode.IsEnabled ? 1 : 0;
 
         private float waterLevel = 0f;
-        private float dirtyLevel = 0f;
+        private float dirtyLevel = 0f; // raw, as swabbing judges it; shown as a share of the ship's maximum
         private float _nextPollTime = 0f;
         private int bucketCount = 0;
         private const float PollInterval = 10f;
@@ -328,9 +328,10 @@ namespace SailwindVirtualCrew
             _water.Set($"Bilge water: {waterStr}");
             string bucketLabel = bucketCount > 0 ? $"[{bucketCount}] Bucket" : "[ ] Bucket";
             _bucket.Set($"  {bucketLabel}");
+            float dirtyShare = SwabDecksTask.ShareOfMaxDirtiness(cleanable, dirtyLevel);
             string dirtyStr = DeveloperMode.IsEnabled
-                ? $"{dirtyLevel * 100f:F2}%"
-                : $"{dirtyLevel * 100f:F0}%";
+                ? $"{dirtyShare * 100f:F2}%"
+                : $"{dirtyShare * 100f:F0}%";
             _dirty.Set($"Dirty: {dirtyStr}");
 
             if (Time.unscaledTime >= _nextPumpCheck)

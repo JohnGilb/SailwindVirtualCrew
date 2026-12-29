@@ -21,6 +21,7 @@ namespace SailwindVirtualCrew
 
         private readonly HeaveInOperation _operation;
         private readonly HeaveLine _line;
+        private readonly string _name;
         private bool _concretePositioning;
         private float _positioningStart;
         private float _positioningTime;
@@ -29,12 +30,13 @@ namespace SailwindVirtualCrew
         {
             _operation = operation;
             _line = line;
+            _name = MooringLocator.SpokenName(line.Rope);
         }
 
         public PickupableBoatMooringRope TargetRope => _line.Rope;
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
 
-        public override string Label => "Heave In" + (_line.Rope ? " (" + _line.Rope.name + ")" : "");
+        public override string Label => "Heave In (" + _name + ")";
         public override int Priority => _line.Hauled ? MooringTask.PriorityMooring : PriorityStandBy;
         public override IEnumerable<object> Claims => _line.Rope ? new object[] { _line.Rope } : base.Claims;
         public override bool AlreadyDone => _line.Done;
@@ -74,7 +76,7 @@ namespace SailwindVirtualCrew
             _positioningTime = Mathf.Max(0f, 7f - crewman.Dexterity);
             _positioningStart = Time.time;
             _concretePositioning = CrewNavigationCoordinator.Instance.TryBeginRolePositioning(
-                this, crewman, local, FacingCleat(local), "heaving in " + _line.Rope.name);
+                this, crewman, local, FacingCleat(local), "heaving in the " + _name);
         }
 
         protected override void OnTick(double dtSeconds)

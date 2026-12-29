@@ -250,6 +250,8 @@ namespace SailwindVirtualCrew
             var place = new KnownPlace();
             if (NavigatorMapRules.IsDepthChart(map))
                 place.Island = map.depth?.islandKey;
+            else if (NavigatorMapRules.IsDockingChart(map))
+                place.Island = map.docking?.islandKey;
             else if (NavigatorMapRenderer.IsSketch(map, out string reference))
                 place.Island = reference;
             else

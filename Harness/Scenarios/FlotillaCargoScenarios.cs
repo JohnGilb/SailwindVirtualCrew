@@ -21,6 +21,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             return done;
         }
 
+        private static void Weigh(ShipItem crate, float times)
+        {
+            crate.mass *= times;
+            crate.GetItemRigidbody().UpdateMass();
+        }
+
         private string Working => TaskKit.Internal("RemoteCargo", "Doing", Ship.Key) as string;
 
         private static string Dialog(int? answer = null) =>
@@ -77,6 +83,16 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 Ship.Crew.Remove(extra);
             }
             s.Mgr.Settings.Supercargo.HireDockhands = true;
+            var hull = top.GetComponent<Rigidbody>();
+            float light = hull.mass, high = 0f;
+            int waves = 0;
+            // The sea lies at 0; the swell is averaged out.
+            for (float until = Time.time + 10f; Time.time < until; waves++)
+            {
+                high += top.position.y;
+                yield return null;
+            }
+            high /= waves;
             for (int i = 0; i < PlayerGold.currency.Length; i++) PlayerGold.currency[i] = 100000;
             string helped = null;
             s.Check(Command("FlotillaLoad", out why), "she loads: " + why);
@@ -94,6 +110,25 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.Seconds(8f);
             s.Check(at.All(k => k.Key && k.Key.currentActualBoat == world && Vector3.Distance(world.InverseTransformPoint(k.Key.transform.position), k.Value) < 0.4f), "they lie where they were stowed: "
                 + string.Join(", ", at.Select(k => k.Key ? Vector3.Distance(world.InverseTransformPoint(k.Key.transform.position), k.Value).ToString("F2") : "gone").ToArray()));
+            float cargo0 = at.Keys.Sum(c => c.GetItemRigidbody().GetBody().mass);
+            s.Check(Mathf.Abs(hull.mass - light - cargo0) < 0.1f * cargo0 + 5f, "she weighs what was loaded: " + light.ToString("F0") + " to " + hull.mass.ToString("F0") + ", crates " + cargo0.ToString("F0"));
+
+            s.Step("heavy");
+            // Lead for goods: the draught and heel are what is looked at.
+            foreach (var crate in at.Keys) Weigh(crate, 100f);
+            float low = 0f, heel = 0f;
+            int seen0 = 0;
+            yield return s.Seconds(12f);
+            for (float until = Time.time + 10f; Time.time < until; seen0++)
+            {
+                low += top.position.y;
+                heel = Mathf.Max(heel, Vector3.Angle(top.up, Vector3.up));
+                yield return null;
+            }
+            s.Check(low / seen0 < high - 0.05f, "she lies lower: " + high.ToString("F2") + " to " + (low / seen0).ToString("F2") + " m, weighing " + hull.mass.ToString("F0"));
+            s.Check(heel < 30f, "and heels no more than " + heel.ToString("F0") + " degrees");
+            s.Check(hull.mass > light + 1500f, "by two tons: " + hull.mass.ToString("F0"));
+            foreach (var crate in at.Keys) Weigh(crate, 0.01f);
             yield return s.Screenshot("loaded", new { target = H.Path(top.gameObject), distance = 18, elevation = 50, azimuth = 220 });
 
             s.Step("sell, in person");

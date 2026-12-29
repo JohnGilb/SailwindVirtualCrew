@@ -48,9 +48,9 @@ namespace SailwindVirtualCrew
         {
             Reset();
             _crewId = c.Id;
-            _sightings = Sightings();
-            _ships = Ships();
-            _things = Things();
+            _sightings = LandToReport();
+            _ships = ShipsToReport();
+            _things = ThingsToReport();
             if (LookoutSightings.Others(_sightings) > 0)
             {
                 _toCome.Enqueue(Tier.Offer);
@@ -110,9 +110,9 @@ namespace SailwindVirtualCrew
         internal static string GiveFullReport(Crewman c)
         {
             Reset();
-            var sightings = Sightings();
-            var ships = Ships();
-            var things = Things();
+            var sightings = LandToReport();
+            var ships = ShipsToReport();
+            var things = ThingsToReport();
             if (ships.Count == 0 && things.Count == 0)
                 return sightings.Count > 0 ? SayReport(c, sightings, loud: true) : SayFirst(c, sightings, false, loud: true);
             var rows = sightings.Count > 0 ? LandRows(c, sightings).ToArray()
@@ -165,6 +165,21 @@ namespace SailwindVirtualCrew
         /// <summary>What other mods' sources have in sight, nearest first (docs/CrewApi.md, Lookout: sighting sources).</summary>
         internal static List<Api.SightingInfo> Things() =>
             ModSightings.Instance?.InSight.ToList() ?? new List<Api.SightingInfo>();
+
+        // What the Captain wants to hear of it (LookoutSettings: ships or not, all or the nearest of each kind).
+        private static LookoutSettings Policies => VirtualCrewManager.Instance.Settings.Lookout;
+
+        // In report order, the first is the nearest one made out, or the nearest glimpse.
+        private static List<LookoutSighting> LandToReport()
+        {
+            var land = Sightings();
+            return Policies.NearestOnly ? land.Take(1).ToList() : land;
+        }
+
+        private static List<ShipSighting> ShipsToReport() =>
+            Policies.LeaveShipsOut ? new List<ShipSighting>() : Policies.ForReport(Ships(), s => "", s => s.Distance);
+
+        private static List<Api.SightingInfo> ThingsToReport() => Policies.ForReport(Things(), t => t.Kind, t => t.Distance);
 
         // ------------------------------------------------------------------ the answers
 

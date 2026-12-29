@@ -45,8 +45,8 @@ Or have them ignore the wind and hold your headings whatever it does. Then 3 poi
 
 ## Tuning
 
-The Piloting window has P, I and D sliders for the steering controller. If that means nothing to you, leave them: the defaults are
-fine. Their range is set in [Settings](../Settings.md#pilot-tuning).
+**(Advanced) Edit PID Values** in the Piloting window shows P, I and D sliders for the steering controller. If that means nothing to
+you, leave them: the defaults are fine. Their range is set in [Settings](../Settings.md#pilot-tuning).
 
 ## Reports and staying awake
 

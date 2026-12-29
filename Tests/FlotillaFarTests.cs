@@ -32,6 +32,26 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(WakeRules.Next(RemoteMode.Held, 100, true), Is.EqualTo(RemoteMode.Reckoned));
         }
 
+        // Brigador at Turtle Island, 2026-12-28: switched off at 3,340 m as the origin moved, she slid sideways at 14 m/s.
+        [Test]
+        public void AMarkTheGameLeftOnHerIsTakenOffBeforeSheIsLetGo()
+        {
+            var watch = new LeftMarkWatch();
+            int steps = 1;
+            while (!watch.Step(true, false)) steps++;
+            Assert.That(steps, Is.GreaterThan(24), "the game's own time to take it off");
+            Assert.That(steps, Is.LessThan(WakeRules.HeldAtLeast / 0.02f));
+            Assert.That(watch.Step(true, false), Is.False, "the game takes its 24 steps again");
+        }
+
+        [Test]
+        public void AMarkIsLeftAloneWhileSheIsBeingMovedOrOnceItIsOff()
+        {
+            var watch = new LeftMarkWatch();
+            for (int i = 0; i < 200; i++) Assert.That(watch.Step(true, true), Is.False);
+            for (int i = 0; i < 200; i++) Assert.That(watch.Step(i % 30 != 0, false), Is.False);
+        }
+
         [Test]
         public void SightDoesNotWaverAtTheEdge()
         {

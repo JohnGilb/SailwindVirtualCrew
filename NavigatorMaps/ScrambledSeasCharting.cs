@@ -58,6 +58,7 @@ namespace SailwindVirtualCrew
         {
             Instance = this;
             IslandLogDialog.PortGuess = Guess;
+            IslandLogDialog.PortSolving = Solving;
             IslandLogDialog.PortIslands = PortIslands;
         }
 
@@ -66,6 +67,7 @@ namespace SailwindVirtualCrew
             if (Instance == this) Instance = null;
             if (IslandLogDialog.PortGuess == Guess) IslandLogDialog.PortGuess = null;
             IslandLogDialog.PortIslands = null;
+            IslandLogDialog.PortSolving = null;
         }
 
         // ------------------------------------------------------------------ the Scrambled Seas mod
@@ -564,30 +566,33 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
-        /// The solution from <paramref name="reference"/>. Worked out off the main thread (about a second on the widest
-        /// sheet), one reference at a time; until it lands this gives the reference's previous solution (or null), unless
-        /// <paramref name="wait"/>. While a board is being copied the previous solution does even then.
+        /// The solution from <paramref name="reference"/>. Worked out off the main thread (seconds, with a full book), one
+        /// reference at a time; until it lands this gives the reference's previous solution (or null). Never wait for
+        /// one on the main thread: that froze the game for as long as the solve took. <paramref name="first"/>: the
+        /// Captain is waiting for it (<see cref="Solving"/>), so it goes ahead of the charts'.
         /// </summary>
-        private PencilLayer Solved(string reference, bool wait)
+        private PencilLayer Solved(string reference, bool first = false)
         {
             if (reference == null) return null;
             string key = reference + "|" + DataRevision;
             if (_solved.TryGetValue(key, out var done)) return done;
-            bool running = _solving.TryGetValue(key, out var task);
-            _latest.TryGetValue(reference, out var stale);
-            if (!wait || (stale != null && CopyingBoard))
-            {
-                if (!running) _wanted.Want(reference);
-                return stale;
-            }
-            if (!running)
-            {
-                _wanted.Drop(reference);
-                _solving[key] = task = Start(reference);
-            }
-            task.Wait();
-            CollectPencils();
-            return _solved.TryGetValue(key, out done) ? done : null;
+            if (!_solving.ContainsKey(key) && key != _failed) _wanted.Want(reference, first);
+            return _latest.TryGetValue(reference, out var stale) ? stale : null;
+        }
+
+        /// <summary>The solve that last failed (reference and data revision): the same again would fail too.</summary>
+        private string _failed;
+
+        /// <summary>
+        /// Asks for the solution from the port the ship lies at; whether it is still being worked out. While a board is
+        /// being copied the previous solution does: the book changes every few seconds.
+        /// </summary>
+        private bool Solving(string hereKey)
+        {
+            if (hereKey == null || !HasEvidence) return false;
+            var latest = Solved(hereKey, true);
+            string key = hereKey + "|" + DataRevision;
+            return !_solved.ContainsKey(key) && key != _failed && !(latest != null && CopyingBoard);
         }
 
         /// <summary>A navigator is copying a board now: the book changes every few seconds until they are done.</summary>
@@ -679,12 +684,13 @@ namespace SailwindVirtualCrew
                 _solving.Remove(kv.Key);
                 if (kv.Value.IsFaulted || kv.Value.IsCanceled)
                 {
+                    _failed = kv.Key;
                     CrewDebugLog.Warn(Phase, "Solving the board book failed: " + kv.Value.Exception?.GetBaseException().Message);
                     continue;
                 }
                 var layer = kv.Value.Result;
                 var sol = layer.Solution;
-                // Overtaken by a solve from fresher data that the Island Log waited for.
+                // Overtaken by a solve from fresher data.
                 if (_latest.TryGetValue(layer.Reference, out var newer) && newer.Order > layer.Order) continue;
                 // One revision kept per reference: an older one is never asked for again.
                 foreach (var old in _solved.Keys.Where(k => k.StartsWith(layer.Reference + "|", StringComparison.Ordinal)).ToList())
@@ -704,7 +710,7 @@ namespace SailwindVirtualCrew
         private IslandGuessInput Guess(string hereKey, string toKey)
         {
             if (!HasEvidence) return null;
-            var layer = Solved(hereKey, true);
+            var layer = Solved(hereKey);
             var sol = layer?.Solution;
             if (sol == null || !sol.Regions.ContainsKey(toKey) || !sol.Regions.ContainsKey(hereKey)) return null;
             return ChartSolver.GuessFrom(sol, layer.Input, hereKey, toKey);
@@ -719,7 +725,7 @@ namespace SailwindVirtualCrew
         {
             east = north = 0;
             if (Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return false;
-            var regions = Instance.Solved(from, false)?.Solution?.Regions;
+            var regions = Instance.Solved(from)?.Solution?.Regions;
             if (regions == null || !TryMiddle(regions, from, out var a) || !TryMiddle(regions, to, out var b)) return false;
             east = (b.X - a.X) / BoardLedger.ChartMilesPerDegree;
             north = (b.Y - a.Y) / BoardLedger.ChartMilesPerDegree;
@@ -739,7 +745,7 @@ namespace SailwindVirtualCrew
         private void Prewarm()
         {
             if (!HasEvidence || VirtualCrewManager.Instance == null) return;
-            Solved(HereKey(), false);
+            Solved(HereKey());
         }
 
         // ------------------------------------------------------------------ the pencil layer
@@ -755,7 +761,7 @@ namespace SailwindVirtualCrew
             if (map == null || Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return null;
             if (string.IsNullOrEmpty(map.sketchReference))
                 map.sketchReference = SketchReferenceHere();
-            var coarse = Instance.Solved(map.sketchReference, false);
+            var coarse = Instance.Solved(map.sketchReference);
             return coarse == null ? null : Instance.Refined(coarse, map);
         }
 

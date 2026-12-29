@@ -47,7 +47,7 @@ namespace SailwindVirtualCrew
         private KitLabel _lookoutLine, _spyglass, _noLand, _report, _things;
         private KitLabel _station;
         private KitButton _stationButton;
-        private KitToggle _shipBell;
+        private KitToggle _shipBell, _shipReports, _nearestOnly;
         private KitPanel _ignoreRow;
         private KitButton _ignore, _showIgnored;
         private KitPanel _debug, _islandRowsPanel;
@@ -187,9 +187,13 @@ namespace SailwindVirtualCrew
             body.Space(4);
             _station = body.Label("Station: none");
             _stationButton = body.Button("Set Lookout Station Here", ToggleLookoutStation);
-            // The Ship Bell policy, also set by talking to a lookout (LookoutPoliciesDialog).
+            // The Policies, also set by talking to a lookout (LookoutPoliciesDialog).
             _shipBell = body.Toggle("Ring the bell for ships", Manager.Settings.Lookout.RingBellForShips,
                 v => Manager.Settings.Lookout.RingBellForShips = v);
+            _shipReports = body.Toggle("Include ships in reports", !Manager.Settings.Lookout.LeaveShipsOut,
+                v => Manager.Settings.Lookout.LeaveShipsOut = !v);
+            _nearestOnly = body.Toggle("Report only the nearest of each", Manager.Settings.Lookout.NearestOnly,
+                v => Manager.Settings.Lookout.NearestOnly = v);
         }
 
         private IslandRow AddIslandRow()
@@ -328,6 +332,8 @@ namespace SailwindVirtualCrew
         private void RefreshStationControls(VirtualCrewManager manager)
         {
             _shipBell.Value = manager.Settings.Lookout.RingBellForShips;
+            _shipReports.Value = !manager.Settings.Lookout.LeaveShipsOut;
+            _nearestOnly.Value = manager.Settings.Lookout.NearestOnly;
             bool hasStation = manager.TryGetLookoutStation(out var station);
             if (hasStation)
             {

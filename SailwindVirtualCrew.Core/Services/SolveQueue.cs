@@ -14,9 +14,16 @@ namespace SailwindVirtualCrew.Core
 
         public int Count => _wanted.Count;
 
-        public void Want(string reference)
+        /// <summary><paramref name="first"/>: the Captain is waiting for this one, so it goes ahead of the rest.</summary>
+        public void Want(string reference, bool first = false)
         {
-            if (reference != null && !_wanted.Contains(reference)) _wanted.Add(reference);
+            if (reference == null) return;
+            if (first)
+            {
+                _wanted.Remove(reference);
+                _wanted.Insert(0, reference);
+            }
+            else if (!_wanted.Contains(reference)) _wanted.Add(reference);
         }
 
         public void Drop(string reference) => _wanted.Remove(reference);
