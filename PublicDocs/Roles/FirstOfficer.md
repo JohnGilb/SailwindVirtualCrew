@@ -42,7 +42,8 @@ Look at them and press **J**, or use **Set Destination** in their window.
 
 The **Standing Orders** window (**SO**, or **Show Standing Orders** in their window) saves how each [sail group](../Features/Sails.md#sail-groups)
 should be set for each point of sail. With **Enforce Standing Orders** on, the crew reset the sails whenever the wind comes onto a
-new point. Looking at the First Officer, **L** turns it on or off.
+new point. Looking at the First Officer, **L** turns it on or off. To do it from anywhere, bind a key to
+`CrewHotkeys.ToggleStandingOrders` in the [settings](../Controls.md).
 
 - **Points of sail:** Close, Beam, Broad and Run, on port and starboard. **Mirror All Port commands to Starboard** copies one side to
   the other.

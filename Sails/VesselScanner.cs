@@ -40,6 +40,7 @@ namespace SailwindVirtualCrew
                 if (rig == null)
                     return null;
                 VirtualCrewManager.Instance.TakeRig(rig);
+                RigWatch.OnScanned(context.TopBoat);
 
                 CrewNavigationCoordinator.Instance.RebuildWorkstations();
                 CrewNavigationCoordinator.Instance.RefreshActorsForCurrentVessel();

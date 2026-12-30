@@ -25,7 +25,7 @@ namespace SailwindVirtualCrew
     {
         public const string PLUGIN_ID = "com.zorkinian.virtualcrew";
         public const string PLUGIN_NAME = "VirtualCrew";
-        public const string PLUGIN_VERSION = "0.4.3";
+        public const string PLUGIN_VERSION = "0.4.4";
 
         //--settings--
         internal static ConfigEntry<KeyboardShortcut> ToggleCrewWindow;
@@ -65,6 +65,7 @@ namespace SailwindVirtualCrew
         internal static ConfigEntry<int> ReportBlueprintBufferMb;
 
         internal static ConfigEntry<KeyboardShortcut> PanicAllHands;
+        internal static ConfigEntry<KeyboardShortcut> ToggleStandingOrdersKey;
         internal static ConfigEntry<bool> SailPicturesEnabled;
         internal static ConfigEntry<bool> ShipPreviewOpen;
         internal static ConfigEntry<bool> WindowLayoutPerSave;
@@ -399,6 +400,8 @@ namespace SailwindVirtualCrew
             PanicAllHands = Config.Bind("CrewHotkeys", "PanicAllHandsOnDeck", new KeyboardShortcut(KeyCode.P),
                 "Panic: for 5 real-time minutes all crew are fully rested, awake, have at least 5 in every stat, "
                 + "take deckhand work regardless of role, and move twice as fast. Afterwards all crew crash to 0 energy.");
+            ToggleStandingOrdersKey = Config.Bind("CrewHotkeys", "ToggleStandingOrders", KeyboardShortcut.Empty,
+                "Turn Enforce Standing Orders on or off from anywhere. A First Officer on duty calls out which it now is. Not bound by default.");
         }
 
         /// <summary>

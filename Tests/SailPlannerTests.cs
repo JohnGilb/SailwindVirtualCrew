@@ -245,6 +245,36 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(s.Options[plan.Options[0]].Name, Is.EqualTo("low"));
         }
 
+        [Test]
+        public void ASailWithNoTrimsHeldUpDoesNotStopThePlan([Values] bool allowExact)
+        {
+            // What SailPlanBuilder.HoldAsIs makes of a sail whose sheets have no rope: as it is, nothing to choose.
+            var p = Dhow(true);
+            p.Sails[1].Options.Clear();
+            p.Sails[1].CurrentOption = -1;
+            p.Sails[1].MinStep = p.Sails[1].MaxStep = p.Sails[1].CurrentStep;
+
+            p.HeelBudget = SailPlanner.Present(p).Heel;
+            var plan = SailPlanner.Solve(p, allowExact);
+
+            Assert.That(plan.Steps[1], Is.EqualTo(p.Sails[1].CurrentStep), "held where it is");
+            Assert.That(plan.Feasible, Is.True);
+            Assert.That(plan.Forward, Is.GreaterThan(0), "the others are still planned");
+        }
+
+        [Test]
+        public void ASailHeldBelowWhereItsTrimsWorkDoesNotStopThePlan()
+        {
+            var p = Dhow(true);
+            var mizzen = p.Sails[2];
+            foreach (var o in mizzen.Options) o.MinStep = 2;
+            mizzen.MinStep = mizzen.MaxStep = mizzen.CurrentStep;   // 1
+
+            var plan = SailPlanner.Solve(p);
+            Assert.That(plan.Steps[2], Is.EqualTo(1));
+            Assert.That(plan.Options[2], Is.EqualTo(mizzen.CurrentOption));
+        }
+
         // ------------------------------------------------------------------ optimality on random rigs
 
         [Test]

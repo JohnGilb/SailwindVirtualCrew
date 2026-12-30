@@ -2907,6 +2907,7 @@ namespace SailwindVirtualCrew
             string missingTargetReason = GetMissingTargetReason(request.Targets);
             if (missingTargetReason != null)
             {
+                RigWatch.OnRopeMissing();
                 LogStandingOrderSuppressed(request, missingTargetReason);
                 return;
             }
@@ -5476,6 +5477,7 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug("StandingOrders",
                 "Sail '" + sail.getSailName() + "' is deploying: " + WindAngleUtils.GetStateLabel(state)
                 + " targets=" + FormatStandingOrderTargets(targets));
+            _standingOrderBeingGiven = state;
             using (DiagnosticRecorder.BeginOrder(OrderSource.Standing, "Standing orders",
                        WindAngleUtils.GetStateLabel(state) + " (sail deployed)"))
                 QueueStandingOrderTargets(sail, targets);
@@ -5502,6 +5504,7 @@ namespace SailwindVirtualCrew
         {
             int orderCount = 0;
             ICommonSailActions firstOrdered = null;
+            _standingOrderBeingGiven = state;
             CrewDebugLog.Debug("StandingOrders",
                 "Issuing standing orders for " + WindAngleUtils.GetStateLabel(state) + ".");
 
@@ -5615,7 +5618,33 @@ namespace SailwindVirtualCrew
             });
         }
 
-        private static void AddStandingOrderTarget(List<WinchTarget> requestTargets, ICommonSailActions sail,
+        // The state whose orders are being given, for those that find no rope.
+        private StandingOrderWindState _standingOrderBeingGiven;
+
+        private void NoteStandingOrderMissed(ICommonSailActions sail)
+        {
+            RigWatch.OnRopeMissing();
+            RigWatch.OnStandingOrderMissed(sail.getRealSail(), _standingOrderBeingGiven);
+        }
+
+        /// <summary>After the sails were found on other winches: the standing orders lost to the old ones, given again.</summary>
+        internal void ReissueMissedStandingOrders()
+        {
+            foreach (var missed in RigWatch.TakeMissed())
+            {
+                var sail = allSails.FirstOrDefault(s => ReferenceEquals(s.getRealSail(), missed.Key));
+                if (sail == null || !TryGetStandingOrderTargets(missed.Value, sail, out StandingOrderTargets targets)
+                    || (!targets.DeploysSail && IsReefed(sail)))
+                    continue;
+                string label = WindAngleUtils.GetStateLabel(missed.Value);
+                CrewDebugLog.Debug("StandingOrders", "Giving " + label + " again for sail='" + sail.getSailName() + "': its ropes were found.");
+                _standingOrderBeingGiven = missed.Value;
+                using (DiagnosticRecorder.BeginOrder(OrderSource.Standing, "Standing orders", label + " (ropes found)"))
+                    QueueStandingOrderTargets(sail, targets);
+            }
+        }
+
+        private void AddStandingOrderTarget(List<WinchTarget> requestTargets, ICommonSailActions sail,
                                                    string commandName, GPButtonRopeWinch winch,
                                                    bool hasTarget, float target)
         {
@@ -5624,6 +5653,7 @@ namespace SailwindVirtualCrew
 
             if (winch == null || winch.rope == null)
             {
+                NoteStandingOrderMissed(sail);
                 LogStandingOrderSuppressed(sail, commandName, "target winch or rope missing", null);
                 return;
             }
@@ -5643,6 +5673,7 @@ namespace SailwindVirtualCrew
         {
             if (winch == null || winch.rope == null)
             {
+                NoteStandingOrderMissed(sail);
                 LogStandingOrderSuppressed(sail, commandName, "target winch or rope missing", null);
                 return;
             }

@@ -131,15 +131,34 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// Enforce Standing Orders on or off, as the First Officer window's checkbox, and they say so aloud. One off watch
-        /// can take the order too: whoever is on watch carries it out.
+        /// can take the order too: whoever is on watch carries it out. With no <paramref name="officer"/> it is only set.
         /// </summary>
         internal static string ToggleStandingOrders(Crewman officer)
         {
+            // The hotkey may be bound to the key the look offers: one press is one order.
+            if (_toggledFrame == Time.frameCount)
+                return "already toggled";
+            _toggledFrame = Time.frameCount;
             var mgr = VirtualCrewManager.Instance;
             bool on = !mgr.FirstOfficerStandingOrdersEnabled;
             mgr.SetFirstOfficerStandingOrdersEnabled(on);
-            CrewDebugLog.Info(Phase, officer.Name + ": standing orders " + (on ? "on" : "off") + ".");
+            CrewDebugLog.Info(Phase, (officer?.Name ?? "No First Officer on duty") + ": standing orders " + (on ? "on" : "off") + ".");
             return Say(officer, on ? "bark.fo.orders_on" : "bark.fo.orders_off", CrewChats.Situation());
+        }
+
+        private static int _toggledFrame = -1;
+
+        /// <summary>
+        /// The ToggleStandingOrders hotkey: the same order from anywhere. A First Officer on duty confirms it, one near
+        /// enough to be seen saying so if there are two; with none on duty nobody says anything.
+        /// </summary>
+        internal static string ToggleStandingOrdersByKey()
+        {
+            if (!GameState.playing || ChatterSystem.PlayerBusy || ConversationRules.AnyOpen)
+                return "busy";
+            var mgr = VirtualCrewManager.Instance;
+            return ToggleStandingOrders(mgr.FirstOfficers.Where(mgr.IsCrewAvailable)
+                .OrderByDescending(CrewAnnounce.CanBeHeard).FirstOrDefault());
         }
 
         // ------------------------------------------------------------------ open and close

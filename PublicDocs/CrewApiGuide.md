@@ -1107,7 +1107,7 @@ places, and the navigator takes the nearer to where they thought they were.
 - `NeedsSky => false` for one that works in the rain. `SpentFor` is how long before it can be used again (2 hours by default).
 - An instrument that throws, or gives no number, is logged and left out until the next load.
 
-**Talking it through.** After 0.4.3, a navigator now and then talks a turn through, if your lines have the section. It is drawn once a
+**Talking it through.** From 0.4.4 on, a navigator now and then talks a turn through, if your lines have the section. It is drawn once a
 turn (`@chance`, 25% by default), so they talk through every sight of it or none.
 
 | Section | Said |

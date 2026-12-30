@@ -326,6 +326,9 @@ namespace SailwindVirtualCrew
             var favorites = Window<FavoriteActionsWindow>();
             if ((favorites == null || !favorites.IsCapturingHotkey) && !TextInputHotkeySuppressor.ShouldSuppressFavoriteActionHotkeys)
             {
+                if (CrewKeys.Down(Plugin.ToggleStandingOrdersKey.Value))
+                    FirstOfficerPoliciesDialog.ToggleStandingOrdersByKey();
+
                 var mgr = VirtualCrewManager.Instance;
                 var actions = mgr.FavoriteActions;
                 List<FavoriteAction> pressed = null; // invoking can change the list, so collect first
@@ -405,13 +408,16 @@ namespace SailwindVirtualCrew
             }
 
             PollActiveVessel();
-            if (!_vesselScanRequested)
+            bool rigChanged = RigWatch.NeedsScan();
+            if (!_vesselScanRequested && !rigChanged)
                 return;
             _vesselScanRequested = false;
             VesselScanCount++;
             string key = VesselScanner.Scan();
             if (key != null)
                 _lastScannedVesselKey = key;
+            if (rigChanged)
+                VirtualCrewManager.Instance.ReissueMissedStandingOrders();
         }
 
         // ------------------------------------------------------------------ windows

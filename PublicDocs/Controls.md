@@ -16,6 +16,7 @@ configuration manager). The setting name is in brackets.
 | **L** (`Crew - Tertiary`) | Looking at a navigator: their policies. Looking at a First Officer: standing orders on or off. Looking at an opened crate aboard, empty-handed: choose who it belongs to (`CrateOwner`). The Quartermaster stows supplies in crates that are theirs. |
 | **P** (`PanicAllHandsOnDeck`) | All Hands on Deck. See [Crew](Crew.md#all-hands-on-deck). |
 | **X** (`SupercargoSellAtPort`) | Looking at cargo aboard, empty-handed: mark it to sell at port, or unmark it. Looking at your cargo on the dock: mark it to load aboard. Needs a Supercargo. See [Cargo](Features/Cargo.md). |
+| Not bound (`ToggleStandingOrders`) | Turn Enforce Standing Orders on or off, wherever you are. A First Officer on duty calls out which it now is. |
 | **;** (`CargoPaintCycleMode`) | Cycle the cargo-area brush: Paint, Erase, Off. |
 | **Z** (`CargoControllerGrabPortCargo`) | With Cargo Controller: grab the next cargo from the port while aboard, or from the ship while ashore, straight into your empty hands. Skips Keep and nailed-down cargo. |
 | **Ctrl+F12** (`ReportKey` in Black Box's settings) | Open the problem report window. See [Troubleshooting](Troubleshooting.md). |

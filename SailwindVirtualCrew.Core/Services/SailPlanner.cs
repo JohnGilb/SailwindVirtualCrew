@@ -478,7 +478,7 @@ namespace SailwindVirtualCrew.Core
             return best;
         }
 
-        /// <summary>A sail's allowed (hoist, option) settings; a struck sail counts once.</summary>
+        /// <summary>A sail's allowed (hoist, option) settings, never none; a struck sail counts once.</summary>
         private static List<KeyValuePair<int, int>> Choices(SailPlanSail s)
         {
             var list = new List<KeyValuePair<int, int>>();
@@ -489,6 +489,9 @@ namespace SailwindVirtualCrew.Core
                     if (Works(s, st, k))
                         list.Add(new KeyValuePair<int, int>(st, k));
             }
+            // Held up with no trim that works there (its sheets have no rope, say): it stays as it is.
+            if (list.Count == 0)
+                list.Add(new KeyValuePair<int, int>(s.Lo, s.CurrentOption >= 0 ? s.CurrentOption : BestForwardOption(s)));
             return list;
         }
 
