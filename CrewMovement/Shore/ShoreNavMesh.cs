@@ -721,6 +721,7 @@ namespace SailwindVirtualCrew
             _settings.overrideTileSize = true;
             _settings.tileSize = 256;
 
+            AddReport("Building the NavMesh from " + _sources.Count + " sources in the background.");
             _data = new NavMeshData(_settings.agentTypeID);
             _buildTimer = Stopwatch.StartNew();
             _build = NavMeshBuilder.UpdateNavMeshDataAsync(_data, _settings, _sources, _localBounds);
@@ -773,8 +774,7 @@ namespace SailwindVirtualCrew
             if (_instance.valid)
                 _instance.Remove();
             _instance = new NavMeshDataInstance();
-            _data = null;
-            _build = null;
+            FreeData();
             _sources = null;
             _standIns = null;
             _dude = null;
@@ -785,6 +785,29 @@ namespace SailwindVirtualCrew
             if (_state != State.None)
                 Version++;
             _state = State.None;
+        }
+
+        // A NavMeshData lives until it's destroyed, dropped or not: about 7 MB for a shore leave bake.
+        private static void FreeData()
+        {
+            var data = _data;
+            var build = _build;
+            _data = null;
+            _build = null;
+            if (!data)
+                return;
+            if (build == null || build.isDone)
+            {
+                Object.Destroy(data);
+                return;
+            }
+            // Still being written to in the background: freed once that has ended.
+            CrewDebugLog.Info(Phase, "NavMesh build dropped before it finished.");
+            build.completed += _ =>
+            {
+                if (data)
+                    Object.Destroy(data);
+            };
         }
 
         // Everything in the baked area below the waterline is unwalkable.
@@ -939,7 +962,8 @@ namespace SailwindVirtualCrew
         private static void AddReport(string message)
         {
             Report.Add(message);
-            CrewDebugLog.Debug(Phase, message);
+            // Info, so a player's Player.log shows whether a bake that was started ever ended.
+            CrewDebugLog.Info(Phase, message);
         }
 
         private static Vector3 Flat(Vector3 v)
