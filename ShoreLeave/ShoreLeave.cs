@@ -58,6 +58,7 @@ namespace SailwindVirtualCrew
         private static Vector3 _landingGround;
         private static bool _landingSnapped;
         private static bool _strandBarked;
+        private static bool _nowhereLogged;
 
         /// <summary>Leave is under way (the crew going, ashore, or coming back).</summary>
         internal static bool Active { get; private set; }
@@ -139,6 +140,7 @@ namespace SailwindVirtualCrew
             Recalling = false;
             Stranded = false;
             _strandBarked = false;
+            _nowhereLogged = false;
             _resumePending = false;
             Route = route;
             _boat = boat;
@@ -440,6 +442,20 @@ namespace SailwindVirtualCrew
             _frameAt = _frame.position;
             _landingGround += delta;
             ShoreLeaveSpots.Translate(delta);
+        }
+
+        /// <summary>
+        /// A crewman ashore found nowhere to go. Once the shore is surveyed that means the landing is cut off from the rest
+        /// of it, and they all stand where they landed: worth a line in a player's log, once a leave.
+        /// </summary>
+        internal static void NoteNowhereToGo(Crewman c)
+        {
+            if (_nowhereLogged || !ShoreNavMesh.CoversLeave)
+                return;
+            _nowhereLogged = true;
+            CrewDebugLog.Info(Phase, c.Name + " finds nowhere to go from the landing at " + LandingGround.ToString("F1") + " ("
+                + Route?.Label + "; " + ShoreLeaveSpots.Shops.Count + " shops and " + ShoreLeaveSpots.Taverns.Count
+                + " taverns within reach): it may be cut off from the rest of the shore");
         }
 
         // ------------------------------------------------------------------ others ashore

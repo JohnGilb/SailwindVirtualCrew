@@ -432,7 +432,8 @@ namespace SailwindVirtualCrew
             var next = ShoreLeaveSpots.Choose(this, landing, OutsideNow, random, lastActivity);
             if (next == null)
             {
-                // Nothing yet (the shore still being surveyed): stand and look about a little longer.
+                // Nothing yet (the shore still being surveyed, or cut off): stand and look about a little longer.
+                ShoreLeave.NoteNowhereToGo(crewman);
                 spot = null;
                 standRotation = facing;
                 dwellUntil = Time.unscaledTime + 4f;

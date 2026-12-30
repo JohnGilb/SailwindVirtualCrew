@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -12,9 +15,9 @@ namespace SailwindVirtualCrew
     ///
     /// Baked in the background once the boat is moored or anchored within reach of a trader: the island's colliders are collected,
     /// the scenery meshes the builder can't read are rebuilt from raycasts a few per frame
-    /// (<see cref="ColliderStandInBuilder"/>), then the NavMesh is built asynchronously. It's held relative to the port,
+    /// (<see cref="ColliderStandInBuilder"/>), then the NavMesh is built asynchronously, a row of tiles at a time. It's held relative to the port,
     /// and moved with it when the floating origin shifts the world; it's dropped once the boat sails well away. Anything asking for a walk before it's ready, or
-    /// where it has no path, gets a straight line as before.
+    /// where it has no path, gets a straight line as before. Gaps too narrow to stop anyone are then linked (<see cref="NavMeshGaps"/>).
     ///
     /// Two more cases for shore leave (docs/ShoreLeave.md): while leave is wanted the baked area also covers
     /// <see cref="LeaveRadius"/> around the boat, and anchored close to land with no trader in reach (an island with
@@ -70,6 +73,7 @@ namespace SailwindVirtualCrew
             None,
             StandIns,
             Building,
+            Bridging,
             Ready,
             Failed
         }
@@ -86,6 +90,33 @@ namespace SailwindVirtualCrew
         private static NavMeshDataInstance _instance;
         private static AsyncOperation _build;
         private static Stopwatch _buildTimer;
+        // The build's steps (NavMeshBakeSteps). In one go it kept every one of Unity's worker threads busy for half a second:
+        // shadow jobs then outlived the 4 frames their memory may be held, and the warnings for that, logged by several workers at
+        // once, crashed Unity's crash reporter (2026-12-30).
+        private static List<float> _stepEnds;
+        private static int _step;
+        private static bool _stepsAlongX;
+        private static double _longestStepMilliseconds;
+        private const float VoxelSize = 0.1f;
+        // Small, so that a step is over in a frame or two. Few large tiles (1024) leave more workers free, but on 8 processors
+        // and fewer a row of them held up the frame's jobs as badly as a bake in one go.
+        private const int TileVoxels = 128;
+        private static int _workers;
+        private static int _stepFrame;
+        private static bool _rested;
+        private static int _heldBackMilliseconds;
+        // Links over gaps too narrow to stop anyone, such as the seam between a pier and the platform it meets (Dragon
+        // Cliffs, 2026-12-30: the crew on leave stood on the pier, cut off from the town). Ends are held relative to the port.
+        private static Task<List<NavMeshGaps.Crossing>> _gapSearch;
+        private static List<NavMeshLinkData> _links = new List<NavMeshLinkData>();
+        private static readonly List<NavMeshLinkInstance> _linkInstances = new List<NavMeshLinkInstance>();
+        // How far onto the NavMesh a link's ends are set from its edge.
+        private const float LinkInset = 0.05f;
+        // What must be clear to step over a gap: from what an agent can climb up to head height, narrower than the agent
+        // so walls the NavMesh already keeps clear of don't count.
+        private const float StepBodyRadius = 0.2f;
+        private const float StepBodyBottom = 0.5f;
+        private const float StepBodyTop = 1.7f;
         private static float _nextCheckTime;
         private static bool _forceBake;
         private static PortDude _failedDude;
@@ -166,7 +197,7 @@ namespace SailwindVirtualCrew
         private static bool ScavengeSettled() => _bakedForScavenge || CoversScavenge();
 
         /// <summary>A bake is under way.</summary>
-        internal static bool IsSurveying => _state == State.StandIns || _state == State.Building;
+        internal static bool IsSurveying => _state == State.StandIns || _state == State.Building || _state == State.Bridging;
 
         // The scavenging targets still ashore.
         private static IEnumerable<Vector3> ScavengePoints() =>
@@ -214,8 +245,16 @@ namespace SailwindVirtualCrew
                         StartBuild();
                     break;
                 case State.Building:
-                    if (_build.isDone)
+                    if (!_build.isDone)
+                        HoldBack();
+                    else if (!_rested && _workers < NavMeshBakeSteps.PlentyOfWorkers)
+                        _rested = true;   // a frame for the jobs that had to wait
+                    else
                         FinishBuild();
+                    break;
+                case State.Bridging:
+                    if (_gapSearch.IsCompleted)
+                        FinishBridging();
                     break;
             }
 
@@ -436,6 +475,24 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// The way on a patch of NavMesh cut off from the rest (a room, a terrace) from its point nearest
+        /// <paramref name="outside"/> to <paramref name="inside"/>, round the furniture. False with none there.
+        /// </summary>
+        internal static bool TryPatchWay(Vector3 outside, Vector3 inside, float radius, out List<Vector3> way)
+        {
+            way = null;
+            if (!IsReady || !TryNearest(inside, radius, out var a) || !TryNearest(outside, radius, out var b))
+                return false;
+            // An incomplete path ends at the point of its own patch nearest the goal.
+            var path = new NavMeshPath();
+            if (!NavMesh.CalculatePath(a.position, b.position, NavMesh.AllAreas, path) || path.status == NavMeshPathStatus.PathInvalid)
+                return false;
+            way = new List<Vector3>(path.corners);
+            way.Reverse();
+            return way.Count > 0;
+        }
+
+        /// <summary>
         /// A walkable point as near <paramref name="target"/> as can be reached from <paramref name="origin"/> within
         /// <paramref name="maxPath"/> m of walking: the NavMesh right there, else points around it further and
         /// further out (a shop inside a building that isn't on the NavMesh: its door). Roofs and the tops of stand-in
@@ -519,7 +576,7 @@ namespace SailwindVirtualCrew
 
         private static void CheckWanted()
         {
-            if (_state == State.StandIns || _state == State.Building)
+            if (IsSurveying)
                 return;
 
             // Sailed away: drop it. Past about a kilometre the game starts sinking the island with distance, so
@@ -635,6 +692,7 @@ namespace SailwindVirtualCrew
             _anchoredAt = _frame.position;
             _instance.Remove();
             _instance = NavMesh.AddNavMeshData(_data, _anchoredAt, Quaternion.identity);
+            PlaceLinks();
             CrewDebugLog.Debug(Phase, "World shifted; moved the shore NavMesh with the port, valid=" + _instance.valid);
         }
 
@@ -717,26 +775,137 @@ namespace SailwindVirtualCrew
             _settings.agentSlope = 45f;
             _settings.minRegionArea = 2f;
             _settings.overrideVoxelSize = true;
-            _settings.voxelSize = 0.1f;
+            _settings.voxelSize = VoxelSize;
             _settings.overrideTileSize = true;
-            _settings.tileSize = 256;
+            _settings.tileSize = TileVoxels;
 
-            AddReport("Building the NavMesh from " + _sources.Count + " sources in the background.");
+            AddHeightMarker();
+            _stepsAlongX = _localBounds.size.x > _localBounds.size.z;
+            int axis = _stepsAlongX ? 0 : 2;
+            _stepEnds = NavMeshBakeSteps.Ends(_localBounds.min[axis], _localBounds.max[axis], TileVoxels * VoxelSize);
+            _step = 0;
+            _longestStepMilliseconds = 0;
+            _heldBackMilliseconds = 0;
+            _workers = NavMeshBakeSteps.Workers(SystemInfo.processorCount, AllowedProcessors());
+
+            AddReport("Building the NavMesh from " + _sources.Count + " sources in the background, in " + _stepEnds.Count + " steps ("
+                + _workers + " workers" + (_workers < NavMeshBakeSteps.PlentyOfWorkers ? ", frames held back" : "") + ").");
             _data = new NavMeshData(_settings.agentTypeID);
             _buildTimer = Stopwatch.StartNew();
-            _build = NavMeshBuilder.UpdateNavMeshDataAsync(_data, _settings, _sources, _localBounds);
+            BuildStep();
             _state = State.Building;
+        }
+
+        // Unity keeps a tile only if its settings, its own bounds and the sources touching it, in order, are as they were. It drops
+        // sources outside the bounds by moving the last one into their place, so each step is given only its own, in the same order.
+        private static void BuildStep()
+        {
+            var timer = Stopwatch.StartNew();
+            Vector3 max = _localBounds.max;
+            max[_stepsAlongX ? 0 : 2] = _stepEnds[_step];
+            var bounds = new Bounds();
+            bounds.SetMinMax(_localBounds.min, max);
+
+            var touching = new List<NavMeshBuildSource>(_sources.Count);
+            foreach (var source in _sources)
+                if (TryGetBounds(source, out var sourceBounds) && sourceBounds.Intersects(bounds))
+                    touching.Add(source);
+            _build = NavMeshBuilder.UpdateNavMeshDataAsync(_data, _settings, touching, bounds);
+            _longestStepMilliseconds = System.Math.Max(_longestStepMilliseconds, timer.Elapsed.TotalMilliseconds);
+            _stepFrame = 0;
+            _rested = false;
+            HoldBack();
+        }
+
+        // The jobs of the frame may have to wait for the step, and Unity counts how long in frames. This gives them, and the
+        // step, the time.
+        private static void HoldBack()
+        {
+            int milliseconds = NavMeshBakeSteps.HoldBack(_stepFrame++, _workers);
+            if (milliseconds == 0)
+                return;
+            _heldBackMilliseconds += milliseconds;
+            System.Threading.Thread.Sleep(milliseconds);
+        }
+
+        // A bit for each processor the game may use: players, tools and other mods can keep it to some. Unity doesn't look at this.
+        private static ulong AllowedProcessors()
+        {
+            try
+            {
+                return GetProcessAffinityMask(GetCurrentProcess(), out var allowed, out _) ? allowed.ToUInt64() : 0;
+            }
+            catch (System.Exception)
+            {
+                return 0;
+            }
+        }
+
+        [DllImport("kernel32.dll")] private static extern System.IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] private static extern bool GetProcessAffinityMask(System.IntPtr process, out System.UIntPtr allowed, out System.UIntPtr all);
+
+        // Unity also cuts the bounds to the height of the sources in them, which changes from step to step and with it every tile.
+        // This hair-thin column in the corner of the area is in every step and as high as the bounds.
+        private static void AddHeightMarker()
+        {
+            Vector3 corner = _localBounds.min;
+            corner.y = _localBounds.center.y;
+            _sources.Insert(0, new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.ModifierBox,
+                size = new Vector3(0.02f, _localBounds.size.y + 2f, 0.02f),
+                transform = Matrix4x4.Translate(corner),
+                area = NotWalkableArea
+            });
+        }
+
+        // The box around a source, relative to the port. False if what it is made of is gone.
+        private static bool TryGetBounds(NavMeshBuildSource source, out Bounds bounds)
+        {
+            Bounds local;
+            switch (source.shape)
+            {
+                case NavMeshBuildSourceShape.Mesh:
+                    var mesh = source.sourceObject as Mesh;
+                    bounds = new Bounds();
+                    if (!mesh)
+                        return false;
+                    local = mesh.bounds;
+                    break;
+                case NavMeshBuildSourceShape.Terrain:
+                    var terrain = source.sourceObject as TerrainData;
+                    bounds = new Bounds();
+                    if (!terrain)
+                        return false;
+                    local = terrain.bounds;
+                    break;
+                default:
+                    local = new Bounds(Vector3.zero, source.size);
+                    break;
+            }
+
+            Matrix4x4 m = source.transform;
+            Vector3 extents = Vector3.zero;
+            for (int row = 0; row < 3; row++)
+                extents[row] = Mathf.Abs(m[row, 0]) * local.extents.x + Mathf.Abs(m[row, 1]) * local.extents.y + Mathf.Abs(m[row, 2]) * local.extents.z;
+            bounds = new Bounds(m.MultiplyPoint3x4(local.center), extents * 2f);
+            return true;
         }
 
         private static void FinishBuild()
         {
-            _buildTimer.Stop();
-            _build = null;
             if (!_frame)
             {
                 Discard();
                 return;
             }
+            if (++_step < _stepEnds.Count)
+            {
+                BuildStep();
+                return;
+            }
+            _buildTimer.Stop();
+            _build = null;
 
             _anchoredAt = _frame.position;
             _instance = NavMesh.AddNavMeshData(_data, _anchoredAt, Quaternion.identity);
@@ -748,11 +917,138 @@ namespace SailwindVirtualCrew
                 return;
             }
 
+            AddReport("NavMesh built in " + _buildTimer.ElapsedMilliseconds + " ms (in the background, "
+                + _stepEnds.Count + " steps, at most " + _longestStepMilliseconds.ToString("0.0") + " ms to start one, frames held back "
+                + _heldBackMilliseconds + " ms).");
+            BeginBridging();
+        }
+
+        // ---------------------------------------------------------------- narrow gaps
+
+        private static void BeginBridging()
+        {
+            // Every NavMesh in the game comes back together: the crew's decks are left out by where they are.
+            var triangulation = NavMesh.CalculateTriangulation();
+            var world = triangulation.vertices;
+            var indices = triangulation.indices;
+            Vector3 origin = _anchoredAt;
+            var vertices = new float[world.Length * 3];
+            var inside = new bool[world.Length];
+            for (int i = 0; i < world.Length; i++)
+            {
+                Vector3 local = world[i] - origin;
+                inside[i] = _localBounds.Contains(local);
+                vertices[i * 3] = local.x;
+                vertices[i * 3 + 1] = local.y;
+                vertices[i * 3 + 2] = local.z;
+            }
+            var triangles = new List<int>(indices.Length);
+            for (int i = 0; i + 2 < indices.Length; i += 3)
+                if (inside[indices[i]] && inside[indices[i + 1]] && inside[indices[i + 2]])
+                {
+                    triangles.Add(indices[i]);
+                    triangles.Add(indices[i + 1]);
+                    triangles.Add(indices[i + 2]);
+                }
+            var kept = triangles.ToArray();
+            _gapSearch = Task.Run(() => NavMeshGaps.Find(vertices, kept));
+            _state = State.Bridging;
+        }
+
+        private static void FinishBridging()
+        {
+            var search = _gapSearch;
+            _gapSearch = null;
+            if (search.IsFaulted)
+            {
+                AddReport("Looking for narrow gaps failed; some places may be out of reach: " + search.Exception.GetBaseException());
+            }
+            else
+            {
+                var timer = Stopwatch.StartNew();
+                int blocked = 0;
+                var crossings = NavMeshGaps.Choose(search.Result, c =>
+                {
+                    bool clear = IsClearToStep(c);
+                    if (!clear)
+                        blocked++;
+                    return clear;
+                });
+                foreach (var c in crossings)
+                {
+                    var a = new Vector3(c.Ax, c.Ay, c.Az);
+                    var b = new Vector3(c.Bx, c.By, c.Bz);
+                    Vector3 inset = Flat(b - a).normalized * LinkInset;
+                    _links.Add(new NavMeshLinkData
+                    {
+                        startPosition = a - inset,
+                        endPosition = b + inset,
+                        width = 0f,
+                        costModifier = -1f,
+                        bidirectional = true,
+                        area = 0,
+                        agentTypeID = _settings.agentTypeID
+                    });
+                }
+                PlaceLinks();
+                AddReport(_links.Count + " narrow gaps linked, " + blocked + " tries blocked, in " + timer.ElapsedMilliseconds + " ms.");
+            }
+
             _state = State.Ready;
             _failedDude = null;
             _wildFailed = false;
             Version++;
-            AddReport("NavMesh built in " + _buildTimer.ElapsedMilliseconds + " ms (in the background).");
+        }
+
+        // Nothing solid between the two sides: a gap in the NavMesh is as often a thin wall or a railing as an open seam.
+        private static bool IsClearToStep(NavMeshGaps.Crossing c)
+        {
+            Vector3 a = _frame.position + new Vector3(c.Ax, c.Ay, c.Az), b = _frame.position + new Vector3(c.Bx, c.By, c.Bz);
+            float ground = Mathf.Max(a.y, b.y);
+            a.y = b.y = ground;
+            Vector3 low = Vector3.up * (StepBodyBottom + StepBodyRadius), high = Vector3.up * (StepBodyTop - StepBodyRadius);
+            // Swept both ways: rock is solid from outside only, and the NavMesh also covers the ground inside it.
+            return IsClearSweep(a + low, a + high, b - a) && IsClearSweep(b + low, b + high, a - b);
+        }
+
+        private static bool IsClearSweep(Vector3 low, Vector3 high, Vector3 way)
+        {
+            // What already touches the body at the start counts too, which a cast would miss.
+            if (IsSolid(Physics.OverlapCapsule(low, high, StepBodyRadius, ~0, QueryTriggerInteraction.Ignore)))
+                return false;
+            float length = way.magnitude;
+            return length < 0.001f || !IsSolid(Physics.CapsuleCastAll(low, high, StepBodyRadius, way / length, length, ~0,
+                QueryTriggerInteraction.Ignore).Select(h => h.collider));
+        }
+
+        // Anything the bake itself counts as scenery.
+        private static bool IsSolid(IEnumerable<Collider> colliders)
+        {
+            var context = CrewBoatContextResolver.Resolve();
+            foreach (var collider in colliders)
+                if (GetSkipReason(collider, context) == null)
+                    return true;
+            return false;
+        }
+
+        // Links don't move with the world either: put down again where the port is now.
+        private static void PlaceLinks()
+        {
+            RemoveLinks();
+            foreach (var link in _links)
+            {
+                var placed = NavMesh.AddLink(link, _anchoredAt, Quaternion.identity);
+                if (placed.valid)
+                    _linkInstances.Add(placed);
+            }
+        }
+
+        private static void RemoveLinks()
+        {
+            foreach (var placed in _linkInstances)
+                if (placed.valid)
+                    placed.Remove();
+            _linkInstances.Clear();
         }
 
         // Don't try the same shore again until something changes: the same port, or a wild bake from about here.
@@ -771,11 +1067,15 @@ namespace SailwindVirtualCrew
 
         private static void Discard()
         {
+            RemoveLinks();
+            _links.Clear();
+            _gapSearch = null;   // one still running ends by itself; nothing waits for it
             if (_instance.valid)
                 _instance.Remove();
             _instance = new NavMeshDataInstance();
             FreeData();
             _sources = null;
+            _stepEnds = null;
             _standIns = null;
             _dude = null;
             _frame = null;
@@ -904,7 +1204,9 @@ namespace SailwindVirtualCrew
 
             foreach (var source in sources)
             {
-                string skip = GetSkipReason(source, context);
+                // Terrain sources reference the Terrain; keep anything that isn't a plain collider.
+                var collider = source.component as Collider;
+                string skip = collider ? GetSkipReason(collider, context) : null;
                 if (skip != null)
                 {
                     skipped.TryGetValue(skip, out int count);
@@ -928,12 +1230,8 @@ namespace SailwindVirtualCrew
             return kept;
         }
 
-        private static string GetSkipReason(NavMeshBuildSource source, CrewBoatContext context)
+        private static string GetSkipReason(Collider collider, CrewBoatContext context)
         {
-            var collider = source.component as Collider;
-            if (!collider)
-                return null; // Terrain sources reference the Terrain; keep anything that isn't a plain collider.
-
             if (collider.isTrigger)
                 return "trigger";
             if (collider is CharacterController)
