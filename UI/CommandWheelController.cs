@@ -319,10 +319,11 @@ namespace SailwindVirtualCrew.UI
         // ------------------------------------------------------------------ the target
 
         /// <summary>
-        /// The player's sail nearest along the view ray, or null. A sail is hit through any collider of its own (the
-        /// cloth's trigger colliders on the Ignore Raycast layer), or through its visible parts; its wind shadow box
-        /// (loose, and still there when furled) counts only when nothing else is hit: a furled sail is a bundle along its yard with no collider at all. A part whose mesh can be
-        /// read is hit only on its triangles; its bounds alone are far too loose for a sparse mesh along a yard
+        /// The player's sail nearest along the view ray, or null. A set sail is hit through any collider of its own (the
+        /// shipyard's trigger colliders on the Ignore Raycast layer), or through its visible parts; its wind shadow box
+        /// (loose) counts only when nothing else is hit. A furled sail is hit only through its visible parts: both kinds
+        /// of collider keep the size of the set sail. A part whose mesh can be read is hit only on its triangles;
+        /// its bounds alone are far too loose for a sparse mesh along a yard
         /// (Breathing Lateens' yard collars: a box the yard's length round a few rings). Unreadable meshes (the game's
         /// own) fall back to their bounds. <paramref name="distance"/> is how far off it was hit, infinite when only its wind
         /// shadow was: anything else looked at comes before that.
@@ -334,13 +335,31 @@ namespace SailwindVirtualCrew.UI
             var mgr = VirtualCrewManager.Instance;
             if (cam == null || mgr == null)
                 return null;
-            var ray = new Ray(cam.transform.position, cam.transform.forward);
+            return FindSailAlong(new Ray(cam.transform.position, cam.transform.forward), mgr, out distance);
+        }
+
+        /// <summary>
+        /// <see cref="FindLookedAtSail"/> along any ray (scenario wheel.furled_sail_target). Each rule here answers a
+        /// mistake seen in play, so keep them all when changing one:
+        /// <list type="bullet">
+        /// <item>A furled sail's colliders and hidden cloth don't count, only what is drawn. Furled square sails on the
+        /// Swan answered wherever their cloth would hang (player report 2026-12-29).</item>
+        /// <item>A set sail's wind shadow box counts only when nothing else is hit. Competing on distance, a
+        /// neighbouring jib's box beat the jib looked at.</item>
+        /// <item>Cloth is tested on its simulated triangles, never its bounds: <see cref="RayHitsSkinnedMesh"/>.</item>
+        /// <item><paramref name="distance"/> stays infinite for a wind shadow hit, so that an owned ship looked at
+        /// comes before it (FlotillaGaze).</item>
+        /// </list>
+        /// </summary>
+        internal static ICommonSailActions FindSailAlong(Ray ray, VirtualCrewManager mgr, out float distance)
+        {
+            distance = float.PositiveInfinity;
             var sails = mgr.AllSails.Where(s => !(s is StowedSail) && s.getRealSail() != null).ToList();
             ICommonSailActions best = null;
             float bestDistance = SailRange;
             // Wind shadow boxes are a fallback only: keep them out of best/bestDistance. Each is a loose box well
-            // round the cloth, and it stays enabled when the sail is furled. Where sails overlap (several jibs on one
-            // bowsprit) the ray enters a neighbour's box before it reaches the cloth the crosshair is on. When these
+            // round the cloth. Where sails overlap (several jibs on one bowsprit) the ray enters a
+            // neighbour's box before it reaches the cloth the crosshair is on. When these
             // boxes competed on distance, looking straight at a set Bow Jib picked the furled Bow Short Jib, whose box
             // the ray entered at 1.7 m, ahead of the Bow Jib's cloth at 5.5 m. The tight tests below (trigger
             // colliders, yard meshes, cloth triangles) decide the pick. A box counts only when none of them hits.
@@ -358,6 +377,12 @@ namespace SailwindVirtualCrew.UI
                 var sail = real != null ? sails.FirstOrDefault(s => s.getRealSail() == real) : null;
                 if (sail == null)
                     continue;
+                // Skip both kinds of collider, not only the wind shadow box: neither shrinks as the sail is furled. On
+                // the Swan's furled main course the wind shadow box still covered some 10 x 8 m of empty air, and the
+                // shipyard's check box (col_checker_002, a trigger that counts as a direct hit) hung 6 m down the mast.
+                // Furled sails need no loose fallback: the bundle and yard have meshes of their own, tested below.
+                if (IsFurled(real))
+                    continue;
                 if (shadow)
                 {
                     shadowBest = sail;
@@ -372,6 +397,9 @@ namespace SailwindVirtualCrew.UI
 
             foreach (var sail in sails)
             {
+                // The game furls a sail by drawing a rolled bundle and giving the cloth an empty material: the cloth's
+                // renderer stays on, so without this the unseen cloth could still be hit.
+                var hiddenCloth = BundleDrawn(sail.getRealSail()) ? sail.getRealSail().cloth : null;
                 foreach (var renderer in sail.getRealSail().GetComponentsInChildren<MeshRenderer>(false))
                 {
                     if (!renderer.enabled)
@@ -404,6 +432,8 @@ namespace SailwindVirtualCrew.UI
                 {
                     if (!skinned.enabled || skinned.sharedMesh == null)
                         continue;
+                    if (hiddenCloth != null && skinned.gameObject == hiddenCloth.gameObject)
+                        continue;
                     float coarse;
                     if (!skinned.bounds.IntersectRay(ray, out coarse) || coarse >= bestDistance)
                         continue;
@@ -417,6 +447,16 @@ namespace SailwindVirtualCrew.UI
             if (best != null)
                 distance = bestDistance;
             return best ?? shadowBest; // the shadow box only as a last resort: see the note above the raycast
+        }
+
+        /// <summary>Furled as the game draws it: 0.04 is where ReefEffectAnimUniversal swaps the cloth for the bundle.</summary>
+        internal static bool IsFurled(Sail sail) => sail.currentUnroll < 0.04f;
+
+        /// <summary>The rolled bundle is drawn in place of the cloth. Some sails (junks) have none and fold their cloth.</summary>
+        private static bool BundleDrawn(Sail sail)
+        {
+            var reef = sail.GetComponent<ReefEffectAnimUniversal>();
+            return reef != null && reef.furledSail != null && reef.furledSail.enabled;
         }
 
         private static bool IsWindShadowBox(Collider collider) =>

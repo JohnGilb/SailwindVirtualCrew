@@ -190,4 +190,65 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             return (bool)m.Invoke(null, args);
         }
     }
+
+    /// <summary>
+    /// Which sail the command wheel picks along a ray, on the brig's square sails: a set sail anywhere on its cloth, a
+    /// furled one only on the bundle along its yard (player report 2026-12-29: furled square sails on the Swan answered
+    /// everywhere their cloth would hang, through colliders that stay the size of the set sail).
+    /// </summary>
+    [Scenario("wheel.furled_sail_target", "at_sea_brig", Tags = "quick,wheel,sails,brig")]
+    public sealed class FurledSailTargetScenario : Scenario
+    {
+        public override string Description => "The command wheel finds a furled square sail only on the bundle along its yard, not where its cloth would hang, and a set one on its cloth.";
+        public override float TimeoutSec => 120f;
+
+        private const BindingFlags Any = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var find = typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.UI.CommandWheelController", true).GetMethod("FindSailAlong", Any);
+            Func<Vector3, Vector3, ICommonSailActions> pick = (from, at) =>
+                (ICommonSailActions)find.Invoke(null, new object[] { new Ray(from, (at - from).normalized), s.Mgr, 0f });
+            var squares = s.Mgr.AllSails.OfType<DualSheetSail>()
+                .Where(d => d.getSubtype() == DualSheetSail.DualSheetSailSubtype.Square && d.getRealSail() != null).ToList();
+            s.Require(squares.Count > 0, "a square sail aboard");
+
+            foreach (var sail in squares)
+            {
+                var real = sail.getRealSail();
+                var box = real.GetComponentInChildren<SailShadowCol>().GetComponent<BoxCollider>();
+                var bundle = real.GetComponent<ReefEffectAnimUniversal>().furledSail;
+                Vector3 off = box.transform.up * 4f; // the box is flat: this is square to the cloth
+
+                s.Step(sail.getSailName() + " set");
+                SailPlanDiagnostics.SetHoist(sail, 1f);
+                yield return s.WaitUntil(() => real.currentUnroll > 0.95f && !bundle.enabled, 10f, "she is set");
+                yield return s.Seconds(3f);
+                Vector3 middle = box.transform.TransformPoint(box.center);
+                s.Check(ReferenceEquals(pick(middle + off, middle), sail) || ReferenceEquals(pick(middle - off, middle), sail), "found on her cloth");
+
+                s.Step(sail.getSailName() + " furled");
+                SailPlanDiagnostics.SetHoist(sail, 0f);
+                yield return s.WaitUntil(() => real.currentUnroll < 0.01f && bundle.enabled, 10f, "she is furled");
+                yield return s.Seconds(3f);
+                float yardFoot = bundle.bounds.min.y - 0.5f;
+                int below = 0, wrong = 0;
+                for (int i = 0; i <= 10; i++)
+                for (int j = 0; j <= 10; j++)
+                {
+                    var local = box.center + Vector3.Scale(box.size, new Vector3(i / 10f - 0.5f, 0f, j / 10f - 0.5f));
+                    Vector3 at = box.transform.TransformPoint(local);
+                    if (at.y > yardFoot)
+                        continue;
+                    below++;
+                    if (ReferenceEquals(pick(at + off, at), sail) || ReferenceEquals(pick(at - off, at), sail))
+                        wrong++;
+                }
+                s.Require(below > 20, "points to try below the yard (" + below + ")");
+                s.Equal(0, wrong, "of " + below + " points where her cloth would hang, found at");
+                Vector3 roll = bundle.bounds.center;
+                s.Check(ReferenceEquals(pick(roll + off, roll), sail) || ReferenceEquals(pick(roll - off, roll), sail), "found on the bundle");
+            }
+        }
+    }
 }
