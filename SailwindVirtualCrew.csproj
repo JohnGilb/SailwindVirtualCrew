@@ -276,11 +276,13 @@
     <Compile Include="CrewMovement\Proxy\ProxyBoatBuilder.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyLogicAgent.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyNavMeshNavigationProvider.cs" />
+    <Compile Include="CrewMovement\Proxy\ProxyStairways.cs" />
     <Compile Include="CrewMovement\Proxy\ProxyToBoatPoseSync.cs" />
     <Compile Include="CrewMovement\Proxy\UnreadableMeshSampler.cs" />
     <Compile Include="CrewMovement\Stations\CrewStation.cs" />
     <Compile Include="CrewMovement\Stations\CrewStationScanner.cs" />
     <Compile Include="CrewMovement\Stations\CrewStationTask.cs" />
+    <Compile Include="CrewMovement\Stations\StationSpots.cs" />
     <Compile Include="Debug\CrewDebugLocalMarker.cs" />
     <Compile Include="Debug\CrewDebugLog.cs" />
     <Compile Include="Debug\CrewDebugObjects.cs" />

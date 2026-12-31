@@ -10,6 +10,7 @@ namespace SailwindVirtualCrew
         private const string Phase = "NavProxy";
         private static readonly Vector3 ProxyOrigin = new Vector3(10000f, -5000f, 10000f);
         private const int ProxyLayer = 2;
+        private const string HatchReason = "hatch or trapdoor";
 
         internal static ProxyBoat Create(CrewBoatContext context)
         {
@@ -24,11 +25,14 @@ namespace SailwindVirtualCrew
             var sourceColliders = context.WalkCol.GetComponentsInChildren<Collider>(true);
             int copied = 0;
             int skipped = 0;
+            var movingHatches = new List<Collider>();
 
             foreach (var source in sourceColliders)
             {
                 if (!ShouldCopy(source))
                 {
+                    if (SkipReason(source) == HatchReason)
+                        movingHatches.Add(source);
                     skipped++;
                     continue;
                 }
@@ -48,7 +52,7 @@ namespace SailwindVirtualCrew
             SetStaticAndLayer(root.transform);
             Bounds bounds = CalculateBounds(root);
 
-            var proxy = new ProxyBoat(root, bounds, sourceColliders.Length, copied, skipped);
+            var proxy = new ProxyBoat(root, bounds, sourceColliders.Length, copied, skipped, context.WalkCol, movingHatches);
             LogCreated(proxy);
             return proxy;
         }
@@ -228,7 +232,7 @@ namespace SailwindVirtualCrew
             string reason = SkipReason(source);
             if (reason == "zero scale")
                 CrewDebugLog.Debug(Phase, "Skipping proxy collider with zero scale path='" + GetPath(source.transform) + "'");
-            else if (reason == "hatch or trapdoor")
+            else if (reason == HatchReason)
                 CrewDebugLog.Debug(Phase, "Skipping dynamic walk collider path='" + GetPath(source.transform) + "'");
             return reason == null;
         }
@@ -258,7 +262,7 @@ namespace SailwindVirtualCrew
             if (HasZeroScale(source.transform))
                 return "zero scale";
             if (IsDynamicWalkColAttachment(source.transform))
-                return "hatch or trapdoor";
+                return HatchReason;
 
             return null;
         }

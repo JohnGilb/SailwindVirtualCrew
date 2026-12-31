@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -10,8 +11,15 @@ namespace SailwindVirtualCrew
         internal int CopiedColliderCount { get; private set; }
         internal int SkippedColliderCount { get; private set; }
 
-        internal ProxyBoat(GameObject root, Bounds bounds, int sourceColliderCount, int copiedColliderCount, int skippedColliderCount)
+        /// <summary>The boat's own walk colliders, and those of its hatches and trapdoors, which move and are not copied.</summary>
+        internal Transform WalkCol { get; }
+        internal IReadOnlyList<Collider> MovingHatches { get; }
+
+        internal ProxyBoat(GameObject root, Bounds bounds, int sourceColliderCount, int copiedColliderCount, int skippedColliderCount,
+            Transform walkCol, List<Collider> movingHatches)
         {
+            WalkCol = walkCol;
+            MovingHatches = movingHatches;
             Root = root;
             Bounds = bounds;
             SourceColliderCount = sourceColliderCount;

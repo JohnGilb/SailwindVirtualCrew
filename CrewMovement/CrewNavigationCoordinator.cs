@@ -344,6 +344,7 @@ namespace SailwindVirtualCrew
                 using (PerformanceInstrumentation.Measure("CrewNavigationCoordinator.Tick.Posts"))
                 {
                     CheckForRefit();
+                    _navMeshProvider?.Stairways.Refresh();
                     ResumeOrphanedPosts();
                     LaySleepersDown();
                 }
@@ -370,14 +371,21 @@ namespace SailwindVirtualCrew
         private float _nextPostCheck;
         private Transform _fitBoat;
         private string _fitSignature;
+        private List<Vector3> _fitPlaces;
+        private bool _inYard;
+        private const float FitPlaceTolerance = 0.05f;
 
         /// <summary>
         /// A shipyard refit swaps part options in place (the brig's helm moves between the main deck and the
         /// quarterdeck, bilge pumps and masts come and go), switching their controls and walk colliders on or off.
-        /// The deck map and work spots were built from the old fit, so they are rebuilt as on a change of boat.
+        /// Ship Builder moves masts, helms and pumps without changing an option, so after a stay in the yard their places
+        /// are compared too. The deck map and work spots were built from the old fit, so they are rebuilt as on a change
+        /// of boat.
         /// </summary>
         private void CheckForRefit()
         {
+            if (GameState.currentShipyard)
+                _inYard = true;
             if (_context == null || !_context.TopBoat || GameState.currentShipyard)
                 return;
 
@@ -390,11 +398,47 @@ namespace SailwindVirtualCrew
             string previous = _fitSignature;
             _fitBoat = _context.TopBoat;
             _fitSignature = signature;
-            if (!sameBoat || previous == null || previous == signature)
+
+            bool moved = false;
+            if (_inYard || !sameBoat || _fitPlaces == null)
+            {
+                List<Vector3> places = FittingPlaces(_context.WorldBoat);
+                moved = sameBoat && _fitPlaces != null && !SamePlaces(_fitPlaces, places);
+                _fitPlaces = places;
+                _inYard = false;
+            }
+
+            if (!sameBoat || previous == null || previous == signature && !moved)
                 return;
 
-            CrewDebugLog.Debug(Phase, "Boat refitted (" + previous + " -> " + signature + "); rebuilding deck map and work spots.");
+            CrewDebugLog.Debug(Phase, "Boat refitted (" + previous + " -> " + signature + (moved ? ", masts or fittings moved" : "") + "); rebuilding deck map and work spots.");
             ResetForNewDeck();
+        }
+
+        /// <summary>Where the helms, pumps and masts stand, in the boat's frame, fitted at present or not.</summary>
+        private static List<Vector3> FittingPlaces(Transform worldBoat)
+        {
+            var places = new List<Vector3>();
+            foreach (var wheel in worldBoat.GetComponentsInChildren<GPButtonSteeringWheel>(true))
+                places.Add(worldBoat.InverseTransformPoint(wheel.transform.position));
+            foreach (var pump in worldBoat.GetComponentsInChildren<BilgePump>(true))
+                places.Add(worldBoat.InverseTransformPoint(pump.transform.position));
+            foreach (var mast in worldBoat.GetComponentsInChildren<Mast>(true))
+            {
+                places.Add(worldBoat.InverseTransformPoint(mast.transform.position));
+                places.Add(worldBoat.InverseTransformPoint(mast.transform.TransformPoint(Vector3.one))); // its lean, turn and size
+            }
+            return places;
+        }
+
+        private static bool SamePlaces(List<Vector3> a, List<Vector3> b)
+        {
+            if (a.Count != b.Count)
+                return false;
+            for (int i = 0; i < a.Count; i++)
+                if ((a[i] - b[i]).sqrMagnitude > FitPlaceTolerance * FitPlaceTolerance)
+                    return false;
+            return true;
         }
 
         /// <summary>
@@ -2069,7 +2113,7 @@ namespace SailwindVirtualCrew
                 _context = context;
 
                 string id = SafeName(crew.Name);
-                _logicAgent = new ProxyLogicAgent(navMeshProvider.Proxy.Root.transform, startWorld, "VC_LogicAgent_" + id);
+                _logicAgent = new ProxyLogicAgent(navMeshProvider.Proxy.Root.transform, startWorld, "VC_LogicAgent_" + id, navMeshProvider.Stairways);
                 _logicAgent.SetSpeed(CrewMoveSpeed(crew));
                 _visualAgent = CrewVisualFactory.SpawnTestCrewVisual(context, _logicAgent.CurrentLocalPosition, _logicAgent.CurrentLocalRotation, id, crew.ModelIndex, crew);
                 _poseSync = new ProxyToBoatPoseSync(_visualAgent, _logicAgent, context);

@@ -20,10 +20,12 @@ namespace SailwindVirtualCrew
         internal ProxyNavMeshNavigationProvider(ProxyBoat proxy)
         {
             _proxy = proxy;
+            Stairways = new ProxyStairways(proxy);
         }
 
         internal bool IsBaked => _navMeshData != null && _navMeshDataInstance.valid;
         internal ProxyBoat Proxy => _proxy;
+        internal ProxyStairways Stairways { get; }
 
         internal bool Bake()
         {
@@ -85,6 +87,9 @@ namespace SailwindVirtualCrew
             if (_navMeshDataInstance.valid && CountProxyVertices(NavMesh.CalculateTriangulation().vertices) == 0)
                 CrewDebugLog.Warn(Phase, "The NavMesh came out empty: the crew have nowhere to walk on this boat.");
 
+            if (_navMeshDataInstance.valid)
+                Stairways.Find(count => RandomPointsByArea(new System.Random(1), count));
+
             return _navMeshDataInstance.valid;
         }
 
@@ -128,6 +133,7 @@ namespace SailwindVirtualCrew
 
         internal void Clear()
         {
+            Stairways.Clear();
             if (_navMeshDataInstance.valid)
                 _navMeshDataInstance.Remove();
 
@@ -306,6 +312,9 @@ namespace SailwindVirtualCrew
             }
             return false;
         }
+
+        /// <summary>Whether a boat-local point on the NavMesh belongs to a deck, not to a loose piece nobody can walk to.</summary>
+        internal bool IsOnDeck(Vector3 local) => Stairways.IsOnDeck(_proxy.Root.transform.TransformPoint(local));
 
         internal Vector3 WorldToProxyLocal(Vector3 worldPosition)
         {

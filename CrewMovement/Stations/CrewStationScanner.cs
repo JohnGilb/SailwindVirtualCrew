@@ -70,8 +70,10 @@ namespace SailwindVirtualCrew
             if (!control.gameObject.activeInHierarchy)
                 return "inactive";
 
+            // Sailwind Performance disables a winch nobody is using until somebody does. One the game leaves out has its
+            // collider and renderer off instead, which is looked at below.
             var behaviour = control as Behaviour;
-            if (behaviour != null && !behaviour.enabled)
+            if (behaviour != null && !behaviour.enabled && !(control is GPButtonRopeWinch))
                 return "disabled";
 
             bool hasEnabledCollider = false;
@@ -157,7 +159,15 @@ namespace SailwindVirtualCrew
             if (typeName == "helm" && TryProjectHelmToHighestDeck(requestedLocal, anchorLocalY, out hitWorld))
                 return true;
 
-            return _navMesh.TryGetWorldOnNavMeshQuiet(requestedLocal, 4f, out hitWorld);
+            if (typeName == "helm")
+                return _navMesh.TryGetWorldOnNavMeshQuiet(requestedLocal, 4f, out hitWorld);
+
+            if (!StationSpots.TryFind(requestedLocal, anchorLocalY,
+                    (local, distance) => _navMesh.TryGetWorldOnNavMeshQuiet(local, distance, out var world) ? _navMesh.WorldToProxyLocal(world) : (Vector3?)null,
+                    _navMesh.IsOnDeck, out var spot))
+                return false;
+            hitWorld = _navMesh.Proxy.Root.transform.TransformPoint(spot);
+            return true;
         }
 
         // Probes upward so a wheel on a raised quarterdeck lands on that deck rather than the main deck below, but

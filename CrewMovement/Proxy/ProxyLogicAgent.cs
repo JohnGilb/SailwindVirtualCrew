@@ -9,6 +9,7 @@ namespace SailwindVirtualCrew
         private readonly GameObject _root;
         private readonly NavMeshAgent _agent;
         private readonly Transform _proxyRoot;
+        private readonly ProxyStairways _stairways;
         private Vector3 _lastDestinationLocal;
         private Vector3 _lastDestinationWorld;
         private bool _hasDestination;
@@ -24,8 +25,9 @@ namespace SailwindVirtualCrew
         private Vector3 _stallFrom;
         private float _stallSince;
 
-        internal ProxyLogicAgent(Transform proxyRoot, Vector3 startWorld, string objectName = "VC_LogicAgent_Test")
+        internal ProxyLogicAgent(Transform proxyRoot, Vector3 startWorld, string objectName = "VC_LogicAgent_Test", ProxyStairways stairways = null)
         {
+            _stairways = stairways;
             _proxyRoot = proxyRoot;
             _root = new GameObject(objectName);
             _root.transform.position = startWorld;
@@ -99,6 +101,13 @@ namespace SailwindVirtualCrew
 
         private float DeckOffset(Vector3 local)
         {
+            // On steps the NavMesh leaves out, the agent crosses in a straight line: stand where a body rests instead.
+            if (OnStairs(local, out float stand, out _))
+            {
+                _footCastUntil = float.MinValue;
+                return stand - local.y;
+            }
+
             float now = Time.unscaledTime;
             if (now < _footCastUntil && (local - _footCastAt).sqrMagnitude < FootStillDistance * FootStillDistance)
                 return _footCastOffset;
@@ -108,6 +117,13 @@ namespace SailwindVirtualCrew
             // Spread a little, so a crew who all stopped together don't all look in the same frame.
             _footCastUntil = now + FootRecheckSeconds * Random.Range(0.8f, 1.2f);
             return _footCastOffset;
+        }
+
+        private bool OnStairs(Vector3 local, out float height, out Vector3 direction)
+        {
+            height = 0f;
+            direction = Vector3.zero;
+            return _stairways != null && IsValid && _agent.isOnOffMeshLink && _stairways.TryStand(local, out height, out direction);
         }
 
         /// <summary>A NavMesh position moved up or down onto the deck; unchanged where no deck is within reach.</summary>
@@ -176,6 +192,14 @@ namespace SailwindVirtualCrew
                 Vector3 localForward = _proxyRoot ? _proxyRoot.InverseTransformDirection(_root.transform.forward) : _root.transform.forward;
                 if (_agent.velocity.sqrMagnitude > 0.01f)
                     localForward = _proxyRoot ? _proxyRoot.InverseTransformDirection(_agent.velocity.normalized) : _agent.velocity.normalized;
+
+                if (OnStairs(CurrentLocalPositionInternal(), out _, out var steps))
+                {
+                    // The link's end is the one being walked to, whichever way it was laid.
+                    Vector3 ahead = _agent.currentOffMeshLinkData.endPos - _root.transform.position;
+                    bool forward = Vector3.Dot(_proxyRoot.InverseTransformDirection(ahead), steps) >= 0f;
+                    localForward = forward ? steps : -steps;
+                }
 
                 localForward.y = 0f;
                 if (localForward.sqrMagnitude < 0.001f)
