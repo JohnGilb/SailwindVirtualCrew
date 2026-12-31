@@ -113,6 +113,9 @@ namespace SailwindVirtualCrew
         public int purchaseCurrency;
         public int purchaseDay;
         public string purchasePort;
+        // Where the trade plan it was bought for sells; null when bought by none, and in older saves.
+        [System.Runtime.Serialization.OptionalField] public int? planPort;
+        [System.Runtime.Serialization.OptionalField] public string planPortName;
         public int salePrice;
         public int saleCurrency;
         public int saleDay;
@@ -292,6 +295,10 @@ namespace SailwindVirtualCrew
         // The plan to buy by (the note above is from before it could be), and whether they buy without asking (no in older saves).
         [System.Runtime.Serialization.OptionalField] public SailwindVirtualCrew.Core.TradeOrderSaveData supercargoTradeOrder;
         [System.Runtime.Serialization.OptionalField] public bool supercargoTradeAutomatic;
+        // Whether they sell by the plan without asking; no in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool supercargoSellAutomatic;
+        // Salary Reserve: the days of pay left alone when buying by the plan; 0 (no reserve) in older saves.
+        [System.Runtime.Serialization.OptionalField] public int supercargoSalaryReserveDays;
         [System.Runtime.Serialization.OptionalField] public List<SailwindVirtualCrew.Core.PortPricesSaveData> tradePriceBook;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;

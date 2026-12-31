@@ -62,6 +62,8 @@ This is for cargo loaded from then on. Cargo no part will take stays on the dock
 - Look at a crate aboard and press **X** to mark it for sale, or
 - **Sell Cargo** on the command wheel, or **Sell All Unmarked Cargo** in the Supercargo window, sells everything not marked
   Keep, or
+- **Sell the Plan** in the Supercargo window, or **Plan** outside **Sell Cargo** on the wheel, for only the goods a
+  [trade plan](../Roles/Supercargo.md#trade-plans) bought to sell at this port, or
 - Look at the Supercargo and press **J**, **Sell**, for a share of one type or all types (see [Supercargo](../Roles/Supercargo.md#selling-part-of-the-cargo)).
 
 **Keep:** look at cargo and press **J** to mark it Keep. The crew never sell it. **Show KEEP marks on cargo** stamps it so you can

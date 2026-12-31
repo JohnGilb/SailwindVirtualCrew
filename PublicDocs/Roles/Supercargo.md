@@ -42,11 +42,22 @@ Look at them, press **J** and choose **Plan**, or use **Trading Opportunities** 
   window. They buy and load what's on the list, skipping crates that have become too dear, that you can't pay for, or that won't
   fit.
 
+- **Sell the plan:** goods bought by the plan remember the port it sells at. Moored or anchored there, press **Sell the Plan** in
+  their window, or point at **Plan** outside **Sell Cargo** on the command wheel (**All** is the usual Sell Cargo). Only that
+  port's goods are sold: cargo for other ports, cargo you bought yourself and anything marked **Keep** stay aboard. Anywhere else
+  the button names the port the goods are for. It works after the plan is struck out or replaced, but not for goods bought before
+  this was added.
+
 ## Policies (look at them, K)
 
 - **Cargo Load Direction:** fore to aft, or aft to fore. See [Cargo](../Features/Cargo.md#how-cargo-is-stowed).
 - **Buying by the Plan:** wait for your word (the default), or buy and load without asking shortly after you moor. Also **Buy by
   the plan without asking** in their window.
+- **Selling by the Plan:** wait for your word (the default), or sell the plan's goods without asking shortly after you moor at the
+  port they were bought for. Also **Sell by the plan without asking** in their window. If they buy without asking too, they sell first.
+- **Salary Reserve:** how many days' pay they leave alone when buying by the plan: none (the default), 3, 10, 30 or 100 days. They
+  stop at the first crate that would eat into it, and tell you what they left. It counts the pay of your whole crew, on every ship.
+  Gold isn't part of it, since the crew aren't paid in gold. Plans they propose still count all the coin you carry.
 
 ## The Supercargo window
 
@@ -54,7 +65,7 @@ B, then **SC**:
 
 | Section | Controls |
 |---|---|
-| Trade | Trade Book, Mission List, Trading Opportunities, Buy by the Plan, Strike Out the Plan, Buy by the plan without asking |
+| Trade | Trade Book, Mission List, Trading Opportunities, Buy by the Plan, Sell the Plan, Strike Out the Plan, Buy by the plan without asking, Sell by the plan without asking |
 | Cargo orders | Sell All Unmarked Cargo, Load All Dock Cargo, Stop, Show KEEP marks on cargo, Hire dockhands, Layer cargo in closed holds, Stand first layer on end |
 | Cargo area | Paint, Erase, brush size, stack height, [the parts of the area](../Features/Cargo.md#the-parts-of-the-area) and their loading order, Show cargo area, Clear Area |
 

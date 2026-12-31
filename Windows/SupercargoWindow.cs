@@ -11,12 +11,14 @@ namespace SailwindVirtualCrew
         public override string WindowKey => "SupercargoWindow";
         protected override string Title => "Supercargo";
         // The IMGUI window sized itself to ButtonHeight * 14 + 32 of content plus 40; two more rows for the dockhands,
-        // one for layering, one for trading opportunities.
-        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 18 + 32f + 40f);
+        // one for layering, one for trading opportunities, two for selling by the plan.
+        protected override Rect DefaultRect => new Rect(880, 340, 300, ButtonHeight * 20 + 32f + 40f);
 
         private float _nextSnapshotRefreshTime;
         private int _keptCargoCount;
         private bool _canBulkSellUnmarkedCargo;
+        private int _planCargoHere;
+        private List<string> _planPorts = new List<string>();
         private string _bulkSellBlockReason;
         private bool _isCurrentBoatMoored;
         private bool _isCurrentBoatAnchored;
@@ -30,12 +32,12 @@ namespace SailwindVirtualCrew
         private const float ConfirmClearSeconds = 3f;
 
         private KitLabel _mooring, _trader, _kept, _bulkSellReason, _tradeNote;
-        private KitButton _tradeBook, _missionList, _sellAll, _loadAll, _opportunities, _buyPlan, _forgetNote;
+        private KitButton _tradeBook, _missionList, _sellAll, _loadAll, _opportunities, _buyPlan, _sellPlan, _forgetNote;
         private KitLabel _areaNone, _areaStats, _paintHint, _paintProblem;
         private KitPanel _areaPanel;
         private KitButton _paint, _erase, _stop, _clear;
         private KitSlider _brush, _stack;
-        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _standFirstLayer, _buyUnasked;
+        private KitToggle _overlay, _keepStamps, _hireDockhands, _layerHolds, _standFirstLayer, _buyUnasked, _sellUnasked;
         private KitLabel _dockhands;
 
         private readonly KitButton[] _zoneRows = new KitButton[8];
@@ -70,8 +72,14 @@ namespace SailwindVirtualCrew
             });
             _tradeNote = body.Label("");
             _buyPlan = body.Button("Buy by the Plan", () => SupercargoTradeDialog.BuyByPlan());
+            _sellPlan = body.Button("Sell the Plan", () =>
+            {
+                SupercargoTradeService.OrderSellPlan();
+                _nextSnapshotRefreshTime = 0f;
+            });
             _forgetNote = body.Button("Strike Out the Plan", () => Settings.NoteTrade(null));
             _buyUnasked = body.Toggle("Buy by the plan without asking", Settings.TradeAutomatic, v => Settings.TradeAutomatic = v);
+            _sellUnasked = body.Toggle("Sell by the plan without asking", Settings.SellAutomatic, v => Settings.SellAutomatic = v);
 
             _kept = body.Label("");
             _keepStamps = body.Toggle("Show KEEP marks on cargo", SupercargoTradeService.ShowKeepStamps, v =>
@@ -281,7 +289,12 @@ namespace SailwindVirtualCrew
                 _buyPlan.Interactable = cant == null;
                 _buyPlan.Set("Buy by the Plan" + (cant != null ? " (" + cant + ")" : dock != null ? " (left on the dock: " + dock + ")" : ""));
             }
+            // Shown wherever there is cargo a plan bought, with where it is to be sold when that isn't here.
+            _sellPlan.Visible = _planPorts.Count > 0;
+            _sellPlan.Interactable = _planCargoHere > 0;
+            _sellPlan.Set(_planCargoHere > 0 ? "Sell the Plan (" + _planCargoHere + ")" : "Sell the Plan (for " + string.Join(", ", _planPorts.ToArray()) + ")");
             _buyUnasked.Value = Settings.TradeAutomatic;
+            _sellUnasked.Value = Settings.SellAutomatic;
             _tradeNote.Visible = _forgetNote.Visible = note != null;
             if (note != null)
                 _tradeNote.Set(note);
@@ -361,6 +374,8 @@ namespace SailwindVirtualCrew
             _isCurrentBoatMoored = MooringLocator.IsCurrentBoatMooredFast();
             _isCurrentBoatAnchored = !_isCurrentBoatMoored && MooringLocator.IsCurrentBoatAnchoredFast();
             SupercargoTradeService.TryGetRemoteTradeDude(_isCurrentBoatMoored || _isCurrentBoatAnchored, out _tradeDude);
+            _planPorts = SupercargoTradeService.PlanPortsAboard();
+            _planCargoHere = _planPorts.Count > 0 ? SupercargoTradeService.PlanCargoToSellHere().Count : 0;
             if (!_isCurrentBoatMoored && !_isCurrentBoatAnchored)
             {
                 _keptCargoCount = 0;

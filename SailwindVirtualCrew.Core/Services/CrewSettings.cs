@@ -279,6 +279,26 @@ namespace SailwindVirtualCrew.Core
         public string TradeNote { get; private set; }
         /// <summary>Buying by the Plan: moored where the noted plan has goods to buy, buy and load them without asking.</summary>
         public bool TradeAutomatic { get; set; }
+        /// <summary>
+        /// Selling by the Plan: moored at the port a plan's cargo was bought for, sell it without asking. Off by default, and
+        /// in saves from before it.
+        /// </summary>
+        public bool SellAutomatic { get; set; }
+
+        /// <summary>The answers the Salary Reserve policy offers, in days of pay; 0 is no reserve.</summary>
+        public static readonly int[] SalaryReserveChoices = { 0, 3, 10, 30, 100 };
+
+        private int _salaryReserveDays;
+
+        /// <summary>
+        /// Salary Reserve: buying by the plan stops at the crate that would leave less than this many days' pay for the
+        /// whole crew. 0 (the default, and in saves from before it): no reserve.
+        /// </summary>
+        public int SalaryReserveDays
+        {
+            get => _salaryReserveDays;
+            set => _salaryReserveDays = Math.Max(0, value);
+        }
 
         /// <summary>Notes a plan in place of the last one; null strikes it out.</summary>
         public void NoteTrade(TradeOrderSaveData order)

@@ -129,14 +129,59 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The cargo aboard that could be marked for sale here now: not KEEP, not marked already, not held back by a mod.</summary>
-        internal static List<ShipItem> SellableHere()
+        internal static List<ShipItem> SellableHere() => SellableHere(FindCurrentVesselCargo());
+
+        private static List<ShipItem> SellableHere(IEnumerable<ShipItem> cargo)
         {
             if (!TryGetSellMarket(out _, out var market))
                 return new List<ShipItem>();
 
-            return FindCurrentVesselCargo().Where(item => !IsMarkedKeep(item) && !IsMarkedForHaulSell(item)
+            return cargo.Where(item => !IsMarkedKeep(item) && !IsMarkedForHaulSell(item)
                 && TryGetSellContext(item, out _, out int good)
                 && (!Api.CrewTrade.HasRules || Api.CrewTrade.MaySell(new Api.CargoSale(item, market, good, GameState.currentCurrency, null), out _))).ToList();
+        }
+
+        private static Core.CargoPayRecord PlanRecord(ShipItem item)
+        {
+            var saveable = item ? item.GetComponent<SaveablePrefab>() : null;
+            return saveable ? VirtualCrewManager.Instance?.Payroll.PlanRecord(saveable.instanceId) : null;
+        }
+
+        private static IEnumerable<ShipItem> PlanCargoAboard() =>
+            VirtualCrewManager.Instance?.Payroll.AnyPlanCargo == true
+                ? FindCurrentVesselCargo().Where(i => PlanRecord(i) != null) : Enumerable.Empty<ShipItem>();
+
+        /// <summary>The names of the ports the cargo aboard that was bought by a plan is meant for.</summary>
+        internal static List<string> PlanPortsAboard() =>
+            PlanCargoAboard().Select(i => PlanRecord(i).PlanPortName).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToList();
+
+        /// <summary>The cargo aboard that a plan meant for this market, neither KEEP nor marked for sale, whether or not it can be sold now.</summary>
+        internal static IEnumerable<ShipItem> UnmarkedPlanCargoFor(IslandMarket market)
+        {
+            if (!market)
+                return Enumerable.Empty<ShipItem>();
+            int port = market.GetPortIndex();
+            return PlanCargoAboard().Where(i => PlanRecord(i).PlanPort == port && !IsMarkedKeep(i) && !IsMarkedForHaulSell(i));
+        }
+
+        /// <summary>The cargo a plan meant for the port the ship is held at, as far as it can be marked for sale now.</summary>
+        internal static List<ShipItem> PlanCargoToSellHere() =>
+            TryGetSellMarket(out _, out var market) ? SellableHere(UnmarkedPlanCargoFor(market)) : new List<ShipItem>();
+
+        /// <summary>
+        /// The Captain's order to sell by the plan (or the standing one): marks the cargo that was bought to be sold at this
+        /// port, and nothing else. Returns how many.
+        /// </summary>
+        internal static int OrderSellPlan()
+        {
+            var cargo = PlanCargoToSellHere();
+            var places = CargoUnstowing.Places(cargo);
+            int queued = Core.CargoSelling.Pick(cargo, KindOf, i => places[i], 100).Count(TryQueueSellAtPort);
+            if (queued > 0)
+                TellOrdered(queued);
+            else
+                CargoLoadService.Announce("bark.cargo.nothing_to_sell", null, "None of the plan's cargo can be sold here");
+            return queued;
         }
 
         /// <summary>The kind a piece of cargo counts as, in words.</summary>

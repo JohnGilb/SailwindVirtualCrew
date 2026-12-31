@@ -102,7 +102,7 @@ order she can't carry out is refused, with the reason. See [Flotilla](Features/F
 | **Put to Sea / Belay Departure** | Moored at an island you have a sounding of | [Harbour](Features/Harbour.md#putting-to-sea) |
 | **Shove Off Port / Stbd** | Lines cast off, a bollard close alongside | [Harbour](Features/Harbour.md#shoving-off) |
 | **Kedge Here / Stop Kedging** | Looking at the water, ship still, anchor stowed | [Harbour](Features/Harbour.md#kedging) |
-| **Sell Cargo / Load Cargo** | Moored at a port with a Supercargo | [Cargo](Features/Cargo.md) |
+| **Sell Cargo** (with **All** / **Plan** when a trade plan's goods are for this port) **/ Load Cargo** | Moored at a port with a Supercargo | [Cargo](Features/Cargo.md) |
 | **Shore Leave / All Hands Return** | Moored, or anchored near a landing | [Crew](Crew.md#shore-leave) |
 | **Scavenge Island** | Terra Incognita, looking at an island | [Quartermaster](Roles/Quartermaster.md) |
 | **I'm Going for a Swim** | Looking down at open water | The crew won't try to rescue you for a while. |

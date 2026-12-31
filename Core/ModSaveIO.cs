@@ -36,7 +36,7 @@ namespace SailwindVirtualCrew
                     "stewardColdPillowEnabled", "stewardWakeUpCallEnabled",
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds", "supercargoStandFirstLayer",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
-                    "supercargoTradeOrder", "supercargoTradeAutomatic",
+                    "supercargoTradeOrder", "supercargoTradeAutomatic", "supercargoSellAutomatic", "supercargoSalaryReserveDays",
                     "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutLeaveShipsOut", "lookoutNearestOnly", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
@@ -161,6 +161,8 @@ namespace SailwindVirtualCrew
                 supercargoTradeNote = mgr.Settings.Supercargo.TradeNote,
                 supercargoTradeOrder = mgr.Settings.Supercargo.TradeOrder,
                 supercargoTradeAutomatic = mgr.Settings.Supercargo.TradeAutomatic,
+                supercargoSellAutomatic = mgr.Settings.Supercargo.SellAutomatic,
+                supercargoSalaryReserveDays = mgr.Settings.Supercargo.SalaryReserveDays,
                 tradePriceBook = mgr.PriceBook.Snapshot(),
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
@@ -273,6 +275,8 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.Settings.Supercargo.StandFirstLayer = data.supercargoStandFirstLayer;
             VirtualCrewManager.Instance.Settings.Supercargo.RestoreTrade(data.supercargoTradeWeightLimit, data.supercargoTradeHoldShare, data.supercargoTradeNote,
                 data.supercargoTradeOrder, data.supercargoTradeAutomatic);
+            VirtualCrewManager.Instance.Settings.Supercargo.SellAutomatic = data.supercargoSellAutomatic;
+            VirtualCrewManager.Instance.Settings.Supercargo.SalaryReserveDays = data.supercargoSalaryReserveDays;
             TradeErrand.Clear();
             VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints, data.firstOfficerDestinationWindPoints);

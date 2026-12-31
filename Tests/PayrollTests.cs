@@ -67,6 +67,38 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheReserveIsBrokenByTheFirstCoinTooMany()
+        {
+            _purse.Coins[0] = 1000; // 5 crew, 10 days: 500
+            Assert.That(_pay.BreaksReserve(10, 5, 0, 500), Is.False, "down to the reserve");
+            Assert.That(_pay.BreaksReserve(10, 5, 0, 501), Is.True);
+            Assert.That(_pay.BreaksReserve(0, 5, 0, 1000), Is.False, "no reserve");
+            Assert.That(_pay.BreaksReserve(10, 0, 0, 1000), Is.False, "nobody to pay");
+            Assert.That(_pay.BreaksReserve(100, 5, 0, 1), Is.True, "already short of it");
+            Assert.That(_purse.Coins[0], Is.EqualTo(1000), "asking costs nothing");
+        }
+
+        [Test]
+        public void TheReserveCountsEveryCoinTheCrewTake()
+        {
+            _purse.Coins[0] = 100; _purse.Coins[2] = 200; _purse.Coins[3] = 50; // 1 crewman: 10 days in Lions, 10 in Crowns
+            Assert.That(_pay.BreaksReserve(10, 1, 0, 100), Is.False, "the Crowns cover it");
+            Assert.That(_pay.BreaksReserve(20, 1, 0, 1), Is.True);
+            Assert.That(_pay.BreaksReserve(100, 1, 3, 50), Is.False, "gold never paid them");
+        }
+
+        [Test]
+        public void WhatTheReserveAllowsPaysTheCrewInFull()
+        {
+            _purse.Coins[0] = 700; _purse.Coins[1] = 5000; _purse.Coins[2] = 900;
+            int most = Enumerable.Range(1, 5000).Last(n => !_pay.BreaksReserve(10, 4, 1, n));
+            _purse.Coins[1] -= most;
+            for (int day = 0; day < 10; day++)
+                _pay.PayDailySalaries(4);
+            Assert.That(_pay.UnpaidDays, Is.EqualTo(0));
+        }
+
+        [Test]
         public void GoldIsNeverTakenAsSalary()
         {
             _purse.Coins[3] = 1000;
@@ -132,6 +164,25 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(_pay.SharePaySummary(i => "c" + i), Is.EqualTo("0"));
             _pay.Restore(40, new[] { 7, 160, -1 }, null, null);
             Assert.That(_pay.TotalSalaryPaidByCurrency, Is.EqualTo(new[] { 7, 160, 0, 0 }), "the per-currency totals win");
+        }
+
+        [Test]
+        public void GoodsBoughtByAPlanKnowWhereTheyAreToBeSoldUntilTheyAre()
+        {
+            _purse.Coins[0] = 1000;
+            _pay.RecordPurchase(1, 0, 100, 0, 1);
+            _pay.RecordPurchase(2, 0, 100, 0, 1);
+            Assert.That(_pay.AnyPlanCargo, Is.False);
+            _pay.BindToPlan(1, 0, "Gold Rock City");
+            _pay.BindToPlan(7, 0, "Gold Rock City");
+            Assert.That(_pay.AnyPlanCargo);
+            Assert.That(_pay.PlanRecord(1).PlanPort, Is.EqualTo(0), "port 0 is a port like any other");
+            Assert.That(_pay.PlanRecord(1).PlanPortName, Is.EqualTo("Gold Rock City"));
+            Assert.That(_pay.PlanRecord(2), Is.Null, "bought by no plan");
+            Assert.That(_pay.PlanRecord(7), Is.Null, "not tracked");
+            _pay.RecordSale(1, 200, 0, 2, new[] { 7 });
+            Assert.That(_pay.PlanRecord(1), Is.Null, "sold");
+            Assert.That(_pay.AnyPlanCargo, Is.False);
         }
 
         // ------------------------------------------------------------------ arrears (docs/CrewPay.md)

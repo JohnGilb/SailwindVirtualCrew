@@ -153,8 +153,10 @@ namespace SailwindVirtualCrew.Core
             "sight_policy",
             // The Supercargo's Cargo Load Direction policy (supercargo.policy.load.set): yes when aft to fore.
             "aft_first",
-            // Their Buying by the Plan policy (supercargo.policy.buy.set): yes when they buy without asking.
+            // Their Buying and Selling by the Plan policies (supercargo.policy.buy.set, .sell.set): yes when they do it without asking.
             "unasked",
+            // Their Salary Reserve policy (supercargo.policy.reserve.set): days of pay left alone; 0 for no reserve.
+            "reserve_days",
             // Their report of the trade cargo aboard (look.supercargo.cargo): how much of it has a price on record: all, some or none.
             "priced",
             // A port's citizens on the player (Lines/citizens.txt; docs/Citizens.md): their ship (here at the port; damage

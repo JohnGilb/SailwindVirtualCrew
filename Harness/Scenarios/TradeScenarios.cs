@@ -208,6 +208,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var settings = mgr.Settings.Supercargo;
             settings.NoteTrade(null);
             settings.TradeAutomatic = false;
+            settings.SellAutomatic = false;
+            settings.SalaryReserveDays = 0;
             yield return TaskKit.ReadyRole(s, ShipRole.Supercargo, 1);
             yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 2);
             var port = ResupplyKit.Trader(s).GetPort();
@@ -269,6 +271,21 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.WaitUntil(() => !Busy, 20f, "loading ordered");
             yield return s.WaitUntil(() => bought.All(i => i && i.currentActualBoat), 240f, "all five aboard", 3f);
 
+            s.Step("sell the plan");
+            Func<ShipItem, CargoPayRecord> record = i => mgr.Payroll.PlanRecord(i.GetComponent<SaveablePrefab>().instanceId);
+            s.Check(bought.All(i => record(i) != null && record(i).PlanPort == 0), "each knows where the plan sells it");
+            // Two of the five are meant for here; the plan's other cargo and what no plan bought must stay.
+            foreach (var i in bought.Take(2))
+                mgr.Payroll.BindToPlan(i.GetComponent<SaveablePrefab>().instanceId, port.portIndex, port.GetPortName());
+            foreach (var i in bought.Skip(2))
+                mgr.Payroll.BindToPlan(i.GetComponent<SaveablePrefab>().instanceId, port.portIndex + 1, "a port elsewhere");
+            s.Equal(2, ((List<ShipItem>)TaskKit.Internal("SupercargoTradeService", "PlanCargoToSellHere")).Count, "two to sell here");
+            settings.SellAutomatic = true;
+            yield return s.WaitUntil(() => mgr.HaulSellTasks.Any() || bought.Take(2).All(i => !i), 20f, "sold without asking");
+            yield return s.WaitUntil(() => bought.Take(2).All(i => !i), 120f, "both sold");
+            s.Check(bought.Skip(2).All(i => i && !(bool)TaskKit.Internal("SupercargoTradeService", "IsMarkedForHaulSell", i)), "the rest stay aboard, unmarked");
+            settings.SellAutomatic = false;
+
             s.Step("no coin");
             PlayerGold.currency[currency] = 0;
             settings.NoteTrade(order = Plan(port, Line(port, a, 2, 1e6)));
@@ -286,6 +303,26 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.WaitUntil(() => !Busy, 20f, "and are done");
             s.Equal(2, order.lines[0].bought, "bought");
             s.Check(PlayerGold.currency[currency] == 1 && PlayerGold.currency[other] < 100000, "with the other coin");
+
+            s.Step("the salary reserve");
+            TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAsk");
+            s.Note("reserve", TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAnswer", 3));
+            yield return s.Seconds(0.5f);
+            yield return s.Screenshot("reserve", new { ui = true });
+            s.Equal("closed", (string)TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAnswer", 2), "ten days' pay");
+            s.Equal(10, settings.SalaryReserveDays, "the policy is set");
+            for (int c = 0; c < PlayerGold.currency.Length; c++)
+                PlayerGold.currency[c] = 0;
+            int reserve = 10 * mgr.Roster.All.Count * CrewPayroll.SalaryPerCrewPerDay(currency);
+            // Coin for two crates over the reserve, not for a third.
+            PlayerGold.currency[currency] = reserve + (int)Math.Ceiling((double)TaskKit.Internal("TradeDesk", "CostHere", market, a, 2, currency)) + 1;
+            settings.NoteTrade(order = Plan(port, Line(port, a, 4, 1e6), Line(port, b, 1, 1e5)));
+            s.Equal(null, Dialog("BuyByPlan", new object[] { null }), "they buy");
+            yield return s.WaitUntil(() => !Busy, 20f, "and are done");
+            s.Equal(2, order.lines[0].bought, "two of four");
+            s.Equal(0, order.lines[1].bought, "nor anything after them");
+            s.Check(PlayerGold.currency[currency] >= reserve, "ten days' pay is left: " + PlayerGold.currency[currency] + " of " + reserve);
+            settings.SalaryReserveDays = 0;
 
             s.Step("the policy");
             TaskKit.Internal("SupercargoPoliciesDialog", "HarnessAsk");

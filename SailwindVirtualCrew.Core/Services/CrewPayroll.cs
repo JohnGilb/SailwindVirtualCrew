@@ -31,6 +31,9 @@ namespace SailwindVirtualCrew.Core
         public int PurchaseDay;
         /// <summary>The port it was bought at (null in saves from before it was recorded).</summary>
         public string PurchasePort;
+        /// <summary>The port the trade plan it was bought for sells at; null when it wasn't bought by a plan (or before this was recorded).</summary>
+        public int? PlanPort;
+        public string PlanPortName;
         public int SalePrice;
         public int SaleCurrency;
         public int SaleDay;
@@ -95,25 +98,47 @@ namespace SailwindVirtualCrew.Core
         /// The coin the next salary is drawn from: of the coins the crew take, the one the player holds the most of
         /// by value at the starting exchange rates. Ties (an empty purse included) go to the lower currency index.
         /// </summary>
-        public int SalaryCurrency
+        public int SalaryCurrency => SalaryCurrencyOf(_purse.Balance);
+
+        private static int SalaryCurrencyOf(Func<int, int> balance)
         {
-            get
+            int best = 0;
+            float bestValue = -1f;
+            for (int c = 0; c < CurrencyCount; c++)
             {
-                int best = 0;
-                float bestValue = -1f;
-                for (int c = 0; c < CurrencyCount; c++)
+                if (SalaryPerCrewPerDayByCurrency[c] <= 0)
+                    continue;
+                float value = Math.Max(0, balance(c)) / StartingCurrencyPrices[c];
+                if (value > bestValue)
                 {
-                    if (SalaryPerCrewPerDayByCurrency[c] <= 0)
-                        continue;
-                    float value = Math.Max(0, _purse.Balance(c)) / StartingCurrencyPrices[c];
-                    if (value > bestValue)
-                    {
-                        best = c;
-                        bestValue = value;
-                    }
+                    best = c;
+                    bestValue = value;
                 }
-                return best;
             }
+            return best;
+        }
+
+        /// <summary>
+        /// Whether spending <paramref name="amount"/> of a coin would leave too little to pay <paramref name="crewCount"/>
+        /// crew in full for the next <paramref name="days"/> days, each day's pay drawn as <see cref="PayDailySalaries"/>
+        /// draws it. Coin the crew won't take is never part of the reserve.
+        /// </summary>
+        public bool BreaksReserve(int days, int crewCount, int currency, int amount)
+        {
+            if (days <= 0 || crewCount <= 0 || amount <= 0 || SalaryPerCrewPerDay(currency) <= 0)
+                return false;
+            var left = new int[CurrencyCount];
+            for (int c = 0; c < CurrencyCount; c++)
+                left[c] = _purse.Balance(c);
+            left[currency] -= amount;
+            for (int day = 0; day < days; day++)
+            {
+                int coin = SalaryCurrencyOf(c => left[c]);
+                left[coin] -= crewCount * SalaryPerCrewPerDayByCurrency[coin];
+                if (left[coin] < 0)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -157,6 +182,22 @@ namespace SailwindVirtualCrew.Core
                 PurchasePort = port,
             };
         }
+
+        /// <summary>A tracked good was bought by a trade plan: it is meant for the port the plan sells at.</summary>
+        public void BindToPlan(int instanceId, int port, string portName)
+        {
+            if (!_records.TryGetValue(instanceId, out var record) || record.Sold)
+                return;
+            record.PlanPort = port;
+            record.PlanPortName = portName;
+        }
+
+        /// <summary>The record of a good still to be sold by the plan it was bought for; null for any other.</summary>
+        public CargoPayRecord PlanRecord(int instanceId) =>
+            _records.TryGetValue(instanceId, out var record) && !record.Sold && record.PlanPort.HasValue ? record : null;
+
+        /// <summary>Some good bought by a plan is still unsold.</summary>
+        public bool AnyPlanCargo => _records.Values.Any(r => !r.Sold && r.PlanPort.HasValue);
 
         /// <summary>
         /// A tracked good was sold: the crew get their shares of the profit (each role's percentage, rounded up per

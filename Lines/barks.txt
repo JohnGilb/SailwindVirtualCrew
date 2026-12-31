@@ -635,7 +635,7 @@ Bow first or stern first, Captain, when we load?
 (changed=yes, aft_first=yes) Aft to fore, then. We'll fill from the stern and work forward.
 (changed=yes, aft_first=yes, int>=4) Stern first, then. Mind the trim as she fills, Captain.
 
-#   unasked        yes (they buy by the plan on mooring) or no (they wait for the word) (supercargo.policy.buy.set)
+#   unasked        yes (they buy, or sell, by the plan on mooring) or no (they wait for the word) (supercargo.policy.buy.set, .sell.set)
 [supercargo.policy.buy.ask]
 @cooldown 0s
 The goods in our plan, Captain. Shall I wait for your word?
@@ -648,6 +648,34 @@ Buying by the plan, Captain. On your word, or on my own?
 (changed=yes, unasked=no) Not a coin spent till you say so, Captain.
 (changed=yes, unasked=yes) I'll buy as soon as we're moored, then, and have it loaded.
 (changed=yes, unasked=yes) Leave it to me, Captain.
+
+[supercargo.policy.sell.ask]
+@cooldown 0s
+The cargo we bought by the plan, Captain. Shall I wait for your word to sell it?
+Selling by the plan, Captain. On your word, or on my own?
+
+[supercargo.policy.sell.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, unasked=no) I'll wait for your word, then.
+(changed=yes, unasked=no) Not a crate leaves the hold till you say so, Captain.
+(changed=yes, unasked=yes) I'll have it off to the trader as soon as we're moored, then.
+(changed=yes, unasked=yes) Leave it to me, Captain.
+
+#   reserve_days   days of the crew's pay left alone when buying cargo; 0 for no reserve (supercargo.policy.reserve.set)
+#   {days}         the same number
+[supercargo.policy.reserve.ask]
+@cooldown 0s
+How many days' pay shall I leave alone when I'm buying, Captain?
+The crew's pay, Captain. How much of it do I keep out of the trader's hands?
+
+[supercargo.policy.reserve.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, reserve_days=0) No reserve, then. I'll spend what the plan needs.
+(changed=yes, reserve_days=0, cha<=2) All of it, then. You can tell the crew.
+(changed=yes, reserve_days>0) {days} days' pay stays in the purse, then, whatever's for sale.
+(changed=yes, reserve_days>0) I'll stop buying before I touch the next {days} days' pay, Captain.
 
 ## ---------------------------------------------------------------- supercargo: the cargo
 # Looking at a supercargo and pressing the cargo key (J). Plan or sell is in the window.

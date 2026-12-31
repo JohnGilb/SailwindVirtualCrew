@@ -445,6 +445,16 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void SellCargoOffersAllAndPlanOnlyWithAPlansCargoToSellHere()
+        {
+            WheelOption Sell(bool plan) => CommandWheel.OpenViewOptions(new OpenViewState { CanSell = true, CanSellPlan = plan }).Single(o => o.Id == "sell_cargo");
+            Assert.That(Sell(false).Outer, Is.Null);
+            Assert.That(Sell(true).Outer.Select(o => o.Id), Is.EqualTo(new[] { "sell_all", "sell_plan" }));
+            Assert.That(Sell(true).Outer.Select(o => o.Action), Is.EqualTo(new[] { WheelAction.SellCargo, WheelAction.SellPlan }));
+            Assert.That(Sell(true).Action, Is.EqualTo(WheelAction.SellCargo), "the slice itself is unchanged");
+        }
+
+        [Test]
         public void ScavengeIslandShowsOnlyWhenOfferedWithDeckhandsAboard()
         {
             Assert.That(OpenWheel(new OpenViewState()), Has.No.Member("scavenge_island"));

@@ -2544,6 +2544,7 @@ namespace SailwindVirtualCrew
                 {
                     InstanceId = r.instanceId, PrefabIndex = r.prefabIndex,
                     PurchasePrice = r.purchasePrice, PurchaseCurrency = r.purchaseCurrency, PurchaseDay = r.purchaseDay, PurchasePort = r.purchasePort,
+                    PlanPort = r.planPort, PlanPortName = r.planPortName,
                     SalePrice = r.salePrice, SaleCurrency = r.saleCurrency, SaleDay = r.saleDay,
                     Profit = r.profit, SharePaid = r.sharePaid, Sold = r.sold,
                 }), unpaidDays, lastShareDay);
@@ -2555,6 +2556,7 @@ namespace SailwindVirtualCrew
             {
                 instanceId = r.InstanceId, prefabIndex = r.PrefabIndex,
                 purchasePrice = r.PurchasePrice, purchaseCurrency = r.PurchaseCurrency, purchaseDay = r.PurchaseDay, purchasePort = r.PurchasePort,
+                planPort = r.PlanPort, planPortName = r.PlanPortName,
                 salePrice = r.SalePrice, saleCurrency = r.SaleCurrency, saleDay = r.SaleDay,
                 profit = r.Profit, sharePaid = r.SharePaid, sold = r.Sold,
             });

@@ -33,7 +33,7 @@ namespace SailwindVirtualCrew.Core
         public int Left => Math.Max(0, wanted - bought);
     }
 
-    public enum TradeBuy { Buy, NoStock, TooDear, NoCoin, NoRoom }
+    public enum TradeBuy { Buy, NoStock, TooDear, NoCoin, NoRoom, Reserve }
 
     /// <summary>A crate count and what it is of, for the words.</summary>
     public sealed class TradeCount
@@ -79,9 +79,11 @@ namespace SailwindVirtualCrew.Core
 
         /// <param name="price">What the port asks for the next crate, in base units.</param>
         /// <param name="coins">The same in the coin it is paid in.</param>
-        public static TradeBuy Decide(TradeOrderLineSaveData line, bool forSale, double price, int coins, int purse) =>
+        /// <param name="breaksReserve">Paying it would eat into the Salary Reserve (<see cref="CrewPayroll.BreaksReserve"/>).</param>
+        public static TradeBuy Decide(TradeOrderLineSaveData line, bool forSale, double price, int coins, int purse, bool breaksReserve = false) =>
             !forSale || price <= 0 ? TradeBuy.NoStock
             : price >= line.worth ? TradeBuy.TooDear
+            : breaksReserve ? TradeBuy.Reserve
             : coins > purse ? TradeBuy.NoCoin
             : TradeBuy.Buy;
 
@@ -102,9 +104,12 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>What the Supercargo says of buying here, before they do.</summary>
         /// <param name="trouble">Why it can't be loaded, or null.</param>
-        public static string Offer(IList<TradeCount> left, string destination, double coins, int purse, string coin, string trouble, string title = PlayerTitles.Default) =>
+        /// <param name="reserveDays">The Salary Reserve, when buying the lot would eat into it; otherwise 0.</param>
+        public static string Offer(IList<TradeCount> left, string destination, double coins, int purse, string coin, string trouble, string title = PlayerTitles.Default,
+            int reserveDays = 0) =>
             "There's our plan for " + destination + ", " + title + ". Still to buy here: " + List(left) + ". About "
             + TradeWords.Number(coins) + " " + coin + ", and we have " + TradeWords.Number(purse) + "."
+            + (reserveDays > 0 ? " I'd stop short of all of it, to keep " + reserveDays + " days' pay for the crew." : "")
             + (trouble == null ? "" : "\n" + LeftOnDock(trouble));
 
         private static string LeftOnDock(string trouble) => "It would have to wait on the dock: " + trouble + ".";
@@ -112,26 +117,29 @@ namespace SailwindVirtualCrew.Core
         /// <summary>What came of it.</summary>
         /// <param name="missed">What was left unbought, by why.</param>
         /// <param name="trouble">Why it can't be loaded, or null.</param>
-        public static string Report(IList<TradeCount> bought, int spent, string coin, IDictionary<TradeBuy, List<TradeCount>> missed, string trouble)
+        /// <param name="reserveDays">The Salary Reserve they stopped at, for what was left because of it.</param>
+        public static string Report(IList<TradeCount> bought, int spent, string coin, IDictionary<TradeBuy, List<TradeCount>> missed, string trouble,
+            int reserveDays = 0)
         {
             var text = new List<string>
             {
                 bought.Count == 0 ? "I bought nothing." : "I bought " + List(bought) + " for " + TradeWords.Number(spent) + " " + coin + ".",
             };
             foreach (var why in missed.Where(m => m.Value.Count > 0).OrderBy(m => m.Key))
-                text.Add(Missed(why.Key, List(why.Value)));
+                text.Add(Missed(why.Key, List(why.Value), reserveDays));
             if (bought.Count > 0)
                 text.Add(trouble == null ? "We'll get it aboard." : "It's on the dock: " + trouble + ".");
             return string.Join(" ", text.ToArray());
         }
 
-        private static string Missed(TradeBuy why, string what)
+        private static string Missed(TradeBuy why, string what, int reserveDays)
         {
             switch (why)
             {
                 case TradeBuy.NoStock: return "They couldn't sell us " + what + ".";
                 case TradeBuy.TooDear: return "They want too much now for " + what + ".";
                 case TradeBuy.NoCoin: return "We hadn't the coin for " + what + ".";
+                case TradeBuy.Reserve: return "To keep " + reserveDays + " days' pay for the crew, I left " + what + ".";
                 default: return "There's no room aboard for " + what + ".";
             }
         }

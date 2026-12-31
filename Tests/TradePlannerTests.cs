@@ -338,6 +338,8 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(TradeOrders.Decide(line, true, 99, 20, 19), Is.EqualTo(TradeBuy.NoCoin));
             Assert.That(TradeOrders.Decide(line, true, 100, 20, 1000), Is.EqualTo(TradeBuy.TooDear));
             Assert.That(TradeOrders.Decide(line, false, 99, 20, 1000), Is.EqualTo(TradeBuy.NoStock));
+            Assert.That(TradeOrders.Decide(line, true, 99, 20, 1000, breaksReserve: true), Is.EqualTo(TradeBuy.Reserve));
+            Assert.That(TradeOrders.Decide(line, true, 100, 20, 1000, breaksReserve: true), Is.EqualTo(TradeBuy.TooDear), "not worth it anyway");
         }
 
         [Test]
@@ -354,6 +356,37 @@ namespace SailwindVirtualCrew.Tests
                 Is.EqualTo("I bought nothing. They want too much now for 4 salt. We hadn't the coin for 1 gold."));
             StringAssert.EndsWith("It's on the dock: we've no deckhands to load it.",
                 TradeOrders.Report(new[] { new TradeCount(1, "silk") }, 10, "lions", none, "we've no deckhands to load it"));
+            var left = new Dictionary<TradeBuy, List<TradeCount>> { { TradeBuy.Reserve, new List<TradeCount> { new TradeCount(2, "silk"), new TradeCount(4, "tea") } } };
+            Assert.That(TradeOrders.Report(new[] { new TradeCount(1, "silk") }, 10, "lions", left, null, 30),
+                Is.EqualTo("I bought 1 silk for 10 lions. To keep 30 days' pay for the crew, I left 2 silk and 4 tea. We'll get it aboard."));
+        }
+
+        [Test]
+        public void TheSalaryReserveIsSavedAndIsOffInOlderSaves()
+        {
+            var back = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData { supercargoSalaryReserveDays = 30 }));
+            Assert.That(back.supercargoSalaryReserveDays, Is.EqualTo(30));
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData())).supercargoSalaryReserveDays, Is.EqualTo(0));
+            Assert.That(new SupercargoSettings().SalaryReserveDays, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void WhereAPlansCargoIsToBeSoldAndTheSellingPolicyAreSaved()
+        {
+            var back = ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData
+            {
+                supercargoSellAutomatic = true,
+                cargoPayRecords = new Dictionary<int, CargoPaySaveData>
+                {
+                    { 1, new CargoPaySaveData { instanceId = 1, planPort = 0, planPortName = "Gold Rock City" } },
+                    { 2, new CargoPaySaveData { instanceId = 2 } },
+                },
+            }));
+            Assert.That(back.supercargoSellAutomatic);
+            Assert.That(back.cargoPayRecords[1].planPort, Is.EqualTo(0));
+            Assert.That(back.cargoPayRecords[1].planPortName, Is.EqualTo("Gold Rock City"));
+            Assert.That(back.cargoPayRecords[2].planPort, Is.Null, "bought by no plan, and not port 0");
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(new VirtualCrewSaveData())).supercargoSellAutomatic, Is.False);
         }
 
         [Test]

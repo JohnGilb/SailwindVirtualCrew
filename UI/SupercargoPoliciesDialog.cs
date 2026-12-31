@@ -15,18 +15,25 @@ namespace SailwindVirtualCrew
     /// (<see cref="SupercargoSettings.LoadDirection"/>). It orders the spots for cargo loaded from then on. Buying by the
     /// Plan: moored where the noted trade plan has goods to buy, wait for the Captain's word (the default) or buy and load
     /// them without asking (<see cref="SupercargoSettings.TradeAutomatic"/>, <see cref="TradeErrand"/>).
+    /// Selling by the Plan: the same for the cargo a plan bought, moored at the port it is to be sold at
+    /// (<see cref="SupercargoSettings.SellAutomatic"/>).
+    /// Salary Reserve: how many days' pay buying by the plan leaves alone (<see cref="SupercargoSettings.SalaryReserveDays"/>).
     /// </summary>
     internal sealed class SupercargoPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { LoadDirection, BuyByPlan }
+        private enum Policy { LoadDirection, BuyByPlan, SellByPlan, SalaryReserve }
 
-        private static readonly Policy[] Policies = { Policy.LoadDirection, Policy.BuyByPlan };
+        private static readonly Policy[] Policies = { Policy.LoadDirection, Policy.BuyByPlan, Policy.SellByPlan, Policy.SalaryReserve };
 
         private static readonly CargoLoadDirection[] Directions = { CargoLoadDirection.ForeToAft, CargoLoadDirection.AftToFore };
 
         private static readonly string[] Buying = { "Wait for my word.", "Buy them and load them without asking." };
+
+        private static readonly string[] Selling = { "Wait for my word.", "Sell them without asking." };
+
+        private static int[] Reserves => SupercargoSettings.SalaryReserveChoices;
 
         private static SupercargoPoliciesDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._supercargo != null;
@@ -142,11 +149,14 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private static string PolicyName(Policy policy) => policy == Policy.BuyByPlan ? "Buying by the Plan" : "Cargo Load Direction";
+        private static string PolicyName(Policy policy) =>
+            policy == Policy.BuyByPlan ? "Buying by the Plan" : policy == Policy.SellByPlan ? "Selling by the Plan" : policy == Policy.SalaryReserve ? "Salary Reserve" : "Cargo Load Direction";
 
         private string Question =>
             _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
             : _policy == Policy.BuyByPlan ? "When we moor where our plan has goods to buy, shall I wait for you?"
+            : _policy == Policy.SellByPlan ? "When we moor where our plan's goods are to be sold, shall I wait for you?"
+            : _policy == Policy.SalaryReserve ? "How many days' pay shall I leave alone when I buy cargo?"
             : "Which end of the hold shall we stow from first?";
 
         private static string DirectionAnswer(CargoLoadDirection direction) =>
@@ -157,6 +167,10 @@ namespace SailwindVirtualCrew
         internal static string DirectionName(CargoLoadDirection direction) =>
             direction == CargoLoadDirection.ForeToAft ? "fore to aft" : "aft to fore";
 
+        private static string ReserveName(int days) => days <= 0 ? "no reserve" : days + " days' pay";
+
+        private static string ReserveAnswer(int days) => days <= 0 ? "No reserve." : days + " days.";
+
         private List<string> Options
         {
             get
@@ -165,6 +179,10 @@ namespace SailwindVirtualCrew
                     return Policies.Select(PolicyName).ToList();
                 if (_policy == Policy.BuyByPlan)
                     return Buying.Select((b, i) => b + (i == 1 == Settings.TradeAutomatic ? "  (current)" : "")).ToList();
+                if (_policy == Policy.SellByPlan)
+                    return Selling.Select((b, i) => b + (i == 1 == Settings.SellAutomatic ? "  (current)" : "")).ToList();
+                if (_policy == Policy.SalaryReserve)
+                    return Reserves.Select(d => ReserveAnswer(d) + (d == Settings.SalaryReserveDays ? "  (current)" : "")).ToList();
                 var current = Settings.LoadDirection;
                 return Directions.Select(d => DirectionAnswer(d) + (d == current ? "  (current)" : "")).ToList();
             }
@@ -176,18 +194,22 @@ namespace SailwindVirtualCrew
             {
                 if (choice < 0 || choice >= Policies.Length) return;
                 _policy = Policies[choice];
-                bool buying = _policy == Policy.BuyByPlan;
-                _choice = buying ? (Settings.TradeAutomatic ? 1 : 0) : Math.Max(0, Array.IndexOf(Directions, Settings.LoadDirection));
+                bool buying = _policy == Policy.BuyByPlan, selling = _policy == Policy.SellByPlan, reserve = _policy == Policy.SalaryReserve;
+                _choice = buying ? (Settings.TradeAutomatic ? 1 : 0)
+                    : selling ? (Settings.SellAutomatic ? 1 : 0)
+                    : Math.Max(0, reserve ? Array.IndexOf(Reserves, Settings.SalaryReserveDays) : Array.IndexOf(Directions, Settings.LoadDirection));
                 Changed();
-                Say(_supercargo, buying ? "supercargo.policy.buy.ask" : "supercargo.policy.load.ask", CrewChats.Situation());
+                Say(_supercargo, buying ? "supercargo.policy.buy.ask" : selling ? "supercargo.policy.sell.ask" : reserve ? "supercargo.policy.reserve.ask" : "supercargo.policy.load.ask", CrewChats.Situation());
                 return;
             }
 
             if (choice < 0 || choice >= Options.Count) return;
             var by = _supercargo;
-            bool buy = _policy == Policy.BuyByPlan;
+            var policy = _policy;
             Close();
-            if (buy) SetAutomatic(by, choice == 1);
+            if (policy == Policy.BuyByPlan) SetAutomatic(by, choice == 1);
+            else if (policy == Policy.SellByPlan) SetSellAutomatic(by, choice == 1);
+            else if (policy == Policy.SalaryReserve) SetReserve(by, Reserves[choice]);
             else SetLoadDirection(by, Directions[choice]);
         }
 
@@ -222,6 +244,24 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Info(Phase, supercargo.Name + ": Buying by the Plan " + (automatic ? "without asking" : "on the Captain's word") + (was == automatic ? " (as before)." : "."));
             return Say(supercargo, "supercargo.policy.buy.set", CrewChats.Situation()
                 .Set("unasked", automatic ? "yes" : "no").Set("changed", automatic == was ? "no" : "yes"));
+        }
+
+        private static string SetSellAutomatic(Crewman supercargo, bool automatic)
+        {
+            bool was = Settings.SellAutomatic;
+            Settings.SellAutomatic = automatic;
+            CrewDebugLog.Info(Phase, supercargo.Name + ": Selling by the Plan " + (automatic ? "without asking" : "on the Captain's word") + (was == automatic ? " (as before)." : "."));
+            return Say(supercargo, "supercargo.policy.sell.set", CrewChats.Situation()
+                .Set("unasked", automatic ? "yes" : "no").Set("changed", automatic == was ? "no" : "yes"));
+        }
+
+        private static string SetReserve(Crewman supercargo, int days)
+        {
+            int was = Settings.SalaryReserveDays;
+            Settings.SalaryReserveDays = days;
+            CrewDebugLog.Info(Phase, supercargo.Name + ": Salary Reserve " + ReserveName(was) + " -> " + ReserveName(days) + ".");
+            return Say(supercargo, "supercargo.policy.reserve.set", CrewChats.Situation()
+                .Set("reserve_days", days).Set("days", days).Set("changed", days == was ? "no" : "yes"));
         }
 
         private static string Say(Crewman c, string key, LineContext ctx)

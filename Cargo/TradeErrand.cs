@@ -10,7 +10,8 @@ namespace SailwindVirtualCrew
     /// The Supercargo buys what the noted plan wants at the port the ship lies at, and has it loaded
     /// (docs/TradingOpportunities.md, 9): on the Captain's word, or unasked under their policy. A crate at a time, each at
     /// the price the trade book asks at that moment and each paid for as it is set down, so whatever interrupts the
-    /// errand, what was paid for is there. It stops at a crate that costs more than they reckon it will fetch.
+    /// errand, what was paid for is there. They pass over a crate that costs more than they reckon it will fetch, and stop
+    /// at one that would eat into the Salary Reserve (<see cref="SupercargoSettings.SalaryReserveDays"/>).
     /// </summary>
     internal static class TradeErrand
     {
@@ -44,6 +45,8 @@ namespace SailwindVirtualCrew
         private static float _mooredSince = -1f;
         // The plan already seen to unasked since the ship was moored: once is enough, whatever came of it.
         private static TradeOrderSaveData _seenTo;
+        // The same for selling the cargo a plan meant for this port.
+        private static bool _sold;
 
         private static SupercargoSettings Settings => VirtualCrewManager.Instance.Settings.Supercargo;
 
@@ -57,6 +60,7 @@ namespace SailwindVirtualCrew
         {
             _errand = null;
             _seenTo = null;
+            _sold = false;
             _mooredSince = -1f;
         }
 
@@ -98,17 +102,26 @@ namespace SailwindVirtualCrew
             int currency = CoinHere(market, left);
             double cost = Cost(market, left, currency);
             return TradeOrders.Offer(left.Select(l => new TradeCount(l.Left, l.goodName)).ToList(), Settings.TradeOrder.destinationName,
-                cost, PlayerGold.currency[currency], SuppliesService.CoinWord(currency), WhyNoLoading(), CrewSpeech.Title);
+                cost, PlayerGold.currency[currency], SuppliesService.CoinWord(currency), WhyNoLoading(), CrewSpeech.Title,
+                BreaksReserve(currency, cost) ? Settings.SalaryReserveDays : 0);
+        }
+
+        // The whole roster is paid, whichever ship they are on.
+        private static bool BreaksReserve(int currency, double coins)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            return mgr.Payroll.BreaksReserve(Settings.SalaryReserveDays, mgr.Roster.All.Count, currency, (int)Math.Ceiling(coins));
         }
 
         private static double Cost(IslandMarket market, List<TradeOrderLineSaveData> left, int currency) =>
             left.Sum(l => TradeDesk.CostHere(market, l.good, l.Left, currency));
 
-        // The port's own coin when it covers the lot: another costs the fee for changing it.
+        // The port's own coin when it covers the lot and leaves the reserve whole: another costs the fee for changing it.
         private static int CoinHere(IslandMarket market, List<TradeOrderLineSaveData> left)
         {
             int own = (int)market.GetPort().region;
-            return PlayerGold.currency[own] >= Cost(market, left, own) ? own : TradeDesk.CoinFor(market.GetPort());
+            double cost = Cost(market, left, own);
+            return PlayerGold.currency[own] >= cost && !BreaksReserve(own, cost) ? own : TradeDesk.CoinFor(market.GetPort());
         }
 
         // ------------------------------------------------------------------ the errand
@@ -227,8 +240,12 @@ namespace SailwindVirtualCrew
             }
             if (result == TradeBuy.Buy)
                 return;
-            Miss(errand, result, line, Math.Min(line.Left, errand.May[line]));
-            errand.May[line] = 0;
+            // The reserve ends the errand; anything else, only this line of it.
+            foreach (var missed in result == TradeBuy.Reserve ? errand.Lines.Where(l => l.Left > 0 && errand.May[l] > 0).ToList() : new List<TradeOrderLineSaveData> { line })
+            {
+                Miss(errand, result, missed, Math.Min(missed.Left, errand.May[missed]));
+                errand.May[missed] = 0;
+            }
         }
 
         // As EconomyUI.BuyGood does it. The crate comes first and the coin last, so a failure costs nothing.
@@ -238,7 +255,7 @@ namespace SailwindVirtualCrew
             bool forSale = market.HasGood(line.good);
             int price = forSale ? market.GetBuyPrice(line.good) : 0;
             int coins = TradeDesk.InCoin(price, errand.Port, errand.Currency);
-            var decision = TradeOrders.Decide(line, forSale, price, coins, PlayerGold.currency[errand.Currency]);
+            var decision = TradeOrders.Decide(line, forSale, price, coins, PlayerGold.currency[errand.Currency], BreaksReserve(errand.Currency, coins));
             if (decision != TradeBuy.Buy)
                 return decision;
 
@@ -270,8 +287,10 @@ namespace SailwindVirtualCrew
         {
             var saveable = item ? item.GetComponent<SaveablePrefab>() : null;
             int? port = _buyingAt ?? (GameState.lastVisitedPort ? GameState.lastVisitedPort.portIndex : (int?)null);
-            if (saveable && port.HasValue)
-                TradeOrders.Count(Settings.TradeOrder, port.Value, PrefabsDirectory.ItemToGoodIndex(saveable.prefabIndex));
+            var order = Settings.TradeOrder;
+            // Marked with where the plan sells it, whoever bought it: Sell the Plan goes by that, even once the plan is struck out.
+            if (saveable && port.HasValue && TradeOrders.Count(order, port.Value, PrefabsDirectory.ItemToGoodIndex(saveable.prefabIndex)))
+                VirtualCrewManager.Instance.Payroll.BindToPlan(saveable.instanceId, order.destination, order.destinationName);
         }
 
         private static void Finish(Errand errand)
@@ -279,7 +298,7 @@ namespace SailwindVirtualCrew
             string trouble = WhyNoLoading();
             string coin = SuppliesService.CoinWord(errand.Currency);
             string report = TradeOrders.Report(errand.Got.Select(g => new TradeCount(g.Value, g.Key.goodName)).ToList(),
-                errand.Spent, coin, errand.Missed, trouble);
+                errand.Spent, coin, errand.Missed, trouble, Settings.SalaryReserveDays);
             CrewDebugLog.Info(TradeDesk.Phase, report);
             if (errand.Spent > 0)
             {
@@ -321,13 +340,20 @@ namespace SailwindVirtualCrew
             {
                 _mooredSince = -1f;
                 _seenTo = null;
+                _sold = false;
                 return;
             }
             if (_mooredSince < 0f)
                 _mooredSince = PlayClock.Now;
             // Asleep, the Captain would miss the report; in a menu or a conversation, the purse isn't to change under them.
-            if (!Settings.TradeAutomatic || _seenTo == Settings.TradeOrder || PlayClock.Now - _mooredSince < AutomaticAfterSeconds
-                || GameState.sleeping || !ConversationRules.CanBegin || Awake() == null || WhyNot(out _, out _) != null)
+            if (PlayClock.Now - _mooredSince < AutomaticAfterSeconds || GameState.sleeping || !ConversationRules.CanBegin || Awake() == null)
+                return;
+            if (Settings.SellAutomatic && !_sold)
+                SellUnasked();
+            if (!Settings.TradeAutomatic || _seenTo == Settings.TradeOrder || WhyNot(out _, out _) != null)
+                return;
+            // What is sold first pays for what is bought, and leaves room for it.
+            if (_sold && VirtualCrewManager.Instance.HaulSellTasks.Any())
                 return;
             _seenTo = Settings.TradeOrder;
             string trouble = WhyNoLoading();
@@ -340,6 +366,23 @@ namespace SailwindVirtualCrew
             var by = Awake();
             string report = "There's cargo to buy here by the plan, but " + trouble + ".";
             CrewAnnounce.Yell(by, "supercargo.trade.bought_nothing", new LineContext().Set("report", report), by.Name + ": " + report);
+        }
+
+        // Once a mooring, as soon as there is something to sell: what the Captain unmarks after that stays aboard.
+        private static void SellUnasked()
+        {
+            if (!SupercargoTradeService.UnmarkedPlanCargoFor(TradeDesk.MarketHere()).Any())
+                return;
+            _sold = true;
+            if (SupercargoTradeService.PlanCargoToSellHere().Count > 0)
+            {
+                int queued = SupercargoTradeService.OrderSellPlan();
+                CrewDebugLog.Info(TradeDesk.Phase, "Selling " + queued + " by the plan, unasked.");
+                return;
+            }
+            string why = SupercargoTradeService.GetBulkSellBlockReason();
+            if (why != null)
+                CrewAnnounce.Banner(why);
         }
     }
 

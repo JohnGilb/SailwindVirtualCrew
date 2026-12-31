@@ -69,6 +69,8 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Every sail is furled: set them all full.</summary>
         DeployAll,
         SellCargo,
+        /// <summary>Sell only what a trade plan bought to be sold at this port.</summary>
+        SellPlan,
         LoadCargo,
         /// <summary>The quartermaster has the deckhands bring the food on a Terra Incognita island aboard.</summary>
         ScavengeIsland,
@@ -166,6 +168,8 @@ namespace SailwindVirtualCrew.Core
         public bool AllSailsFurled;
         /// <summary>Moored with a supercargo aboard, and cargo aboard the trader nearby would buy.</summary>
         public bool CanSell;
+        /// <summary>Some of that cargo was bought by a trade plan to be sold here: All and Plan are offered over Sell Cargo.</summary>
+        public bool CanSellPlan;
         /// <summary>Moored with a supercargo aboard, and the player's cargo on the dock to load.</summary>
         public bool CanLoad;
         /// <summary>
@@ -423,6 +427,7 @@ namespace SailwindVirtualCrew.Core
                 {
                     Id = "sell_cargo", Top = "SELL", Sub = "CARGO", EvenLines = true, Order = "Sell cargo",
                     Action = WheelAction.SellCargo, Group = "cargo",
+                    Outer = state.CanSellPlan ? AllOrPlan() : null,
                 });
             if (state.CanLoad && !ashore)
                 list.Add(new WheelOption
@@ -583,6 +588,13 @@ namespace SailwindVirtualCrew.Core
                 },
             };
         }
+
+        /// <summary>All (on the left; what Sell Cargo does by itself) and Plan, with a plan's cargo to sell here.</summary>
+        private static List<WheelOption> AllOrPlan() => new List<WheelOption>
+        {
+            new WheelOption { Id = "sell_all", Top = "ALL", Sub = "", Order = "Sell all unmarked cargo", Action = WheelAction.SellCargo },
+            new WheelOption { Id = "sell_plan", Top = "PLAN", Sub = "", Order = "Sell the plan's cargo", Action = WheelAction.SellPlan },
+        };
 
         /// <summary>The slice of a secondary wheel that returns to the wheel it came from.</summary>
         public static WheelOption BackOption() =>

@@ -809,6 +809,10 @@ namespace SailwindVirtualCrew.UI
                     using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
                         SupercargoTradeService.OrderSellAllUnmarked();
                     return true;
+                case WheelAction.SellPlan:
+                    using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
+                        SupercargoTradeService.OrderSellPlan();
+                    return true;
                 case WheelAction.LoadCargo:
                     using (CrewRuntime.BeginCommand(source, "wheel." + option.Id, label))
                         CargoLoadService.OrderLoadAll();
@@ -913,6 +917,7 @@ namespace SailwindVirtualCrew.UI
             if (MooringLocator.IsCurrentBoatMooredFast() && mgr.Crew.Any(c => c.Role == ShipRole.Supercargo))
             {
                 state.CanSell = SupercargoTradeService.CanBulkSellUnmarkedCargo();
+                state.CanSellPlan = state.CanSell && SupercargoTradeService.PlanCargoToSellHere().Count > 0;
                 state.CanLoad = !CargoLoadService.IsLoadingAll && CargoLoadService.FindLoadableDockCargo().Count > 0;
             }
             // The island looked at when the wheel opened: the order goes to that one, wherever the view has turned since.
