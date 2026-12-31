@@ -796,9 +796,12 @@ namespace SailwindVirtualCrew
                     continue;
                 string name = pencil.Names.TryGetValue(key, out var n) && !string.IsNullOrEmpty(n) ? n : "Unknown";
                 // "???": an island seen from port but never visited; it needs no more question marks.
-                if (!name.EndsWith("?", StringComparison.Ordinal)) name += "?";
+                bool printed = pencil.Printed.Contains(key);
+                if (!printed && !name.EndsWith("?", StringComparison.Ordinal)) name += "?";
                 switch (r.Kind)
                 {
+                    // Our own fixes are inked; the world map's islands are not ours, but there is no doubt of them.
+                    case RegionKind.Fixed when printed:
                     case RegionKind.Estimate:
                         PencilEstimate(r, name, mpx, pxPerMile, frame);
                         break;

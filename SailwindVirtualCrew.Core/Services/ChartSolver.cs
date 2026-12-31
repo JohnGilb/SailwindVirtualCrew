@@ -42,6 +42,11 @@ namespace SailwindVirtualCrew.Core
     public sealed class SolverBox
     {
         public double X0, X1, Y0, Y1;
+        /// <summary>Above 0: only as far as this from the box's centre (an island marked on a printed chart).</summary>
+        public double Radius;
+
+        public static SolverBox Around(double x, double y, double radius) =>
+            new SolverBox { X0 = x - radius, X1 = x + radius, Y0 = y - radius, Y1 = y + radius, Radius = radius };
     }
 
     public sealed class ChartSolverInput
@@ -52,6 +57,11 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The sheet, chart miles about its centre (absolute: the sheet's centre in lat/lon; relative: the reference).</summary>
         public double X0 = -320, X1 = 320, Y0 = -256, Y1 = 256;
         public double Cell = 4;
+        /// <summary>
+        /// A printed chart gives the sheet (<see cref="PrintedCharts"/>): north and the lie of the land are known, so no
+        /// convention turns or mirrors a shape, and every fix and box holds where it stands.
+        /// </summary>
+        public bool TrueSheet;
         /// <summary>The island to centre a relative sketch on, if it has links (the port we lie at, say).</summary>
         public string PreferredReference;
         /// <summary>Islands whose own region may span a fraction of the sheet before they count as "could be anywhere".</summary>
@@ -127,7 +137,7 @@ namespace SailwindVirtualCrew.Core
         private const double BearingSlack = 12;
 
         public static ChartSolution Solve(ChartSolverInput input) =>
-            input.Fixes.Count > 0 && input.Boxes.Count == 0 ? SolvePlaced(input) : Solve(input, false, null);
+            input.Fixes.Count > 0 && input.Boxes.Count == 0 && !input.TrueSheet ? SolvePlaced(input) : Solve(input, false, null);
 
         /// <summary>Where a solve starts from instead of "anywhere": the gauge is settled already, and the bearings hold.</summary>
         private sealed class Start
@@ -150,7 +160,7 @@ namespace SailwindVirtualCrew.Core
         {
             var window = new ChartSolverInput
             {
-                Links = input.Links, Fixes = input.Fixes, Boxes = input.Boxes, X0 = x0, X1 = x1, Y0 = y0, Y1 = y1, Cell = cell,
+                Links = input.Links, Fixes = input.Fixes, Boxes = input.Boxes, X0 = x0, X1 = x1, Y0 = y0, Y1 = y1, Cell = cell, TrueSheet = input.TrueSheet,
                 PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
             };
             var sol = coarse.Groups != null ? Assemble(window, coarse.Groups, coarse) : Solve(window, true, SeededStart(coarse, window, null));
@@ -315,7 +325,7 @@ namespace SailwindVirtualCrew.Core
             }
 
             int fixN = input.Fixes.Count;
-            bool coords = input.Boxes.Count > 0;
+            bool coords = input.Boxes.Count > 0 || input.TrueSheet;
             // Headings on every link (Scrambled Seas heading boards) fix north and handedness between them. A few headings
             // among distance links (a lookout's bearings from port) only turn the shape roughly to north: the gauge
             // conventions still hold the shape, with a bearing standing in for "due east".
@@ -332,7 +342,14 @@ namespace SailwindVirtualCrew.Core
             foreach (var kv in input.Boxes)
             {
                 var b = kv.Value;
-                Restrict(kv.Key, (x, y) => x >= b.X0 && x <= b.X1 && y >= b.Y0 && y <= b.Y1);
+                if (b.Radius > 0)
+                {
+                    // Never so small that no cell's centre falls in it.
+                    double mx = (b.X0 + b.X1) / 2, my = (b.Y0 + b.Y1) / 2, r = Math.Max(b.Radius, C * 1.1);
+                    Restrict(kv.Key, (x, y) => Hyp(x - mx, y - my) <= r);
+                }
+                else
+                    Restrict(kv.Key, (x, y) => x >= b.X0 && x <= b.X1 && y >= b.Y0 && y <= b.Y1);
             }
             bool absolute = fixN > 0 || coords;
             var origins = input.Links.Select(l => l.From).Distinct().ToList();
@@ -594,7 +611,7 @@ namespace SailwindVirtualCrew.Core
                 {
                     var loose = Solve(new ChartSolverInput
                     {
-                        Links = input.Links, Boxes = input.Boxes, X0 = input.X0, X1 = input.X1, Y0 = input.Y0, Y1 = input.Y1,
+                        Links = input.Links, Boxes = input.Boxes, TrueSheet = input.TrueSheet, X0 = input.X0, X1 = input.X1, Y0 = input.Y0, Y1 = input.Y1,
                         Cell = input.Cell, PreferredReference = input.PreferredReference, AnywhereFraction = input.AnywhereFraction,
                     }, true, null);
                     foreach (var id in emptied)

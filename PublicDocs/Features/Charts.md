@@ -23,7 +23,7 @@ The Navigator asks a few questions:
 - **Your track** and how far back (since the last port, or all of it), and your **dead reckoning**.
 - **Keep it current** as you go.
 - **Gridlines:** every degree, every quarter degree, or none.
-- **Pencil in** islands known only from the [mission boards](#scrambled-seas) and the [Lookout's](../Roles/Lookout.md) bearings.
+- **Pencil in** islands known only from the [mission boards](#scrambled-seas), the [charts you bought](#charts-you-bought) and the [Lookout's](../Roles/Lookout.md) bearings.
 
 Then you **frame** it: a preview shows the chart, which you drag to move and scroll to zoom. Finally you can **name** it.
 
@@ -72,6 +72,19 @@ A scroll case holds eight of the Navigator's charts, sorted by how close each is
 - **Naming land:** land with no port has no name until you set foot on it. Then the Navigator asks you to name it (with
   [Terra Incognita](../Integrations.md)) or recognises it.
 - **The Lookout:** in port, with a compass aboard, the Lookout's bearings to other islands go into the Navigator's records.
+
+## Charts you bought
+
+The game's own charts help the Navigator, once they're aboard or you carry them:
+
+- **The world map** gives the exact positions of the islands it names: Fort Aestrin, Mount Malefic, Happy Bay, New Port,
+  Dragon Cliffs, Gold Rock City and Oasis. Have it once, and the crew remember it even if you sell it. Every chart shows these
+  islands in their exact place, whatever sights the Navigator has taken there.
+- **The Al'Ankh, Emerald Archipelago and Aestrin maps** place the other islands they show to within 0.1°, if you have had the world
+  map too. These count only while you have them, and the Navigator pencils their islands in.
+
+The First Officer can [take you there](../Roles/FirstOfficer.md#destinations).
+Other maps, such as Fire Fish Lagoon's, don't count. With Scrambled Seas on, none do: the islands have moved.
 
 ## Scrambled Seas
 

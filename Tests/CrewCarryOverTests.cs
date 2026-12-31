@@ -176,6 +176,16 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheWorldMapIsRememberedWithTheNavigatorsData()
+        {
+            var seen = new VirtualCrewSaveData { navigatorWorldMapSeen = true };
+            Assert.That(ModSaveIO.FromJson(ModSaveIO.ToJson(seen)).navigatorWorldMapSeen, Is.True, "saved");
+            Assert.That(Prepare(seen, new CrewCarryOver.Request { navigatorData = true }).navigatorWorldMapSeen, Is.True);
+            Assert.That(Prepare(seen, new CrewCarryOver.Request()).navigatorWorldMapSeen, Is.False);
+            Assert.That(CrewCarryOver.MergeInto(seen, new VirtualCrewSaveData()).navigatorWorldMapSeen, Is.True, "the new game's own");
+        }
+
+        [Test]
         public void AnythingElseIsRefused()
         {
             Assert.That(CrewCarryOver.Describe(null), Is.Null);

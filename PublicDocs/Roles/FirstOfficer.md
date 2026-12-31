@@ -22,6 +22,8 @@ With a First Officer aboard you can put each crewman on the **Day Shift**, the *
 Look at them and press **J**, or use **Set Destination** in their window.
 
 - **An island:** with a Pilot and a Navigator aboard, choose a region and then one of the islands on the Navigator's chart.
+  - Islands the [world map](../Features/Charts.md#charts-you-bought) names are on the list too, and so are those the Navigator has
+    worked out to a single area. For those marked **estimated**, she makes for the middle of the area.
   - The Pilot steers for it, checking every few seconds, and bears away to close-hauled when it lies dead upwind.
   - She keeps clear of land on the Navigator's chart, going round islands in the way. That's only as good as the chart and the
     Navigator's position: land that isn't on the chart isn't avoided.

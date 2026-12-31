@@ -177,7 +177,7 @@ namespace SailwindVirtualCrew
                 return;
             string name = IslandNaming.DisplayName(island);
             string navigator = chain.legs.LastOrDefault(l => l != null)?.navigator;
-            if (mgr.NavigatorLog.Islands.TryGetValue(key, out var known) && known.Sights.Count > 0)
+            if (mgr.NavigatorLog.Islands.TryGetValue(key, out var known) && (known.Sights.Count > 0 || known.Exact))
                 return;
 
             if (DeadReckoningRules.TryPosition(chain, out float lat, out float lon))

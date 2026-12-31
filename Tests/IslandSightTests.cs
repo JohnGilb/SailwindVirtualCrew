@@ -66,6 +66,46 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(log.PlottedIslands(), Is.Empty, "no sights left: not plotted");
         }
 
+        private static ExactPlace Place(string key, float lat, float lon) => new ExactPlace { Key = key, Name = "Fort Aestrin", Latitude = lat, Longitude = lon };
+
+        [Test]
+        public void TheWorldMapSupersedesSights()
+        {
+            var log = new NavigatorLog(() => 0f);
+            log.AddIslandSight("k", "Fort", Sight(0, 40.397f, 0.642f));
+            Assert.That(log.SetExact(new[] { Place("k", 40.334f, 0.636f) }), Is.True);
+            log.AddIslandSight("k", "Fort", Sight(24, 41f, 1f));
+            var island = log.Islands["k"];
+            Assert.That(island.Latitude, Is.EqualTo(40.334f), "a later sight changes nothing");
+            Assert.That(island.Longitude, Is.EqualTo(0.636f));
+            Assert.That(island.TrustDegrees, Is.EqualTo(0f));
+            Assert.That(island.Sights.Count, Is.EqualTo(2), "still in the log");
+            Assert.That(log.SetExact(new[] { Place("k", 40.33401f, 0.636f) }), Is.False, "the origin's rounding is no move");
+            Assert.That(log.SetExact(new ExactPlace[0]), Is.True);
+            Assert.That(island.Latitude, Is.GreaterThan(40.397f), "back to the sights");
+        }
+
+        [Test]
+        public void TheWorldMapChartsIslandsNeverVisited()
+        {
+            var log = new NavigatorLog(() => 0f);
+            log.SetExact(new[] { Place("k", 40f, 1f) });
+            Assert.That(log.PlottedIslands().Single().Name, Is.EqualTo("Fort Aestrin"));
+            log.SetExact(new ExactPlace[0]);
+            Assert.That(log.Islands, Is.Empty);
+        }
+
+        [Test]
+        public void AnInkedIslandMovesToItsExactPlace()
+        {
+            var map = new NavigatorMapSaveData();
+            map.islands.Add(new NavigatorMapDrawnIsland { key = "k", latitude = 40.397f, longitude = 0.642f });
+            Assert.That(NavigatorMapRules.Correct(map, "other", 1f, 1f), Is.False);
+            Assert.That(NavigatorMapRules.Correct(map, "k", 40.334f, 0.636f), Is.True);
+            Assert.That(map.islands[0].latitude, Is.EqualTo(40.334f));
+            Assert.That(NavigatorMapRules.Correct(map, "k", 40.334f, 0.636f), Is.False, "there already");
+        }
+
         [Test]
         public void HonestSightsNeverDisagree()
         {

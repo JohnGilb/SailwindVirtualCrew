@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using SailwindVirtualCrew.Core;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
-    // Lists the Navigator's plotted islands, and the land the Lookout is tracking; picking one has the First
+    // Lists the Navigator's plotted islands and those the charts place (ChartDestinations), and the land the Lookout is tracking; picking one has the First
     // Officer send the Pilot a destination to steer for.
     public sealed class FirstOfficerDestinationWindow : KitWindow
     {
@@ -17,7 +18,7 @@ namespace SailwindVirtualCrew
         private KitPanel _currentRow;
         private KitLabel _current, _fix;
         private KitButton _markButton;
-        private readonly List<Core.ChartIsland> _builtIslands = new List<Core.ChartIsland>();
+        private readonly List<ChartDestination> _builtIslands = new List<ChartDestination>();
         private readonly List<KitButton> _islandButtons = new List<KitButton>();
 
         /// <summary>The island picked, while the Captain says when command is to come back.</summary>
@@ -69,21 +70,21 @@ namespace SailwindVirtualCrew
                 _fix = body.Label("");
 
                 if (manager.CanSetFirstOfficerDestination)
-                    _builtIslands.AddRange(IslandNaming.Destinations(manager.NavigatorLog));
+                    _builtIslands.AddRange(ChartDestinations.All(manager.NavigatorLog));
                 if (!manager.CanSetFirstOfficerDestination)
                 {
                     body.Label("Plotted islands require a Navigator.");
                 }
                 else if (_builtIslands.Count == 0)
                 {
-                    body.Label("No islands plotted yet. The Navigator plots an island when taking a fix while moored or anchored there.");
+                    body.Label("No islands plotted yet. The Navigator plots an island when taking a fix while moored or anchored there, and reads others off a world map.");
                 }
                 else
                 {
                     body.Label("Plotted islands");
                     foreach (var island in _builtIslands)
                     {
-                        var target = island;
+                        var target = island.Island;
                         _islandButtons.Add(body.Button("", () => Pick(target)));
                     }
                 }
@@ -102,7 +103,7 @@ namespace SailwindVirtualCrew
                 return;
             var manager = Manager;
 
-            var islands = manager.CanSetFirstOfficerDestination ? IslandNaming.Destinations(manager.NavigatorLog) : new List<Core.ChartIsland>();
+            var islands = manager.CanSetFirstOfficerDestination ? ChartDestinations.All(manager.NavigatorLog) : new List<ChartDestination>();
             if (!SameIslands(islands))
             {
                 RequestRebuild();
@@ -131,22 +132,23 @@ namespace SailwindVirtualCrew
 
             for (int i = 0; i < _islandButtons.Count; i++)
             {
-                var island = _builtIslands[i];
+                var island = _builtIslands[i].Island;
                 bool sighted = manager.TryGetLookoutSightedIsland(island.Key, out _);
                 _islandButtons[i].Interactable = hasFix || sighted;
                 _islandButtons[i].Set(island.DisplayName + "   "
                     + NavigationResult.FormatLat(island.Latitude) + ", "
                     + NavigationResult.FormatLon(island.Longitude)
+                    + (_builtIslands[i].Zone ? "   (estimated, within " + (island.TrustDegrees * BoardLedger.ChartMilesPerDegree).ToString("0") + " miles)" : "")
                     + (sighted ? "   (in sight)" : ""));
             }
         }
 
-        private bool SameIslands(List<Core.ChartIsland> islands)
+        private bool SameIslands(List<ChartDestination> islands)
         {
             if (islands.Count != _builtIslands.Count)
                 return false;
             for (int i = 0; i < islands.Count; i++)
-                if (!ReferenceEquals(islands[i], _builtIslands[i]))
+                if (!ReferenceEquals(islands[i].Island, _builtIslands[i].Island))
                     return false;
             return true;
         }

@@ -152,6 +152,7 @@ namespace SailwindVirtualCrew
             carried.navigatorLastPort = live.navigatorLastPort;
             carried.navigatorReckoning = live.navigatorReckoning;
             carried.navigatorSessions = live.navigatorSessions;
+            carried.navigatorWorldMapSeen |= live.navigatorWorldMapSeen;
             carried.navigatorMaps = live.navigatorMaps;
             carried.scrollCases = live.scrollCases;
             carried.coastlines = live.coastlines;
@@ -247,6 +248,7 @@ namespace SailwindVirtualCrew
                 data.givenIslandNames = null;
                 data.lookoutIdentifiedNames = null;
                 data.navigatorIslandMap = null;
+                data.navigatorWorldMapSeen = false;
                 data.islandSurveys = null;
                 data.navigatorBoardLedger = null;
                 data.navigatorMaps = null;

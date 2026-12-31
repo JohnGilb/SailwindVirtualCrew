@@ -427,6 +427,8 @@
     <Compile Include="Docking\SailWatch.cs" />
     <Compile Include="Docking\ShipReader.cs" />
     <Compile Include="NavigatorMaps\Coastlines.cs" />
+    <Compile Include="NavigatorMaps\ChartDestinations.cs" />
+    <Compile Include="NavigatorMaps\ChartsAboard.cs" />
     <Compile Include="NavigatorMaps\DeadReckoningService.cs" />
     <Compile Include="NavigatorMaps\IslandNaming.cs" />
     <Compile Include="NavigatorMaps\NavigatorMapDialog.cs" />

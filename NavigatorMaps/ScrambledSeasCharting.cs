@@ -16,6 +16,7 @@ namespace SailwindVirtualCrew
     /// or roughly where) each destination lies. A navigator aboard copies the board of each port the ship moors at,
     /// and the Captain's own reading of a mission is noted too; the board book feeds the <see cref="ChartSolver"/>,
     /// whose answers the Island Log gives from port, and whose zones the charts pencil in.
+    /// Without it, the game's own charts (<see cref="ChartsAboard"/>) feed the solver in the boards' place.
     /// </summary>
     internal sealed class ScrambledSeasCharting : MonoBehaviour
     {
@@ -86,13 +87,28 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>
+        /// Scrambled Seas has moved the islands, whether or not the integration is on: the printed charts are wrong. Taken
+        /// as so when the mod is there but can't be read.
+        /// </summary>
+        internal static bool MapScrambled
+        {
+            get
+            {
+                if (!Chainloader.PluginInfos.ContainsKey(Guid)) return false;
+                if (_installed == null) Find();
+                try { return _pluginEnabled == null || (bool)_pluginEnabled.GetValue(null); }
+                catch { return true; }
+            }
+        }
+
+        /// <summary>
         /// Entries the solver may use: the crew's own (lookout bearings, reckoning) always, trader-board entries only while
         /// Scrambled Seas is active.
         /// </summary>
         internal static bool Use(BoardSightingSaveData e) => BoardLedger.IsOwn(e) || Active;
 
-        /// <summary>There is something to pencil in or guess from: lookout bearings, or boards under Scrambled Seas.</summary>
-        internal static bool HasEvidence => Ledger.LookoutCount > 0 || (Ledger.Count > 0 && Active);
+        /// <summary>There is something to pencil in or guess from: lookout bearings, printed charts, or boards under Scrambled Seas.</summary>
+        internal static bool HasEvidence => Ledger.LookoutCount > 0 || ChartsAboard.Places.Count > 0 || (Ledger.Count > 0 && Active);
 
         private static void Find()
         {
@@ -130,6 +146,8 @@ namespace SailwindVirtualCrew
             catch (Exception e) { CrewDebugLog.Warn(Phase, "Collecting pencils failed: " + e.Message); }
             if (Time.unscaledTime < _nextCheck) return;
             _nextCheck = Time.unscaledTime + 2f;
+            try { ChartsAboard.Check(); }
+            catch (Exception e) { CrewDebugLog.Warn(Phase, "Looking over the charts aboard failed: " + e.Message); }
             try { OfferCopy(); }
             catch (Exception e) { CrewDebugLog.Warn(Phase, "Board check failed: " + e.Message); }
             try { LookoutBearings.Check(); }
@@ -210,7 +228,15 @@ namespace SailwindVirtualCrew
             _emptyBoardDay.Clear();
             _repAtCheck.Clear();
             _repBaseline = null;
-            if (Instance != null) Instance._wanted.Clear();
+            if (Instance == null) return;
+            // Its solutions too: they would offer the other game's islands until the first solve of this one lands.
+            Instance._wanted.Clear();
+            Instance._solving.Clear();
+            Instance._solved.Clear();
+            Instance._latest.Clear();
+            Instance._refining.Clear();
+            Instance._refined.Clear();
+            Instance._latestRefined.Clear();
         }
 
         /// <summary>Port index to the reputation level of each region when its board was last considered.</summary>
@@ -491,6 +517,8 @@ namespace SailwindVirtualCrew
                     names[b] = forLog ? "??? (" + CompassWords.Point16(e.sector * 360.0 / Math.Max(1, e.sectors))
                         + " of " + e.originName + ")" : "???";
             }
+            foreach (var p in ChartsAboard.Places)
+                if (!named.Contains(p.Key)) names[p.Key] = p.Name;
             return names;
         }
 
@@ -509,6 +537,12 @@ namespace SailwindVirtualCrew
             /// <summary>The sheet's origin: chart miles are measured east and north of here (an absolute solution).</summary>
             public double Lat0, Lon0;
             public Dictionary<string, string> Names = new Dictionary<string, string>();
+            /// <summary>The names as the Island Log has them, telling lands seen but not identified apart.</summary>
+            public Dictionary<string, string> LogNames = new Dictionary<string, string>();
+            /// <summary>Islands the world map gives exactly.</summary>
+            public HashSet<string> Printed = new HashSet<string>();
+            /// <summary>The islands held to one zone, and its middle: what the First Officer can make for.</summary>
+            public Dictionary<string, ZoneCentre> Zones = new Dictionary<string, ZoneCentre>();
             /// <summary>The cartouche's note on what the pencil can't yet say (null: nothing to add).</summary>
             public string Note;
             /// <summary>False until a fix or a coordinate box ties the boards to the chart: then nothing is pencilled.</summary>
@@ -538,7 +572,7 @@ namespace SailwindVirtualCrew
                 if (log != null)
                     foreach (var i in log.Islands.Values) sights += i.Revision + i.Sights.Count * 7919;
                 RefreshIdentity();
-                return Ledger.Revision * 92821 + _identityRevision * 15485863 + sights + 1;
+                return Ledger.Revision * 92821 + ChartsAboard.Revision * 32452843 + _identityRevision * 15485863 + sights + 1;
             }
         }
 
@@ -553,16 +587,28 @@ namespace SailwindVirtualCrew
 
         /// <summary>
         /// The island a sketch drawn now is centred on, as the solver would pick it: the port we lie at when the boards
-        /// link from it, else the first island they link from. Null when there's nothing to pencil.
+        /// link from it or a printed chart has it, else the first island they link from, else one on the world map. Null when there's nothing to pencil.
         /// </summary>
         internal static string SketchReferenceHere()
         {
             if (Instance == null || !HasEvidence || VirtualCrewManager.Instance == null) return null;
             var input = new ChartSolverInput();
             Ledger.AddTo(input, Instance.KeyOf, 0, 0, Use, Identified);
-            if (input.Links.Count == 0) return null;
             string here = Instance.HereKey();
-            return here != null && input.Links.Any(l => l.From == here) ? here : input.Links[0].From;
+            if (here != null && (input.Links.Any(l => l.From == here) || ChartsAboard.Has(here))) return here;
+            return input.Links.Count > 0 ? input.Links[0].From : ChartsAboard.Places.FirstOrDefault()?.Key;
+        }
+
+        /// <summary>
+        /// The newest solution to take destinations from: the one from here, else (while that is being worked out) any other
+        /// tied to the chart. Null when there is none yet.
+        /// </summary>
+        internal static PencilLayer DestinationLayer()
+        {
+            string reference = SketchReferenceHere();
+            if (reference == null) return null;
+            var layer = Instance.Solved(reference);
+            return layer ?? Instance._latest.Values.Where(l => l.Placed).OrderByDescending(l => l.Order).FirstOrDefault();
         }
 
         /// <summary>
@@ -619,18 +665,23 @@ namespace SailwindVirtualCrew
             // The sheet's centre: the reference's own fix, else the fixes' mean, else a coordinate box; a sketch ignores it.
             var keys = new HashSet<string>();
             foreach (var e in Ledger.Entries.Where(Use)) { keys.Add(FromKey(e)); keys.Add(ToKey(e)); }
+            var printed = ChartsAboard.Places;
+            foreach (var p in printed) keys.Add(p.Key);
             var fixedIslands = log.Islands.Values.Where(i => i.HasPosition && keys.Contains(i.Key)).ToList();
             double lat0 = 0, lon0 = 0;
-            if (log.Islands.TryGetValue(reference, out var here) && here.HasPosition && keys.Contains(reference)) { lat0 = here.Latitude; lon0 = here.Longitude; }
+            var printedHere = printed.FirstOrDefault(p => p.Key == reference);
+            if (printedHere != null) { lat0 = printedHere.Latitude; lon0 = printedHere.Longitude; }
+            else if (log.Islands.TryGetValue(reference, out var here) && here.HasPosition && keys.Contains(reference)) { lat0 = here.Latitude; lon0 = here.Longitude; }
             else if (fixedIslands.Count > 0) { lat0 = fixedIslands.Average(i => i.Latitude); lon0 = fixedIslands.Average(i => i.Longitude); }
+            else if (printed.Count > 0) { lat0 = printed.Average(p => p.Latitude); lon0 = printed.Average(p => p.Longitude); }
             else
             {
                 var box = Ledger.Entries.Where(Use).FirstOrDefault(e => e.hint == "Coords");
                 if (box != null) { lat0 = box.latitude; lon0 = box.longitude; }
             }
-            var input = new ChartSolverInput { PreferredReference = reference };
+            var input = new ChartSolverInput { PreferredReference = reference, TrueSheet = printed.Count > 0 };
             Ledger.AddTo(input, KeyOf, lat0, lon0, Use, Identified);
-            var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false), Order = ++_solvesStarted };
+            var layer = new PencilLayer { Reference = reference, Input = input, Lat0 = lat0, Lon0 = lon0, Names = ChartNames(false), LogNames = ChartNames(true), Order = ++_solvesStarted };
             foreach (var i in fixedIslands)
             {
                 input.Fixes[i.Key] = new SolverFix
@@ -639,6 +690,19 @@ namespace SailwindVirtualCrew
                     Half = i.TrustDegrees * BoardLedger.ChartMilesPerDegree + PortOffsetMiles,
                 };
                 if (!string.IsNullOrEmpty(i.Name)) layer.Names[i.Key] = i.Name;
+            }
+            // The world map's islands stand exactly where it has them, whatever our sights say; a regional map's within a
+            // small zone, which our own sights there may narrow.
+            foreach (var p in printed)
+            {
+                double x = (p.Longitude - lon0) * BoardLedger.ChartMilesPerDegree, y = (p.Latitude - lat0) * BoardLedger.ChartMilesPerDegree;
+                if (p.Exact)
+                {
+                    input.Fixes[p.Key] = new SolverFix { X = x, Y = y };
+                    layer.Printed.Add(p.Key);
+                }
+                else
+                    input.Boxes[p.Key] = SolverBox.Around(x, y, PrintedCharts.ZoneDegrees * BoardLedger.ChartMilesPerDegree);
             }
             ChartSheet.Apply(input, reference);
             // A fix whose box leaves even the widest sheet would empty its island's region: leave it out (it only loosens).
@@ -652,6 +716,7 @@ namespace SailwindVirtualCrew
                 var sol = ChartSolver.Solve(input);
                 layer.Solution = sol;
                 layer.Placed = sol.Absolute;
+                layer.Zones = ChartSolver.ZoneCentres(sol, input);
                 layer.Note = Note(sol);
                 layer.SolveMilliseconds = (int)(DateTime.UtcNow - t0).TotalMilliseconds;
                 return layer;
@@ -802,7 +867,7 @@ namespace SailwindVirtualCrew
                 var layer = new PencilLayer
                 {
                     Reference = coarse.Reference, Input = coarse.Input, Lat0 = coarse.Lat0, Lon0 = coarse.Lon0,
-                    Names = coarse.Names, Note = coarse.Note, Placed = coarse.Placed,
+                    Names = coarse.Names, LogNames = coarse.LogNames, Printed = coarse.Printed, Zones = coarse.Zones, Note = coarse.Note, Placed = coarse.Placed,
                 };
                 _refining[key] = System.Threading.Tasks.Task.Run(() =>
                 {

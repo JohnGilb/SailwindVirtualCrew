@@ -403,6 +403,13 @@ I've nothing on any island yet, Captain, not even this one. Give me a clear sky 
 (has_fix=no) {island}: {count} {sights}, the last on day {day}. I put her at {position}.
 (has_fix=no, cha<=2) {island}. {position}. {count} {sights}.
 
+[nav.log.report.exact]
+# The world map gives her place; the sights don't matter.
+@cooldown 0s
+(has_fix=yes) {island} is on the world map, Captain: {position}. That's {distance} {direction} of our last fix.
+(has_fix=no) {island} is on the world map, Captain: {position}.
+(has_fix=no, cha<=2) {island}. {position}. It's on the world map.
+
 [nav.log.report.lat]
 @cooldown 0s
 {island}: {count} {sights}, the last on day {day}. I have her latitude only, {position}; one more sight and I can tell you where she lies.

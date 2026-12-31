@@ -328,7 +328,7 @@ namespace SailwindVirtualCrew
             var log = VirtualCrewManager.Instance.NavigatorLog;
             var byKey = new Dictionary<string, Entry>();
             foreach (var i in log.Islands.Values)
-                if (i.Sights.Count > 0)
+                if (i.Sights.Count > 0 || i.Exact)
                     byKey[i.Key] = new Entry { Key = i.Key, Name = i.DisplayName };
             if (_hereKey != null && PortIslands != null)
             {
@@ -378,7 +378,7 @@ namespace SailwindVirtualCrew
                 key = SightsKey(ctx);
             Pick(key, ctx, parts);
             var logged = Logged(_island.Key);
-            if (logged != null && logged.Sights.Count > 0 && logged.SightsDisagree)
+            if (logged != null && logged.Sights.Count > 0 && !logged.Exact && logged.SightsDisagree)
                 Pick("nav.log.disagree", ctx, parts);
             if (_hereKey != null && key.StartsWith("nav.log.port.") && logged != null && logged.Sights.Count > 0)
                 Pick("nav.log.port.sights", ctx.Set("count", IslandGuessRules.Count(logged.Sights.Count))
@@ -413,12 +413,13 @@ namespace SailwindVirtualCrew
         private string SightsKey(LineContext ctx)
         {
             var island = Logged(_island.Key);
-            if (island == null || island.Sights.Count == 0)
+            if (island == null || (island.Sights.Count == 0 && !island.Exact))
                 return "nav.log.report.none";
             float error = island.TrustDegrees;
-            ctx.Set("count", IslandGuessRules.Count(island.Sights.Count))
-               .Set("sights", island.Sights.Count == 1 ? "sight" : "sights")
-               .Set("day", island.Sights[0].Day);
+            if (!island.Exact)
+                ctx.Set("count", IslandGuessRules.Count(island.Sights.Count))
+                   .Set("sights", island.Sights.Count == 1 ? "sight" : "sights")
+                   .Set("day", island.Sights[0].Day);
             if (!island.HasPosition)
             {
                 bool lat = island.HasLatitude;
@@ -435,7 +436,7 @@ namespace SailwindVirtualCrew
             }
             else
                 ctx.Set("has_fix", "no");
-            return "nav.log.report";
+            return island.Exact ? "nav.log.report.exact" : "nav.log.report";
         }
 
         /// <summary>The guess from the port we lie at, or null when there's nothing to go on but the sights.</summary>
@@ -663,25 +664,27 @@ namespace SailwindVirtualCrew
 
             window.Subject(body, _island?.Name ?? "");
             window.Question(body, _report ?? "");
-            var sights = Logged(_island?.Key)?.Sights;
+            var logged = Logged(_island?.Key);
+            var sights = logged?.Sights;
             if (sights != null && sights.Count > 0)
             {
-                body.Label("Sights, newest first (the share each has of latitude / longitude):", KitTextStyle.Small);
+                body.Label(logged.Exact ? "Sights, newest first (not used: the world map has her exactly):"
+                    : "Sights, newest first (the share each has of latitude / longitude):", KitTextStyle.Small);
                 _sightRows = new List<SightRow>(sights.Count);
                 for (int i = 0; i < sights.Count; i++)
-                    _sightRows.Add(SightLine(body, sights, i));
+                    _sightRows.Add(SightLine(body, sights, i, logged.Exact));
             }
             var row = body.Row();
             window.Option(row, "Another island", BackToIslands);
             window.Option(row, "That's all", Bye);
         }
 
-        private SightRow SightLine(KitPanel body, IReadOnlyList<IslandSight> sights, int i)
+        private SightRow SightLine(KitPanel body, IReadOnlyList<IslandSight> sights, int i, bool unused)
         {
             var s = sights[i];
             string where = (s.HasLatitude ? NavigatorMapRules.FormatCoordinate(s.Latitude, true) : "no latitude") + "  "
                 + (s.HasLongitude ? NavigatorMapRules.FormatCoordinate(s.Longitude, false) : "no longitude");
-            string share = Pct(IslandSightRules.Share(sights, s, true), s.HasLatitude) + " / " + Pct(IslandSightRules.Share(sights, s, false), s.HasLongitude);
+            string share = unused ? "" : Pct(IslandSightRules.Share(sights, s, true), s.HasLatitude) + " / " + Pct(IslandSightRules.Share(sights, s, false), s.HasLongitude);
             string who = (s.Day > 0 ? "Day " + s.Day : "Earlier") + " · " + (s.Navigator ?? "?") + (s.Method != null ? " · " + s.Method : "");
 
             var row = body.Row();

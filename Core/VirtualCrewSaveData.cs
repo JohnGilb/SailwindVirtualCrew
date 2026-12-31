@@ -355,6 +355,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, string> crateOwners;
         public NavigatorToolScanSaveData navigatorToolScan;
         public Dictionary<string, NavigatorIslandMapEntrySaveData> navigatorIslandMap;
+        // The Captain has had the game's world map: the islands it names stay charted exactly. False in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool navigatorWorldMapSeen;
         public PilotingSaveData piloting;
         // Navigator maps (docs/NavigatorMaps.md). The voyage track follows the Captain across vessels; null in saves
         // from before it, when it is built from every vessel's ship log.

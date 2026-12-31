@@ -334,6 +334,20 @@ namespace SailwindVirtualCrew.Core
                 map.islands.Add(island);
         }
 
+        /// <summary>
+        /// Moves an island already inked to its exact place (the world map's), which updates alone never do. True when
+        /// it was drawn elsewhere.
+        /// </summary>
+        public static bool Correct(NavigatorMapSaveData map, string key, float latitude, float longitude)
+        {
+            if (map?.islands == null || IsDepthChart(map) || IsDockingChart(map)) return false;
+            var drawn = map.islands.FirstOrDefault(i => i != null && i.key == key);
+            if (drawn == null || (Math.Abs(drawn.latitude - latitude) < 1e-4f && Math.Abs(drawn.longitude - longitude) < 1e-4f)) return false;
+            drawn.latitude = latitude;
+            drawn.longitude = longitude;
+            return true;
+        }
+
         /// <summary>Inks a chain, replacing the shorter one drawn before.</summary>
         public static void Apply(NavigatorMapSaveData map, NavigatorMapDrawnReckoning reckoning)
         {

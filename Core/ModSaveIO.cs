@@ -49,7 +49,7 @@ namespace SailwindVirtualCrew
             { "ports", new[] { "portCrewPools", "portCrewHolds", "lastPortCrewRefreshDay" } },
             { "payroll", new[] { "totalSalaryPay", "totalSalaryPayByCurrency", "totalSharePayByCurrency", "cargoPayRecords", "payUnpaidDays", "payLastShareDay" } },
             { "lookout", new[] { "lookoutCertainties", "lookoutIdentifiedNames", "lookoutIgnoredUntil" } },
-            { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning", "navigatorSessions" } },
+            { "navigator", new[] { "visitedPorts", "landedIslands", "givenIslandNames", "navigatorToolScan", "navigatorIslandMap", "navigatorWorldMapSeen", "navigatorVoyageTrack", "navigatorLastPort", "navigatorBoardLedger", "navigatorReckoning", "navigatorSessions" } },
             { "navigatorMaps", new[] { "navigatorMaps", "islandSurveys", "scrollCases", "coastlines" } },
             { "quartermaster", new[] { "quartermasterWaterRefillNextAllowedDay", "crateOwners", "quartermasterSettingsVersion", "quartermasterKeptMask", "quartermasterFoodDays", "quartermasterFirewood", "quartermasterHooks", "quartermasterModStores", "quartermasterAutomatic", "quartermasterResupplyNextAllowedMinute" } },
             { "trade", new[] { "tradePriceBook" } },
@@ -220,6 +220,7 @@ namespace SailwindVirtualCrew
                 crateOwners = mgr.CrateOwners.Snapshot(),
                 navigatorToolScan = runtime.NavigatorTools.GetSaveData(),
                 navigatorIslandMap = mgr.GetNavigatorIslandMapSnapshot(),
+                navigatorWorldMapSeen = mgr.NavigatorLog.WorldMapSeen,
                 piloting = runtime.Autopilot.GetPilotingSaveData(),
                 panicRemainingSeconds = (float)(mgr.Alerts?.Remaining(VirtualCrewManager.AllHandsAlertId) ?? 0),
                 tendedMooringLines = MooringLineTender.Capture(),
@@ -303,6 +304,7 @@ namespace SailwindVirtualCrew
             VirtualCrewManager.Instance.StoreQuartermasterWaterRefills(data.quartermasterWaterRefillNextAllowedDay);
             VirtualCrewManager.Instance.CrateOwners.Restore(data.crateOwners);
             VirtualCrewManager.Instance.StoreNavigatorIslandMap(WithoutSharedKey(data.navigatorIslandMap));
+            VirtualCrewManager.Instance.NavigatorLog.WorldMapSeen = data.navigatorWorldMapSeen;
             runtime.NavigatorTools.RestoreSaveData(data.navigatorToolScan);
             runtime.Autopilot.RestorePilotingSaveData(data.piloting);
             runtime.NavigatorMaps.Restore(data);

@@ -78,7 +78,10 @@ namespace SailwindVirtualCrew.Api
         public string Name { get; }
         /// <summary>The game's island index (IslandHorizon.islandIndex), or -1 when not known.</summary>
         public int IslandIndex { get; }
-        /// <summary>The charted position: the sights averaged, the newest counting most. One axis may be missing.</summary>
+        /// <summary>
+        /// The charted position: the sights averaged, the newest counting most. One axis may be missing. An island the
+        /// game's world map names, once the Captain has had that map, is exactly placed (TrustDegrees 0), sights or none.
+        /// </summary>
         public bool HasLatitude { get; }
         public double Latitude { get; }
         public bool HasLongitude { get; }
@@ -266,7 +269,7 @@ namespace SailwindVirtualCrew.Api
             var mgr = VirtualCrewManager.Instance;
             if (mgr == null)
                 return Array.Empty<NavigatorIsland>();
-            return mgr.NavigatorLog.Islands.Values.Where(i => i != null && i.Sights.Count > 0)
+            return mgr.NavigatorLog.Islands.Values.Where(i => i != null && (i.Sights.Count > 0 || i.Exact))
                 .OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .Select(i => Make(mgr, i)).ToList();
         }
@@ -275,7 +278,7 @@ namespace SailwindVirtualCrew.Api
         public static NavigatorIsland Island(string key)
         {
             var mgr = VirtualCrewManager.Instance;
-            if (mgr == null || string.IsNullOrEmpty(key) || !mgr.NavigatorLog.Islands.TryGetValue(key, out var chart) || chart.Sights.Count == 0)
+            if (mgr == null || string.IsNullOrEmpty(key) || !mgr.NavigatorLog.Islands.TryGetValue(key, out var chart) || (chart.Sights.Count == 0 && !chart.Exact))
                 return null;
             return Make(mgr, chart);
         }

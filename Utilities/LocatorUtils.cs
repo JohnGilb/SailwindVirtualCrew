@@ -67,6 +67,10 @@ namespace SailwindVirtualCrew
         public static List<ShipItem> ItemsOnCurrentVessel() =>
             OwnedItems.AndForSale<ShipItem>().Where(IsItemAvailableOnCurrentVessel).ToList();
 
+        /// <summary>What the Captain owns of a kind, available on the current vessel or carried (nothing that is for sale).</summary>
+        internal static IEnumerable<T> OwnedOnCurrentVessel<T>() where T : ShipItem =>
+            OwnedItems.Of<T>().Where(i => IsItemAvailableOnCurrentVessel(i));
+
         public static List<ShipItemOar> FindOarsOnCurrentVessel()
         {
             var oars = new List<ShipItemOar>();

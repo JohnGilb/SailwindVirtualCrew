@@ -260,8 +260,17 @@ namespace SailwindVirtualCrew
             return result;
         }
 
-        /// <summary>Everything the navigators know, as lat/lon points, for framing limits.</summary>
+        /// <summary>
+        /// Everything the navigators know, as lat/lon points, for framing limits; with nothing of their own, what the
+        /// charts aboard show.
+        /// </summary>
         internal IEnumerable<KeyValuePair<float, float>> KnownPoints()
+        {
+            var own = OwnPoints().ToList();
+            return own.Count > 0 ? own : ChartsAboard.Places.Select(p => new KeyValuePair<float, float>(p.Latitude, p.Longitude));
+        }
+
+        private IEnumerable<KeyValuePair<float, float>> OwnPoints()
         {
             foreach (var e in _track)
                 if (e != null && e.HasPosition)
@@ -270,6 +279,21 @@ namespace SailwindVirtualCrew
             if (mgr != null)
                 foreach (var i in mgr.NavigatorLog.PlottedIslands())
                     yield return new KeyValuePair<float, float>(i.Latitude, i.Longitude);
+        }
+
+        /// <summary>Every chart has the islands the world map names where that has them, also those inked before.</summary>
+        internal void CorrectExactIslands()
+        {
+            var exact = VirtualCrewManager.Instance?.NavigatorLog.Islands.Values.Where(i => i.Exact).ToList();
+            if (exact == null || exact.Count == 0) return;
+            foreach (var kv in _maps)
+            {
+                int moved = exact.Count(i => NavigatorMapRules.Correct(kv.Value, i.Key, i.Latitude, i.Longitude));
+                if (moved == 0) continue;
+                foreach (var item in _items.Values)
+                    if (item && item.InstanceId == kv.Key) item.MarkDirty();
+                CrewDebugLog.Debug(Phase, "Map #" + kv.Key + ": " + moved + " island(s) moved to the world map's place.");
+            }
         }
 
         /// <summary>A full drawing of a map from what is known now (commission, redraw).</summary>

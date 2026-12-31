@@ -142,6 +142,9 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The key stands for land seen but not identified.</summary>
         public static bool IsSightedKey(string key) => key != null && key.StartsWith(SightedPrefix, StringComparison.Ordinal);
 
+        /// <summary>The island a key stands for, seen but not identified or not.</summary>
+        public static string IslandOf(string key) => IsSightedKey(key) ? key.Substring(SightedPrefix.Length) : key;
+
         /// <summary>
         /// The islands the ship has lain at by the book itself, by key: where boards were copied and bearings called,
         /// and both ends of a reckoned run.

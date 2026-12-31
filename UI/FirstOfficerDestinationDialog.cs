@@ -11,7 +11,7 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// Setting a destination through the First Officer, in person (the conversation of <see cref="NavigatorMapDialog"/>).
     /// Looking at a First Officer offers the key ("set a destination"). The First Officer asks which region, then
-    /// which island, from the islands the navigator has charted (and that can be steered for now: a full fix aboard,
+    /// which island, from the islands the navigator has charted or can place (<see cref="ChartDestinations"/>; and that can be steered for now: a full fix aboard,
     /// or the island in the lookout's sight). Where the Captain's soundings show a place to dock, they also ask when to hand
     /// command back: near the island, or only once docked there. Then the First Officer calls the pilot and the
     /// navigator by name, the navigator gives the initial heading, and the pilot acknowledges it.
@@ -34,6 +34,9 @@ namespace SailwindVirtualCrew
         {
             public ChartIsland Island;
             public ChartRegion Region;
+            /// <summary>Placed only to a zone: the order makes for its middle.</summary>
+            public bool Zone;
+            public string Text => Island.DisplayName + (Zone ? " (estimated position)" : "");
         }
 
         private static FirstOfficerDestinationDialog _instance;
@@ -142,13 +145,13 @@ namespace SailwindVirtualCrew
             if (!pilot || !navigator && mark == null)
                 return Say(officer, "fo.dest.nocrew", CrewChats.Situation().Set("missing", !navigator && mark == null ? "navigator" : "pilot"));
 
-            var plotted = navigator ? IslandNaming.Destinations(mgr.NavigatorLog) : new List<ChartIsland>();
+            var plotted = navigator ? ChartDestinations.All(mgr.NavigatorLog) : new List<ChartDestination>();
             if (plotted.Count == 0 && mark == null)
                 return Say(officer, "fo.dest.nofix", CrewChats.Situation());
             bool hasFix = mgr.TryGetNavigatorPosition(out _, out _);
             _choices = plotted
-                .Where(i => hasFix || mgr.TryGetLookoutSightedIsland(i.Key, out _))
-                .Select(i => new Choice { Island = i, Region = RegionOf(i) })
+                .Where(i => hasFix || mgr.TryGetLookoutSightedIsland(i.Island.Key, out _))
+                .Select(i => new Choice { Island = i.Island, Region = RegionOf(i.RegionKey), Zone = i.Zone })
                 .ToList();
             if (_choices.Count == 0 && mark == null)
                 return Say(officer, "fo.dest.noposition", CrewChats.Situation());
@@ -203,7 +206,7 @@ namespace SailwindVirtualCrew
         private List<string> Options => _region == null
             ? _regions.Select(ChartRegions.Name)
                 .Concat(_mark != null ? new[] { "Let's aim for what the lookout is tracking (" + _mark.Description + ")" } : new string[0]).ToList()
-            : _island == null ? Islands(_region.Value).Select(ch => ch.Island.DisplayName).ToList()
+            : _island == null ? Islands(_region.Value).Select(ch => ch.Text).ToList()
             : DockingSurvey.HandBacks(_island.Key).Select(DockingSurvey.HandBackName).ToList();
 
         private List<Choice> Islands(ChartRegion region) =>

@@ -72,8 +72,8 @@ namespace SailwindVirtualCrew
                 Applies = s => s.track || s.reckoning != NavigatorMapReckoning.None, Get = s => s.keepCurrent ? 0 : 1, Set = (s, i) => s.keepCurrent = i == 0 },
             new Question { Id = "grid", Text = "Gridlines?", Options = new[] { "None", "Every degree", "Every quarter degree" },
                 Applies = s => true, Get = s => (int)s.grid, Set = (s, i) => s.grid = (NavigatorMapGrid)i },
-            new Question { Id = "pencil", Text = "Shall I pencil in the islands we only know from the boards and the lookout's bearings?", Options = new[] { "Yes", "No" },
-                Applies = s => ScrambledSeasCharting.Active || ScrambledSeasCharting.Ledger.LookoutCount > 0, Get = s => s.speculative ? 0 : 1, Set = (s, i) => s.speculative = i == 0 },
+            new Question { Id = "pencil", Text = "Shall I pencil in the islands we only know from the boards, the printed charts and the lookout's bearings?", Options = new[] { "Yes", "No" },
+                Applies = s => ScrambledSeasCharting.Active || ScrambledSeasCharting.HasEvidence, Get = s => s.speculative ? 0 : 1, Set = (s, i) => s.speculative = i == 0 },
         };
 
         private static NavigatorMapDialog _instance;

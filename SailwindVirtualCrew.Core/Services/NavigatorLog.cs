@@ -114,13 +114,26 @@ namespace SailwindVirtualCrew.Core
         }
     }
 
-    /// <summary>An island on the navigator's chart: where the sights taken there put it, newest counting most.</summary>
+    /// <summary>Where the world map has an island (<see cref="NavigatorLog.SetExact"/>).</summary>
+    public sealed class ExactPlace
+    {
+        public string Key, Name;
+        public float Latitude, Longitude;
+    }
+
+    /// <summary>
+    /// An island on the navigator's chart: where the sights taken there put it, newest counting most; or, once the
+    /// Captain has had the world map and it names the island, exactly where that has it, whatever the sights say.
+    /// </summary>
     public sealed class ChartIsland
     {
         private readonly List<IslandSight> _sights = new List<IslandSight>();
         private bool _dirty = true;
         private bool _hasLat, _hasLon;
         private float _lat, _lon;
+        private float _exactLat, _exactLon;
+        // Metres of the floating origin's rounding, not a move.
+        private const float SamePlace = 1e-4f;
 
         public ChartIsland(string key) { Key = key; }
         public string Key { get; }
@@ -130,21 +143,24 @@ namespace SailwindVirtualCrew.Core
         /// <summary>Newest first.</summary>
         public IReadOnlyList<IslandSight> Sights => _sights;
 
-        public bool HasLatitude { get { Refresh(); return _hasLat; } }
-        public bool HasLongitude { get { Refresh(); return _hasLon; } }
+        /// <summary>The world map gives its position: the sights stay in the log, but no longer place it.</summary>
+        public bool Exact { get; private set; }
+
+        public bool HasLatitude { get { Refresh(); return Exact || _hasLat; } }
+        public bool HasLongitude { get { Refresh(); return Exact || _hasLon; } }
         public bool HasPosition => HasLatitude && HasLongitude;
-        public float Latitude { get { Refresh(); return _lat; } }
-        public float Longitude { get { Refresh(); return _lon; } }
+        public float Latitude { get { Refresh(); return Exact ? _exactLat : _lat; } }
+        public float Longitude { get { Refresh(); return Exact ? _exactLon : _lon; } }
         public int LatitudeCount => _sights.Count(s => s.HasLatitude);
         public int LongitudeCount => _sights.Count(s => s.HasLongitude);
         /// <summary>Changes whenever a sight is added or struck (for redraw checks).</summary>
         public int Revision { get; private set; }
 
         /// <summary>Its position is given to the finest of its sights' minutes.</summary>
-        public int DialMinutes => _sights.Count > 0 ? _sights.Min(s => s.DialMinutes) : 15;
+        public int DialMinutes => Exact ? 1 : _sights.Count > 0 ? _sights.Min(s => s.DialMinutes) : 15;
 
         /// <summary>The larger of the two axes' trust bounds, in degrees (<see cref="IslandSightRules.TrustDegrees"/>).</summary>
-        public float TrustDegrees => Math.Max(IslandSightRules.TrustDegrees(_sights, true), IslandSightRules.TrustDegrees(_sights, false));
+        public float TrustDegrees => Exact ? 0f : Math.Max(IslandSightRules.TrustDegrees(_sights, true), IslandSightRules.TrustDegrees(_sights, false));
         public bool SightsDisagree => IslandSightRules.Disagree(_sights);
 
         /// <summary>
@@ -187,6 +203,22 @@ namespace SailwindVirtualCrew.Core
                 ClaimedIntelligence = Math.Min(a.ClaimedIntelligence, b.ClaimedIntelligence),
                 Method = NavigationRules.PairedLabel,
             };
+        }
+
+        internal bool SetExact(float latitude, float longitude)
+        {
+            if (Exact && Math.Abs(latitude - _exactLat) < SamePlace && Math.Abs(longitude - _exactLon) < SamePlace) return false;
+            Exact = true;
+            _exactLat = latitude;
+            _exactLon = longitude;
+            Changed();
+            return true;
+        }
+
+        internal void ClearExact()
+        {
+            Exact = false;
+            Changed();
         }
 
         /// <summary>Strikes out the sight at <paramref name="index"/> (newest first).</summary>
@@ -471,6 +503,35 @@ namespace SailwindVirtualCrew.Core
         }
 
         public void ClearIslands() => _islands.Clear();
+
+        /// <summary>The Captain has had the world map at some time: what it gives exactly stays known (saved).</summary>
+        public bool WorldMapSeen { get; set; }
+
+        /// <summary>
+        /// The islands whose places are known exactly, all of them: they supersede the sights, and one never visited is
+        /// charted too. An island no longer among them goes back to its sights. Not saved: worked out from the world
+        /// again (<see cref="WorldMapSeen"/> is). True when something changed.
+        /// </summary>
+        public bool SetExact(IReadOnlyList<ExactPlace> places)
+        {
+            bool changed = false;
+            foreach (var island in _islands.Values.Where(i => i.Exact && places.All(p => p.Key != i.Key)).ToList())
+            {
+                island.ClearExact();
+                if (island.Sights.Count == 0) _islands.Remove(island.Key);
+                changed = true;
+                IslandChanged?.Invoke(island.Key, false);
+            }
+            foreach (var p in places)
+            {
+                if (!_islands.TryGetValue(p.Key, out var island))
+                    _islands[p.Key] = island = new ChartIsland(p.Key) { Name = p.Name };
+                if (!island.SetExact(p.Latitude, p.Longitude)) continue;
+                changed = true;
+                IslandChanged?.Invoke(p.Key, false);
+            }
+            return changed;
+        }
 
         // ------------------------------------------------------------------ hours
 
