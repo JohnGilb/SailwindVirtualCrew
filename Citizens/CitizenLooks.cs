@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using SailwindVirtualCrew.Core;
 using UnityEngine;
 
 namespace SailwindVirtualCrew
@@ -38,7 +39,9 @@ namespace SailwindVirtualCrew
             internal readonly List<SkinnedMeshRenderer> Head = new List<SkinnedMeshRenderer>();
             internal readonly List<SkinnedMeshRenderer> Top = new List<SkinnedMeshRenderer>();
             internal readonly List<SkinnedMeshRenderer> Legs = new List<SkinnedMeshRenderer>();
-            internal bool Whole => Head.Count > 0 && Top.Count > 0 && Legs.Count > 0;
+            // A cape and two hands are no top: without the piece that covers the body, nobody is dressed in it.
+            internal bool HasTorso, HasHips;
+            internal bool Whole => Head.Count > 0 && HasTorso && HasHips;
         }
 
         private readonly CitizenPartReader _reader = new CitizenPartReader();
@@ -156,15 +159,24 @@ namespace SailwindVirtualCrew
                     return;   // the generic black material takes no colours
                 donor.Material = material;
                 string n = r.name;
-                if (Has(n, "_Head") || Has(n, "Eyebrow") || Has(n, "FacialHair") || Has(n, "_Hair") || Has(n, "Ear_") || Has(n, "Helmet"))
+                switch (CitizenClothes.Of(n))
                 {
-                    donor.Head.Add(r);
-                    if (Has(n, "Head_Female")) donor.Female = true;
+                    case CitizenPiece.Head:
+                        donor.Head.Add(r);
+                        if (Has(n, "Head_Female")) donor.Female = true;
+                        break;
+                    case CitizenPiece.Top:
+                        donor.Top.Add(r);
+                        donor.HasTorso |= CitizenClothes.IsTorso(n);
+                        break;
+                    case CitizenPiece.Legs:
+                        donor.Legs.Add(r);
+                        donor.HasHips |= CitizenClothes.IsHips(n);
+                        break;
+                    default:
+                        CrewDebugLog.Debug(Phase, "Left out '" + n + "' of " + donor.Name + ": not known where it is worn.");
+                        break;
                 }
-                else if (Has(n, "Torso") || Has(n, "Arm") || Has(n, "Hand") || Has(n, "Shoulder") || Has(n, "Elbow") || Has(n, "Back") || Has(n, "Chest"))
-                    donor.Top.Add(r);
-                else if (Has(n, "Hips") || Has(n, "Leg") || Has(n, "Knee"))
-                    donor.Legs.Add(r);
             }
             if (donor.Whole)
                 _donors.Add(donor);

@@ -176,7 +176,8 @@ namespace SailwindVirtualCrew
                 names[i] = sourceBones[i] ? sourceBones[i].name : "";
                 rest[i] = bind[i].inverse;
             }
-            PutOnRig(names, rest);
+            if (InMetres(names, rest)) ToTPose(names, rest);
+            else PutOnRig(names, rest);
 
             EnsureHost(n);
             var bones = new Transform[n];
@@ -223,7 +224,7 @@ namespace SailwindVirtualCrew
             for (int v = 0; v < count; v++)
             {
                 part.Vertices[v] = _moved[v] * CmToM;
-                part.Normals[v] = v < _normals.Count ? _normals[v] : Vector3.up;
+                part.Normals[v] = v < _normals.Count ? _normals[v].normalized : Vector3.up;
                 part.Uv[v] = v < _uv.Count ? _uv[v] : Vector2.zero;
                 part.Weights[v] = TopTwo(weight, v * CitizenRig.Count);
             }
@@ -243,6 +244,41 @@ namespace SailwindVirtualCrew
             for (int i = 0; i < rest.Length; i++)
                 rest[i] = Matrix4x4.Translate(-off) * rest[i];
         }
+
+        // Clothes another mod makes in code (Cape Mercy's coats, mittens, trousers and boots) are in metres, not centimetres.
+        private static bool InMetres(string[] names, Matrix4x4[] rest)
+        {
+            int hips = Array.IndexOf(names, "Hips"), spine = Array.IndexOf(names, "Spine_01");
+            return hips >= 0 && spine >= 0 && (rest[hips].GetColumn(3) - rest[spine].GetColumn(3)).magnitude < 1f;
+        }
+
+        // Those are also cut with the arms hanging: each arm is brought out to where the game's clothes have it.
+        private static void ToTPose(string[] names, Matrix4x4[] rest)
+        {
+            var from = new Vector3[names.Length];
+            for (int i = 0; i < names.Length; i++) from[i] = rest[i].GetColumn(3);
+            foreach (string side in new[] { "_L", "_R" })
+            {
+                int arm = Array.IndexOf(names, "Shoulder" + side), forearm = Array.IndexOf(names, "Elbow" + side), hand = Array.IndexOf(names, "Hand" + side);
+                if (arm < 0 || forearm < 0 || hand < 0)
+                    continue;
+                Quaternion upper = Turn(from[arm], from[forearm], "Shoulder" + side, "Elbow" + side);
+                Quaternion lower = Turn(from[forearm], from[hand], "Elbow" + side, "Hand" + side);
+                rest[arm] = Moved(from[arm], upper, "Shoulder" + side) * rest[arm];
+                rest[forearm] = Moved(from[forearm], lower, "Elbow" + side) * rest[forearm];
+                rest[hand] = Moved(from[hand], lower, "Hand" + side) * rest[hand];
+            }
+            for (int i = 0; i < rest.Length; i++)
+                rest[i] = Matrix4x4.Scale(Vector3.one / CmToM) * rest[i];
+        }
+
+        private static Vector3 Joint(string bone) => CitizenRig.Joints[CitizenRig.BoneFor(bone)];
+
+        private static Quaternion Turn(Vector3 from, Vector3 to, string bone, string next) =>
+            Quaternion.FromToRotation(to - from, Joint(next) - Joint(bone));
+
+        private static Matrix4x4 Moved(Vector3 from, Quaternion turn, string bone) =>
+            Matrix4x4.Translate(Joint(bone)) * Matrix4x4.Rotate(turn) * Matrix4x4.Translate(-from);
 
         // The game skins with two bones a vertex.
         private static BoneWeight TopTwo(float[] weight, int at)
@@ -315,6 +351,7 @@ namespace SailwindVirtualCrew
         {
             t.localPosition = m.GetColumn(3);
             t.localRotation = m.rotation;
+            t.localScale = m.lossyScale;   // 1 but for clothes that aren't the game's
         }
 
         private static Vector3 Axis(int k) => k == 0 ? Vector3.right : k == 1 ? Vector3.up : Vector3.forward;
