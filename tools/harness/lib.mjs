@@ -382,7 +382,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   mute = true, width = 1280, height = 720,
   buildFirst = true, mod = true, restart = false, slot = null, fixture = null, waitReadySec = 120, hidden = true,
   noWindows = false, interactive = false, realSaves = false, plugins = null, gameArgs = [], withoutMod = false,
-  pack = null, reportSave = false } = {}) {
+  pack = null, reportSave = false, modUpdater = false } = {}) {
   // withoutMod: leave Virtual Crew itself out. The harness's commands need it, so such a launch only reaches the start
   // menu and can't be driven; read its Player.log (see absent).
   if (withoutMod) {
@@ -399,6 +399,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
   const saveDir = realSaves ? REAL_SAVES : SANDBOX;
   if (realSaves && (slot !== null || fixture)) throw new Error('realSaves does not take a slot or fixture.');
   // noWindows: the mod creates no windows at all (-vcNoWindows), to prove its logic does not depend on them.
+  // modUpdater: leave the Mod Update Checker on. The harness switches it off otherwise, as its window covers screenshots.
   // interactive: a person plays (vc-harness play). The game keeps its own resolution, window, frame rate and
   // sound, and may take focus; the control server, sandbox and log capture still run.
   if (interactive) { window = 'show'; fps = 0; mute = false; hidden = false; }
@@ -450,6 +451,7 @@ export async function launch({ port = DEFAULT_PORT, window = 'minimized', fps = 
     '-vcHarnessMute', mute ? '1' : '0',
     ...(csc ? ['-vcHarnessCsc', csc] : []),
     ...(noWindows ? ['-vcNoWindows'] : []),
+    ...(modUpdater ? ['-vcHarnessModUpdater'] : []),
     '-logFile', path.join(runDir, 'Player.log'),
     ...(interactive ? ['-vcHarnessInteractive'] : [
       '-screen-fullscreen', '0',

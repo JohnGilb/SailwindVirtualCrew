@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using BepInEx;
+using BepInEx.Bootstrap;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
@@ -105,8 +106,19 @@ namespace SailwindVirtualCrew.Harness
         {
             if (!_active) return;
             if (!Options.Interactive) ApplyHarnessResolution();
+            if (!Options.Interactive && !Options.ModUpdater) SwitchOffModUpdater();
             SandboxRedirect.FixUpCachedPaths(Logger);
             _sandboxVerified = SandboxRedirect.VerifyOrAbort(Logger);
+        }
+
+        // The Mod Update Checker scans, asks GitHub and opens its window from a coroutine that its Start begins and that
+        // waits a frame first. All plugins are awake by our Start, so this stops it whichever Start comes first.
+        private void SwitchOffModUpdater()
+        {
+            if (!Chainloader.PluginInfos.TryGetValue("sailwind.modupdater", out var info) || !info.Instance) return;
+            info.Instance.StopAllCoroutines();
+            info.Instance.enabled = false;
+            Logger.LogInfo("Mod Update Checker switched off for this launch (-vcHarnessModUpdater keeps it).");
         }
 
         // From 1.0.3 the game sets the volume itself every frame. Found by name: older versions do not have it.

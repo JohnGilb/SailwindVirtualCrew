@@ -30,6 +30,11 @@ namespace SailwindVirtualCrew.Harness
         /// The control server, sandbox redirect and log capture still run so Claude can inspect the session.
         /// </summary>
         public bool Interactive;
+        /// <summary>
+        /// Let the Mod Update Checker run. Off by default: its window opens at startup and covers screenshots. An
+        /// interactive session always keeps it.
+        /// </summary>
+        public bool ModUpdater;
 
         public static HarnessOptions FromCommandLine()
         {
@@ -55,6 +60,7 @@ namespace SailwindVirtualCrew.Harness
                     case "-vcharnesswindow": o.WindowMode = (next ?? o.WindowMode).ToLowerInvariant(); i++; break;
                     case "-vcharnessfps": o.TargetFps = ParseInt(next, o.TargetFps); i++; break;
                     case "-vcharnessinteractive": o.Interactive = true; break;
+                    case "-vcharnessmodupdater": o.ModUpdater = true; break;
                     case "-vcharnessmute": o.Mute = next != "0" && !string.Equals(next, "false", StringComparison.OrdinalIgnoreCase); i++; break;
                     // Unity's own window flags; the game re-applies its saved resolution, so the harness re-pins these.
                     case "-screen-width": o.Width = ParseInt(next, o.Width); i++; break;

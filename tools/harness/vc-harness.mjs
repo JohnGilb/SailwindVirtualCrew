@@ -24,6 +24,7 @@
 //   node tools/harness/vc-harness.mjs run [NAME... | --tag smoke] [--no-build] [--no-mod] [--keep-open]
 //       launch and run also take --plugin NAME=SOURCE (repeatable): another build of an installed plugin for this
 //       launch (SOURCE a folder, .dll or .zip; nothing after = leaves the plugin out). The installed one goes back on exit.
+//       The Mod Update Checker is switched off, as its window covers screenshots; launch --mod-updater keeps it on.
 //   node tools/harness/vc-harness.mjs pack REPORT.zip [--name NAME] [--exact-only]   (a bug reporter's mods as a mod pack; downloads them)
 //   node tools/harness/vc-harness.mjs pack [NAME]                                     (list the packs, or show one)
 //       launch and run take --pack NAME: that pack's mods instead of the installed ones (--plugin then changes the pack's,
@@ -95,6 +96,7 @@ async function main() {
         plugins: pluginFlags(flags),
         pack: packFlag(flags),
         reportSave: !!flags['report-save'],
+        modUpdater: !!flags['mod-updater'],
       }));
     case 'play': {
       // Double-click entry point (Play-Sailwind.cmd): copy the real saves into the sandbox, then launch a
