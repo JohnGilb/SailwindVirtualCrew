@@ -216,13 +216,17 @@ namespace SailwindVirtualCrew
         internal Vector3 PointAtChord(Vector3 from, float s0, float sign, float chord, float above, out float s, float side = 0f)
         {
             const float Step = 0.02f;
+            // PointAt, with the cloth's axes asked of Unity once instead of at every step.
+            Vector3 centre = _mesh.TransformPoint(_centreLocal + _sideLocal * side);
+            Vector3 along = _mesh.TransformVector(_alongLocal), up = _mesh.TransformVector(_upLocal);
+            int segment = 0;
             s = s0;
-            Vector3 previous = PointAt(s, above, side);
+            Vector3 previous = Lifted(s, above, centre, along, up, ref segment);
             float previousDistance = Vector3.Distance(previous, from);
             for (int i = 0; i < 200; i++)
             {
                 float next = s + sign * Step;
-                Vector3 point = PointAt(next, above, side);
+                Vector3 point = Lifted(next, above, centre, along, up, ref segment);
                 float distance = Vector3.Distance(point, from);
                 if (distance >= chord)
                 {
@@ -237,8 +241,21 @@ namespace SailwindVirtualCrew
             return previous;
         }
 
-        // Height and unit tangent (along, up) at arc length s, carried straight on past either end.
+        private Vector3 Lifted(float s, float above, Vector3 centre, Vector3 along, Vector3 up, ref int segment)
+        {
+            Sample(s, out float u, out float h, out Vector2 tangent, ref segment);
+            return centre + along * (u - tangent.y * above) + up * (h + tangent.x * above);
+        }
+
         private void Sample(float s, out float u, out float h, out Vector2 tangent)
+        {
+            int segment = 0;
+            Sample(s, out u, out h, out tangent, ref segment);
+        }
+
+        // Height and unit tangent (along, up) at arc length s, carried straight on past either end. The search for the
+        // piece of the curve begins at the given one.
+        private void Sample(float s, out float u, out float h, out Vector2 tangent, ref int segment)
         {
             int last = _s.Length - 1;
             int i;
@@ -246,10 +263,13 @@ namespace SailwindVirtualCrew
             else if (s >= _s[last]) i = last - 1;
             else
             {
-                i = 0;
+                i = Mathf.Clamp(segment, 0, last - 1);
+                while (i > 0 && _s[i] >= s)
+                    i--;
                 while (i < last - 1 && _s[i + 1] < s)
                     i++;
             }
+            segment = i;
             float span = Mathf.Max(_s[i + 1] - _s[i], 1e-5f);
             float f = (s - _s[i]) / span;
             u = Mathf.LerpUnclamped(_u[i], _u[i + 1], f);
