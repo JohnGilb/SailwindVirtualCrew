@@ -193,7 +193,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             TaskKit.Internal("ManOverboardRescue", "Abort", "scenario");
         }
 
-        private static IEnumerator ThrowLine(ScenarioContext s)
+        internal static IEnumerator ThrowLine(ScenarioContext s)
         {
             var world = (Transform)TaskKit.Internal("CrewBoatContextResolver", "GetActiveWorldBoat");
             // Off the beam: this dhow's length runs along its X axis, and touching the hull puts the Captain back aboard.
@@ -201,6 +201,68 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             beside.y = world.position.y;
             yield return s.Cmd("teleport", new { position = beside });
             yield return s.WaitUntil(() => (bool)R("LoopInWater"), 45f, "a deckhand throws the line");
+        }
+    }
+
+    /// <summary>
+    /// A thrown line must not look like a rope saved tied to a dock: Tamarack Island holds a ship with one still (in its
+    /// "dock hold"), and a world shift during that hold left a player's ship 358 m ahead of them. Only a fair test with
+    /// Tamarack Island loaded.
+    /// </summary>
+    [Scenario("rescue.ship_stays_free", "at_sea_crewed", Tags = "rescue", Dirties = true)]
+    public sealed class RescueShipStaysFreeScenario : Scenario
+    {
+        public override string Description => "With the rescue line in the water the ship is never held still, and a world shift meanwhile leaves her where she was.";
+        public override float TimeoutSec => 120f;
+
+        private const string Rescue = "SailwindVirtualCrew.ManOverboardRescue.";
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            bool tamarack = BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.dixiecapt.sailwind.martellotower");
+            s.Note("Tamarack Island loaded", tamarack);
+            yield return s.Cmd("crew", new { action = "wake", shift = "AdHoc" });
+            yield return s.Seconds(3f);
+            yield return RescueLanternScenario.ThrowLine(s);
+
+            var rope = (Component)H.Get(Rescue + "Rope");
+            var world = (Transform)TaskKit.Internal("CrewBoatContextResolver", "GetActiveWorldBoat");
+            var ship = world.GetComponentInParent<Rigidbody>();
+            if (!s.Check(rope && ship, "a line in the water and a ship"))
+                yield break;
+
+            s.Step("line in the water");
+            int held = 0, frames = 0;
+            for (float until = Time.time + 3f; Time.time < until; frames++)
+            {
+                if (ship.isKinematic)
+                    held++;
+                yield return null;
+            }
+            s.Note("frames held still", held + " of " + frames);
+            s.Check(held == 0, "the ship is not held still while the line is out");
+
+            s.Step("world shift");
+            var origin = FloatingOriginManager.instance;
+            Vector3 before = origin.ShiftingPosToRealPos(ship.position);
+            Vector3 ropeBefore = origin.ShiftingPosToRealPos(rope.transform.position);
+            Vector3 offset = origin.outCurrentOffset;
+            float started = Time.time;
+            // Toward the origin, so that the game doesn't shift straight back.
+            HarmonyLib.Traverse.Create(origin).Method("ShiftSmoothly", 0, origin.shifterObject.position.z > 0f ? -1 : 1).GetValue();
+            yield return s.WaitUntil(() => origin.outCurrentOffset != offset && !GameState.waitingForShift, 15f, "the world shifts");
+            float moved = Vector3.Distance(origin.ShiftingPosToRealPos(ship.position), before);
+            float allowed = 10f + 8f * (Time.time - started);
+            s.Note("ship moved (m)", moved);
+            s.Check(moved < allowed, "the ship is where she was, give or take her own way");
+            s.Check((bool)H.Get(Rescue + "LoopInWater"), "the line is still out");
+            float ropeMoved = Vector3.Distance(origin.ShiftingPosToRealPos(rope.transform.position), ropeBefore);
+            s.Note("loop moved (m)", ropeMoved);
+            s.Check(ropeMoved < allowed, "the loop shifts with the world");
+
+            s.Step("line stowed");
+            TaskKit.Internal("ManOverboardRescue", "End", "scenario", false);
+            yield return s.WaitUntil(() => ((PickupableBoatMooringRope)rope).IsAtInitialPos(), 5f, "the line is back at its cleat");
         }
     }
 }

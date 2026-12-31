@@ -88,6 +88,7 @@ namespace SailwindVirtualCrew
 
         private static Transform _topBoat;
         private static RopeEffect _ropeEffect;
+        private static Transform _water;
         private static OverboardLineTask _lineTask;
         private static RescueLantern _lantern;
         private static readonly List<CrewTask> _stopShipTasks = new List<CrewTask>();
@@ -560,8 +561,7 @@ namespace SailwindVirtualCrew
                     Throwing = false;
                     if (!landed || State != RescueState.LineOut || !Rope)
                         return;
-                    if (Refs.shiftingWorld)
-                        Rope.transform.SetParent(Refs.shiftingWorld, true);
+                    ParkInWorld(Rope);
                     LoopInWater = true;
                     LineLength = Mathf.Min(MaxLineLength, (Rope.transform.position - CleatWorld()).magnitude + ThrowSlack);
                 });
@@ -894,6 +894,23 @@ namespace SailwindVirtualCrew
             _lineTask = null;
         }
 
+        /// <summary>
+        /// The loop lies in the shifting world, under an object of ours rather than in the world itself: a rope directly
+        /// in the world and not moored is how one saved tied to a dock looks while loading, and Tamarack Island holds the
+        /// ship still for it.
+        /// </summary>
+        private static void ParkInWorld(PickupableBoatMooringRope rope)
+        {
+            if (!Refs.shiftingWorld)
+                return;
+            if (!_water)
+            {
+                _water = new GameObject("VC_RescueLineInWater").transform;
+                _water.SetParent(Refs.shiftingWorld, false);
+            }
+            rope.transform.SetParent(_water, true);
+        }
+
         /// <summary>The rope goes back to its place aboard (out of the Captain's hand first).</summary>
         private static void StowRope(bool animate)
         {
@@ -951,8 +968,7 @@ namespace SailwindVirtualCrew
             _parkedForSave = false;
             if (State != RescueState.LineOut || !Rope)
                 return;
-            if (Refs.shiftingWorld)
-                Rope.transform.SetParent(Refs.shiftingWorld, true);
+            ParkInWorld(Rope);
             Rope.transform.position = _parkedWorld;
         }
 
