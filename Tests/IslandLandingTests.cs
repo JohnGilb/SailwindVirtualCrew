@@ -23,7 +23,7 @@ namespace SailwindVirtualCrew.Tests
         [TestCase("Isla\tde\nla Luna", "Isla de la Luna")]
         [TestCase("Nyrö's Rest", "Nyrö's Rest")]
         [TestCase("   ", null)]
-        [TestCase("\u0001\u0002", null)]
+        [TestCase("\u0001\u0002", null, TestName = "GivenNamesAreCleaned(control characters)")]
         [TestCase(null, null)]
         public void GivenNamesAreCleaned(string typed, string kept)
         {
