@@ -116,6 +116,55 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(SeaRoute.Find(map, new SeaPoint(400, 250), new SeaPoint(9000, 0)), Is.Null);
         }
 
+        // As the survey has Sage Hills: her channel is too narrow for it, and she lies in what looks like land.
+        [Test]
+        public void OutOfAHarbourTheSurveyShowsAsLand()
+        {
+            var map = Map(Draw(0, 0, "########", "########", "########", "########", "########"));
+            SeaPoint a = new SeaPoint(400, 220), b = new SeaPoint(9000, 0);
+            Assert.That(SeaRoute.Find(map, a, b), Is.Null, "as far as she may sail so near the land, there is no way");
+            var exit = SeaRoute.WayOut(map, a, b);
+            Assert.That(exit.HasValue);
+            Assert.That(map.Clear(exit.Value.At.X, exit.Value.At.Z), Is.GreaterThanOrEqualTo(SeaRoute.Narrowest));
+            Assert.That(exit.Value.Metres, Is.InRange(250, 330), "the short way");
+            Assert.That(exit.Value.Metres, Is.GreaterThanOrEqualTo(a.To(exit.Value.At) - 1));
+            var legs = SeaRoute.Find(map, exit.Value.At, b);
+            Assert.That(legs, Is.Not.Null);
+            Assert.That(Least(map, exit.Value.At, legs), Is.GreaterThan(25), "and from there she keeps clear");
+        }
+
+        [Test]
+        public void TheWayOutKeepsToWaterWhereThereIsAny()
+        {
+            // The sea is nearest to the west, over land; a creek leads south.
+            var map = Map(Draw(0, 0, "##########", "##########", "###  #####", "###  #####", "###  #####", "###  #####", "###  #####"));
+            var exit = SeaRoute.WayOut(map, new SeaPoint(400, 520), new SeaPoint(400, -9000));
+            Assert.That(exit.HasValue);
+            Assert.That(exit.Value.At.X, Is.InRange(300, 500));
+            Assert.That(exit.Value.Metres, Is.LessThan(100), "only as far as the creek");
+        }
+
+        [Test]
+        public void WithRoomAboutHerThereIsNoHarbourToLeave()
+        {
+            var map = Map(Draw(0, 0, "####", "####"));
+            Assert.That(SeaRoute.WayOut(map, new SeaPoint(-100, 100), new SeaPoint(-5000, 100)), Is.Null);
+        }
+
+        [Test]
+        public void NoHarbourIsAsDeepAsALargeIsland()
+        {
+            var map = Map(Draw(0, 0, Enumerable.Repeat(new string('#', 30), 30).ToArray()));
+            Assert.That(SeaRoute.WayOut(map, new SeaPoint(1500, 1500), new SeaPoint(9000, 0)), Is.Null);
+        }
+
+        [TestCase(true, false, false, true, TestName = "Frozen and out of sight, she skips the harbour")]
+        [TestCase(true, true, true, true, TestName = "The Captain asleep, she skips the harbour")]
+        [TestCase(true, false, true, false, TestName = "In sight, she doesn't")]
+        [TestCase(false, false, false, false, TestName = "Sailed by the game, she doesn't")]
+        public void SkipsTheHarbourUnseen(bool frozen, bool asleep, bool seen, bool skips) =>
+            Assert.That(CastOffRules.SkipsHarbour(frozen, asleep, seen), Is.EqualTo(skips));
+
         [Test]
         public void OffTheLandSheLiesCloseTo()
         {

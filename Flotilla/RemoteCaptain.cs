@@ -147,7 +147,7 @@ namespace SailwindVirtualCrew
                 if (_weighing) return "weighing anchor";
                 if (_dropSince >= 0f && !Anchored) return "letting go her anchor";
                 if (FlotillaOrderRules.IsVoyage(_under) && !_under.arrived && !_stuck && _lying)
-                    return _route == null ? "plotting her course" : "coming to her berth";
+                    return _route == null ? "plotting her course" : _out.HasValue ? "leaving harbour" : "coming to her berth";
                 if (!Sailing)
                     return Anchored ? "at anchor" : _stuck ? "lying to, with no clear water ahead"
                         : Live && Sails.SailsSet > 0 ? "taking in sail" : _lying && _under.kind == FlotillaOrderKind.Follow ? "lying to near you" : "lying to";

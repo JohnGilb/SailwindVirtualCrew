@@ -65,6 +65,9 @@ namespace SailwindVirtualCrew.Core
         /// <param name="seen">In sight when the Captain last looked; it stands still while they sleep.</param>
         public static bool Slips(bool frozen, double metres, bool asleep, bool goingIn, bool seen) =>
             goingIn ? !asleep && !seen && metres >= SightRules.Lost : asleep || frozen && metres > WakeRules.FreezeBeyond;
+
+        /// <summary>Whether she is put down outside the harbour once she has had the time to get there, rather than taken through it.</summary>
+        public static bool SkipsHarbour(bool frozen, bool asleep, bool seen) => frozen && (asleep || !seen);
     }
 
     /// <summary>In sight or not, without wavering at the edge.</summary>

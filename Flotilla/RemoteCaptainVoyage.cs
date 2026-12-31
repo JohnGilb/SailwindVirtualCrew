@@ -30,12 +30,16 @@ namespace SailwindVirtualCrew
             internal List<RouteLeg> Legs;
             internal Berth Berth;
             internal SeaPoint From;
+            internal HarbourExit? Out;
             internal string Log;
         }
 
         private Task<Plan> _planning;
         private RouteFollower _route;
         private Berth _berth;
+        // Unseen, she is on her way out of a harbour: her route begins there, when she has had the time.
+        private HarbourExit? _out;
+        private float _outAt;
         private int _blocked, _plans;
         private double _leastLeft;
         private GPButtonRopeWinch _dropping;
@@ -60,6 +64,7 @@ namespace SailwindVirtualCrew
         {
             _planning = null;
             _route = null;
+            _out = null;
             _blocked = _plans = 0;
             _leastLeft = double.MaxValue;
             _anchorNow = _anchorHere = false;
@@ -85,6 +90,11 @@ namespace SailwindVirtualCrew
             {
                 if (ReferenceEquals(_under, Order))
                     Lie(null);
+                return false;
+            }
+            if (_out.HasValue)
+            {
+                LeaveUnseen(_out.Value);
                 return false;
             }
             _route.Update(me.X, me.Z);
@@ -133,6 +143,31 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        private bool Unseen => CastOffRules.SkipsHarbour(Holds, GameState.sleeping, _seen);
+
+        private void LeaveUnseen(HarbourExit exit)
+        {
+            if (!Unseen)
+            {
+                // The Captain is about after all: she goes from where she lies.
+                _out = null;
+                _route = null;
+                return;
+            }
+            Lie(null);
+            var there = new SeaShip { X = (float)exit.At.X, Z = (float)exit.At.Z, HalfLength = FlotillaSea.Find(Top)?.Ship.HalfLength ?? 12f };
+            if (_clock < _outAt || _others.Any(o => SeaRules.Between(there, o) < RoomToReckon))
+                return;
+            var next = _route.Legs[0].To;
+            _reckoned.X = exit.At.X;
+            _reckoned.Z = exit.At.Z;
+            _reckoned.Heading = SeaRules.Bearing((float)(next.X - exit.At.X), (float)(next.Z - exit.At.Z));
+            _reckoned.Speed = 0f;
+            _station = null;
+            _out = null;
+            CrewDebugLog.Info("Flotilla", Key + " is out of the harbour, " + exit.Metres.ToString("F0") + " m from where she lay.");
+        }
+
         // ------------------------------------------------------------------ planning
 
         // Whether she has a route. May end her order, when there is none.
@@ -167,6 +202,8 @@ namespace SailwindVirtualCrew
             }
             _berth = plan.Berth;
             _route = new RouteFollower(plan.Legs, plan.From);
+            _out = plan.Out;
+            _outAt = _clock + (float)(plan.Out?.Metres ?? 0) / AssistRules.CreepSpeed;
             _blocked = 0;
             return true;
         }
@@ -185,7 +222,7 @@ namespace SailwindVirtualCrew
             search.Taken.AddRange(FlotillaService.BerthsTaken(this));
             var grids = LandSurvey.Grids();
             var from = new SeaPoint(me.X, me.Z);
-            bool clear = false;
+            bool clear = false, unseen = Unseen;
             _planning = Task.Run(() =>
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -194,13 +231,15 @@ namespace SailwindVirtualCrew
                 int anchorages = berths.Count;
                 berths.AddRange(Anchorage.LieOff(map, search, from));
                 clear = map.Clear(from.X, from.Z) > 0;
+                var exit = unseen ? SeaRoute.WayOut(map, from, search.Place) : null;
+                var start = exit?.At ?? from;
                 foreach (var berth in berths)
                 {
-                    var legs = SeaRoute.Find(map, from, berth.At);
+                    var legs = SeaRoute.Find(map, start, berth.At);
                     if (legs == null)
                         continue;
-                    double far = 0;
-                    var at = from;
+                    double far = exit?.Metres ?? 0;
+                    var at = start;
                     foreach (var l in legs)
                     {
                         far += at.To(l.To);
@@ -208,9 +247,10 @@ namespace SailwindVirtualCrew
                     }
                     return new Plan
                     {
-                        Legs = legs, Berth = berth, From = from,
+                        Legs = legs, Berth = berth, From = start, Out = exit,
                         Log = (far / 1000).ToString("F1") + " km by " + legs.Count + " legs, " + (berth.Anchors ? "to anchor in " + berth.Depth.ToString("F0") + " m" : "to lie off")
-                            + ", " + at.To(search.Place).ToString("F0") + " m from the place; " + anchorages + " anchorages, worked out in " + clock.ElapsedMilliseconds + " ms.",
+                            + ", " + at.To(search.Place).ToString("F0") + " m from the place; " + anchorages + " anchorages, " + (exit.HasValue ? exit.Value.Metres.ToString("F0") + " m of it out of the harbour, unseen, " : "")
+                            + "worked out in " + clock.ElapsedMilliseconds + " ms.",
                     };
                 }
                 return new Plan { Log = "no way to any of " + berths.Count + " berths from " + (clear ? "deep" : "shoal") + " water." };

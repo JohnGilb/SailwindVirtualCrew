@@ -12,6 +12,13 @@ namespace SailwindVirtualCrew.Core
         public double HalfWidth;
     }
 
+    /// <summary>Where a harbour ends for a ship leaving it, and how far that is by the way out (metres).</summary>
+    public struct HarbourExit
+    {
+        public SeaPoint At;
+        public double Metres;
+    }
+
     /// <summary>
     /// The way for a ship over any distance (docs/Flotilla.md, Go to): straight where she can, else by the corners of what lies
     /// between, and out of and into bays cell by cell. The wind isn't asked: it will have changed by then.
@@ -25,6 +32,10 @@ namespace SailwindVirtualCrew.Core
         /// <summary>The narrowest way she takes keeps this much on either side.</summary>
         public const double Narrowest = 35;
         private const double OpenWater = 1500, Step = 25;
+        /// <summary>She may lie nearer the land than she would ever sail, this far from where she starts (metres).</summary>
+        private const double CloseIn = 150;
+        /// <summary>The longest harbour a ship nobody sees is reckoned out of.</summary>
+        private const double LongestHarbour = 1000;
         private const int MostCells = 400000;
 
         /// <summary>The legs to sail, the last ending at the goal; null when there is no way.</summary>
@@ -49,8 +60,27 @@ namespace SailwindVirtualCrew.Core
             return null;
         }
 
+        /// <summary>
+        /// Where a ship lying among land and shoals first has the room she keeps at sea, and from where there is a way on. The survey is
+        /// too coarse for the channels of a harbour, which it may show as solid land (Sage Hills, 2026-12-30): what lies between isn't
+        /// asked, only kept short. Null: she has that room already, or there is no open sea near enough.
+        /// </summary>
+        public static HarbourExit? WayOut(ShoalMap map, SeaPoint from, SeaPoint bound)
+        {
+            if (map.Clear(from.X, from.Z) >= Narrowest)
+                return null;
+            var way = ToSea(map, from, bound, LongestHarbour);
+            if (way == null)
+                return null;
+            int last = way.FindLastIndex(p => map.Clear(p.X, p.Z) < Narrowest);
+            var exit = new HarbourExit { At = way[last + 1] };
+            for (int i = 0; i <= last; i++)
+                exit.Metres += way[i].To(way[i + 1]);
+            return exit;
+        }
+
         // Cell by cell from a place to the open sea, on the side of where she is bound. The place itself when it is there already.
-        private static List<SeaPoint> ToSea(ShoalMap map, SeaPoint start, SeaPoint bound)
+        private static List<SeaPoint> ToSea(ShoalMap map, SeaPoint start, SeaPoint bound, double closeIn = CloseIn)
         {
             bool Sea(double x, double z, double clear) => clear >= AtSea && !map.Among(x, z, 100);
             if (Sea(start.X, start.Z, map.Clear(start.X, start.Z)))
@@ -106,7 +136,7 @@ namespace SailwindVirtualCrew.Core
                         // She may lie nearer the land than she would ever sail: then the sooner off it the better.
                         if (clear < Narrowest)
                         {
-                            if (start.To(q) > 150)
+                            if (start.To(q) > closeIn)
                                 continue;
                             dear = 40;
                         }
