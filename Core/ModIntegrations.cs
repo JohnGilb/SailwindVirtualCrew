@@ -236,11 +236,9 @@ namespace SailwindVirtualCrew
         private static bool failed;
         private static bool isLegacyVersion;
 
+        // Works with the Supercargo requirement switched off too: CanUseCargoController answers for that setting.
         public static void Tick()
         {
-            if (!ModIntegrations.ShouldManageExternalModFeatures())
-                return;
-
             if (Plugin.CargoControllerGrabPortCargoKey == null
                 || Plugin.CargoControllerGrabPortCargoKey.Value.MainKey == KeyCode.None
                 || !Plugin.CargoControllerGrabPortCargoKey.Value.IsDown()

@@ -35,7 +35,7 @@ Virtual Crew needs one mod, and works with these if you have them. None of the o
 | **New Game Plus** | Can bring your crew into a new game. |
 
 To use Cargo Controller and Profit Percent without a Supercargo, turn off
-`Integrations.RequireCrewForProfitPercentAndCargoController` ([Settings](Settings.md#other-mods)).
+`Integrations.RequireCrewForProfitPercentAndCargoController` ([Settings](Settings.md#other-mods)). The **Z** key works either way; right-click to sell in the Cargo Controller window needs the setting on.
 
 ## For mod authors
 

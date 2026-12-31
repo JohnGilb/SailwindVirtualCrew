@@ -73,7 +73,7 @@ The Supercargo's [dockhands](Features/Cargo.md#dockhands) are townsfolk, so they
 
 | Setting | Default | What it does |
 |---|---|---|
-| `Integrations.RequireCrewForProfitPercentAndCargoController` | on | Profit Percent and Cargo Controller only work with an awake Supercargo aboard. Turn off to leave those mods alone. |
+| `Integrations.RequireCrewForProfitPercentAndCargoController` | on | Profit Percent and Cargo Controller only work with an awake Supercargo aboard. Turn off to use them without one: the **Z** key still works, but right-click to sell in Cargo Controller does not. |
 | `Integrations.UsePlayerModelBodies` | on | With Player Model, crew bodies walk and put their hands on the helm and winches. |
 | `Integrations.CrewHeelLean` | 0.7 | How far Player Model crew lean back toward upright as the ship heels. |
 | `ScrambledSeas.Integration` | on | The Navigator reads Scrambled Seas mission boards. See [Charts](Features/Charts.md#scrambled-seas). |

@@ -264,7 +264,7 @@ namespace SailwindVirtualCrew
                 "Integrations",
                 "RequireCrewForProfitPercentAndCargoController",
                 true,
-                "When enabled, VirtualCrew gates Profit Percent and Cargo Controller features behind an awake Supercargo. Disable to avoid interacting with those mods.");
+                "When enabled, VirtualCrew gates Profit Percent and Cargo Controller features behind an awake Supercargo. Disable to use those mods without one; the grab cargo hotkey (CargoControllerGrabPortCargo) works either way, but right-click to sell in Cargo Controller needs this on.");
 
             UsePlayerModelBodies = Config.Bind(
                 "Integrations",
