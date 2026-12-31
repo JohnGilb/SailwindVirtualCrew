@@ -148,10 +148,10 @@ namespace SailwindVirtualCrew
         // Pay is the whole roster's, whichever vessel each crewman serves on (Ship Management).
         public int DailySalaryPay => Roster.All.Count * CrewPayroll.SalaryPerCrewPerDay(Payroll.SalaryCurrency);
         /// <summary>
-        /// Who has a share in what the Captain sells: those with the Captain, not those posted to another ship. A stopgap until
-        /// ships trade by themselves.
+        /// Who has a share in what the Captain sells: those with the Captain or posted to the active ship, not those posted
+        /// to another. A stopgap until ships trade by themselves.
         /// </summary>
-        public IEnumerable<Crewman> ProfitSharers => Roster.All.Where(c => Vessels.PostedVessel(c.Id) == null);
+        public IEnumerable<Crewman> ProfitSharers => Roster.WithFlagship;
         public int CrewProfitSharePercent => ProfitSharers.Sum(c => c.RoleInfo.ProfitSharePercent);
         /// <summary>When the quartermaster may next refill water at each port (step 6: a core service).</summary>
         public DayCooldowns QuartermasterWaterRefills { get; } = new DayCooldowns(() => GameState.day);

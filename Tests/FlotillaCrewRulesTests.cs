@@ -137,6 +137,23 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void CrewPostedToTheShipYouSailAreWithYou()
+        {
+            var roster = new CrewRoster(new Random(5));
+            var unposted = new Crewman("Unposted", ShipRole.Deckhand, new Random(1));
+            var here = new Crewman("Here", ShipRole.Pilot, new Random(1));
+            var away = new Crewman("Away", ShipRole.Navigator, new Random(1));
+            string flagship = "a";
+            roster.SetPostings(c => c == here ? "a" : c == away ? "b" : null, () => flagship);
+            roster.Add(unposted);
+            roster.Add(here);
+            roster.Add(away);
+            Assert.That(roster.WithFlagship, Is.EqualTo(new[] { unposted, here }), "a share for those posted here, none for those away");
+            flagship = "b";
+            Assert.That(roster.WithFlagship, Is.EqualTo(new[] { unposted, away }), "it follows the Captain to another ship");
+        }
+
+        [Test]
         public void LosingTheOfficerLeavesOtherShipsWatchesAlone()
         {
             var roster = new CrewRoster(new Random(5));

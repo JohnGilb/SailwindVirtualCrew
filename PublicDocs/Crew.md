@@ -42,7 +42,8 @@ Tired crew work worse. Exhausted crew work very badly until they've slept.
 ## Pay
 
 - **Salary:** 10 Al'Ankh coins a day per crewman, or the same value in the coin you carry most of, paid at midnight.
-- **A share of every profit** on trade goods you buy and later sell, taken by each crewman who is with you:
+- **A share of every profit** on trade goods you buy and later sell, taken by each crewman who is with you
+  or posted to the ship you're sailing (not those posted to another ship):
 
 | Role | Share |
 |---|---|

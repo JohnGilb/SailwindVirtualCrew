@@ -173,6 +173,9 @@ namespace SailwindVirtualCrew.Core
             return ship == null || ship == _flagship?.Invoke();
         }
 
+        /// <summary>Everyone on the roster but those away on another ship. They share in what the Captain sells.</summary>
+        public IEnumerable<Crewman> WithFlagship => All.Where(IsWithFlagship);
+
         // Over everyone with the flagship, aboard or not: the watches an officer keeps are not wiped when they are left
         // off a vessel (crew off the active vessel are frozen as they were). One posted to another ship keeps her watches.
         public bool HasFirstOfficer => FirstOfficerCount > 0;
