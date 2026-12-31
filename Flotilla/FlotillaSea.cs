@@ -86,7 +86,7 @@ namespace SailwindVirtualCrew
                 foreach (var island in WorldRoots.Islands())
                 {
                     float off = Vector3.Distance(island.transform.position, Camera.main.transform.position);
-                    if (off >= nearest || !island.transform.IsChildOf(Refs.shiftingWorld))
+                    if (off >= nearest || !WorldRoots.Shifts(island.transform))
                         continue;
                     nearest = off;
                     _mark = island.transform;
