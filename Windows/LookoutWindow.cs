@@ -10,7 +10,8 @@ namespace SailwindVirtualCrew
     /// <summary>
     /// The Lookout window: a view of <see cref="LookoutReport"/> (which computes the report and identifies islands
     /// whether or not the window is open), the station and spyglass controls, and in developer mode the visibility
-    /// debugger. The "Ignored Land" list is its own window, <see cref="LookoutIgnoredLandWindow"/>, shown with this one.
+    /// debugger. The "Ignored Land" list is its own window, <see cref="LookoutIgnoredLandWindow"/>, shown with this one, and so is
+    /// the choice of the Captain's own ships to ignore, <see cref="LookoutIgnoredShipsWindow"/>.
     /// </summary>
     public sealed class LookoutWindow : KitWindow
     {
@@ -33,6 +34,9 @@ namespace SailwindVirtualCrew
         private bool showIgnoredWindow = false;
         private LookoutIgnoredLandWindow _ignoredWindow;
         private bool _ignoredShown;
+        private bool showIgnoredShipsWindow = false;
+        private LookoutIgnoredShipsWindow _ignoredShipsWindow;
+        private bool _ignoredShipsShown;
 
         private readonly List<GameObject> _losSampleMarkers = new List<GameObject>();
         private readonly List<LookoutWaveSample> _losDebugSamples = new List<LookoutWaveSample>();
@@ -48,6 +52,7 @@ namespace SailwindVirtualCrew
         private KitLabel _station;
         private KitButton _stationButton;
         private KitToggle _shipBell, _shipReports, _nearestOnly;
+        private KitButton _ignoredShips;
         private KitPanel _ignoreRow;
         private KitButton _ignore, _showIgnored;
         private KitPanel _debug, _islandRowsPanel;
@@ -73,12 +78,16 @@ namespace SailwindVirtualCrew
             _ignoredWindow = GetComponent<LookoutIgnoredLandWindow>();
             if (_ignoredWindow == null)
                 _ignoredWindow = gameObject.AddComponent<LookoutIgnoredLandWindow>();
+            _ignoredShipsWindow = GetComponent<LookoutIgnoredShipsWindow>();
+            if (_ignoredShipsWindow == null)
+                _ignoredShipsWindow = gameObject.AddComponent<LookoutIgnoredShipsWindow>();
         }
 
         protected override void Update()
         {
             base.Update();
-            SyncIgnoredWindow();
+            SyncSubWindow(_ignoredWindow, ref showIgnoredWindow, ref _ignoredShown);
+            SyncSubWindow(_ignoredShipsWindow, ref showIgnoredShipsWindow, ref _ignoredShipsShown);
 
             // The developer line-of-sight markers, as before: only while the window is open in developer mode.
             if (!showWindow || !DeveloperMode.IsEnabled)
@@ -100,17 +109,17 @@ namespace SailwindVirtualCrew
             ClearLineOfSightMarkers();
         }
 
-        /// <summary>The ignored-land list shows while this window does and the player has asked for it.</summary>
-        private void SyncIgnoredWindow()
+        /// <summary>An ignored list shows while this window does and the player has asked for it.</summary>
+        private void SyncSubWindow(KitWindow window, ref bool asked, ref bool shown)
         {
-            if (_ignoredWindow == null)
+            if (window == null)
                 return;
-            if (_ignoredShown && !_ignoredWindow.IsVisible)
-                showIgnoredWindow = false; // closed with its own close button
-            bool want = showWindow && showIgnoredWindow;
-            if (_ignoredWindow.IsVisible != want)
-                _ignoredWindow.SetVisible(want);
-            _ignoredShown = want;
+            if (shown && !window.IsVisible)
+                asked = false; // closed with its own close button
+            bool want = showWindow && asked;
+            if (window.IsVisible != want)
+                window.SetVisible(want);
+            shown = want;
         }
 
         // ------------------------------------------------------------------ build
@@ -194,6 +203,7 @@ namespace SailwindVirtualCrew
                 v => Manager.Settings.Lookout.LeaveShipsOut = !v);
             _nearestOnly = body.Toggle("Report only the nearest of each", Manager.Settings.Lookout.NearestOnly,
                 v => Manager.Settings.Lookout.NearestOnly = v);
+            _ignoredShips = body.Button("", () => showIgnoredShipsWindow = !showIgnoredShipsWindow);
         }
 
         private IslandRow AddIslandRow()
@@ -334,6 +344,7 @@ namespace SailwindVirtualCrew
             _shipBell.Value = manager.Settings.Lookout.RingBellForShips;
             _shipReports.Value = !manager.Settings.Lookout.LeaveShipsOut;
             _nearestOnly.Value = manager.Settings.Lookout.NearestOnly;
+            _ignoredShips.Set(showIgnoredShipsWindow ? "Hide Ignored Ships" : "Show Ignored Ships");
             bool hasStation = manager.TryGetLookoutStation(out var station);
             if (hasStation)
             {
@@ -864,6 +875,69 @@ namespace SailwindVirtualCrew
         {
             if (slot < _slotIslands.Count && _slotIslands[slot] != null)
                 VirtualCrewManager.Instance.ClearLookoutIgnore(_slotIslands[slot]);
+        }
+    }
+
+    /// <summary>
+    /// The "Ignored Ships" list the Lookout window opens: the Captain's ships, each with a checkbox. The lookout never
+    /// calls or reports a checked one until she is unchecked here (<see cref="VesselRecords.SetLookoutIgnored"/>).
+    /// Shown and hidden by <see cref="LookoutWindow"/>.
+    /// </summary>
+    public sealed class LookoutIgnoredShipsWindow : KitWindow
+    {
+        public override string WindowKey => "LookoutIgnoredShipsWindow";
+        protected override string Title => "Ignored Ships";
+        protected override Rect DefaultRect => new Rect(540, 570, 280, 260);
+
+        private List<string> _keys = new List<string>();
+        private List<string> _names = new List<string>();
+        private readonly List<KitToggle> _toggles = new List<KitToggle>();
+        private float _nextLook;
+        private int _shape;
+
+        private static VesselRecords Vessels => VirtualCrewManager.Instance.Vessels;
+
+        // A ship bought or renamed changes the rows.
+        protected override int StructureVersion
+        {
+            get
+            {
+                if (Time.unscaledTime >= _nextLook)
+                {
+                    _nextLook = Time.unscaledTime + 1f;
+                    var keys = VesselIdentity.OwnedVessels().Select(VesselIdentity.KeyFor).Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList();
+                    var names = keys.Select(Vessels.DisplayName).ToList();
+                    if (!keys.SequenceEqual(_keys) || !names.SequenceEqual(_names))
+                    {
+                        _keys = keys;
+                        _names = names;
+                        _shape++;
+                    }
+                }
+                return _shape;
+            }
+        }
+
+        protected override void Build(KitPanel body)
+        {
+            _toggles.Clear();
+            if (_keys.Count == 0)
+            {
+                body.Label("You have no ships.");
+                return;
+            }
+            body.Label("The lookout says nothing of the ships checked here.");
+            for (int i = 0; i < _keys.Count; i++)
+            {
+                string key = _keys[i];
+                _toggles.Add(body.Toggle(_names[i], Vessels.IsLookoutIgnored(key), v => Vessels.SetLookoutIgnored(key, v)));
+            }
+        }
+
+        protected override void Refresh()
+        {
+            for (int i = 0; i < _toggles.Count && i < _keys.Count; i++)
+                _toggles[i].Value = Vessels.IsLookoutIgnored(_keys[i]);
         }
     }
 }

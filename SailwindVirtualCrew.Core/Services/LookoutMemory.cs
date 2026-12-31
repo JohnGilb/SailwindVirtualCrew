@@ -215,4 +215,29 @@ namespace SailwindVirtualCrew.Core
 
         private static float Clamp(float c) => c < 0f ? 0f : c > MaxCertainty ? MaxCertainty : c;
     }
+
+    /// <summary>
+    /// The land identified when one lookout took over from another: the bell has had its say about it, so the new
+    /// watch's first sighting of it is silent. Any other land rings, and so does this once it has faded from memory.
+    /// </summary>
+    public sealed class LandAtHandover
+    {
+        private readonly LookoutMemory _memory;
+        private readonly HashSet<string> _keys;
+
+        public LandAtHandover(LookoutMemory memory)
+        {
+            _memory = memory ?? throw new ArgumentNullException(nameof(memory));
+            // Ignored land was not called to the last watch either.
+            _keys = new HashSet<string>(memory.CertaintySnapshot()
+                .Where(kv => kv.Value >= LookoutMemory.IdentifiedCertainty && memory.IgnoreRemainingHours(kv.Key) <= 0f)
+                .Select(kv => kv.Key));
+        }
+
+        /// <summary>Every look while no land is in sight: forgets land that has faded from memory.</summary>
+        public void DropFaded() => _keys.RemoveWhere(k => _memory.Certainty(k) <= 0f);
+
+        /// <summary>Whether sighting this island is old news from the last watch.</summary>
+        public bool Includes(string key) => key != null && _keys.Contains(key);
+    }
 }

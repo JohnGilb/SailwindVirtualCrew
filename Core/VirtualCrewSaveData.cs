@@ -195,6 +195,8 @@ namespace SailwindVirtualCrew
         public Dictionary<string, CrewRestLocationSaveData> crewRestLocations = new Dictionary<string, CrewRestLocationSaveData>();
         public Dictionary<string, WorkstationLocationSaveData> customWorkstationLocations = new Dictionary<string, WorkstationLocationSaveData>();
         public LookoutStationSaveData lookoutStation;
+        // The lookout never calls or reports this ship, until she is unmarked (Lookout window, Ignored Ships). False in older saves.
+        [System.Runtime.Serialization.OptionalField] public bool lookoutIgnored;
         public List<FavoriteAction> favoriteActions = new List<FavoriteAction>();
         public List<int> keptCargoInstanceIds = new List<int>();
         public List<NavigatorShipLogEntrySaveData> navigatorShipLog = new List<NavigatorShipLogEntrySaveData>();

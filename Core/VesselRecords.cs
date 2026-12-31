@@ -366,6 +366,19 @@ namespace SailwindVirtualCrew
             return key;
         }
 
+        // ------------------------------------------------------------------ ignored by the lookout
+
+        /// <summary>Whether the lookout leaves this vessel out of calls and reports when another is the active one.</summary>
+        public bool IsLookoutIgnored(string key) =>
+            !string.IsNullOrEmpty(key) && All.TryGetValue(key, out var d) && d != null && d.lookoutIgnored;
+
+        /// <summary>Has the lookout ignore a vessel, until told otherwise.</summary>
+        public void SetLookoutIgnored(string key, bool ignored)
+        {
+            if (!string.IsNullOrEmpty(key) && IsLookoutIgnored(key) != ignored)
+                GetOrCreate(key).lookoutIgnored = ignored;
+        }
+
         // ------------------------------------------------------------------ who serves aboard (Ship Management)
 
         /// <summary>The one vessel the crewman is posted to (docs/Flotilla.md); null: with the Captain.</summary>

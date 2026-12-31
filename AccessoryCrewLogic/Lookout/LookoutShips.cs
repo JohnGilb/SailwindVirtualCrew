@@ -52,7 +52,7 @@ namespace SailwindVirtualCrew
         private float _lastWatched = float.NegativeInfinity;
         private double _lastBellHours = double.NegativeInfinity;
 
-        /// <summary>The ships in sight at the last sweep, in report order.</summary>
+        /// <summary>The ships in sight at the last sweep, in report order, without those the Captain has the lookout ignore.</summary>
         internal IReadOnlyList<ShipSighting> InSight => _inSight;
 
         /// <summary>The ship as last seen, or null when she is out of sight.</summary>
@@ -155,11 +155,16 @@ namespace SailwindVirtualCrew
             float seconds = Time.time - _lastSweep;
             _lastSweep = Time.time;
             var news = _contacts.Update(drawn, seconds, hours, Time.time < _quietUntil);
-            _inSight = ShipSightings.Ordered(hulls.Where(h => _contacts.InSight(h.Id)).Select(h => Sighting(h, boat)));
+            _inSight = ShipSightings.Ordered(hulls.Where(h => _contacts.InSight(h.Id) && !IsIgnored(h.Root)).Select(h => Sighting(h, boat)));
 
-            if (news.Count > 0)
-                Report(news.Select(Find).First(s => s != null), hours);
+            // Ignored ships are still kept track of, so one unmarked while in sight is not called as new.
+            var ship = news.Select(Find).FirstOrDefault(s => s != null);
+            if (ship != null)
+                Report(ship, hours);
         }
+
+        private static bool IsIgnored(Transform root) =>
+            VesselIdentity.IsOwned(root) && VirtualCrewManager.Instance.Vessels.IsLookoutIgnored(VesselIdentity.KeyFor(root));
 
         // The nearest new ship is called; others sighted in the same sweep are in the report.
         private void Report(ShipSighting ship, double hours)

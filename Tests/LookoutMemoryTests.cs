@@ -106,5 +106,35 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(_memory.NamesSnapshot(), Is.EqualTo(new Dictionary<string, string> { { "a", "A" } }),
                 "restoring a lower certainty keeps the name; an island left out of the save loses it");
         }
+
+        [Test]
+        public void HandoverCoversOnlyLandIdentifiedThen()
+        {
+            Assert.That(new LandAtHandover(_memory).Includes("a"), Is.False, "nothing in sight: the first landfall rings");
+            _memory.SetCertainty("a", 1f);
+            _memory.SetCertainty("glimpsed", 0.9f);
+            _memory.SetCertainty("ignored", 2f);
+            _memory.Ignore("ignored", 1f);
+            var land = new LandAtHandover(_memory);
+            _memory.SetCertainty("new", 2f);
+            Assert.That(land.Includes("a"), Is.True);
+            Assert.That(land.Includes("glimpsed"), Is.False, "the last watch never rang for it");
+            Assert.That(land.Includes("ignored"), Is.False);
+            Assert.That(land.Includes("new"), Is.False, "sighted after the handover");
+        }
+
+        [Test]
+        public void HandoverLandCountsUntilItFadesFromMemory()
+        {
+            _memory.SetCertainty("a", 1f);
+            var land = new LandAtHandover(_memory);
+            _memory.SetCertainty("a", 0.5f);
+            land.DropFaded();
+            Assert.That(land.Includes("a"), Is.True, "a wave in the way for a moment");
+            _memory.SetCertainty("a", 0f);
+            land.DropFaded();
+            _memory.SetCertainty("a", 1f);
+            Assert.That(land.Includes("a"), Is.False, "lost and raised again: a landfall");
+        }
     }
 }

@@ -25,6 +25,8 @@ They spot ships by the same rules as land, and call out each new one under way.
   Fish, Happy Bay or Chronos.
 - **Ring the bell for ships** (off by default) has them ring for a new ship as for land. At most once a game hour, and never while
   moored.
+- **Show Ignored Ships** in the Lookout window lists your own ships. Check any you don't want to hear about: the lookout won't
+  call them, ring for them or put them in reports until you uncheck them.
 
 ## Their station
 

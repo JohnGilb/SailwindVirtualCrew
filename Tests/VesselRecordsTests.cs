@@ -1,5 +1,6 @@
 using System.Linq;
 using NUnit.Framework;
+using SailwindVirtualCrew.Core.Json;
 
 namespace SailwindVirtualCrew.Tests
 {
@@ -167,6 +168,24 @@ namespace SailwindVirtualCrew.Tests
             _v.SetFriendlyName("Albatross");
             Assert.That(_v.DisplayName("vessel#3"), Is.EqualTo("Albatross"));
             Assert.That(_v.DisplayName("vessel#9"), Is.EqualTo("vessel#9"), "unknown vessels show their key");
+        }
+
+        [Test]
+        public void TheLookoutIgnoresAVesselUntilUnmarked()
+        {
+            Assert.That(_v.IsLookoutIgnored("dhow"), Is.False, "none to begin with");
+            _v.SetLookoutIgnored("vessel#9", false);
+            Assert.That(_v.All.ContainsKey("vessel#9"), Is.False, "no record made for nothing");
+
+            _v.SetLookoutIgnored("vessel#3", true);
+            Assert.That(_v.IsLookoutIgnored("vessel#3"), Is.True);
+            Assert.That(_v.IsLookoutIgnored("dhow"), Is.False, "per vessel");
+
+            var loaded = JsonData.Deserialize<VesselSaveData>(JsonData.Serialize(_v.All["vessel#3"]));
+            Assert.That(loaded.lookoutIgnored, Is.True, "kept in the save");
+
+            _v.SetLookoutIgnored("vessel#3", false);
+            Assert.That(_v.IsLookoutIgnored("vessel#3"), Is.False);
         }
 
         [Test]

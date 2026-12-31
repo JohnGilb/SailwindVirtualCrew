@@ -28,7 +28,6 @@ namespace SailwindVirtualCrew
         private float _lastBellRealTime      = float.MinValue;
         private float _lastBellSound         = float.MinValue;
         private float _lastLookoutStopReal   = float.MinValue;
-        private bool  _landVisibleAtLastStop;
         private const float ShiftChangeWindow = 5f;
         private const float CrowsNestVerticalThreshold = 3f;
         // How far the deck spot at the foot of the rigging may be from where the rigging meets the rail.
@@ -740,7 +739,8 @@ namespace SailwindVirtualCrew
                 if (spyglass)
                     actor.SetLookoutSpyglass(task, CrewTemporaryItems.PrefabFor(spyglass));
                 bool isShiftChange = (UnityEngine.Time.realtimeSinceStartup - _lastLookoutStopReal) < ShiftChangeWindow;
-                actor.SetLookoutSuppressFirst(task.SuppressFirstLandBell || (isShiftChange && _landVisibleAtLastStop));
+                actor.SetLandAtHandover(task.SuppressFirstLandBell || isShiftChange
+                    ? new Core.LandAtHandover(VirtualCrewManager.Instance.LookoutMemory) : null);
             }
         }
 
@@ -1422,8 +1422,7 @@ namespace SailwindVirtualCrew
 
             if (owner is LookoutTask)
             {
-                _landVisibleAtLastStop = actor.LookoutSawLand;
-                _lastLookoutStopReal   = UnityEngine.Time.realtimeSinceStartup;
+                _lastLookoutStopReal = UnityEngine.Time.realtimeSinceStartup;
             }
 
             actor.Cancel();
@@ -2029,7 +2028,8 @@ namespace SailwindVirtualCrew
             private float _unposed, _unmeasured;
             private ICrewBodyAnimator _posed; // a new body is posed before it is first drawn
             private bool _lookoutSawLand;
-            private bool _suppressNextLandDetection;
+            // Land the last watch already had in sight, until this one's first sighting; null when there is none to pass on.
+            private Core.LandAtHandover _landAtHandover;
             // Player Model body animation. The pose (hands on a control, where the head looks, lying in a bed) is
             // shown once the actor arrives; work that runs on after positioning completes keeps it for as long as
             // _bodyActionTask stays the crewman's task.
@@ -2060,8 +2060,7 @@ namespace SailwindVirtualCrew
             private float _lastLookoutCertaintyGameHour;
             private bool _hasLastLookoutCertaintyGameHour;
 
-            internal bool LookoutSawLand => _lookoutSawLand;
-            internal void SetLookoutSuppressFirst(bool suppress) { _suppressNextLandDetection = suppress; }
+            internal void SetLandAtHandover(Core.LandAtHandover land) { _landAtHandover = land; }
 
             internal RuntimeActor(Crewman crew, CrewBoatContext context, ProxyNavMeshNavigationProvider navMeshProvider, Vector3 startWorld)
             {
@@ -2750,7 +2749,7 @@ namespace SailwindVirtualCrew
                 _hasExactArrivalPosition = false;
                 _lookoutActive = false;
                 _lookoutSawLand = false;
-                _suppressNextLandDetection = false;
+                _landAtHandover = null;
                 bool shouldDescendFromCrowsNest = _lookoutStationIsCrowsNest
                     && (_lookoutAtCrowsNest || _crowsNestAscentActive)
                     && _visualAgent != null
@@ -2784,15 +2783,20 @@ namespace SailwindVirtualCrew
 
                 if (landVisible && !_lookoutSawLand)
                 {
-                    if (_suppressNextLandDetection)
-                        _suppressNextLandDetection = false;
+                    string sightedKey = LookoutVisibility.GetIslandKey(sightedIsland);
+                    bool oldNews = _landAtHandover != null && _landAtHandover.Includes(sightedKey);
+                    _landAtHandover = null;
+                    if (oldNews)
+                        CrewDebugLog.Debug(Phase, "lookout land bell skipped: " + sightedKey + " was in sight at the handover");
                     // Moored in port: the land in sight is the port itself, not a landfall. It still counts as seen,
                     // so casting off with it in view doesn't call it either.
                     else if (MooringLocator.IsCurrentBoatMooredFast())
                         CrewDebugLog.Debug(Phase, "lookout land bell skipped: moored");
                     else if (CrewNavigationCoordinator.Instance.TryRingLookoutBell())
-                        RoleWatch.LookoutLandBell(LookoutVisibility.GetIslandKey(sightedIsland));
+                        RoleWatch.LookoutLandBell(sightedKey);
                 }
+                else if (!landVisible)
+                    _landAtHandover?.DropFaded();
                 _lookoutSawLand = landVisible;
 
                 if (landVisible)

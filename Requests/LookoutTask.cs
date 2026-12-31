@@ -18,6 +18,7 @@ namespace SailwindVirtualCrew
         }
 
         public Crewman AssignedCrewman => crewman;
+        /// <summary>A shift change: land the last watch had in sight is not rung for again.</summary>
         public bool SuppressFirstLandBell { get; }
 
         public override string Label => "On Watch";
