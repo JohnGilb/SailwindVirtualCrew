@@ -70,6 +70,8 @@ namespace SailwindVirtualCrew
         private const float SeatSearchRadius = 7f;
         private const float SeatSpacing = 0.6f;
         private const float SeatApproach = 0.5f;
+        // How far above or below the bar's floor a tavern's seats may stand (a terrace a step down).
+        private const float TerraceStep = 0.6f;
         // Shops and taverns are looked for within this straight-line distance of the landing (a quick first cut).
         private const float SearchRadius = ShoreLeaveRules.MaxWalkMetres + 10f;
         private const float RescanSeconds = 20f;
@@ -80,6 +82,16 @@ namespace SailwindVirtualCrew
         private static List<ShopArea> _shops = new List<ShopArea>();
         private static List<Tavern> _taverns = new List<Tavern>();
         private static float _scannedAt = -999f;
+        private static readonly Dictionary<Tavern, KnownDoor> Doors = new Dictionary<Tavern, KnownDoor>();
+
+        /// <summary>A tavern's door as last found, about the tavern (the floating origin moves both). The search takes some 60 ms.</summary>
+        private sealed class KnownDoor
+        {
+            internal bool Found;
+            internal Vector3 Inside, Door;
+            internal Vector3? Threshold;
+            internal float At;
+        }
 
         internal static IReadOnlyList<ShopArea> Shops => _shops;
         internal static IReadOnlyList<Tavern> Taverns => _taverns;
@@ -89,6 +101,7 @@ namespace SailwindVirtualCrew
             Claims.Clear();
             _shops.Clear();
             _taverns.Clear();
+            Doors.Clear();
             _scannedAt = -999f;
         }
 
@@ -388,7 +401,7 @@ namespace SailwindVirtualCrew
             if (outward.sqrMagnitude < 0.01f) outward = Vector3.forward;
             if (random.NextDouble() < SeatChance)
             {
-                var seated = TrySeat(who, landing, centre, centre + outward * CustomerDistance);
+                var seated = TrySeat(who, landing, tavern, centre, centre + outward * CustomerDistance);
                 if (seated != null)
                 {
                     seated.Shop = bar;
@@ -398,14 +411,14 @@ namespace SailwindVirtualCrew
                 }
             }
             Vector3 front = centre + outward * CustomerDistance;
-            if (!TryStandInside(who, landing, front, outward, out var stand, out var wayIn, out float path))
+            if (!TryStandInside(who, landing, tavern, front, outward, out var stand, out var wayIn, out float path))
             {
                 // No room at the bar: by the door, where one can be found, not against whichever wall is nearest the bar.
                 Vector3 near = front;
-                if (TryFloor(front, out var frontFloor) && !ShoreNavMesh.TrySnap(frontFloor, 0.3f, out _)
-                    && TryFindDoor(landing, frontFloor, out var door, out _, out _))
+                if (TryFloor(front, out var frontFloor) && !IsJoined(landing, frontFloor)
+                    && TryDoorOf(tavern, landing, frontFloor, out var door, out _, out _))
                     near = door;
-                if (!TryStandNear(who, landing, near, outward, out stand, out path))
+                if (!TryStandNear(who, landing, near, outward, out stand, out path, inSight: true))
                     return null;
             }
             return new ShoreLeaveSpot
@@ -469,8 +482,14 @@ namespace SailwindVirtualCrew
             return open;
         }
 
-        // A free spot near where a customer stands, stepping sideways along the counter until one is free.
-        private static bool TryStandNear(object who, Vector3 landing, Vector3 front, Vector3 outward, out Vector3 stand, out float path)
+        // The NavMesh is right here and joined to the landing: a room's floor can be a patch of its own, cut off from
+        // the town (the inn at Dragon Cliffs).
+        private static bool IsJoined(Vector3 landing, Vector3 floor) =>
+            ShoreNavMesh.TrySnap(floor, 0.3f, out var point) && ShoreNavMesh.TryPathLength(landing, point, out _);
+
+        // A free spot near where a customer stands, stepping sideways along the counter until one is free;
+        // inSight: with no wall between it and there.
+        private static bool TryStandNear(object who, Vector3 landing, Vector3 front, Vector3 outward, out Vector3 stand, out float path, bool inSight = false)
         {
             stand = Vector3.zero;
             path = 0f;
@@ -481,7 +500,7 @@ namespace SailwindVirtualCrew
                 Vector3 target = front + side * step * SideBySide;
                 if (!ShoreNavMesh.TryFindReachableNear(target, landing, ShoreLeaveRules.MaxWalkMetres, 8f, out var point, out path))
                     continue;
-                if (!IsFree(who, point))
+                if (!IsFree(who, point) || inSight && (Mathf.Abs(point.y - front.y) > TerraceStep || !SeesIn(point, front)))
                     continue;
                 stand = point;
                 return true;
@@ -494,16 +513,16 @@ namespace SailwindVirtualCrew
         /// nearest reachable point a short, clear step away. <paramref name="doorway"/> is null when the NavMesh
         /// reaches the bar after all (the stand is then an ordinary reachable point).
         /// </summary>
-        private static bool TryStandInside(object who, Vector3 landing, Vector3 front, Vector3 outward, out Vector3 stand, out List<Vector3> wayIn, out float path)
+        private static bool TryStandInside(object who, Vector3 landing, Tavern tavern, Vector3 front, Vector3 outward, out Vector3 stand, out List<Vector3> wayIn, out float path)
         {
             stand = Vector3.zero;
             wayIn = null;
             path = 0f;
             if (!TryFloor(front, out var frontFloor))
                 return false;
-            if (ShoreNavMesh.TrySnap(frontFloor, 0.3f, out _))
+            if (IsJoined(landing, frontFloor))
                 return false;   // the NavMesh reaches the bar: an ordinary stand does
-            if (!TryDoorway(landing, frontFloor, out var door, out var entry, out float doorPath))
+            if (!TryDoorway(tavern, landing, frontFloor, out var door, out var entry, out float doorPath))
                 return false;
 
             Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
@@ -515,11 +534,10 @@ namespace SailwindVirtualCrew
                     Vector3 target = front + side * step * SideBySide + outward * depth;
                     if (!TryFloor(target, out var floor) || Mathf.Abs(floor.y - frontFloor.y) > 0.35f || !IsFree(who, floor))
                         continue;
-                    if (!IsClearStep(entry, floor))
+                    if (!TryWayTo(door, entry, floor, out wayIn))
                         continue;
                     stand = floor;
-                    wayIn = WayIn(door, entry);
-                    path = doorPath + (entry - door).magnitude + (floor - entry).magnitude;
+                    path = doorPath + Length(wayIn, floor);
                     return true;
                 }
             return false;
@@ -529,10 +547,10 @@ namespace SailwindVirtualCrew
         // can see into the room (the doorway), and a point a step straight in from it (the doorway itself when that
         // step is blocked). The nearest reachable point is often just outside a wall (Neverdin's inn: behind the
         // bar), so this looks all round for one with a clear line in, taking the shortest walk.
-        private static bool TryDoorway(Vector3 landing, Vector3 inside, out Vector3 door, out Vector3 entry, out float doorPath)
+        private static bool TryDoorway(Tavern tavern, Vector3 landing, Vector3 inside, out Vector3 door, out Vector3 entry, out float doorPath)
         {
             entry = Vector3.zero;
-            if (!TryFindDoor(landing, inside, out door, out var threshold, out doorPath))
+            if (!TryDoorOf(tavern, landing, inside, out door, out var threshold, out doorPath))
                 return false;
             // Over the threshold onto the room's own patch of NavMesh, when the bake left the doorway cut off.
             if (threshold.HasValue && TryFloor(threshold.Value, out entry) && Mathf.Abs(entry.y - inside.y) <= 0.6f
@@ -608,6 +626,66 @@ namespace SailwindVirtualCrew
             return true;
         }
 
+        // From the door to a place off the town's NavMesh, that place left out: round the furniture where the bake has a
+        // patch of its own there, else straight in.
+        private static bool TryWayTo(Vector3 door, Vector3 entry, Vector3 to, out List<Vector3> way)
+        {
+            if (TryPatch(door, to, out way))
+                return true;
+            way = IsClearStep(entry, to) ? WayIn(door, entry) : IsClearStep(door, to) ? new List<Vector3> { door } : null;
+            return way != null;
+        }
+
+        private static bool TryPatch(Vector3 door, Vector3 to, out List<Vector3> way)
+        {
+            way = null;
+            if (!ShoreNavMesh.TryPatchWay(door, to, DoorSnap, out var corners) || Flat(corners[0] - door).magnitude > BeyondThreshold)
+                return false;
+            for (int i = 0; i < corners.Count; i++)
+            {
+                if (!TryFloor(corners[i], out var floor))
+                    return false;
+                corners[i] = floor;
+            }
+            // Over the gap at the door, and off the patch's edge at the end.
+            if (!IsClearStep(door, corners[0]) || !IsClearStep(corners[corners.Count - 1], to))
+                return false;
+            if (Flat(corners[corners.Count - 1] - to).magnitude < 0.3f)
+                corners.RemoveAt(corners.Count - 1);
+            way = new List<Vector3> { door };
+            way.AddRange(corners.Where(c => Flat(c - door).magnitude > 0.1f));
+            return true;
+        }
+
+        private static float Length(List<Vector3> way, Vector3 end)
+        {
+            float length = (end - way[way.Count - 1]).magnitude;
+            for (int i = 1; i < way.Count; i++)
+                length += (way[i] - way[i - 1]).magnitude;
+            return length;
+        }
+
+        // The tavern's door, searched for once and then only checked: people choose the tavern all day long.
+        private static bool TryDoorOf(Tavern tavern, Vector3 landing, Vector3 inside, out Vector3 door, out Vector3? threshold, out float doorPath)
+        {
+            Vector3 about = tavern.transform.position;
+            if (Doors.TryGetValue(tavern, out var known) && Flat(known.Inside + about - inside).magnitude < 0.3f)
+            {
+                door = known.Door + about;
+                threshold = known.Threshold + about;
+                doorPath = float.MaxValue;
+                if (!known.Found && Time.unscaledTime - known.At < RescanSeconds)
+                    return false;
+                // Still there after another bake, and joined to where this one comes from.
+                if (known.Found && ShoreNavMesh.TrySnap(door, 0.3f, out _) && ShoreNavMesh.TryPathLength(landing, door, out doorPath)
+                    && doorPath <= ShoreLeaveRules.MaxWalkMetres)
+                    return true;
+            }
+            bool found = TryFindDoor(landing, inside, out door, out threshold, out doorPath);
+            Doors[tavern] = new KnownDoor { Found = found, Inside = inside - about, Door = door - about, Threshold = threshold - about, At = Time.unscaledTime };
+            return found;
+        }
+
         private static List<Vector3> WayIn(Vector3 door, Vector3 entry)
         {
             var way = new List<Vector3> { door };
@@ -619,33 +697,34 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// A seat near the bar: a small piece of furniture at seat height (the game's taverns use little tables as
         /// stools, so it goes by shape, not name), facing the nearest table, or the keeper when there's none. The
-        /// crewman walks to just behind it and sits. Null when none is free or none can be reached.
+        /// crewman walks to just behind it and sits. Each is measured from the ground it stands on, which may be a
+        /// terrace lower than the bar. Null when none is free or none can be reached.
         /// </summary>
-        private static ShoreLeaveSpot TrySeat(object who, Vector3 landing, Vector3 keeper, Vector3 front)
+        private static ShoreLeaveSpot TrySeat(object who, Vector3 landing, Tavern tavern, Vector3 keeper, Vector3 front)
         {
             if (!TryFloor(front, out var frontFloor))
                 return null;
             var furniture = Physics.OverlapSphere(keeper, SeatSearchRadius, ~0, QueryTriggerInteraction.Ignore)
                 .Where(c => c && !c.GetComponentInParent<ShipItem>() && !(c.attachedRigidbody && !c.attachedRigidbody.isKinematic))
                 .ToList();
-            var tables = furniture.Where(c => IsTable(c, frontFloor.y)).ToList();
-            var seats = furniture.Where(c => IsSeat(c, frontFloor.y))
+            var seats = furniture.Where(c => IsSeatWide(c.bounds.size))
                 .OrderBy(c => Flat(c.bounds.center - keeper).magnitude)
                 .ToList();
 
-            bool reachable = ShoreNavMesh.TrySnap(frontFloor, 0.3f, out _);
+            bool joined = IsJoined(landing, frontFloor);
             Vector3 door = Vector3.zero, entry = Vector3.zero;
             float doorPath = 0f;
-            if (!reachable && !TryDoorway(landing, frontFloor, out door, out entry, out doorPath))
+            if (!joined && !TryDoorway(tavern, landing, frontFloor, out door, out entry, out doorPath))
                 return null;
 
             foreach (var seat in seats)
             {
                 Vector3 centre = seat.bounds.center;
-                Vector3 floor = new Vector3(centre.x, frontFloor.y, centre.z);
-                if (!IsFree(who, floor, SeatSpacing))
+                if (!TryFloorUnder(seat, out var floor) || Mathf.Abs(floor.y - frontFloor.y) > TerraceStep || !IsSeat(seat, floor.y)
+                    || !IsFree(who, floor, SeatSpacing))
                     continue;
-                var table = tables.OrderBy(t => Flat(t.ClosestPointOnBounds(centre) - centre).magnitude).FirstOrDefault();
+                var table = furniture.Where(c => IsTable(c, floor.y, seat.bounds.max.y))
+                    .OrderBy(t => Flat(t.ClosestPointOnBounds(centre) - centre).magnitude).FirstOrDefault();
                 Vector3 toward = table && Flat(table.ClosestPointOnBounds(centre) - centre).magnitude < 1.2f
                     ? Flat(table.bounds.center - centre)
                     : Flat(keeper - centre);
@@ -654,25 +733,28 @@ namespace SailwindVirtualCrew
                 toward.Normalize();
                 // Up to the seat from behind it, so the legs go under the table.
                 Vector3 behind = floor - toward * SeatApproach;
-                if (!TryFloor(behind, out behind) || Mathf.Abs(behind.y - frontFloor.y) > 0.35f)
+                if (!TryFloor(behind, out behind) || Mathf.Abs(behind.y - floor.y) > 0.35f)
                     continue;
 
                 List<Vector3> way;
                 float path;
-                if (reachable)
+                if ((joined || SeesIn(behind, door)) && ShoreNavMesh.TrySnap(behind, 0.3f, out var snapped)
+                    && ShoreNavMesh.TryPathLength(landing, snapped, out path) && path <= ShoreLeaveRules.MaxWalkMetres)
                 {
-                    if (!ShoreNavMesh.TrySnap(behind, 0.3f, out var snapped) || !ShoreNavMesh.TryPathLength(landing, snapped, out path)
-                        || path > ShoreLeaveRules.MaxWalkMetres)
-                        continue;
                     way = new List<Vector3> { snapped };
+                }
+                else if (joined)
+                {
+                    continue;
+                }
+                else if (TryWayTo(door, entry, behind, out way))
+                {
+                    path = doorPath + Length(way, behind);
+                    way.Add(behind);
                 }
                 else
                 {
-                    if (!IsClearStep(entry, behind))
-                        continue;
-                    way = WayIn(door, entry);
-                    way.Add(behind);
-                    path = doorPath + (entry - door).magnitude + (behind - entry).magnitude;
+                    continue;
                 }
                 return new ShoreLeaveSpot
                 {
@@ -687,22 +769,41 @@ namespace SailwindVirtualCrew
             return null;
         }
 
-        // Seat height (0.3 to 0.65 m above the floor) and no wider than a stool or a chair.
+        // No wider than a stool or a chair.
+        private static bool IsSeatWide(Vector3 size) => size.x <= 0.9f && size.z <= 0.9f;
+
+        // Seat height above the floor (0.28 to 0.65 m; Dragon Cliffs' chairs are 0.3), with room to sit.
         private static bool IsSeat(Collider c, float floorY)
         {
             var b = c.bounds;
             float height = b.max.y - floorY;
-            return height >= 0.3f && height <= 0.65f && b.size.x <= 0.9f && b.size.z <= 0.9f && b.min.y >= floorY - 0.2f
+            return height >= 0.28f && height <= 0.65f && IsSeatWide(b.size) && b.min.y >= floorY - 0.2f
                 && !Blocked(new Vector3(b.center.x, b.max.y + 0.05f, b.center.z), new Vector3(b.center.x, b.max.y + 1.15f, b.center.z));
         }
 
-        // Table height (0.55 to 1.1 m) and wider than a stool.
-        private static bool IsTable(Collider c, float floorY)
+        // Table height (0.55 to 1.1 m, or lower beside a low seat) and wider than a stool.
+        private static bool IsTable(Collider c, float floorY, float seatTop)
         {
             var b = c.bounds;
             float height = b.max.y - floorY;
-            return height >= 0.55f && height <= 1.1f && (b.size.x > 0.9f || b.size.z > 0.9f) && b.size.x < 4f && b.size.z < 4f
-                && b.min.y >= floorY - 0.2f;
+            return (height >= 0.55f || b.max.y >= seatTop + 0.15f) && height <= 1.1f && (b.size.x > 0.9f || b.size.z > 0.9f)
+                && b.size.x < 4f && b.size.z < 4f && b.min.y >= floorY - 0.2f;
+        }
+
+        // What a piece of furniture stands on, under its middle.
+        private static bool TryFloorUnder(Collider furniture, out Vector3 floor)
+        {
+            var b = furniture.bounds;
+            floor = new Vector3(b.center.x, float.MinValue, b.center.z);
+            bool found = false;
+            foreach (var hit in Physics.RaycastAll(new Vector3(b.center.x, b.max.y, b.center.z), Vector3.down, b.size.y + 0.5f, SceneryMask, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider == furniture || IsMover(hit.collider) || hit.normal.y < 0.7f || hit.point.y <= floor.y)
+                    continue;
+                floor = hit.point;
+                found = true;
+            }
+            return found;
         }
 
         // The floor under a point (within a metre or so of it), ignoring triggers.
