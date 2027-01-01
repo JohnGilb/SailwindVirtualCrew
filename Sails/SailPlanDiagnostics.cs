@@ -21,12 +21,14 @@ namespace SailwindVirtualCrew
             public double Milliseconds;
         }
 
-        /// <summary>Builds the problem for every sail of the current vessel, in one frame. Sails below 1/8 hoist count as the Captain's.</summary>
-        public static Built BuildNow()
+        /// <summary>Builds the problem for every sail of the current vessel, in one frame. Sails below 1/8 hoist count as the Captain's,
+        /// unless <paramref name="furledToo"/> (as when a captain sets sail).</summary>
+        public static Built BuildNow(bool furledToo = false)
         {
             var mgr = VirtualCrewManager.Instance;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var b = new SailPlanBuilder(mgr != null ? mgr.AllSails : (IEnumerable<ICommonSailActions>)new ICommonSailActions[0], SailPlanBuilder.FurledNow).RunToEnd();
+            var b = new SailPlanBuilder(mgr != null ? mgr.AllSails : (IEnumerable<ICommonSailActions>)new ICommonSailActions[0],
+                                        furledToo ? _ => false : (System.Func<ICommonSailActions, bool>)SailPlanBuilder.FurledNow).RunToEnd();
             return new Built
             {
                 Problem = b.Problem,

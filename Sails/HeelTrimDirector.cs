@@ -916,7 +916,7 @@ namespace SailwindVirtualCrew
                 if (ps.CaptainFurled) continue;
                 bool captainsHoist = CaptainWorkedSince(sails[i].getHalyardWinch(), invokedAt);
                 int ceiling = !limited ? (reefedFrom.TryGetValue(sails[i].getDefaultIdentifier(), out int from) ? Math.Max(ps.CurrentStep, from) : ps.CurrentStep)
-                    : Math.Min(SailPlanner.Steps, ps.CurrentStep + 1);
+                    : ps.StepUp();
                 ps.MaxStep = captainsHoist || !mayRaise ? ps.CurrentStep : ceiling;
                 ps.MinStep = Math.Min(ps.MinStep, ps.MaxStep);
             }

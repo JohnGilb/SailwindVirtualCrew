@@ -72,9 +72,13 @@ namespace SailwindVirtualCrew.UI
             group == null ? 0 : ((group.Id?.GetHashCode() ?? 0) * 31 + (int)group.GetCommonCapabilities(manager.AllSails)) * 31
                 + RowsKey(group.GetMembers(manager.AllSails));
 
-        /// <summary>What decides how these sails' order rows are built, besides what they can do: pictures or words, nine or five yard positions.</summary>
+        /// <summary>
+        /// What decides how these sails' order rows are built, besides what they can do: pictures or words, nine or five yard
+        /// positions, a gaff's extra panels.
+        /// </summary>
         public static int RowsKey(IEnumerable<ICommonSailActions> sails) =>
-            !Pictures ? 0 : SquareBrace.TryWidestSwing(sails, out float min, out float max) && SailPictures.NineSteps(min, max) ? 2 : 1;
+            !Pictures ? 0 : (SquareBrace.TryWidestSwing(sails, out float min, out float max) && SailPictures.NineSteps(min, max) ? 2 : 1)
+                + 3 * (int)CommonGaff(sails);
 
         public static SailCapability Build(KitPanel panel,
                                            VirtualCrewManager manager,
@@ -164,6 +168,7 @@ namespace SailwindVirtualCrew.UI
         {
             var row = panel.Row();
             var kind = HalyardKind(members());
+            var gaff = CommonGaff(members());
             var set = new List<KeyValuePair<KitButton, float>>();
             for (int i = 0; i < HalyardNames.Length; i++)
             {
@@ -176,7 +181,7 @@ namespace SailwindVirtualCrew.UI
                     continue;
                 }
                 button.ShowPicture().Show(kind, target);
-                button.Tip = HalyardTips[i];
+                button.Tip = StagedGaffs.Tip(gaff, target) ?? HalyardTips[i];
                 set.Add(new KeyValuePair<KitButton, float>(button, target));
             }
             if (Pictures && showCurrent)
@@ -393,9 +398,25 @@ namespace SailwindVirtualCrew.UI
             }
         }
 
+        /// <summary>The extra panels every one of these sails carries; None when they differ or any has none.</summary>
+        private static StagedGaff CommonGaff(IEnumerable<ICommonSailActions> sails)
+        {
+            var common = StagedGaff.None;
+            foreach (var sail in sails)
+            {
+                var gaff = MoreSails.GaffOf(sail.getRealSail());
+                if (gaff == StagedGaff.None || common != StagedGaff.None && gaff != common) return StagedGaff.None;
+                common = gaff;
+            }
+            return common;
+        }
+
         /// <summary>The kind of sail most of these are, as a halyard picture.</summary>
         private static SailPictureKind HalyardKind(IEnumerable<ICommonSailActions> sails)
         {
+            var gaff = CommonGaff(sails);
+            if (gaff != StagedGaff.None)
+                return gaff == StagedGaff.Ringtail ? SailPictureKind.RingtailGaffHalyard : SailPictureKind.TopsailGaffHalyard;
             int jibs = 0, squares = 0, singles = 0;
             foreach (var sail in sails)
             {

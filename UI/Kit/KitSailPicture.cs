@@ -18,6 +18,9 @@ namespace SailwindVirtualCrew.UI
         JibHalyard,
         SingleHalyard,
         SquareHalyard,
+        /// <summary>A gaff that carries a topsail, and one with a ringtail as well (MoreSailwindSails).</summary>
+        TopsailGaffHalyard,
+        RingtailGaffHalyard,
     }
 
     /// <summary>
@@ -114,6 +117,10 @@ namespace SailwindVirtualCrew.UI
                     FromAbove(vh);
                     Yard(vh);
                     break;
+                case SailPictureKind.TopsailGaffHalyard:
+                case SailPictureKind.RingtailGaffHalyard:
+                    Staged(vh, _kind == SailPictureKind.RingtailGaffHalyard ? StagedGaff.Ringtail : StagedGaff.Topsail);
+                    break;
                 default:
                     FromTheSide(vh);
                     break;
@@ -191,11 +198,37 @@ namespace SailwindVirtualCrew.UI
                 var foot = new Vector2(mast + 1f, 4f + 25f * set);
                 Curve(new Vector2(mast + 1f, 4f), new Vector2(mast + 9f + 15f * set, 4f + 13f * set), foot);
             }
-            var sail = Plain;
-            var cloth = sail;
+            Panel(vh, _points, 2f);
+        }
+
+        private void Panel(VertexHelper vh, IList<Vector2> shape, float line)
+        {
+            var cloth = Plain;
             cloth.a = 0.35f;
-            Fill(vh, _points, cloth);
-            Stroke(vh, _points, 2f, sail, closed: true);
+            Fill(vh, shape, cloth);
+            Stroke(vh, shape, line, Plain, closed: true);
+        }
+
+        // A gaff in panels: the topsail fills the corner between the gaff and the mast, the ringtail hangs abaft the
+        // mainsail. A panel that is down is left out, and the mainsail sinks only once they all are.
+        private void Staged(VertexHelper vh, StagedGaff gaff)
+        {
+            const float line = 1.6f;
+            Fill(vh, Side, Deck);
+            Stroke(vh, Side, 1.5f, Ink, closed: true);
+            bool ringtail = gaff == StagedGaff.Ringtail;
+            float main = StagedGaffs.Main(gaff, _value), leech = ringtail ? 11f : 6f;
+            Line(vh, new Vector2(24f, 31f), new Vector2(24f, 1f), 1.8f, Ink);
+            Line(vh, new Vector2(24f, 27.5f), new Vector2(leech - 1f, 27.5f), 1.8f, Ink);
+            if (main <= 0f)
+                return;
+            var throat = new Vector2(23f, 26f - 13f * main);
+            var peak = new Vector2(leech + 2f * main, 26f - 18.5f * main);
+            Panel(vh, new[] { new Vector2(23f, 26f), new Vector2(leech, 26f), peak, throat }, line);
+            if (StagedGaffs.TopsailSet(gaff, _value))
+                Panel(vh, new[] { new Vector2(23f, 10.5f), new Vector2(peak.x + 1.5f, 5.5f), new Vector2(23f, 1.5f) }, line);
+            if (StagedGaffs.RingtailSet(gaff, _value))
+                Panel(vh, new[] { new Vector2(leech - 2.5f, 26f), new Vector2(2.5f, 26f), new Vector2(6f, 10f), new Vector2(peak.x - 2.2f, 8.5f) }, line);
         }
 
         // ------------------------------------------------------------------ shapes

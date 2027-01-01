@@ -32,11 +32,30 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public bool OutOfReach;
 
+        /// <summary>
+        /// What the sail makes at each hoist step (0 to <see cref="SailPlanner.Steps"/>), for one that sheds whole panels as
+        /// it is reefed. Null: force in step with the hoist, from the same point.
+        /// </summary>
+        public SailPlanStage[] Stages;
+
         public SailPlanOption() { }
         public SailPlanOption(string name, double forward, double side) { Name = name; Forward = forward; Side = side; }
 
         public double HeelMomentOn(SailPlanSail s) => Side * (HeelArm ?? s.HeelArm);
         public double YawMomentOn(SailPlanSail s) => Side * (YawArm ?? s.YawArm);
+
+        /// <summary>The share of its full force the sail makes at a hoist step.</summary>
+        public double ShareAt(int step) => step <= 0 ? 0 : Stages != null ? Stages[step].Share : (double)step / SailPlanner.Steps;
+        /// <summary>Heeling moment at a hoist step.</summary>
+        public double HeelAt(SailPlanSail s, int step) => ShareAt(step) * (Stages != null && step > 0 ? Side * Stages[step].HeelArm : HeelMomentOn(s));
+        /// <summary>Yaw moment at a hoist step.</summary>
+        public double YawAt(SailPlanSail s, int step) => ShareAt(step) * (Stages != null && step > 0 ? Side * Stages[step].YawArm : YawMomentOn(s));
+    }
+
+    /// <summary>A sail at one hoist step: the share of its full force it makes, and that force's lever arms (m).</summary>
+    public struct SailPlanStage
+    {
+        public double Share, HeelArm, YawArm;
     }
 
     /// <summary>
@@ -144,6 +163,18 @@ namespace SailwindVirtualCrew.Core
         /// </summary>
         public bool CaptainFurled;
 
+        /// <summary>
+        /// The next hoist step up that is worth the work: a staged sail can make as much at 1/4 as at 1/2, and a plan that
+        /// may only go up one step would never see past that.
+        /// </summary>
+        public int StepUp()
+        {
+            int step = Math.Min(SailPlanner.Steps, CurrentStep + 1);
+            if (Options.Count == 0 || Options[0].Stages == null || CurrentStep <= 0) return step;
+            while (step < SailPlanner.Steps && Options[0].ShareAt(step) < Options[0].ShareAt(CurrentStep) + 0.5 / SailPlanner.Steps) step++;
+            return step;
+        }
+
         internal int Lo => CaptainFurled ? 0 : Clamp(MinStep);
         internal int Hi => CaptainFurled ? 0 : Math.Max(Lo, Clamp(MaxStep));
         private static int Clamp(int s) => s < 0 ? 0 : s > SailPlanner.Steps ? SailPlanner.Steps : s;
@@ -197,7 +228,7 @@ namespace SailwindVirtualCrew.Core
     /// Chooses each sail's hoist (quarter steps) and trim option to make the most forward drive with the heeling
     /// moment under a budget and the yaw moment near a reference (docs/HeelLimitedTrim.md). Force is linear in hoist and
     /// the centre of effort does not move when a sail is reefed, so a sail's contribution is hoist × shadow × its
-    /// option's force. Shadow couples the sails, so plans are always scored whole by <see cref="Evaluate"/>.
+    /// option's force (a sail that sheds panels says what it makes at each step: <see cref="SailPlanOption.Stages"/>). Shadow couples the sails, so plans are always scored whole by <see cref="Evaluate"/>.
     ///
     /// The search: a greedy fill from the lowest allowed hoists, taking the step with the best drive per unit of heel
     /// each time (the classic knapsack greedy), then local search (single steps, option swaps and paired up/down steps)
@@ -235,10 +266,10 @@ namespace SailwindVirtualCrew.Core
                 if (steps[i] <= 0 || options[i] < 0) continue;
                 var s = p.Sails[i];
                 var o = s.Options[options[i]];
-                double u = (double)steps[i] / Steps * Shadow(p, steps, i);
-                fwd += u * o.Forward;
-                heel += u * o.HeelMomentOn(s);
-                yaw += u * o.YawMomentOn(s);
+                double shadow = Shadow(p, steps, i);
+                fwd += shadow * o.ShareAt(steps[i]) * o.Forward;
+                heel += shadow * o.HeelAt(s, steps[i]);
+                yaw += shadow * o.YawAt(s, steps[i]);
             }
         }
 
@@ -259,8 +290,7 @@ namespace SailwindVirtualCrew.Core
                         continue;
                     }
                     var o = s.Options[option];
-                    double hoist = (double)step / Steps;
-                    made[i][c] = new[] { hoist * o.Forward, hoist * o.HeelMomentOn(s), hoist * o.YawMomentOn(s) };
+                    made[i][c] = new[] { o.ShareAt(step) * o.Forward, o.HeelAt(s, step), o.YawAt(s, step) };
                 }
             }
             return made;
@@ -275,10 +305,10 @@ namespace SailwindVirtualCrew.Core
                 if (o == i || o == j || steps[o] <= 0 || options[o] < 0) continue;
                 var s = p.Sails[o];
                 var option = s.Options[options[o]];
-                double u = (double)steps[o] / Steps * Shadow(p, steps, o);
-                rest[0] += u * option.Forward;
-                rest[1] += u * option.HeelMomentOn(s);
-                rest[2] += u * option.YawMomentOn(s);
+                double shadow = Shadow(p, steps, o);
+                rest[0] += shadow * option.ShareAt(steps[o]) * option.Forward;
+                rest[1] += shadow * option.HeelAt(s, steps[o]);
+                rest[2] += shadow * option.YawAt(s, steps[o]);
             }
             rest[3] = Shadow(p, steps, i);
             rest[4] = Shadow(p, steps, j);

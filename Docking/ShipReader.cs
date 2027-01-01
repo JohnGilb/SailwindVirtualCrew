@@ -97,7 +97,7 @@ namespace SailwindVirtualCrew
             m.AsSheeted = new SailPush();
             foreach (var sail in SailsOf(body))
             {
-                if (sail.shipRigidbody != body || !sail.windcenter || sail.GetRealSailPower() <= 0f) continue;
+                if (sail.shipRigidbody != body || !sail.windcenter || MoreSails.FullPower(sail) <= 0f) continue;
                 float hoist = planned != null && planned.Contains(sail) ? 1f : sail.currentUnroll;
                 if (hoist >= Set)
                 {
@@ -161,7 +161,7 @@ namespace SailwindVirtualCrew
             if (hi - lo < 4f) return;
             bool atHi = angle > hi - 1.5f, atLo = angle < lo + 1.5f;
             if (atHi == atLo) return;
-            var g = Geometry.Of(sail, ship);
+            var g = Geometry.Of(sail, ship, sail.windcenter.position);
             float torque = g.Torque(Quaternion.identity, wind, sail.upwindEfficiency);
             if (Math.Abs(torque) < 1e-3f) return;
             int was = Math.Sign(_hingeVotes);
@@ -199,7 +199,7 @@ namespace SailwindVirtualCrew
 
         private static SailPush FullSail(Sail sail, Transform ship, Vector3 centre)
         {
-            float power = sail.GetRealSailPower();
+            float power = MoreSails.FullPower(sail);
             if (Known.TryGetValue(sail, out var known) && known.Key == power) return known.Value;
             if (Known.Count > 50) Known.Clear();
             var push = new SailPush();
@@ -228,15 +228,15 @@ namespace SailwindVirtualCrew
                 Chord = chord; Normal = normal; Upright = upright; Pivot = pivot; Push = push; Axis = axis;
             }
 
-            public static Geometry Of(Sail sail, Transform ship)
+            public static Geometry Of(Sail sail, Transform ship, Vector3 centre)
             {
                 var t = sail.transform;
                 var hinge = sail.GetComponent<HingeJoint>();
                 Func<Vector3, Vector3> local = ship.InverseTransformDirection;
                 bool square = sail.squareSail;
                 var pivot = ship.InverseTransformPoint(hinge ? t.TransformPoint(hinge.anchor) : t.position);
-                return new Geometry(local(square ? sail.windcenter.up : sail.windcenter.right), local(square ? t.right : t.up),
-                    local(sail.windcenter.forward), pivot, ship.InverseTransformPoint(sail.windcenter.position) - pivot,
+                return new Geometry(local(square ? sail.windcenter.up : sail.windcenter.right), local(square ? t.right : MoreSails.PushesByWindcenter(sail) ? sail.windcenter.up : t.up),
+                    local(sail.windcenter.forward), pivot, ship.InverseTransformPoint(centre) - pivot,
                     hinge ? local(t.TransformDirection(hinge.axis)).normalized : Vector3.up);
             }
 
@@ -265,8 +265,11 @@ namespace SailwindVirtualCrew
         private static void Add(Sail sail, Transform ship, Vector3 centre, float hoist, Pose mode, SailPush into)
         {
             if (hoist <= 0f) return;
+            var staged = MoreSails.Get(sail);
+            if (staged != null && mode == Pose.AsIs) return; // furled, these catch no wind at all
             var hinge = sail.GetComponent<HingeJoint>();
-            var g = Geometry.Of(sail, ship);
+            var push = staged?.Centre(hoist) ?? sail.windcenter.position;
+            var g = Geometry.Of(sail, ship, push);
             bool square = sail.squareSail;
             float swing = Mathf.Max(Mathf.Abs(sail.minAngle), Mathf.Abs(sail.maxAngle));
             if (swing < 1f || swing > 89f) swing = 89f;
@@ -292,8 +295,7 @@ namespace SailwindVirtualCrew
                 hi = Math.Max(HingeSign * (min - now), HingeSign * (max - now));
             }
 
-            float height = Mathf.Lerp(0.8f, 1.4f, Mathf.InverseLerp(0f, 22f, sail.windcenter.position.y));
-            float gain = hoist * height * sail.GetRealSailPower() * Gain(sail);
+            float gain = (staged?.Share(hoist) ?? hoist) * WindAtHeight(push.y) * MoreSails.FullPower(sail) * Gain(sail);
             for (int i = 0; i < SailPush.Count; i++)
             {
                 var wind = Quaternion.Euler(0f, i * SailPush.Step, 0f) * Vector3.back;
@@ -325,6 +327,9 @@ namespace SailwindVirtualCrew
                 into.Lean[i] += forward * at.y;
             }
         }
+
+        /// <summary>How much harder the wind blows at this height (Sail.GetWindHeightMult).</summary>
+        internal static float WindAtHeight(float y) => Mathf.Lerp(0.8f, 1.4f, Mathf.InverseLerp(0f, 22f, y));
 
         /// <summary>Newtons for each unit of the game's sail power and force (Sail.ApplyForce).</summary>
         internal static float Gain(Sail sail) =>

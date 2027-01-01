@@ -136,7 +136,7 @@ namespace SailwindVirtualCrew
                     CurrentStep = Mathf.Clamp(Mathf.RoundToInt(real.currentUnroll * SailPlanner.Steps), 0, SailPlanner.Steps),
                     CaptainFurled = captainFurled(sail),
                 };
-                Arms(real, real.windcenter.position, out ps.HeelArm, out ps.YawArm);
+                Arms(real, MoreSails.Get(real)?.Centre(1f) ?? real.windcenter.position, out ps.HeelArm, out ps.YawArm);
                 Problem.Sails.Add(ps);
                 if (ps.CaptainFurled)
                 {
@@ -178,8 +178,8 @@ namespace SailwindVirtualCrew
         private static void Scales(Sail real, out float leeward, out float power, out float unshadow)
         {
             var ship = real.shipRigidbody.transform;
-            leeward = Vector3.Dot(real.apparentWind, ship.right) >= 0f ? 1f : -1f;
-            power = real.GetRealSailPower();
+            leeward = Vector3.Dot(MoreSails.ApparentWind(real), ship.right) >= 0f ? 1f : -1f;
+            power = MoreSails.FullPower(real);
             if (real.category == SailCategory.junk) power *= 0.75f;
             if (real.category == SailCategory.gaff) power *= 0.85f;
             // totalWindForce carries the sail's shadow now (stale on a furled sail, but read through the same value).
@@ -249,6 +249,8 @@ namespace SailwindVirtualCrew
                         if (a < 0.95f || b < 0.95f)   // both sheets slack: the closed form overstates it by up to 40% (trim.model_fidelity)
                             grids.Add(new[] { a, b });
 
+            var staged = MoreSails.Get(real);
+            if (staged != null && !staged.Staged) staged = null;
             var candidates = new List<SailPlanOption>();
             for (int g = 0; g < grids.Count; g++)
             {
@@ -259,10 +261,30 @@ namespace SailwindVirtualCrew
                 Evaluations++;
                 if (g > 0 && robust < RobustKeep * nominal) continue;   // on a cliff
                 var trim = new SailPlanTrim { Sheets = L, Present = g == 0 };
-                candidates.Add(Option(real, g == 0 ? "present" : trim.ToString(), nominal, side, wc, trim, leeward, power, unshadow));
+                var option = Option(real, g == 0 ? "present" : trim.ToString(), nominal, side, wc, trim, leeward, power, unshadow);
+                if (staged != null) option.Stages = Stages(real, staged, model, L);
+                candidates.Add(option);
             }
             Keep(ps, candidates, 0);
             Notes.Add(Describe(ps, "closed form", grids.Count));
+        }
+
+        /// <summary>
+        /// A sail that sheds panels as it is reefed, at each step: its cloth then, in the wind at the height that cloth is
+        /// pushed, and that point's arms at this trim. Shares are of its force fully set.
+        /// </summary>
+        private static SailPlanStage[] Stages(Sail real, StagedSail staged, SailTrimSolver.SailModel model, float[] sheets)
+        {
+            var stages = new SailPlanStage[SailPlanner.Steps + 1];
+            float full = ShipReader.WindAtHeight(staged.Centre(1f).y);
+            for (int k = 1; k < stages.Length; k++)
+            {
+                float hoist = k / (float)SailPlanner.Steps;
+                var centre = staged.Centre(hoist);
+                stages[k].Share = staged.Share(hoist) * ShipReader.WindAtHeight(centre.y) / full;
+                Arms(real, model.Swung(sheets, centre), out stages[k].HeelArm, out stages[k].YawArm);
+            }
+            return stages;
         }
 
         /// <summary>A sail the planner cannot model: kept at its present hoist with no options to change.</summary>

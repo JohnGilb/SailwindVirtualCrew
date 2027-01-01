@@ -511,6 +511,7 @@
     <Compile Include="Sails\SailCapability.cs" />
     <Compile Include="Sails\SailDimension.cs" />
     <Compile Include="Sails\SailGroup.cs" />
+    <Compile Include="Sails\MoreSails.cs" />
     <Compile Include="Sails\SimpleSail.cs" />
     <Compile Include="Sails\SailTrimSolver.cs" />
     <Compile Include="Sails\SquareBrace.cs" />

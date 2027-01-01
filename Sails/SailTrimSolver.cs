@@ -312,6 +312,15 @@ namespace SailwindVirtualCrew
                 };
                 float yardMult = Debugger.instance != null ? Debugger.instance.debugYardMult : 0f;
                 m.unrollMult = unrollOverride ?? Mathf.Max(yardMult, sail.currentUnroll);
+                // MoreSailwindSails' gaffs and spritsails forget the wind while furled, and are pushed elsewhere when reefed.
+                var staged = MoreSails.Get(sail);
+                var centre = sail.windcenter.position;
+                if (staged != null)
+                {
+                    centre = staged.Centre(m.unrollMult);
+                    m.apparentWind = MoreSails.ApparentWind(sail);
+                    m.totalWindForce = m.apparentWind.magnitude * ShipReader.WindAtHeight(centre.y) * sail.GetCurrentShadowMult();
+                }
                 if (m.totalWindForce <= 0.01f || m.apparentWind.sqrMagnitude < 0.01f) { why = "no wind"; return null; }
                 if (m.unrollMult <= 0.01f) { why = "sail furled"; return null; }
 
@@ -319,7 +328,7 @@ namespace SailwindVirtualCrew
                 m.axisW = t.TransformDirection(hinge.axis).normalized;
                 Vector3 pivot = t.TransformPoint(hinge.anchor);
                 m.Pivot = pivot;
-                m.pivotToCenter = sail.windcenter.position - pivot;
+                m.pivotToCenter = centre - pivot;
                 m.pivotToWindcenter = m.pivotToCenter;
                 // Sail.ApplyRotationFromWind pushes the windcenter downwind; gravity pulls the sail's mass (it matters
                 // on a jib, whose forestay hinge is tilted: the jib rests well short of streaming).
@@ -333,7 +342,7 @@ namespace SailwindVirtualCrew
                 m.wcRight = sail.windcenter.right;
                 m.wcUp = sail.windcenter.up;
                 m.wcForward = sail.windcenter.forward;
-                m.sailUp = t.up;
+                m.sailUp = MoreSails.PushesByWindcenter(sail) ? m.wcUp : t.up;
                 m.sailRight = t.right;
 
                 Quaternion? initial = null;
@@ -525,6 +534,9 @@ namespace SailwindVirtualCrew
                 windcenter = Pivot + turn * pivotToWindcenter;
                 return ForceAtPose(turn, apparentWind, out _, out side);
             }
+
+            /// <summary>Where a point of the sail (world, as it hangs now) comes to rest at these sheet lengths.</summary>
+            public Vector3 Swung(float[] lengths, Vector3 point) => Pivot + RestTurn(lengths, 0f, apparentWind) * (point - Pivot);
 
             // Sail.UpdateWindForceOnSail with the sail turned about its hinge.
             private float ForceAtPose(Quaternion turn, Vector3 aw, out bool luffing, out float side)
