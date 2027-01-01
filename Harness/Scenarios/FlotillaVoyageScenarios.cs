@@ -443,6 +443,37 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("flotilla.flagship_port", "goldrock_dhow_moored", Tags = "flotilla", Dirties = true)]
+    internal sealed class FlotillaFlagshipPort : DockScenario
+    {
+        public override string Description => "Short: with no ship under orders the flagship's berth and port are forgotten, as she may leave for another unseen; the next ship told to follow finds them anew.";
+        public override float TimeoutSec => 180f;
+
+        private static string Port => (string)H.Get("SailwindVirtualCrew.FlotillaService.FlagshipPort");
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            yield return Bring(s, new Vector3(250f, 0f, -250f), 315f);
+            s.Step("the first time");
+            if (!Ship.Order(s, "Follow", 0f, 30)) yield break;
+            yield return Until(() => (bool)H.Get(Order, "berths"), 20f);
+            string first = Port, place = (string)H.Get(Order, "placeKey");
+            s.Check(!string.IsNullOrEmpty(first) && place == "scene:1", "the flagship's port is known: " + first + ", she is to berth at " + place);
+
+            s.Step("no orders");
+            // As when the Captain boards her: her captain and her order go at once.
+            H.CallStatic("SailwindVirtualCrew.FlotillaService", "Dismiss", Ship.Captain);
+            H.Set(H.Call(H.Get(VirtualCrewManager.Instance, "Vessels"), "GetOrCreate", Ship.Key), "flotillaOrder", null);
+            yield return Until(() => Port == null, 10f);
+            s.Check(Port == null, "it is forgotten: " + (Port ?? "none"));
+
+            s.Step("again");
+            if (!Ship.Order(s, "Follow", 0f, 30)) yield break;
+            yield return Until(() => (bool)H.Get(Order, "berths"), 20f);
+            s.Check(Port == first && (string)H.Get(Order, "placeKey") == place, "and found anew: " + Port + ", " + H.Get(Order, "placeKey"));
+        }
+    }
+
     [Scenario("flotilla.leaves_asleep", "goldrock_dhow_moored", Tags = "flotilla,sailing", Dirties = true)]
     internal sealed class FlotillaLeavesAsleep : DockScenario
     {

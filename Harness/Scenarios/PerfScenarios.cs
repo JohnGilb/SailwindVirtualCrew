@@ -320,7 +320,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             if (w != null && f != null) f.SetValue(w, false);
         }
 
-        private static void SetModLayerVisible(bool visible)
+        internal static void SetModLayerVisible(bool visible)
         {
             Type t = typeof(VirtualCrewManager).Assembly.GetType("SailwindVirtualCrew.WindowLayoutUtility");
             FieldInfo f = t?.GetField("_modLayerVisible", BindingFlags.Static | BindingFlags.NonPublic);

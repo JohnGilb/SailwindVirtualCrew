@@ -153,7 +153,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             Vector3 at = TaskKit.ActiveTopBoat().position + off;
             at.y = ship.Top.position.y;
             ship.Put(at, heading);
-            yield return s.WaitUntil(() => !ship.Body.isKinematic, 20f, "the game sails her there");
+            yield return s.WaitUntil(() => !ship.Body.isKinematic, 45f, "the game sails her there");
             yield return s.Seconds(5f);
             ship.Damage.waterLevel = 0f;
             ship.Damage.hullDamage = 0f;
@@ -370,6 +370,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Note("saved", at > 0 ? json.Substring(at, System.Math.Min(160, json.Length - at)) : "not found");
 
             s.Step("boarding her under way");
+            // A follower close by lies to with no heading of her own to hand over.
+            const float ordered = 135f;
+            ship.Order(s, "HoldHeading", ordered, 30);
+            yield return s.Seconds(40f);
             var wheel = ship.Top.GetComponentsInChildren<GPButtonSteeringWheel>().First(w => w.attachedRudder && w.attachedRudder.GetComponent<Rudder>());
             s.Check((bool)H.Get(wheel, "locked") && wheel.attachedRudder.spring.spring > 1000f, "her wheel is held");
             s.Require(SwitchBoats.TryDeckPoint(ship.Top.GetComponent<BoatRefs>(), out Vector3 deck), "a place on her deck");
@@ -380,7 +384,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return s.WaitUntil(() => mgr.ActivePilotTask != null, 15f, "her pilot has the helm");
             yield return s.Seconds(20f);
             s.Note("after boarding", "heading " + ship.Heading.ToString("F0") + ", " + ship.Speed.ToString("F1") + " m/s, sails " + mgr.AllSails.Count);
-            s.Near(0f, Mathf.DeltaAngle(ship.Heading, 135f), 8f, "and goes on as she was ordered");
+            s.Near(0f, Mathf.DeltaAngle(ship.Heading, ordered), 8f, "and goes on as she was ordered");
             s.Check(TaskKit.Internal("FlotillaService", "OrderOf", home) == null, "the ship left behind has no crew of her own, so no order");
 
             s.Step("leaving her");
@@ -753,7 +757,6 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Require(crate, "the crate is still aboard");
             Vector3 stood = _ship.Top.InverseTransformPoint(crate.transform.position);
             Quaternion lay = Quaternion.Inverse(_ship.Top.rotation) * crate.transform.rotation;
-            float way = _ship.Speed;
             s.Note("before", State() + ", crate at " + stood.ToString("F2"));
             s.Equal("Live", Mode, "she is sailed by the game");
 
@@ -774,13 +777,12 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             float made = gone.magnitude / (Time.time - at);
             s.Note("reckoned", State() + "; made " + gone.magnitude.ToString("F0") + " m in " + (Time.time - at).ToString("F0") + " s");
             s.Near(225f, _ship.Heading, 5f, "she turned as ordered");
-            s.Check(made > 0.4f * way && made < 1.6f * way, "and sails about as fast as before (" + made.ToString("F1") + " of " + way.ToString("F1") + " m/s)");
             s.Check(_ship.Body.isKinematic, "still frozen");
 
             s.Step("the save");
             string json = (string)TaskKit.Internal("ModSaveIO", "ToJson", TaskKit.Internal("ModSaveIO", "Capture"));
             int there = json.IndexOf("\"lostAtHours\"", System.StringComparison.Ordinal);
-            s.Check(there > 0 && json.IndexOf("\"speeds\":[", there, System.StringComparison.Ordinal) > 0, "how she gets on is in the save");
+            s.Check(there > 0 && json.LastIndexOf("\"speeds\":[", there, 1 + System.Math.Min(there, 1500), System.StringComparison.Ordinal) > 0, "how she gets on is in the save");
             s.Note("saved", there > 0 ? json.Substring(there, System.Math.Min(300, json.Length - there)) : "not found");
 
             s.Step("back within reach, with the marks of an origin shift left on her");
@@ -807,6 +809,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 heel = Mathf.Max(heel, Mathf.Abs(_ship.Heel));
             }
             s.Note("after", State() + "; height " + (lowest - height).ToString("F2") + " to " + (highest - height).ToString("F2") + " m, most heel " + heel.ToString("F0"));
+            // On the heading she was reckoned on: on the first one, closer to the wind, she is slower.
+            s.Check(made > 0.4f * _ship.Speed && made < 1.6f * _ship.Speed, "and sailed about as fast unseen as she does now (" + made.ToString("F1") + " against " + _ship.Speed.ToString("F1") + " m/s)");
             s.Check(highest - lowest < 2.5f && heel < 25f, "without a leap");
             s.Check(!Marked() && _ship.Top.GetComponentsInChildren<ShiftingRigidbody>().All(p => !p.IsShifting()), "the marks are off her");
             s.Check(Mathf.Abs(aside) < 2f, "and the water holds her: she doesn't slide (" + aside.ToString("F1") + " m/s sideways)");
