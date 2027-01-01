@@ -32,11 +32,13 @@ namespace SailwindVirtualCrew
     {
         internal MooringBeamAxis Axis { get; }
         internal bool PortPositive { get; }
+        internal bool BowPositive { get; }
 
-        internal MooringSideMap(MooringBeamAxis axis, bool portPositive)
+        internal MooringSideMap(MooringBeamAxis axis, bool portPositive, bool bowPositive)
         {
             Axis = axis;
             PortPositive = portPositive;
+            BowPositive = bowPositive;
         }
 
         internal string AxisName => Axis == MooringBeamAxis.LocalX ? "X" : "Z";
@@ -44,6 +46,13 @@ namespace SailwindVirtualCrew
         internal float AxisValue(Vector3 local)
         {
             return Axis == MooringBeamAxis.LocalX ? local.x : local.z;
+        }
+
+        /// <summary>How far toward the bow.</summary>
+        internal float ForeValue(Vector3 local)
+        {
+            float value = Axis == MooringBeamAxis.LocalX ? local.z : local.x;
+            return BowPositive ? value : -value;
         }
 
         internal MooringSide Classify(Vector3 local)
@@ -61,6 +70,8 @@ namespace SailwindVirtualCrew
         internal Vector3 AnchorLocal { get; set; }
         internal Vector3 CurrentLocal { get; set; }
         internal MooringSide Side { get; set; }
+        /// <summary>"bow", "stern" or "midships", from where its fairlead is; null when the lines don't say.</summary>
+        internal string End { get; set; }
         internal bool IsMoored { get; set; }
     }
 
@@ -118,15 +129,19 @@ namespace SailwindVirtualCrew
             };
 
             var ropeInfos = BuildRopeInfos(context, mooringRopes);
-            scan.SideMap = BuildSideMap(context, ropeInfos);
+            var sides = BuildSideMap(context);
+            scan.SideMap = sides;
 
+            float aftmost = ropeInfos.Count > 0 ? ropeInfos.Min(r => sides.ForeValue(r.AnchorLocal)) : 0f;
+            float foremost = ropeInfos.Count > 0 ? ropeInfos.Max(r => sides.ForeValue(r.AnchorLocal)) : 0f;
             foreach (var rope in ropeInfos)
             {
-                rope.Side = scan.SideMap.Classify(rope.AnchorLocal);
+                rope.Side = sides.Classify(rope.AnchorLocal);
+                rope.End = MooringLineNames.EndOf(sides.ForeValue(rope.AnchorLocal), aftmost, foremost);
                 scan.Ropes.Add(rope);
             }
 
-            foreach (var dock in BuildDockInfos(context, scan.SideMap))
+            foreach (var dock in BuildDockInfos(context, sides))
                 scan.Docks.Add(dock);
 
             return true;
@@ -265,7 +280,8 @@ namespace SailwindVirtualCrew
 
         /// <summary>What a sailor calls the line: "port bow line".</summary>
         internal static string SpokenName(PickupableBoatMooringRope rope) =>
-            !rope ? "line" : MooringLineNames.Spoken(rope.name, TryFindRope(rope, out var info) ? info.Side.ToString() : null);
+            !rope ? "line" : TryFindRope(rope, out var info) ? MooringLineNames.Spoken(rope.name, info.Side.ToString(), info.End)
+            : MooringLineNames.Spoken(rope.name, null);
 
         internal static bool TryFindClosestDock(PickupableBoatMooringRope targetRope, MooringSide side, out MooringDockInfo dockInfo)
         {
@@ -575,48 +591,17 @@ namespace SailwindVirtualCrew
                 || (context.WorldBoat && dockTransform.IsChildOf(context.WorldBoat));
         }
 
-        private static MooringSideMap BuildSideMap(CrewBoatContext context, List<MooringRopeInfo> ropes)
+        /// <summary>
+        /// Port and bow from the hull itself: the game steers every ship along her root's forward. Not from the lines'
+        /// names, which are turned end for end on the cog and on modded ships that took over her mooring set.
+        /// </summary>
+        internal static MooringSideMap BuildSideMap(CrewBoatContext context)
         {
-            MooringBeamAxis axis = MooringBeamAxis.LocalX;
-            bool portPositive = false;
-
-            if (ropes.Count >= 2)
-            {
-                float xRange = ropes.Max(r => r.AnchorLocal.x) - ropes.Min(r => r.AnchorLocal.x);
-                float zRange = ropes.Max(r => r.AnchorLocal.z) - ropes.Min(r => r.AnchorLocal.z);
-                axis = zRange < xRange ? MooringBeamAxis.LocalZ : MooringBeamAxis.LocalX;
-            }
-
-            var leftSamples = ropes
-                .Where(r => r.Rope.name.ToLowerInvariant().Contains("left"))
-                .Select(r => AxisValue(axis, r.AnchorLocal))
-                .ToList();
-            var rightSamples = ropes
-                .Where(r => r.Rope.name.ToLowerInvariant().Contains("right"))
-                .Select(r => AxisValue(axis, r.AnchorLocal))
-                .ToList();
-
-            if (leftSamples.Count > 0 && rightSamples.Count > 0)
-                portPositive = leftSamples.Average() > rightSamples.Average();
-            else
-                portPositive = axis == MooringBeamAxis.LocalZ;
-
-            if (IsCog(context))
-                portPositive = !portPositive;
-
-            return new MooringSideMap(axis, portPositive);
-        }
-
-        private static bool IsCog(CrewBoatContext context)
-        {
-            string topName = context != null && context.TopBoat ? context.TopBoat.name.ToLowerInvariant() : "";
-            string worldName = context != null && context.WorldBoat ? context.WorldBoat.name.ToLowerInvariant() : "";
-            return topName.Contains("medi small") || worldName.Contains("medi small") || topName.Contains("cog") || worldName.Contains("cog");
-        }
-
-        private static float AxisValue(MooringBeamAxis axis, Vector3 local)
-        {
-            return axis == MooringBeamAxis.LocalX ? local.x : local.z;
+            Vector3 port = context.WorldBoat.InverseTransformDirection(-context.TopBoat.right);
+            Vector3 bow = context.WorldBoat.InverseTransformDirection(context.TopBoat.forward);
+            return Mathf.Abs(port.x) >= Mathf.Abs(port.z)
+                ? new MooringSideMap(MooringBeamAxis.LocalX, port.x > 0f, bow.z > 0f)
+                : new MooringSideMap(MooringBeamAxis.LocalZ, port.z > 0f, bow.x > 0f);
         }
 
         internal static Vector3 GetRopeAnchorWorld(PickupableBoatMooringRope rope)

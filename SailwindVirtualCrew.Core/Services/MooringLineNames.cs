@@ -14,13 +14,26 @@ namespace SailwindVirtualCrew.Core
         private static readonly string[] Stern = { "back", "stern", "rear", "aft" };
         private static readonly string[] Middle = { "mid", "middle", "center", "centre" };
 
-        /// <param name="objectName">The scene object's name: which end of the ship, when it says.</param>
+        /// <summary>
+        /// Which end of the ship a fairlead is at, among all her lines' (distances toward the bow): "bow", "stern" or
+        /// "midships"; null when her lines are all in one place.
+        /// </summary>
+        public static string EndOf(float fore, float aftmost, float foremost)
+        {
+            float length = foremost - aftmost;
+            if (length < 1f) return null;
+            float along = (fore - aftmost) / length;
+            return along > 2f / 3f ? "bow" : along < 1f / 3f ? "stern" : "midships";
+        }
+
+        /// <param name="objectName">The scene object's name: used only for what isn't known, as it can be wrong.</param>
         /// <param name="side">"port" or "starboard", from where its fairlead is; null when that isn't known.</param>
-        public static string Spoken(string objectName, string side)
+        /// <param name="end">From <see cref="EndOf"/>; null when that isn't known.</param>
+        public static string Spoken(string objectName, string side, string end = null)
         {
             var words = Words(objectName);
-            string end = words.Any(w => Is(w, Bow)) ? "bow" : words.Any(w => Is(w, Stern)) ? "stern"
-                : words.Any(w => Is(w, Middle)) ? "midships" : null;
+            end = end ?? (words.Any(w => Is(w, Bow)) ? "bow" : words.Any(w => Is(w, Stern)) ? "stern"
+                : words.Any(w => Is(w, Middle)) ? "midships" : null);
             string sideWord = side != null ? side.ToLowerInvariant()
                 : words.Any(w => Is(w, "left")) ? "port" : words.Any(w => Is(w, "right")) ? "starboard" : null;
             var parts = new[] { sideWord, end, sideWord == null && end == null ? "mooring" : null, "line" };

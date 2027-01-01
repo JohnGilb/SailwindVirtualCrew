@@ -607,7 +607,7 @@ namespace SailwindVirtualCrew
         private static float _sideSign;
         private static float _halfBeam;
         private static float _foreMin, _foreMax;
-        /// <summary>+1 when the stern is at the high end of the fore-aft axis, -1 at the low end, 0 when unknown.</summary>
+        /// <summary>+1 when the stern is at the high end of the fore-aft axis, -1 at the low end.</summary>
         private static float _sternSign;
 
         private const float HullPartMaxBottom = 0.5f;
@@ -636,17 +636,12 @@ namespace SailwindVirtualCrew
                 _foreMax = Mathf.Max(_foreMax, foreMax);
                 source = "walk collider";
             }
-            // The game names its lines by end ("mooring_rope_back_left"): the stern is where the "back" lines are.
-            var back = scan.Ropes.Where(r => r.Rope && r.Rope.name.IndexOf("back", StringComparison.OrdinalIgnoreCase) >= 0).Select(r => Fore(r.AnchorLocal)).ToList();
-            var front = scan.Ropes.Where(r => r.Rope && r.Rope.name.IndexOf("front", StringComparison.OrdinalIgnoreCase) >= 0).Select(r => Fore(r.AnchorLocal)).ToList();
-            _sternSign = back.Count > 0 && front.Count > 0 && Mathf.Abs(back.Average() - front.Average()) > 0.5f
-                ? Mathf.Sign(back.Average() - front.Average())
-                : 0f;
+            _sternSign = scan.SideMap.BowPositive ? -1f : 1f;
             _hullKnown = true;
             CrewDebugLog.Debug(Phase, "Hull for the tow (" + source + "): half beam " + _halfBeam.ToString("0.0") + " m, ends "
                 + _foreMin.ToString("0.0") + ".." + _foreMax.ToString("0.0") + " m along "
                 + (_beamIsX ? "Z" : "X") + ", rescue side " + (_sideSign > 0 ? "+" : "-") + (_beamIsX ? "X" : "Z")
-                + ", stern " + (_sternSign > 0 ? "+" : _sternSign < 0 ? "-" : "?") + (_beamIsX ? "Z" : "X"));
+                + ", stern " + (_sternSign > 0 ? "+" : "-") + (_beamIsX ? "Z" : "X"));
         }
 
         private static float Fore(Vector3 local) => _beamIsX ? local.z : local.x;
@@ -696,16 +691,9 @@ namespace SailwindVirtualCrew
 
             Vector3 local = worldBoat.InverseTransformPoint(world);
             float fore = Fore(local);
-            // The zone reaches past both ends, further astern (where the ship's way puts the Captain). The stern comes
-            // from the lines' names; failing that, from which way the ship is moving.
-            float sternSign = _sternSign;
-            if (sternSign == 0f)
-            {
-                Vector3 velocity = worldBoat.InverseTransformDirection(BoatVelocity(worldBoat));
-                sternSign = (_beamIsX ? velocity.z : velocity.x) >= 0f ? -1f : 1f;
-            }
-            float behindMin = sternSign < 0f ? _foreMin - AftClearanceZone : _foreMin - ForeClearanceZone;
-            float behindMax = sternSign < 0f ? _foreMax + ForeClearanceZone : _foreMax + AftClearanceZone;
+            // The zone reaches past both ends, further astern (where the ship's way puts the Captain).
+            float behindMin = _sternSign < 0f ? _foreMin - AftClearanceZone : _foreMin - ForeClearanceZone;
+            float behindMax = _sternSign < 0f ? _foreMax + ForeClearanceZone : _foreMax + AftClearanceZone;
             if (fore < behindMin || fore > behindMax)
                 return world;
 
@@ -719,12 +707,6 @@ namespace SailwindVirtualCrew
             Vector3 result = worldBoat.TransformPoint(local);
             result.y = world.y;
             return result;
-        }
-
-        private static Vector3 BoatVelocity(Transform worldBoat)
-        {
-            var body = _topBoat ? _topBoat.GetComponent<Rigidbody>() : null;
-            return body ? body.velocity : Vector3.zero;
         }
 
         private static Vector3 ClampToLine(Vector3 cleat, Vector3 point, float length)

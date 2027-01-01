@@ -27,6 +27,7 @@ namespace SailwindVirtualCrew
         public MooringSide Side { get; }
         public PickupableBoatMooringRope TargetRope { get; }
         public MooringRequestKind Kind { get; }
+        private readonly string _end;
         /// <summary>The cleat chosen for this line when the call was given (so the lines don't cross); null for any.</summary>
         public GPButtonDockMooring PlannedDock { get; }
         public Crewman AssignedCrewman => Assigned.FirstOrDefault() as Crewman;
@@ -52,7 +53,7 @@ namespace SailwindVirtualCrew
 
         public string CommandName =>
             (Kind == MooringRequestKind.Unmoor ? "Unmoor " : "Moor ")
-            + System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(MooringLineNames.Spoken(TargetRope ? TargetRope.name : null, Side.ToString()));
+            + System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(MooringLineNames.Spoken(TargetRope ? TargetRope.name : null, Side.ToString(), _end));
 
         private const float PositioningGraceSeconds = 6f;
         private const float JumpHeight = 1.15f;
@@ -92,6 +93,7 @@ namespace SailwindVirtualCrew
             TargetRope = targetRope;
             Kind = kind;
             PlannedDock = plannedDock;
+            _end = MooringLocator.TryFindRope(targetRope, out var found) ? found.End : null;
         }
 
         internal bool RefreshTarget()

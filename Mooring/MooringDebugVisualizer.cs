@@ -192,7 +192,7 @@ namespace SailwindVirtualCrew
                 }
             }
 
-            scan.SideMap = BuildSideMap(context, anchors);
+            scan.SideMap = BuildSideMap(context);
 
             foreach (var anchor in anchors)
             {
@@ -233,45 +233,10 @@ namespace SailwindVirtualCrew
             return scan;
         }
 
-        private static SideMap BuildSideMap(CrewBoatContext context, List<RopeAnchor> anchors)
+        private static SideMap BuildSideMap(CrewBoatContext context)
         {
-            BeamAxis axis = BeamAxis.LocalX;
-            bool portPositive = false;
-
-            if (anchors.Count >= 2)
-            {
-                float xRange = anchors.Max(a => a.AnchorLocal.x) - anchors.Min(a => a.AnchorLocal.x);
-                float zRange = anchors.Max(a => a.AnchorLocal.z) - anchors.Min(a => a.AnchorLocal.z);
-
-                axis = zRange < xRange ? BeamAxis.LocalZ : BeamAxis.LocalX;
-            }
-
-            var leftSamples = anchors
-                .Where(a => a.Rope.name.ToLowerInvariant().Contains("left"))
-                .Select(a => AxisValue(axis, a.AnchorLocal))
-                .ToList();
-
-            var rightSamples = anchors
-                .Where(a => a.Rope.name.ToLowerInvariant().Contains("right"))
-                .Select(a => AxisValue(axis, a.AnchorLocal))
-                .ToList();
-
-            if (leftSamples.Count > 0 && rightSamples.Count > 0)
-                portPositive = leftSamples.Average() > rightSamples.Average();
-            else
-                portPositive = axis == BeamAxis.LocalZ;
-
-            if (IsCog(context))
-                portPositive = !portPositive;
-
-            return new SideMap(axis, portPositive);
-        }
-
-        private static bool IsCog(CrewBoatContext context)
-        {
-            string topName = context != null && context.TopBoat ? context.TopBoat.name.ToLowerInvariant() : "";
-            string worldName = context != null && context.WorldBoat ? context.WorldBoat.name.ToLowerInvariant() : "";
-            return topName.Contains("medi small") || worldName.Contains("medi small") || topName.Contains("cog") || worldName.Contains("cog");
+            var map = MooringLocator.BuildSideMap(context);
+            return new SideMap(map.Axis == MooringBeamAxis.LocalX ? BeamAxis.LocalX : BeamAxis.LocalZ, map.PortPositive);
         }
 
         private static Vector3 GetRopeAnchorWorld(PickupableBoatMooringRope rope)
