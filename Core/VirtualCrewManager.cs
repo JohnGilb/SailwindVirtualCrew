@@ -2045,6 +2045,12 @@ namespace SailwindVirtualCrew
 
         public void FireCrew(Crewman c)
         {
+            // Fired on shore leave they walk to the trader from where they are in town, so that is read before their leave ends.
+            Vector3 firedPosition = Vector3.zero;
+            Quaternion firedRotation = Quaternion.identity;
+            bool firedAshore = ShoreLeave.IsAshore(c) && CrewNavigationCoordinator.Instance != null
+                && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(c, out firedPosition, out firedRotation);
+            ShoreLeave.LeftCrew(c, "crewman fired");
             // Every task they are on (work, sleep, a post) is abandoned, each with its own cleanup.
             Tasks?.ReleaseMember(c, "crewman fired");
             bool wasFirstOfficer = c != null && c.Role == ShipRole.ChiefOfficer;
@@ -2052,9 +2058,7 @@ namespace SailwindVirtualCrew
             c.CurrentTask = null;
             // Fired at a port (beside its trader, or moored or ashore near one), they wait there for hire again
             // and walk from where they stood aboard to a spot by the trader (PortRecruits).
-            Vector3 firedPosition = Vector3.zero;
-            Quaternion firedRotation = Quaternion.identity;
-            bool hadPose = Crew.Contains(c) && CrewNavigationCoordinator.Instance != null
+            bool hadPose = firedAshore || Crew.Contains(c) && CrewNavigationCoordinator.Instance != null
                 && CrewNavigationCoordinator.Instance.TryGetCrewWorldPose(c, out firedPosition, out firedRotation);
             RemoveFromRoster(c);
             string firedAt = PortRecruits.FiringPortName() ?? PortRecruits.NearbyPortName();
@@ -2063,7 +2067,7 @@ namespace SailwindVirtualCrew
                 AvailableAtPort = PortCrewPools[waitsAt];
             if (waitsAt != null)
             {
-                PortRecruits.OnFired(c, waitsAt, hadPose, firedPosition, firedRotation);
+                PortRecruits.OnFired(c, waitsAt, hadPose, firedPosition, firedRotation, firedAshore);
                 CrewReactions.Farewell(c);
             }
 
@@ -2164,7 +2168,8 @@ namespace SailwindVirtualCrew
         /// <summary>
         /// A new hire picks somewhere on deck to rest (the player can move it later), then walks from where they
         /// stood by the trader to the boat and comes aboard (<see cref="BoardTask"/>). With no body ashore, or no way
-        /// between the boat and the shore, they simply appear at their rest spot.
+        /// between the boat and the shore, they simply appear at their rest spot. While her crew are on shore leave they
+        /// join it instead (<see cref="ShoreLeave.TryJoin"/>).
         /// </summary>
         private void BringAboard(Crewman c)
         {
@@ -2173,7 +2178,10 @@ namespace SailwindVirtualCrew
                 return;
             EnsureRestSpotAboard(c);
 
-            if (Tasks == null || !PortRecruits.TakeHiredBody(c, out var startWorld, out var startRotation))
+            if (Tasks == null)
+                return;
+            bool ashore = PortRecruits.TakeHiredBody(c, out var startWorld, out var startRotation);
+            if (ShoreLeave.TryJoin(c, ashore ? new Pose(startWorld, startRotation) : (Pose?)null) || !ashore)
                 return;
             var task = Tasks.Submit(new BoardTask(c, startWorld, startRotation), Core.CommandSource.System("hiring"));
             if (!Tasks.AssignNow(task, c))
@@ -2264,6 +2272,7 @@ namespace SailwindVirtualCrew
         // abandoned with its own cleanup, as when fired.
         private void StandDown(Crewman c, string reason)
         {
+            ShoreLeave.LeftCrew(c, reason);
             Tasks?.ReleaseMember(c, reason);
             if (_lastNavigator == c) _lastNavigator = null;
             c.CurrentTask = null;

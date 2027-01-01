@@ -246,11 +246,11 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>A crewman was fired and now waits at <paramref name="port"/>: they walk there from where they stood.</summary>
-        internal static void OnFired(Crewman crewman, string port, bool hasPose, Vector3 world, Quaternion rotation)
+        internal static void OnFired(Crewman crewman, string port, bool hasPose, Vector3 world, Quaternion rotation, bool ashore = false)
         {
             if (crewman == null || string.IsNullOrEmpty(port))
                 return;
-            _fired[crewman.Id] = new FiredPose { Port = port, HasPose = hasPose, World = world, Rotation = rotation, Time = PlayClock.Now };
+            _fired[crewman.Id] = new FiredPose { Port = port, HasPose = hasPose, Ashore = ashore, World = world, Rotation = rotation, Time = PlayClock.Now };
             _nextCheck = 0f;
         }
 

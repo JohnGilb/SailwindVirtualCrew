@@ -85,6 +85,7 @@ They don't spend your money.
 - Time ashore rests them like sleep.
 - A long leave refreshes them: about 8 hours ashore leaves them in better form for a few days, a day or two ashore for a week or
   two.
+- Anyone you hire for this ship meanwhile joins them ashore, and comes back with them.
 - **All Hands Return** on the wheel calls them back. Mooring orders or the anchor recall them first, and if the ship comes loose
   they're put back aboard at once.
 

@@ -162,7 +162,9 @@ namespace SailwindVirtualCrew
 
         // The hire's thanks opens the crew's welcome (react.crew_hired, crewmates may reply); if the reaction
         // didn't give it to them (reactions off, the chatter gate), they say it on their own.
-        private void SayThanks()
+        private void SayThanks() => SayThanks(crewman);
+
+        internal static void SayThanks(Crewman crewman)
         {
             var ctx = new LineContext().Set("target", crewman.Name);
             string fired = CrewReactions.Fire(ThanksKey, ctx, opener: crewman);

@@ -400,6 +400,64 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
     }
 
+    [Scenario("shore_leave.hire_joins", "goldrock_dhow_moored", Tags = "shore_leave,hiring", Dirties = true)]
+    public sealed class ShoreLeaveHireJoinsScenario : Scenario
+    {
+        public override string Description => "Hired by the Gold Rock trader while the crew are on shore leave, a recruit joins them from where they stand, without boarding first; one hired away from any trader goes ashore from the ship. One fired ashore goes to the trader from there, off leave at once. The rest come back at All Hands Return; one hired as they return comes aboard as usual, and an order waiting for the crew waits for them too.";
+        public override float TimeoutSec => 600f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            yield return ShoreKit.Clean(s);
+            s.Step("two recruits waiting by the trader");
+            yield return TaskKit.ReadyRole(s, ShipRole.Deckhand, 3);
+            var hands = mgr.Crew.Where(c => c.Role == ShipRole.Deckhand).Take(3).ToList();
+            s.Require(hands.Count == 3, "three deckhands aboard");
+            yield return s.WaitUntil(() => Recruits.ActivePort() != null, 10f, "recruits out");
+            // The third is hired with no body ashore, as another mod's trade office does it.
+            mgr.RemoveFromRoster(hands[2]);
+            foreach (var c in hands.Take(2))
+                mgr.FireCrew(c);
+            yield return s.WaitUntil(() => hands.Take(2).All(c => Recruits.Body(c) != null && !Recruits.IsWalking(c)), 180f, "both reach the trader", 1f);
+
+            yield return ShoreKit.GiveAndWaitAshore(s, 10f);
+
+            s.Step("hire " + hands[0].Name + " by the trader");
+            Vector3 spot = Recruits.Body(hands[0]).transform.position;
+            s.Check((bool)TaskKit.Internal("PortRecruits", "TryHire", hands[0]), "TryHire");
+            s.Check(ShoreKit.IsAshore(hands[0]), "on leave and ashore at once (" + (hands[0].CurrentTask?.Label ?? "no task") + ")");
+            yield return s.Frames(2);
+            s.Check(ShoreKit.Pose(hands[0]) is Vector3 p && Vector3.Distance(p, spot) < 1.5f, "they start where they stood by the trader");
+            yield return TaskKit.ShowCrew(s, hands[0], "hired-on-leave");
+            yield return s.WaitUntil(() => ShoreKit.SpotOf(hands[0]) != null, 120f, hands[0].Name + " gets to a spot ashore", 1f);
+            s.Check(ShoreKit.MinutesAshore(hands[0]) > 0f, "their time ashore counts");
+
+            s.Step("take on " + hands[2].Name + " with nobody seeing it");
+            H.Call(mgr, "TakeOn", hands[2]);
+            yield return s.WaitUntil(() => ShoreKit.IsAshore(hands[2]), 60f, hands[2].Name + " goes ashore from the ship", 1f);
+
+            s.Step("fire " + hands[0].Name + " ashore");
+            Vector3 firedAt = ShoreKit.Pose(hands[0]) ?? Vector3.zero;
+            var leave = ShoreKit.TaskOf(hands[0]);
+            mgr.FireCrew(hands[0]);
+            s.Check(leave != null && leave.Status == SailwindVirtualCrew.Core.CrewTaskStatus.Finished, "their leave is over at once (" + leave?.Status + ")");
+            yield return s.WaitUntil(() => Recruits.Body(hands[0]) != null, 10f, "they turn up as a recruit");
+            float off = Vector3.Distance(Recruits.Body(hands[0]).transform.position, firedAt);
+            s.Check(off < 4f, "from where they stood in town, " + off.ToString("F1") + " m off");
+            yield return s.WaitUntil(() => !Recruits.IsWalking(hands[0]), 180f, "they reach the trader", 1f);
+
+            s.Step("hire " + hands[1].Name + " as all hands return");
+            bool ordered = false, early = false;
+            ShoreKit.Call("RecallThen", (System.Action)(() => { ordered = true; early = hands[1].CurrentTask is BoardTask; }), "a test order");
+            s.Check((bool)TaskKit.Internal("PortRecruits", "TryHire", hands[1]), "TryHire");
+            s.Check(hands[1].CurrentTask is BoardTask, "they come aboard as usual (" + (hands[1].CurrentTask?.Label ?? "no task") + ")");
+            yield return s.WaitUntil(() => !ShoreKit.Active && !(hands[1].CurrentTask is BoardTask), 180f, "leave over, everyone aboard", 2f);
+            s.Check(ordered && !early, "the order waited for the new hire as well (" + (ordered ? early ? "ran while they walked" : "ran after" : "never ran") + ")");
+            ShoreKit.CheckAboard(s);
+        }
+    }
+
     [Scenario("shore_leave.refreshment", "goldrock_dhow_moored", Tags = "shore_leave")]
     public sealed class ShoreLeaveRefreshmentScenario : Scenario
     {

@@ -95,6 +95,17 @@ namespace SailwindVirtualCrew
         /// <summary>Is this crewman on leave (any step of it)?</summary>
         internal static bool IsOnLeave(Crewman c) => c?.CurrentTask is ShoreLeaveTask;
 
+        internal static bool IsAshore(Crewman c) => c?.CurrentTask is ShoreLeaveTask task && task.IsAshore;
+
+        /// <summary>A crewman fired, removed or left off the vessel: their leave ends at once. A cancelled one would walk back first.</summary>
+        internal static void LeftCrew(Crewman c, string reason)
+        {
+            if (c == null)
+                return;
+            (c.CurrentTask as ShoreLeaveTask)?.LeftCrew(reason);
+            Tasks.Remove(c);
+        }
+
         // ------------------------------------------------------------------ giving and ending leave
 
         /// <summary>
@@ -387,11 +398,13 @@ namespace SailwindVirtualCrew
             foreach (var done in Tasks.Where(kv => kv.Value.Status == CrewTaskStatus.Finished).Select(kv => kv.Key).ToList())
                 Tasks.Remove(done);
 
-            if (Recalling && Tasks.Count == 0)
+            // One hired as all hands return is on the way too, and an order waiting for the crew waits for them.
+            if (Recalling && Tasks.Count == 0 && (Stranded || !mgr.Crew.Any(c => c.CurrentTask is BoardTask)))
                 End();
         }
 
-        // Everyone who was aboard when leave was given goes, as soon as they're free: their work is cancelled first.
+        // Everyone who was aboard when leave was given, or hired since, goes as soon as they're free: their work is
+        // cancelled first.
         private static void SendPartyAshore(VirtualCrewManager mgr)
         {
             foreach (var c in mgr.Crew)
@@ -415,14 +428,38 @@ namespace SailwindVirtualCrew
                 }
                 float release = Mathf.Max(Time.unscaledTime, _nextRelease);
                 _nextRelease = release + DisembarkGapSeconds;
-                var task = mgr.Tasks.Submit(new ShoreLeaveTask(c, release, Random.Next()), CommandSource.System("shore_leave"));
-                if (!mgr.Tasks.AssignNow(task, c))
-                {
-                    mgr.Tasks.Cancel(task, c.Name + " is busy");
-                    continue;
-                }
-                Tasks[c] = task;
+                StartLeave(mgr, new ShoreLeaveTask(c, release, Random.Next()));
             }
+        }
+
+        private static void StartLeave(VirtualCrewManager mgr, ShoreLeaveTask task)
+        {
+            var c = task.AssignedCrewman;
+            mgr.Tasks.Submit(task, CommandSource.System("shore_leave"));
+            if (mgr.Tasks.AssignNow(task, c))
+                Tasks[c] = task;
+            else
+                mgr.Tasks.Cancel(task, c.Name + " is busy");
+        }
+
+        /// <summary>
+        /// A crewman just hired for the ship whose crew are ashore joins them: from <paramref name="hiredAt"/>, where they
+        /// stood by the trader, or over the side like the rest when nobody saw them hired (null). False when there is no
+        /// leave to join, or all hands are on their way back: they come aboard as usual.
+        /// </summary>
+        internal static bool TryJoin(Crewman c, Pose? hiredAt)
+        {
+            var mgr = VirtualCrewManager.Instance;
+            if (!Active || Recalling || c == null || mgr?.Tasks == null || !_boat || CrewBoatContextResolver.GetActiveWorldBoat() != _boat)
+                return false;
+            Party.Add(c.Id);
+            // Anchored off, the shore surveyed can end short of the trader. With no way from there they'd walk straight through
+            // the hills to everywhere they go, so they start from the ship with the others.
+            bool cutOff = hiredAt.HasValue && ShoreNavMesh.CoversLeave && !ShoreNavMesh.TryPathLength(hiredAt.Value.position, LandingGround, out _);
+            CrewDebugLog.Info(Phase, c.Name + ", just hired, joins the shore leave" + (cutOff ? " from the ship: no way from the trader to the landing" : ""));
+            if (hiredAt.HasValue && !cutOff)
+                StartLeave(mgr, new ShoreLeaveTask(c, Time.unscaledTime, Random.Next(), hiredAt));
+            return true;
         }
 
         private static void FollowWorldShift()

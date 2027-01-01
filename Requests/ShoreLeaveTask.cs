@@ -11,6 +11,7 @@ namespace SailwindVirtualCrew
     /// somewhere to go (<see cref="ShoreLeaveSpots"/>) — a stall to look over, the tavern's bar for a drink, a spot
     /// with a view — walk there round the buildings and spend a while. Called back, they walk to the dock and leap
     /// aboard; stranded (the boat no longer held), they are put on the ground by the ship and leap straight aboard.
+    /// One hired during the leave is ashore already, and starts from where they were hired.
     ///
     /// The body is posed from here every frame (the navigation agent waits on deck at the way ashore, as for a haul).
     /// Places are kept in world space and moved with the port when the floating origin shifts the world.
@@ -28,6 +29,8 @@ namespace SailwindVirtualCrew
         private const float SeatedHipsAboveGround = 0.10f;
         // At a stall that closes: a few seconds more before moving on.
         private const float ClosedStallLinger = 4f;
+        // Just hired: this long with the Captain before they wander off.
+        private const float HiredLinger = 4f;
 
         private enum Step
         {
@@ -41,6 +44,9 @@ namespace SailwindVirtualCrew
 
         private readonly Crewman crewman;
         private readonly float releaseAt;
+        private readonly Pose? hiredAt;
+        /// <summary>Hired during the leave, where the Captain stands: they say their thanks themselves.</summary>
+        internal bool StartedAshore { get; private set; }
         private readonly System.Random random;
         private Step step = Step.Waiting;
         private Transform boat;
@@ -77,10 +83,12 @@ namespace SailwindVirtualCrew
         private bool recalled;
         private bool hurry;
 
-        public ShoreLeaveTask(Crewman crewman, float releaseAt, int seed)
+        /// <param name="hiredAt">Where they stand ashore, just hired (world); null for one aboard.</param>
+        public ShoreLeaveTask(Crewman crewman, float releaseAt, int seed, Pose? hiredAt = null)
         {
             this.crewman = crewman;
             this.releaseAt = releaseAt;
+            this.hiredAt = hiredAt;
             random = new System.Random(seed);
         }
 
@@ -225,12 +233,17 @@ namespace SailwindVirtualCrew
             CrewDebugLog.Debug(Phase, crewman.Name + " stranded: put ashore by the ship, leaping aboard");
         }
 
+        /// <summary>They are in the crew no longer: the leave ends where they stand, with no walk back to the ship.</summary>
+        internal void LeftCrew(string reason) => Finish(CrewTaskResult.Abandoned(reason));
+
         // ------------------------------------------------------------------ task hooks
 
         protected override void OnBegin()
         {
             boat = CrewBoatContextResolver.GetActiveWorldBoat();
             step = Step.Waiting;
+            if (hiredAt.HasValue)
+                BeginAshore(hiredAt.Value);
         }
 
         protected override void OnTick(double dtSeconds)
@@ -315,6 +328,37 @@ namespace SailwindVirtualCrew
         }
 
         // ------------------------------------------------------------------ leaving the ship
+
+        // Hired during the leave: their body stands where it stood by the trader, turned to the Captain. With no body to
+        // place there they go over the side like the rest (still Waiting).
+        private void BeginAshore(Pose at)
+        {
+            var navigation = CrewNavigationCoordinator.Instance;
+            if (navigation == null || !boat || Route == null)
+                return;
+            Quaternion arrival = Quaternion.Inverse(boat.rotation) * ShoreWalk.LookRotation(Route.DockWorld, Route.BoatAnchorWorld, at.rotation);
+            if (!navigation.TryBeginBoarding(this, crewman, Route.BoatAnchorLocal, arrival, at.position, at.rotation))
+                return;
+            hasBody = true;
+            navStarted = true;
+            standWorld = at.position;
+            facing = at.rotation;
+            standRotation = at.rotation;
+            dwellUntil = Time.unscaledTime + HiredLinger;
+            var cam = Camera.main;
+            if (cam)
+            {
+                standRotation = ShoreWalk.LookRotation(standWorld, cam.transform.position, facing);
+                SetLook(cam.transform.position);
+                nextLookAt = dwellUntil;
+            }
+            arrived = true;
+            StartedAshore = true;
+            step = Step.Ashore;
+            StartWorking();
+            BoardTask.SayThanks(crewman);
+            CrewDebugLog.Debug(Phase, crewman.Name + " starts ashore, where they were hired");
+        }
 
         private void BeginGangway(CrewNavigationCoordinator navigation)
         {

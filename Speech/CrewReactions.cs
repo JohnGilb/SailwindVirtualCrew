@@ -153,7 +153,8 @@ namespace SailwindVirtualCrew
         {
             var hire = ChatterSystem.CrewById(e.CrewId);
             // Walking aboard from the trader, they thank the Captain there themselves, before setting off (BoardTask).
-            if (hire?.CurrentTask is BoardTask)
+            // So does one who joins the crew's shore leave from there.
+            if (hire?.CurrentTask is BoardTask || hire?.CurrentTask is ShoreLeaveTask leave && leave.StartedAshore)
                 return;
             // Hired for another of the Captain's ships: not here to say so.
             if (hire == null)
