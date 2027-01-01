@@ -111,7 +111,7 @@ namespace SailwindVirtualCrew
             bool projected = false;
 
             Vector3 controlLocal = _context.WorldBoat.InverseTransformPoint(anchorWorld);
-            if (TryProjectStation(typeName, requestedLocal, controlLocal.y, out var hitWorld))
+            if (TryProjectStation(typeName, requestedLocal, controlLocal, out var hitWorld))
             {
                 projectedLocal = _navMesh.WorldToProxyLocal(hitWorld);
                 projected = true;
@@ -150,19 +150,19 @@ namespace SailwindVirtualCrew
             station.HasCustomLocation = true;
         }
 
-        private bool TryProjectStation(string typeName, Vector3 requestedLocal, float anchorLocalY, out Vector3 hitWorld)
+        private bool TryProjectStation(string typeName, Vector3 requestedLocal, Vector3 anchorLocal, out Vector3 hitWorld)
         {
             hitWorld = Vector3.zero;
             if (_navMesh == null || !_navMesh.IsBaked)
                 return false;
 
-            if (typeName == "helm" && TryProjectHelmToHighestDeck(requestedLocal, anchorLocalY, out hitWorld))
+            if (typeName == "helm" && TryProjectHelmToHighestDeck(requestedLocal, anchorLocal.y, out hitWorld))
                 return true;
 
             if (typeName == "helm")
                 return _navMesh.TryGetWorldOnNavMeshQuiet(requestedLocal, 4f, out hitWorld);
 
-            if (!StationSpots.TryFind(requestedLocal, anchorLocalY,
+            if (!StationSpots.TryFind(requestedLocal, anchorLocal,
                     (local, distance) => _navMesh.TryGetWorldOnNavMeshQuiet(local, distance, out var world) ? _navMesh.WorldToProxyLocal(world) : (Vector3?)null,
                     _navMesh.IsOnDeck, out var spot))
                 return false;

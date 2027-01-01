@@ -28,6 +28,8 @@ namespace SailwindVirtualCrew.Core.Docking
         /// <summary>The least a sheet shows from bottom to top, and the room left round the way.</summary>
         private const float LeastHeight = 160f, Room = 1.3f;
         private const int SmoothRounds = 1;
+        /// <summary>So far may the wind on the sheet be off, in degrees. She plans again for as much.</summary>
+        private const float WindOff = 20f;
 
         public static DockingSketch In(HarbourPicture harbour, DockingRoute route, float aspect)
         {
@@ -61,11 +63,12 @@ namespace SailwindVirtualCrew.Core.Docking
 
         /// <summary>
         /// Is <paramref name="other"/> the same way as this, or the rest of it? She plans again as she goes, mostly to find the way she
-        /// is on already, and that needs no new drawing.
+        /// is on already, and that needs no new drawing unless the wind on it is no longer right.
         /// </summary>
         public bool SameWayAs(DockingSketch other)
         {
             if (other == null || other.islandKey != islandKey || other.outward != outward || route == null || other.route == null || other.route.Length < 2) return false;
+            if (Math.Abs(DockingHelm.Delta(windFrom, other.windFrom)) > WindOff) return false;
             float near = Math.Max(10f, frameHeight * 0.03f);
             if (!outward && (Math.Abs(shipX - other.shipX) > near / 2f || Math.Abs(shipZ - other.shipZ) > near / 2f)) return false;
             for (int i = 0; i + 1 < other.route.Length; i += 2)

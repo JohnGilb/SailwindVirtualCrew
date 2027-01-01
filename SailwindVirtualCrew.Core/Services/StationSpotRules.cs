@@ -12,6 +12,16 @@ namespace SailwindVirtualCrew.Core
 
         private const float HeightWeight = 0.25f, OutOfReachWeight = 2f, OffDeckCost = 1f;
 
+        /// <summary>How far from the middle of a control people stand that is turned from all sides, such as a capstan.</summary>
+        public const float BesideRadius = 0.75f;
+
+        private const float TopRadius = 0.4f, TopBelow = 0.3f;
+
+        /// <summary>Whether someone there would stand in the control itself: a capstan is low, and the deck is walkable right under it.</summary>
+        /// <param name="away">Distance from the middle of the control, seen from above.</param>
+        /// <param name="below">How far the place is below the control.</param>
+        public static bool IsOnTop(float away, float below) => away < TopRadius && below < TopBelow;
+
         /// <summary>
         /// The lower the better. A place out of reach of the control counts for little, so the deck beside it wins over the
         /// one underneath; so does one that is not joined to a deck, where nobody can walk.

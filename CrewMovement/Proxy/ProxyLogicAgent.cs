@@ -244,8 +244,23 @@ namespace SailwindVirtualCrew
             DumpState();
         }
 
+        // Steps the NavMesh leaves out are a steep link that the agent would cross at its full speed, twice what a walk down them
+        // covers over the ground: the body then plunges, which Sailwind Player Model shows as a fall, arms out.
+        private const float StairsSpeedShare = 0.5f;
+        private float _speed;
+
+        private void ApplySpeed()
+        {
+            if (!IsValid || _speed <= 0f)
+                return;
+            float speed = _agent.isOnOffMeshLink ? _speed * StairsSpeedShare : _speed;
+            if (_agent.speed != speed)
+                _agent.speed = speed;
+        }
+
         internal void Tick()
         {
+            ApplySpeed();
             if (!IsValid || !_hasDestination || _arrivalLogged)
                 return;
 
@@ -353,8 +368,8 @@ namespace SailwindVirtualCrew
 
         internal void SetSpeed(float speed)
         {
-            if (IsValid)
-                _agent.speed = speed;
+            _speed = speed;
+            ApplySpeed();
         }
 
         internal void Stop()

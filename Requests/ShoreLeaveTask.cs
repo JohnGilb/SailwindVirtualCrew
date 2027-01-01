@@ -61,6 +61,7 @@ namespace SailwindVirtualCrew
         // Standing inside (a tavern off the NavMesh): the way back out, walked straight, before walking on.
         private List<Vector3> wayOut;
         private ShoreLeaveActivity lastActivity;
+        private int roundsNowhere; // in a row without a place to go
         private float dwellUntil;
         private float arrivedAt;
         private bool arrived;
@@ -433,12 +434,15 @@ namespace SailwindVirtualCrew
             if (next == null)
             {
                 // Nothing yet (the shore still being surveyed, or cut off): stand and look about a little longer.
-                ShoreLeave.NoteNowhereToGo(crewman);
+                // One round may only have had bad luck with its random places.
+                if (++roundsNowhere >= 5)
+                    ShoreLeave.NoteNowhereToGo(crewman);
                 spot = null;
                 standRotation = facing;
                 dwellUntil = Time.unscaledTime + 4f;
                 return;
             }
+            roundsNowhere = 0;
             spot = next;
             lastActivity = next.Activity;
             ShoreLeaveSpots.Claim(this, next.StandWorld);

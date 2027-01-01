@@ -131,6 +131,19 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void TheSameWayInAnotherWindIsDrawnAgain()
+        {
+            DockingSketch Wind(float from)
+            {
+                var sketch = DockingSketch.In(Harbour(), Way(-150f, 100f, 0f, 90f, 0f, 40f), Aspect);
+                sketch.windFrom = from;
+                return sketch;
+            }
+            Assert.That(Wind(45f).SameWayAs(Wind(105f)), Is.False);
+            Assert.That(Wind(350f).SameWayAs(Wind(5f)), Is.True, "across north");
+        }
+
+        [Test]
         public void TheWayOutIsDrawnFromTheQuay()
         {
             var route = new DepartureRoute { Start = new DepartureStart { X = 0f, Z = 40f, Heading = 270f }, Ship = new DockingShip(),

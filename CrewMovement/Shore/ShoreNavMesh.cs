@@ -54,7 +54,7 @@ namespace SailwindVirtualCrew
         // everything below this is marked unwalkable: walks and landings stay out of the water.
         private const float WaterlineY = 0.4f;
         // The NavMesh "Not Walkable" area.
-        private const int NotWalkableArea = 1;
+        internal const int NotWalkableArea = 1;
         // Looking for a landing: probes this far apart, each searching this far for the NavMesh.
         private const float LandingProbeSpacing = 3f;
         private const float LandingProbeRadius = 6f;
@@ -1221,7 +1221,10 @@ namespace SailwindVirtualCrew
                     continue;
                 }
 
-                kept.Add(source);
+                var used = source;
+                if (collider && IsRoof(collider))
+                    used.area = NotWalkableArea;
+                kept.Add(used);
             }
 
             CrewDebugLog.Debug(Phase, "Skipped colliders: " + (skipped.Count == 0
@@ -1229,6 +1232,12 @@ namespace SailwindVirtualCrew
                 : string.Join(", ", skipped.OrderByDescending(p => p.Value).Select(p => p.Key + "=" + p.Value).ToArray())));
             return kept;
         }
+
+        /// <summary>
+        /// A house roof, by its name. Where the eave is near a slope or a terrace it is joined to the street, and at Dragon Cliffs
+        /// people walked over one to their table. It still stops and covers what is under it.
+        /// </summary>
+        internal static bool IsRoof(Collider collider) => collider.name.IndexOf("roof", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
         private static string GetSkipReason(Collider collider, CrewBoatContext context)
         {

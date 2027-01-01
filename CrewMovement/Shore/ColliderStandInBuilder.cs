@@ -68,8 +68,11 @@ namespace SailwindVirtualCrew
             return new Bounds(_localArea.center + _frame.position, _localArea.size);
         }
 
+        private int _area; // the kind of ground that the collider in hand gives
+
         private void Sample(Collider collider, Bounds area)
         {
+            _area = ShoreNavMesh.IsRoof(collider) ? ShoreNavMesh.NotWalkableArea : 0;
             Bounds b = collider.bounds;
             float minX = Mathf.Max(b.min.x, area.min.x), maxX = Mathf.Min(b.max.x, area.max.x);
             float minZ = Mathf.Max(b.min.z, area.min.z), maxZ = Mathf.Min(b.max.z, area.max.z);
@@ -193,7 +196,7 @@ namespace SailwindVirtualCrew
                     shape = NavMeshBuildSourceShape.Box,
                     size = new Vector3(x1 - x0, span.Top - span.Bottom, step),
                     transform = toFrame * Matrix4x4.Translate(center),
-                    area = 0
+                    area = _area
                 });
             }
         }
