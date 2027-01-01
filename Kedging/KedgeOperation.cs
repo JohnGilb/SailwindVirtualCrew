@@ -120,8 +120,8 @@ namespace SailwindVirtualCrew
             _pull = new WinchTarget(survey.Winch, 0f);
         }
 
-        internal static Vector3 FromShifting(Vector3 p) => Refs.shiftingWorld ? Refs.shiftingWorld.TransformPoint(p) : p;
-        internal static Vector3 ToShifting(Vector3 p) => Refs.shiftingWorld ? Refs.shiftingWorld.InverseTransformPoint(p) : p;
+        internal static Vector3 FromShifting(Vector3 p) => WorldRoots.Now(p);
+        internal static Vector3 ToShifting(Vector3 p) => WorldRoots.Keep(p);
 
         internal static Quaternion Level(Quaternion rotation)
         {
@@ -179,20 +179,25 @@ namespace SailwindVirtualCrew
         private static float LevelSpeed(Rigidbody body) => new Vector2(body.velocity.x, body.velocity.z).magnitude;
 
         /// <summary>
-        /// Orders the anchor taken to a spot on the water and her hauled to it. False, with the words for the Captain, when it
-        /// can't be done; <paramref name="reason"/> is then the code of the crew's own line about it (fail.kedge), if they have one.
+        /// Orders the anchor taken to a spot on the water and her hauled to it; to the nearest that works on that bearing when
+        /// it is too close or too far, or she has moved since it was picked. False, with the words for the
+        /// Captain, when it can't be done; <paramref name="reason"/> is then the code of the crew's own line about it (fail.kedge),
+        /// if they have one.
         /// </summary>
         internal static bool TryStart(CommandSource source, Vector3 spotWorld, out string reason, out string why)
         {
             reason = null;
             if (!CanStart(out var survey, out why))
                 return false;
-            reason = survey.Refusal(spotWorld, out float depth, out why);
+            var found = survey.NearestSpot(spotWorld, Vector3.zero, out Vector3 spot);
+            reason = KedgeSurvey.Refusal(found.Refusal, out why);
             if (reason != null)
                 return false;
+            if (found.Limit != KedgeLimit.None)
+                CrewDebugLog.Debug(LogPhase, "Asked for a spot " + KedgeSurvey.Flat(survey.BowPoint, spotWorld).ToString("0.0") + " m off: moved to "
+                    + found.Distance.ToString("0.0") + " m (" + found.Limit + ")");
 
-            spotWorld.y = KedgeSurvey.SeaLevel();
-            var op = new KedgeOperation(survey, source, spotWorld, depth);
+            var op = new KedgeOperation(survey, source, spot, found.Height - survey.HeightOver(0f));
             var runner = VirtualCrewManager.Instance?.Operations;
             if (runner == null)
             {

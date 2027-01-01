@@ -198,9 +198,11 @@ namespace SailwindVirtualCrew.Core
         public WheelShoreLeave ShoreLeave;
         /// <summary>The anchor is stowed and the ship still, and the Captain is looking at water: the anchor can be taken out there.</summary>
         public bool CanKedge;
-        /// <summary>How far off that water is, from the bow (metres).</summary>
+        /// <summary>How far from the bow the anchor will go (metres).</summary>
         public float KedgeDistance;
-        /// <summary>Why the anchor can't be taken there, as far as range and depth go; the order is still offered, and says so.</summary>
+        /// <summary>What keeps it from going where the Captain looked, when it goes short of there or past it.</summary>
+        public KedgeLimit KedgeLimit;
+        /// <summary>Why the anchor can't be taken out that way; the order is still offered, and says so.</summary>
         public KedgeRefusal KedgeRefusal;
         /// <summary>The ship is being kedged (or the anchor is on its way out).</summary>
         public bool Kedging;
@@ -489,7 +491,7 @@ namespace SailwindVirtualCrew.Core
             else if (state.CanKedge && !ashore)
                 list.Add(new WheelOption
                 {
-                    Id = "kedge", Top = "KEDGE", Sub = "HERE", EvenLines = true, Order = KedgeCaption(state.KedgeDistance, state.KedgeRefusal),
+                    Id = "kedge", Top = "KEDGE", Sub = "HERE", EvenLines = true, Order = KedgeCaption(state.KedgeDistance, state.KedgeLimit, state.KedgeRefusal),
                     Requires = WheelRequirement.Deckhand, Action = WheelAction.KedgeHere,
                 });
             if (state.ShoreLeave == WheelShoreLeave.Give)
@@ -557,15 +559,22 @@ namespace SailwindVirtualCrew.Core
             }
         }
 
-        /// <summary>"Kedge here, 38 m", and why not when the anchor can't go there.</summary>
-        public static string KedgeCaption(float distance, KedgeRefusal refusal)
+        /// <summary>"Kedge here, 38 m", with what decided it when that isn't where the Captain looked; or why not.</summary>
+        public static string KedgeCaption(float distance, KedgeLimit limit, KedgeRefusal refusal)
         {
-            string text = "Kedge here, " + Math.Round(distance).ToString(System.Globalization.CultureInfo.InvariantCulture) + " m";
             switch (refusal)
             {
-                case KedgeRefusal.TooFar: return text + " (out of reach)";
-                case KedgeRefusal.TooClose: return text + " (too close)";
-                case KedgeRefusal.TooDeep: return text + " (too deep)";
+                case KedgeRefusal.None: break;
+                case KedgeRefusal.TooClose: return "Kedge here (too close)";
+                case KedgeRefusal.TooDeep: return "Kedge here (too deep)";
+                default: return "Kedge here (something in the way)";
+            }
+            string text = "Kedge here, " + Math.Round(distance).ToString(System.Globalization.CultureInfo.InvariantCulture) + " m";
+            switch (limit)
+            {
+                case KedgeLimit.Rope: return text + " (as far as the rope goes)";
+                case KedgeLimit.Haul: return text + " (as close as she'll haul)";
+                case KedgeLimit.Way: return text + " (as far as the way is clear)";
                 default: return text;
             }
         }

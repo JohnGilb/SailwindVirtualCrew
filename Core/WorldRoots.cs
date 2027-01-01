@@ -20,6 +20,26 @@ namespace SailwindVirtualCrew
             return world && (island.IsChildOf(world) || !island.parent && island.gameObject.scene == world.gameObject.scene);
         }
 
+        private static Transform _frame;
+
+        /// <summary>
+        /// The world point as it is kept across a shift of the world, and back. The game moves what stands in its shifting
+        /// world and not that itself, so places kept relative to <see cref="Refs.shiftingWorld"/> are left behind: this goes by
+        /// an empty object of our own in there.
+        /// </summary>
+        internal static Vector3 Keep(Vector3 world) => Frame() is Transform frame ? world - frame.position : world;
+        internal static Vector3 Now(Vector3 kept) => Frame() is Transform frame ? kept + frame.position : kept;
+
+        private static Transform Frame()
+        {
+            if (!_frame && Refs.shiftingWorld)
+            {
+                _frame = new GameObject("VirtualCrew world frame").transform;
+                _frame.SetParent(Refs.shiftingWorld, false);
+            }
+            return _frame ? _frame : null;
+        }
+
         /// <summary>Every island that is there. The game keeps a list, and going through the whole scene for them takes milliseconds.</summary>
         internal static List<IslandHorizon> Islands()
         {

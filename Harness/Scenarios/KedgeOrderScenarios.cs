@@ -63,7 +63,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
     [Scenario("kedge.order", "at_sea_crewed", Tags = "kedge,tasks", Dirties = true)]
     public sealed class KedgeOrderScenario : Scenario
     {
-        public override string Description => "Kedge here, with the anchor put straight on the spot: spots out of reach or too near are refused with a line, the wheel offers the order over open water, the crew haul her home on the winch with the helm amidships and she doesn't count as anchored meanwhile; stopped half way the anchor stays down and counts again; an order to raise the anchor takes it over.";
+        public override string Description => "Kedge here, with the anchor put straight on the spot: spots out of reach or too near become the nearest that works, a rope that reaches no ground is refused with a line, the wheel offers the order over open water, the crew haul her home on the winch with the helm amidships and she doesn't count as anchored meanwhile; stopped half way the anchor stays down and counts again; an order to raise the anchor takes it over.";
         public override float TimeoutSec => 900f;
 
         public override IEnumerator Run(ScenarioContext s)
@@ -87,11 +87,32 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
         private static IEnumerator Body(ScenarioContext s, KedgeLab lab, KedgeLab.Track track)
         {
+            s.Step("too close and too far");
+            // With the swim, which stops cleanly before the anchor has left the bow.
+            KedgeKit.SkipSwim = false;
+            foreach (float asked in new[] { 0f, 5f, 120f, 1000f })
+            {
+                Vector3 pick = KedgeKit.Ahead(lab, track, asked);
+                s.Require(KedgeKit.Order(pick), "an order for " + asked + " m off is taken");
+                Vector3 went = (Vector3)KedgeKit.Of("SpotWorld");
+                float off = KedgeLab.Flat(lab.BowPoint, went), height = lab.BowPoint.y - lab.Sea + lab.DepthAt(went.x, went.z);
+                s.Note("asked " + asked, "goes " + KedgeLab.F(off) + " m off, bow " + KedgeLab.F(height) + " m above the ground");
+                s.Check(KedgeRules.Check(off, height, lab.Rope.maxLength) == KedgeRefusal.None, "it goes to a spot that works");
+                s.Check(asked < off ? off - KedgeRules.NearestDistance(height) < 5f : KedgeRules.FurthestDistance(lab.Rope.maxLength, height) - off < 5f,
+                    "the nearest to the one asked for");
+                if (asked > 1f)
+                    s.Check(Vector3.Angle(Level(went - lab.BowPoint), Level(pick - lab.BowPoint)) < 1f, "on the same bearing");
+                KedgeKit.Stop();
+                yield return s.WaitUntil(() => KedgeKit.Op == null, 10f, "stopped");
+            }
+            KedgeKit.SkipSwim = true;
+
             s.Step("refusals");
             long mark = s.TraceMark();
-            s.Check(!KedgeKit.Order(KedgeKit.Ahead(lab, track, lab.Rope.maxLength + 20f)), "past the rope's end is refused");
-            s.Check(!KedgeKit.Order(KedgeKit.Ahead(lab, track, 6f)), "close under the bow is refused");
-            s.Check(!KedgeKit.Order(lab.Boat.position), "under the ship is refused");
+            float rope = lab.Rope.maxLength;
+            lab.Rope.maxLength = 8f;
+            s.Check(!KedgeKit.Order(KedgeKit.Ahead(lab, track, 6f)), "with too little rope for the depth it is refused");
+            lab.Rope.maxLength = rope;
             s.Check(KedgeKit.Stage == "None", "nothing under way after a refusal");
             s.Check(!KedgeKit.Stop(), "nothing to stop");
             yield return s.Seconds(1f);
@@ -108,7 +129,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 view = H.CallStatic("SailwindVirtualCrew.UI.CommandWheelController", "ReadOpenViewState", s.Mgr);
             }
             s.Check((bool)H.Get(view, "LookingAtSea"), "the Captain can see the water");
-            s.Note("wheel", "looking at sea " + H.Get(view, "LookingAtSea") + ", can kedge " + H.Get(view, "CanKedge") + ", " + H.Get(view, "KedgeDistance") + " m, " + H.Get(view, "KedgeRefusal"));
+            s.Note("wheel", "looking at sea " + H.Get(view, "LookingAtSea") + ", can kedge " + H.Get(view, "CanKedge") + ", " + H.Get(view, "KedgeDistance") + " m, limit " + H.Get(view, "KedgeLimit") + ", refusal " + H.Get(view, "KedgeRefusal"));
             s.Check((bool)H.Get(view, "CanKedge"), "looking at open water, the wheel offers Kedge Here");
 
             s.Step("hauled home");
@@ -148,9 +169,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(KedgeKit.Op == null && lab.Anchor.IsSet(), "the anchor stays down");
             s.Check(KedgeKit.CountsAsHeld(), "and she lies at anchor now");
             KedgeKit.CheckLetGo(s, lab, "stopped");
-            float rope = lab.RopeOut;
+            float ropeOut = lab.RopeOut;
             yield return s.Seconds(5f);
-            s.Check(Mathf.Abs(lab.RopeOut - rope) < 0.1f, "the rope is left as it is");
+            s.Check(Mathf.Abs(lab.RopeOut - ropeOut) < 0.1f, "the rope is left as it is");
             s.Check(!KedgeKit.Order(KedgeKit.Ahead(lab, track, 40f)), "no kedging with the anchor down");
 
             s.Step("the anchor wanted");
@@ -166,6 +187,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             foreach (var task in s.Mgr.Tasks.Tasks.OfType<SailWorkTask>().ToList()) s.Mgr.Tasks.Cancel(task, "scenario over");
             lab.Stow();
         }
+
+        private static Vector3 Level(Vector3 v) => new Vector3(v.x, 0f, v.z);
     }
 
     /// <summary>Phase 3: the swim.</summary>
@@ -189,6 +212,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             yield return lab.MoveTo(track, 60f);
 
             s.Step("the order");
+            // The swell surges her about; the order is refused while she makes more than 0.7 m/s.
+            yield return s.WaitUntil(() => new Vector2(lab.Boat.velocity.x, lab.Boat.velocity.z).magnitude < 0.5f, 60f, "she lies still");
             long mark = s.TraceMark();
             Vector3 spot = KedgeKit.Ahead(lab, track, 45f, 20f);
             Vector3 island = KedgeLab.IslandRoot().position;
@@ -211,6 +236,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var steps = new List<string>();
             var shot = new HashSet<string>();
             float deadline = Time.time + 300f;
+            Vector3 offsetBefore = FloatingOriginManager.instance.outCurrentOffset;
             while (task.Status != CrewTaskStatus.Finished && Time.time < deadline)
             {
                 yield return new WaitForEndOfFrame();
@@ -221,6 +247,10 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                     step = now;
                     stepAt = Time.time;
                     s.Note("at " + now, KedgeKit.Describe);
+                    // The game moves the world under them while they are out, as it does every 512 m.
+                    var origin = FloatingOriginManager.instance;
+                    if (now == "Out" && !GameState.waitingForShift)
+                        H.Call(origin, "ShiftSmoothly", origin.shifterObject.position.x > 0f ? -1 : 1, 0);
                 }
                 island = KedgeLab.IslandRoot().position;
                 var root = BodyOf(s, swimmer);
@@ -265,6 +295,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Check(task.Status == CrewTaskStatus.Finished, "the swimmer is done");
             s.Check(task.Result?.Outcome == CrewTaskOutcome.Completed && task.Result?.Reason == "back aboard", "and back aboard (" + task.Result?.Reason + ")");
             s.Check(letGoOff < 2f, "let go at the spot");
+            s.Check((FloatingOriginManager.instance.outCurrentOffset - offsetBefore).magnitude > 100f, "the world was moved meanwhile");
             s.Check(farthestJump < 1f, "the body never jumps");
             s.Check(deepestInHull < 0.05f, "nobody swims through the hull");
             s.Check(worstGrip < 2.5f, "the anchor stays with the swimmer");

@@ -223,8 +223,8 @@ Avast hauling, aye.
 Aye, belay that.
 
 [fail.kedge]
-# The anchor can't be taken there. reason: too_far (past the end of the rope), too_close, too_deep, blocked (land, a dock
-# or a ship there or on the way).
+# The anchor can't be taken there. reason: too_close (she drifted near during the swim), too_deep (all along that way),
+# blocked (land, a dock or a ship there or on the way), too_far (not used now: the anchor goes as far as the rope does).
 (reason=too_far) The rope won't reach that far, Captain.
 (reason=too_far) That's past the end of our rope.
 (reason=too_close) That's too close to haul on, Captain.

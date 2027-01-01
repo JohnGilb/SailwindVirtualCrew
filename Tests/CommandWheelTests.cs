@@ -563,10 +563,14 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
-        public void TheKedgeCaptionGivesTheDistanceAndWhyNot()
+        public void TheKedgeCaptionGivesTheDistanceWithWhatDecidedItOrWhyNot()
         {
-            Assert.That(CommandWheel.KedgeCaption(37.6f, KedgeRefusal.None), Is.EqualTo("Kedge here, 38 m"));
-            Assert.That(CommandWheel.KedgeCaption(120f, KedgeRefusal.TooFar), Is.EqualTo("Kedge here, 120 m (out of reach)"));
+            Assert.That(CommandWheel.KedgeCaption(37.6f, KedgeLimit.None, KedgeRefusal.None), Is.EqualTo("Kedge here, 38 m"));
+            Assert.That(CommandWheel.KedgeCaption(44f, KedgeLimit.Rope, KedgeRefusal.None), Is.EqualTo("Kedge here, 44 m (as far as the rope goes)"));
+            Assert.That(CommandWheel.KedgeCaption(16f, KedgeLimit.Haul, KedgeRefusal.None), Is.EqualTo("Kedge here, 16 m (as close as she'll haul)"));
+            Assert.That(CommandWheel.KedgeCaption(28f, KedgeLimit.Way, KedgeRefusal.None), Is.EqualTo("Kedge here, 28 m (as far as the way is clear)"));
+            Assert.That(CommandWheel.KedgeCaption(0f, KedgeLimit.None, KedgeRefusal.TooDeep), Is.EqualTo("Kedge here (too deep)"));
+            Assert.That(CommandWheel.KedgeCaption(0f, KedgeLimit.None, KedgeRefusal.Blocked), Is.EqualTo("Kedge here (something in the way)"));
         }
 
         [Test]

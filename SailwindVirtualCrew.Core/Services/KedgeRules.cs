@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SailwindVirtualCrew.Core
 {
@@ -12,6 +13,48 @@ namespace SailwindVirtualCrew.Core
         TooClose,
         /// <summary>So deep that no spot the rope reaches gives a worthwhile haul.</summary>
         TooDeep,
+        /// <summary>Land, a dock or another vessel lies there, or on the way.</summary>
+        Blocked,
+    }
+
+    /// <summary>What kept the anchor from going where the Captain looked, when it goes somewhere else on that bearing.</summary>
+    public enum KedgeLimit
+    {
+        /// <summary>It goes where he looked.</summary>
+        None,
+        /// <summary>Further out the rope doesn't reach the ground, or not at an angle that holds.</summary>
+        Rope,
+        /// <summary>Further in there is too little to haul on.</summary>
+        Haul,
+        /// <summary>Further out something lies in the way.</summary>
+        Way,
+    }
+
+    /// <summary>The ground at one distance from the bow.</summary>
+    public struct KedgeSounding
+    {
+        public float Distance;
+        /// <summary>Of the point on the bow above the ground there.</summary>
+        public float Height;
+        /// <summary>Against the hull, or under it: no place for the anchor, though the swimmer gets past.</summary>
+        public bool AtHull;
+
+        public KedgeSounding(float distance, float height, bool atHull = false)
+        {
+            Distance = distance;
+            Height = height;
+            AtHull = atHull;
+        }
+    }
+
+    /// <summary>Where the anchor goes for a spot the Captain looked at; with a refusal, nowhere.</summary>
+    public struct KedgeSpot
+    {
+        public KedgeRefusal Refusal;
+        public KedgeLimit Limit;
+        public float Distance;
+        /// <summary>Of the point on the bow above the ground there.</summary>
+        public float Height;
     }
 
     /// <summary>
@@ -75,6 +118,69 @@ namespace SailwindVirtualCrew.Core
             if (distance > furthest)
                 return KedgeRefusal.TooFar;
             return distance < nearest ? KedgeRefusal.TooClose : KedgeRefusal.None;
+        }
+
+        /// <summary>A spot that had to be moved goes this far inside the limit: the ship can drift during the swim.</summary>
+        public const float SpotMargin = 2f;
+        /// <summary>Short of something in the way, she is hauled towards it and may keep some way on: more room.</summary>
+        public const float WayMargin = 8f;
+
+        /// <summary>
+        /// The spot for the anchor, given the distance the Captain picked: that one when it works, otherwise the nearest on
+        /// the same bearing that does, and <see cref="SpotMargin"/> inside the limit (or in the middle of a narrow band).
+        /// <paramref name="soundings"/> run outward along the bearing, no further than <see cref="LongestRun"/>, with one at
+        /// the picked distance if that is within it; the answer is always one of them. They end short of the first place
+        /// that can't be swum past: <paramref name="blocked"/> says that there was one.
+        /// </summary>
+        public static KedgeSpot NearestSpot(float picked, float ropeLength, IReadOnlyList<KedgeSounding> soundings, bool blocked)
+        {
+            int count = soundings.Count;
+            bool Works(int i) => !soundings[i].AtHull && Check(soundings[i].Distance, soundings[i].Height, ropeLength) == KedgeRefusal.None;
+            KedgeSpot At(int i, KedgeLimit limit) =>
+                new KedgeSpot { Distance = soundings[i].Distance, Height = soundings[i].Height, Limit = limit };
+
+            for (int i = 0; i < count; i++)
+                if (Math.Abs(soundings[i].Distance - picked) < 0.001f && Works(i))
+                    return At(i, KedgeLimit.None);
+            // Within reach, but behind something or on it: that isn't a question of near or far.
+            if (blocked && picked <= LongestRun(ropeLength) && (count == 0 || picked > soundings[count - 1].Distance))
+                return new KedgeSpot { Refusal = KedgeRefusal.Blocked };
+
+            // The stretches that work: more than one where the ground falls away and rises again.
+            int first = -1, last = -1;
+            float nearestOff = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                if (!Works(i))
+                    continue;
+                int from = i;
+                while (i + 1 < count && Works(i + 1))
+                    i++;
+                float off = Math.Max(soundings[from].Distance - picked, picked - soundings[i].Distance);
+                if (off >= nearestOff)
+                    continue;
+                nearestOff = off;
+                first = from;
+                last = i;
+            }
+            if (first < 0)
+            {
+                // All of it under the hull: depth has nothing to do with it.
+                if (!blocked && count > 0 && soundings[count - 1].AtHull)
+                    return new KedgeSpot { Refusal = KedgeRefusal.TooClose };
+                bool deep = count == 0 || Check(soundings[count - 1].Distance, soundings[count - 1].Height, ropeLength) == KedgeRefusal.TooDeep;
+                return new KedgeSpot { Refusal = blocked && (count == 0 || !deep) ? KedgeRefusal.Blocked : KedgeRefusal.TooDeep };
+            }
+
+            float near = soundings[first].Distance, far = soundings[last].Distance;
+            bool inward = picked > far, way = inward && blocked && last == count - 1;
+            float target = far - near < 2f * SpotMargin ? (near + far) / 2f : inward ? (way ? Math.Max((near + far) / 2f, far - WayMargin) : far - SpotMargin) : near + SpotMargin;
+            // Of two as near to it, the further out: too close, the anchor would be brought back.
+            int best = first;
+            for (int i = first + 1; i <= last; i++)
+                if (Math.Abs(soundings[i].Distance - target) <= Math.Abs(soundings[best].Distance - target))
+                    best = i;
+            return At(best, !inward ? KedgeLimit.Haul : way ? KedgeLimit.Way : KedgeLimit.Rope);
         }
 
         /// <summary>Rope to have out before the anchor is let go at a spot: the straight run and the slack, as far as the rope allows.</summary>

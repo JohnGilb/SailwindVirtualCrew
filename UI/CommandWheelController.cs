@@ -868,7 +868,7 @@ namespace SailwindVirtualCrew.UI
             mgr.AllSails.Where(s => !(s is StowedSail) && s.getRealSail() != null && s.getHalyardWinch()?.rope != null).ToList();
 
         private static Transform _scavengeIsland;
-        // The spot on the water looked at when the wheel opened, in the shifting world's own space.
+        // Where the anchor goes for the spot looked at when the wheel opened, in the shifting world's own space.
         private static Vector3 _kedgeSpot;
 
         private static void ReadKedge(OpenViewState state)
@@ -876,16 +876,15 @@ namespace SailwindVirtualCrew.UI
             state.Kedging = KedgeOperation.Current != null && !KedgeOperation.Current.Over;
             var cam = Camera.main;
             if (state.Kedging || !state.LookingAtSea || cam == null || !KedgeOperation.CanStart(out var survey, out _)
-                || !KedgeSurvey.TrySeaSpot(new Ray(cam.transform.position, cam.transform.forward), out var spot))
+                || !KedgeSurvey.TrySeaSpot(new Ray(cam.transform.position, cam.transform.forward), out var picked))
                 return;
-            var refusal = survey.Preview(spot, out float distance);
-            // Far out of reach nobody is thinking of the anchor.
-            if (distance > 2f * survey.Rope.maxLength)
-                return;
+            var found = survey.NearestSpot(picked, cam.transform.forward, out var spot);
+            // Refused, it is given for the way he looked, and refused again with the crew's line.
             _kedgeSpot = KedgeOperation.ToShifting(spot);
             state.CanKedge = true;
-            state.KedgeDistance = distance;
-            state.KedgeRefusal = refusal;
+            state.KedgeDistance = found.Distance;
+            state.KedgeLimit = found.Limit;
+            state.KedgeRefusal = found.Refusal;
         }
 
         /// <summary>What the open-view wheel can offer now: lines to work, the anchor, sails to furl or deploy, cargo to trade.</summary>

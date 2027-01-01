@@ -62,7 +62,7 @@ you're asleep. While she's tied up, standing orders wait until you cast off.
 For getting off a shoal, moving in a calm, or turning a ship that's still moored.
 
 1. Look at the water where you want to go, with the ship still and the anchor stowed, and choose **Kedge Here**. The wheel shows how
-   far it is; the anchor rope decides the range.
+   far out the anchor will go. Look too close or too far, and it goes to the nearest spot that works in that direction.
 2. A deckhand takes the anchor, swims it out and lets it go.
 3. Once it's set, the crew haul her toward it on the anchor winch, with a second deckhand if there is one.
 

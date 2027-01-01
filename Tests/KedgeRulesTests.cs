@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 using SailwindVirtualCrew.Core;
 
@@ -80,6 +82,139 @@ namespace SailwindVirtualCrew.Tests
                         Assert.That(KedgeRules.RopeToLetGo(distance, height, rope), Is.LessThanOrEqualTo(rope * KedgeRules.UsableRopeShare + 0.001f), at);
                         Assert.That(KedgeRules.RopeToLetGo(distance, height, rope), Is.GreaterThan(9f), at + ": enough out for the anchor to set");
                     }
+        }
+
+        // As KedgeSurvey sounds the bearing: every metre from where the swimmer goes in, and at the pick; up to the first place in the way.
+        private static KedgeSpot Nearest(float picked, Func<float, float> height, float rope = GameRope, float blockedFrom = float.MaxValue, float hullTo = 2.5f)
+        {
+            float reach = KedgeRules.LongestRun(rope);
+            var distances = new List<float>();
+            for (float d = 1f; d <= reach; d += 1f) distances.Add(d);
+            if (picked <= reach) distances.Add(picked);
+            distances.Sort();
+            var soundings = new List<KedgeSounding>();
+            bool blocked = false;
+            foreach (float d in distances)
+            {
+                blocked = d >= blockedFrom;
+                if (blocked) break;
+                soundings.Add(new KedgeSounding(d, height(d), d < hullTo));
+            }
+            return KedgeRules.NearestSpot(picked, rope, soundings, blocked);
+        }
+
+        private static void Goes(KedgeSpot spot, float distance, KedgeLimit limit, string because = null)
+        {
+            Assert.That(spot.Refusal, Is.EqualTo(KedgeRefusal.None), because);
+            Assert.That(spot.Distance, Is.EqualTo(distance).Within(0.01f), because);
+            Assert.That(spot.Limit, Is.EqualTo(limit), because);
+        }
+
+        [Test]
+        public void ASpotTooFarOrTooCloseMovesToTwoMetresInsideTheLimit()
+        {
+            // 5 m down: 13.7 to 46.2 m work, so 14 to 46 of the soundings.
+            foreach (float far in new[] { 46.4f, 47f, 120f, 5000f })
+                Goes(Nearest(far, d => 5f), 44f, KedgeLimit.Rope, far + " m");
+            foreach (float close in new[] { 0f, 1f, 5f, 13.5f })
+                Goes(Nearest(close, d => 5f), 16f, KedgeLimit.Haul, close + " m");
+        }
+
+        [Test]
+        public void ASpotThatWorksStaysWhereItIsUpToTheLimitItself()
+        {
+            float nearest = KedgeRules.NearestDistance(5f), furthest = KedgeRules.FurthestDistance(GameRope, 5f);
+            foreach (float picked in new[] { nearest, 14.3f, 30.7f, 45.9f, furthest })
+                Goes(Nearest(picked, d => 5f), picked, KedgeLimit.None, picked + " m");
+            Goes(Nearest(nearest - 0.01f, d => 5f), 16f, KedgeLimit.Haul);
+            Goes(Nearest(furthest + 0.01f, d => 5f), 44f, KedgeLimit.Rope);
+        }
+
+        [Test]
+        public void InANarrowBandItGoesToTheMiddle()
+        {
+            // 20 m down: 39.6 to 42.0 m.
+            Goes(Nearest(10f, d => 20f), 41f, KedgeLimit.Haul);
+            Goes(Nearest(100f, d => 20f), 41f, KedgeLimit.Rope);
+        }
+
+        [Test]
+        public void OnASlopeTheDepthAtEachSpotCounts()
+        {
+            // 5 m at the bow and a metre deeper every 5 m out: 20.9 to 44.4 m.
+            Goes(Nearest(0f, d => 5f + d / 5f), 23f, KedgeLimit.Haul);
+            Goes(Nearest(100f, d => 5f + d / 5f), 42f, KedgeLimit.Rope);
+            // Falling steeply away past 30 m: the pick is too deep, and nearer in is not.
+            var spot = Nearest(40f, d => d <= 30f ? 5f : 40f);
+            Goes(spot, 28f, KedgeLimit.Rope);
+            Assert.That(spot.Height, Is.EqualTo(5f));
+            // Deep under the bow, shoaling outward.
+            Goes(Nearest(12f, d => d < 25f ? 40f : 5f), 27f, KedgeLimit.Haul);
+        }
+
+        [Test]
+        public void TheNearerOfTwoStretchesIsTaken()
+        {
+            // A hole from 20 to 35 m.
+            Func<float, float> hole = d => d > 20f && d < 35f ? 40f : 5f;
+            Goes(Nearest(23f, hole), 18f, KedgeLimit.Rope);
+            Goes(Nearest(33f, hole), 37f, KedgeLimit.Haul);
+        }
+
+        [Test]
+        public void TooDeepAllAlongIsRefusedWhereverHeLooked()
+        {
+            foreach (float picked in new[] { 0f, 20f, 46f, 500f })
+                Assert.That(Nearest(picked, d => 60f).Refusal, Is.EqualTo(KedgeRefusal.TooDeep), picked + " m");
+            Assert.That(Nearest(20f, d => 60f, blockedFrom: 40f).Refusal, Is.EqualTo(KedgeRefusal.TooDeep), "with land behind it");
+            Assert.That(Nearest(20f, d => 5f, rope: 0f).Refusal, Is.EqualTo(KedgeRefusal.TooDeep), "no rope at all");
+        }
+
+        [Test]
+        public void SomethingBeforeTheFirstSpotThatWorksIsInTheWay()
+        {
+            foreach (float picked in new[] { 0f, 5f, 12f, 30f, 500f })
+                Assert.That(Nearest(picked, d => 5f, blockedFrom: 11f).Refusal, Is.EqualTo(KedgeRefusal.Blocked), picked + " m");
+            Assert.That(Nearest(500f, d => 5f, blockedFrom: 0f).Refusal, Is.EqualTo(KedgeRefusal.Blocked), "right at the bow");
+        }
+
+        [Test]
+        public void FurtherOutItOnlyLimitsHowFarTheAnchorGoes()
+        {
+            Goes(Nearest(500f, d => 5f, blockedFrom: 31f), 22f, KedgeLimit.Way, "8 m short of it");
+            Goes(Nearest(500f, d => 5f, blockedFrom: 18f), 16f, KedgeLimit.Way, "no room for that: the middle");
+            Goes(Nearest(5f, d => 5f, blockedFrom: 31f), 16f, KedgeLimit.Haul);
+            Goes(Nearest(25f, d => 5f, blockedFrom: 31f), 25f, KedgeLimit.None);
+            Assert.That(Nearest(31f, d => 5f, blockedFrom: 31f).Refusal, Is.EqualTo(KedgeRefusal.Blocked), "on it");
+            Assert.That(Nearest(40f, d => 5f, blockedFrom: 31f).Refusal, Is.EqualTo(KedgeRefusal.Blocked), "behind it");
+        }
+
+        [Test]
+        public void AgainstTheHullIsTooClose()
+        {
+            // Aft along a 30 m hull: the first spots that work lie past the stern.
+            Goes(Nearest(20f, d => 5f, hullTo: 31f), 33f, KedgeLimit.Haul);
+            Goes(Nearest(500f, d => 5f, hullTo: 31f), 44f, KedgeLimit.Rope);
+            Assert.That(Nearest(20f, d => 5f, hullTo: 500f).Refusal, Is.EqualTo(KedgeRefusal.TooClose), "hull as far as the rope goes");
+        }
+
+        [Test]
+        public void EverySpotItMovesToWorks()
+        {
+            foreach (float rope in new[] { 30f, 50f, 100f })
+                for (float height = 1f; height <= 50f; height += 1f)
+                    foreach (float slope in new[] { -0.3f, 0f, 0.3f })
+                        for (float picked = 0f; picked <= 130f; picked += 6.5f)
+                        {
+                            Func<float, float> ground = d => Math.Max(1f, height + slope * d);
+                            var spot = Nearest(picked, ground, rope);
+                            string at = picked + " m picked, " + height + " m down, slope " + slope + ", " + rope + " m of rope";
+                            if (spot.Refusal != KedgeRefusal.None)
+                                continue;
+                            Assert.That(spot.Height, Is.EqualTo(ground(spot.Distance)).Within(0.001f), at);
+                            Assert.That(KedgeRules.Check(spot.Distance, spot.Height, rope), Is.EqualTo(KedgeRefusal.None), at);
+                            Assert.That(spot.Limit == KedgeLimit.None, Is.EqualTo(Math.Abs(spot.Distance - picked) < 0.01f), at);
+                        }
         }
 
         [Test]

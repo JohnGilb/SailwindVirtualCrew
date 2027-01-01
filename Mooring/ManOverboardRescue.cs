@@ -544,7 +544,7 @@ namespace SailwindVirtualCrew
             Vector3 direction = toPlayer.sqrMagnitude > 0.01f ? toPlayer.normalized : OutboardWorld();
             Vector3 target = cleat + direction * distance;
             target.y = WaterHeight(target) + LoopFloatOffset;
-            Vector3 targetInWorld = Refs.shiftingWorld ? Refs.shiftingWorld.InverseTransformPoint(target) : target;
+            Vector3 targetInWorld = WorldRoots.Keep(target);
 
             Throwing = true;
             if (RescueLantern.IsDark && !_lantern)
@@ -554,7 +554,7 @@ namespace SailwindVirtualCrew
                 + distance.ToString("0.0") + " m");
             MooringRopeThrowAnimator.ThrowToWater(
                 Rope,
-                () => Refs.shiftingWorld ? Refs.shiftingWorld.TransformPoint(targetInWorld) : targetInWorld,
+                () => WorldRoots.Now(targetInWorld),
                 () => State != RescueState.LineOut,
                 landed =>
                 {

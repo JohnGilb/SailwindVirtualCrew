@@ -18,6 +18,8 @@ namespace SailwindVirtualCrew
         internal const float HullMargin = 1.2f;
         private const float SwimDepth = 1.2f;
         private const float SampleEvery = 2f;
+        // Along the bearing a metre apart, or further on a long rope: each is a ray to the sea bed while the wheel opens.
+        private const int MaxSoundings = 50;
         private const float HullPartMaxBottom = 0.5f;
         // Something adrift at least this heavy is a vessel, not flotsam.
         private const float VesselMass = 500f;
@@ -132,52 +134,88 @@ namespace SailwindVirtualCrew
         internal float HeightOver(float depth) => BowPoint.y - SeaLevel() + depth;
 
         /// <summary>
-        /// Why the anchor can't be taken to a spot: the reason's code for the crew's line (fail.kedge), with the words for
-        /// the Captain's notice; null when it can. <paramref name="depth"/> is the depth there.
+        /// Where the anchor goes for a spot the Captain looked at: there, or the nearest that works on the same bearing from
+        /// the bow (<see cref="KedgeRules.NearestSpot"/>). Right at the bow there is no bearing: then the one
+        /// <paramref name="facing"/> gives, or straight ahead.
         /// </summary>
-        internal string Refusal(Vector3 spot, out float depth, out string words)
+        internal KedgeSpot NearestSpot(Vector3 picked, Vector3 facing, out Vector3 spot)
         {
-            float distance = Flat(BowPoint, spot);
-            depth = float.NaN;
-            words = "that's further than the anchor rope reaches";
-            // Beyond any reach, whatever the depth: don't read the ground that far off.
-            if (distance > KedgeRules.LongestRun(Rope.maxLength))
-                return "too_far";
-            Vector3 local = WorldBoat.InverseTransformPoint(spot);
-            words = "that's too close to haul on";
-            if (Hull.Grown(HullMargin).Contains(local.x, local.z))
-                return "too_close";
-            depth = DepthAt(spot);
-            words = "there's no letting an anchor go there";
-            if (float.IsNaN(depth) || depth < SwimDepth)
-                return "blocked";
-            switch (KedgeRules.Check(distance, HeightOver(depth), Rope.maxLength))
+            Vector3 bow = BowPoint, way = Bearing(picked, facing);
+            float sea = SeaLevel(), distance = Flat(bow, picked), reach = KedgeRules.LongestRun(Rope.maxLength);
+            bow.y = sea;
+            Vector3 entry = WaterEntry(bow + way * reach);
+            float entryAt = Vector3.Dot(entry - bow, way);
+
+            var distances = new List<float>();
+            float step = Mathf.Max(1f, reach / MaxSoundings);
+            for (float d = step; d <= reach; d += step)
+                distances.Add(d);
+            if (distance <= reach)
+                distances.Add(distance);
+            distances.Sort();
+
+            var hull = Hull.Grown(HullMargin);
+            var soundings = new List<KedgeSounding>();
+            bool blocked = false;
+            foreach (float d in distances)
             {
-                case KedgeRefusal.TooFar:
-                    words = "that's further than the anchor rope reaches";
-                    return "too_far";
+                Vector3 at = bow + way * d, local = WorldBoat.InverseTransformPoint(at);
+                if (d < entryAt || hull.Contains(local.x, local.z))
+                {
+                    soundings.Add(new KedgeSounding(d, 0f, atHull: true));
+                    continue;
+                }
+                float depth = DepthAt(at);
+                blocked = !(depth >= SwimDepth);
+                if (blocked)
+                    break;
+                soundings.Add(new KedgeSounding(d, HeightOver(depth)));
+            }
+
+            var found = KedgeRules.NearestSpot(distance, Rope.maxLength, soundings, blocked);
+            // Refused, a spot that gives the same bearing when the order is given for it.
+            spot = bow + way * (found.Refusal == KedgeRefusal.None ? found.Distance : Mathf.Max(distance, 1.5f));
+            // Going aft the swimmer enters beside the hull, not on the bearing: that way has to be clear too.
+            if (found.Refusal == KedgeRefusal.None && Flat(entry, bow + way * entryAt) > 1f && !WayIsClear(entry, spot))
+                found.Refusal = KedgeRefusal.Blocked;
+            return found;
+        }
+
+        // The level direction from the bow to a spot.
+        private Vector3 Bearing(Vector3 spot, Vector3 facing)
+        {
+            Vector3 way = spot - BowPoint;
+            way.y = 0f;
+            if (way.magnitude >= 1f)
+                return way.normalized;
+            facing.y = 0f;
+            if (facing.sqrMagnitude > 0.0001f)
+                return facing.normalized;
+            var hull = Hull;
+            Vector3 middle = new Vector3((hull.MinX + hull.MaxX) / 2f, 0f, (hull.MinZ + hull.MaxZ) / 2f);
+            way = BowPoint - WorldBoat.TransformPoint(middle);
+            way.y = 0f;
+            return way.normalized;
+        }
+
+        /// <summary>The refusal as the code for the crew's line (fail.kedge), with the words for the Captain's notice; null for none.</summary>
+        internal static string Refusal(KedgeRefusal refusal, out string words)
+        {
+            switch (refusal)
+            {
+                case KedgeRefusal.None:
+                    words = null;
+                    return null;
                 case KedgeRefusal.TooClose:
-                    words = "that's too close to haul on";
+                    words = "the rope doesn't reach clear of the hull that way";
                     return "too_close";
                 case KedgeRefusal.TooDeep:
                     words = "it's too deep there to haul on the anchor";
                     return "too_deep";
+                default:
+                    words = "there's something in the way of taking the anchor there";
+                    return "blocked";
             }
-            words = "there's something in the way of swimming the anchor there";
-            if (!WayIsClear(WaterEntry(spot), spot))
-                return "blocked";
-            words = null;
-            return null;
-        }
-
-        /// <summary>Range and depth alone, for the wheel's caption.</summary>
-        internal KedgeRefusal Preview(Vector3 spot, out float distance)
-        {
-            distance = Flat(BowPoint, spot);
-            if (distance > KedgeRules.LongestRun(Rope.maxLength))
-                return KedgeRefusal.TooFar;
-            float depth = DepthAt(spot);
-            return float.IsNaN(depth) ? KedgeRefusal.None : KedgeRules.Check(distance, HeightOver(depth), Rope.maxLength);
         }
 
         private bool WayIsClear(Vector3 from, Vector3 to)
