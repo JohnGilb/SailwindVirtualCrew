@@ -389,8 +389,8 @@ namespace SailwindVirtualCrew
         {
             var order = Order;
             if (ReferenceEquals(_under, order) || !FlotillaOrderRules.IsVoyage(order) || !Moored(_ropes) || !LineRules.Alongside(_ropes.ropes.Where(r => r && r.IsMoored()).Min(r => HeaveInSurvey.Run(r)))
-                || !IslandNaming.TryGetPort(IslandNaming.FindByKey(order.placeKey), out var port)
-                || new Vector2(port.transform.position.x - Top.position.x, port.transform.position.z - Top.position.z).magnitude > FlotillaPorts.DocksWithin)
+                // Not just near it: Alchemist's Island and Old Ankh Town are both within reach of one quay.
+                || order.placeKey == null || FlotillaPorts.Near(Top.position) != order.placeKey)
                 return false;
             order.arrived = order.atPort = order.docked = true;
             order.endsAtHours = 0;
