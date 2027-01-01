@@ -302,6 +302,8 @@ namespace SailwindVirtualCrew
         [System.Runtime.Serialization.OptionalField] public List<SailwindVirtualCrew.Core.PortPricesSaveData> tradePriceBook;
         // Pilot policies: Wind Response, points off the wind to keep a heading order (0, ignore the wind, in older saves).
         [System.Runtime.Serialization.OptionalField] public int pilotWindResponsePoints;
+        // Captain Response: stay off the helm once the Captain lets go of the wheel. Saved this way round, so in older saves they take it.
+        [System.Runtime.Serialization.OptionalField] public bool pilotStaysOffHelm;
         // Lookout policies: ring the bell for ships; off in older saves.
         [System.Runtime.Serialization.OptionalField] public bool lookoutRingBellForShips;
         // Lookout policies: what goes in a report; everything in older saves.

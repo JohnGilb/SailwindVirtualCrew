@@ -14,15 +14,16 @@ namespace SailwindVirtualCrew
     /// she is sailed, 1 to 8 points (<see cref="PilotSettings.WindResponsePoints"/>), by the First Officer too: beating for a
     /// destination, docking, putting to sea. A heading held on the autopilot is kept as far off when the wind comes round onto
     /// it, or held whatever the wind does (0). It only defends a heading that stood clear of the limit; the Captain may still
-    /// order her up into the wind.
+    /// order her up into the wind. Captain Response: whether the pilot takes the wheel once the Captain lets go of it
+    /// (<see cref="PilotSettings.TakesHelmBack"/>).
     /// </summary>
     internal sealed class PilotPoliciesDialog : MonoBehaviour, IConversationView
     {
         private const string Phase = "Policies";
 
-        private enum Policy { WindResponse }
+        private enum Policy { WindResponse, CaptainResponse }
 
-        private static readonly Policy[] Policies = { Policy.WindResponse };
+        private static readonly Policy[] Policies = { Policy.WindResponse, Policy.CaptainResponse };
 
         private static PilotPoliciesDialog _instance;
         internal static bool IsOpen => _instance != null && _instance._pilot != null;
@@ -136,11 +137,15 @@ namespace SailwindVirtualCrew
 
         // ------------------------------------------------------------------ asking
 
-        private static string PolicyName(Policy policy) => "Wind Response";
+        private static string PolicyName(Policy policy) => policy == Policy.CaptainResponse ? "Captain Response" : "Wind Response";
 
         private string Question =>
             _policy == null ? "Which policy, " + CrewSpeech.Title + "?"
+            : _policy == Policy.CaptainResponse ? "After you let go of the wheel, what should I do?"
             : "How close to the wind should I sail her?";
+
+        private static string CaptainAnswer(bool takesHelmBack) =>
+            takesHelmBack ? "Take the wheel and follow the ship's current heading." : "Stay off the helm until I tell you to resume.";
 
         private static string Points(int points) => points + (points == 1 ? " point" : " points");
 
@@ -159,6 +164,11 @@ namespace SailwindVirtualCrew
             {
                 if (_policy == null)
                     return Policies.Select(PolicyName).ToList();
+                if (_policy == Policy.CaptainResponse)
+                {
+                    bool takes = VirtualCrewManager.Instance.Settings.Pilot.TakesHelmBack;
+                    return new[] { true, false }.Select(t => CaptainAnswer(t) + (t == takes ? "  (current)" : "")).ToList();
+                }
                 int current = VirtualCrewManager.Instance.PilotWindResponsePoints;
                 var options = new List<string>();
                 for (int p = PilotSettings.WindResponseIgnore; p <= PilotSettings.MaxWindResponsePoints; p++)
@@ -174,9 +184,20 @@ namespace SailwindVirtualCrew
                 if (choice < 0 || choice >= Policies.Length) return;
                 _policy = Policies[choice];
                 // Start on the standing value.
-                _choice = VirtualCrewManager.Instance.PilotWindResponsePoints - PilotSettings.WindResponseIgnore;
+                bool captain = _policy == Policy.CaptainResponse;
+                _choice = captain ? (VirtualCrewManager.Instance.Settings.Pilot.TakesHelmBack ? 0 : 1)
+                    : VirtualCrewManager.Instance.PilotWindResponsePoints - PilotSettings.WindResponseIgnore;
                 Changed();
-                Say(_pilot, "pilot.policy.wind.ask", CrewChats.Situation());
+                Say(_pilot, captain ? "pilot.policy.captain.ask" : "pilot.policy.wind.ask", CrewChats.Situation());
+                return;
+            }
+
+            if (_policy == Policy.CaptainResponse)
+            {
+                if (choice < 0 || choice > 1) return;
+                var told = _pilot;
+                Close();
+                SetCaptainResponse(told, choice == 0);
                 return;
             }
 
@@ -212,6 +233,18 @@ namespace SailwindVirtualCrew
                 .Set("closeness", points <= 0 ? "off" : points <= 2 ? "tight" : points <= 4 ? "close" : "free")
                 .Set("changed", points == was ? "no" : "yes");
             return Say(pilot, "pilot.policy.wind.set", ctx);
+        }
+
+        private static string SetCaptainResponse(Crewman pilot, bool takesHelmBack)
+        {
+            var settings = VirtualCrewManager.Instance.Settings.Pilot;
+            bool was = settings.TakesHelmBack;
+            settings.TakesHelmBack = takesHelmBack;
+            CrewDebugLog.Info(Phase, pilot.Name + ": Captain Response " + (was ? "take the wheel" : "stay off") + " -> "
+                + (takesHelmBack ? "take the wheel" : "stay off") + ".");
+            return Say(pilot, "pilot.policy.captain.set", CrewChats.Situation()
+                .Set("response", takesHelmBack ? "take" : "off")
+                .Set("changed", takesHelmBack == was ? "no" : "yes"));
         }
 
         private static string Say(Crewman c, string key, LineContext ctx)

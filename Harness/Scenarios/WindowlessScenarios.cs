@@ -144,4 +144,90 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             mgr.StopPilot();
         }
     }
+
+    [Scenario("windowless.captain_response", "at_sea_crewed", Tags = "quick,tasks,windowless,piloting")]
+    public sealed class CaptainResponseScenario : Scenario
+    {
+        public override string Description => "The Captain takes the wheel from a steering pilot and lets go: by default the pilot takes it back and holds the ship's heading, an order given meanwhile is followed instead, a wheel left locked (right click) is left alone, and with Captain Response off they stand by the wheel with their hands off it.";
+        public override float TimeoutSec => 180f;
+
+        public override IEnumerator Run(ScenarioContext s)
+        {
+            var mgr = s.Mgr;
+            object ap = Services.Get("Autopilot");
+            bool Engaged() => (bool)Services.Read(ap, "autopilotEngaged");
+            float Ordered() => (float)Services.Read(ap, "playerSelectedHeading");
+            float Heading() => (float)Services.Call(ap, "GetCurrentHeading");
+            string Hands()
+            {
+                var actors = (IDictionary)Services.Read(H.Get("SailwindVirtualCrew.CrewNavigationCoordinator.Instance"), "_actorsByOwner");
+                var actor = mgr.ActivePilotTask != null && actors.Contains(mgr.ActivePilotTask) ? actors[mgr.ActivePilotTask] : null;
+                return actor == null ? "no body" : Services.Read(actor, "_bodyAction").ToString();
+            }
+
+            s.Step("a pilot at the helm, not steering");
+            if (mgr.ActivePilotTask != null) mgr.StopPilot();
+            Crewman pilot = null;
+            yield return s.ReadyCrew(ShipRole.Pilot, c => pilot = c);
+            mgr.StartPilot(pilot);
+            yield return s.WaitUntil(() => Services.Read(ap, "steeringWheel") as UnityEngine.Object != null, 20f, "the autopilot found the helm");
+            yield return s.Seconds(1f);
+            s.Check(!Engaged() && Hands() == "None", "hands off the wheel before any order (" + Hands() + ")");
+            var wheel = (GPButtonSteeringWheel)Services.Read(ap, "steeringWheel");
+            var pointer = UnityEngine.Object.FindObjectOfType<GoPointer>();
+            s.Require(pointer != null, "the player's pointer");
+
+            s.Step("the Captain takes the wheel and lets go");
+            Services.Call(ap, "SetPlayerTarget", Heading() + 60f);
+            Services.Write(ap, "autopilotEngaged", true);
+            yield return s.Seconds(1f);
+            s.Check(Hands() == "Helm", "hands on the wheel while steering (" + Hands() + ")");
+            wheel.StickyClick(pointer);
+            yield return s.Seconds(1f);
+            s.Check(!Engaged(), "the pilot let go");
+            wheel.UnStickyClick();
+            yield return s.Seconds(2f);
+            s.Check(!Engaged(), "not yet: the Captain has only just let go");
+            yield return s.WaitUntil(Engaged, 5f, "the pilot takes the wheel back");
+            s.Check(Mathf.Abs(Mathf.DeltaAngle(Ordered(), Heading())) < 5f, "holding her present heading");
+            yield return s.Seconds(1f);
+            s.Check(Hands() == "Helm", "hands on the wheel again (" + Hands() + ")");
+
+            s.Step("an order given at the wheel stands");
+            wheel.StickyClick(pointer);
+            yield return s.Seconds(1f);
+            float wanted = Mathf.Repeat(Heading() + 50f, 360f);
+            Services.Call(ap, "OrderHeading", wanted, SailwindVirtualCrew.Core.HeadingManoeuvre.None, true);
+            wheel.UnStickyClick();
+            yield return s.WaitUntil(Engaged, 7f, "the pilot takes the wheel back");
+            s.Check(Mathf.Abs(Mathf.DeltaAngle(Ordered(), wanted)) < 0.5f, "for the order given meanwhile");
+
+            s.Step("the Captain locks the wheel (right click)");
+            wheel.StickyClick(pointer);
+            yield return s.Seconds(1f);
+            bool Locked() => (bool)Services.Read(wheel, "locked");
+            Services.Call(wheel, "Lock");
+            s.Check(Locked() && !wheel.IsStickyClicked(), "locked and let go");
+            yield return s.Seconds(8f);
+            s.Check(!Engaged() && Locked(), "the pilot leaves a locked wheel as it is");
+            wheel.OnActivate(pointer);
+            if (!wheel.IsStickyClicked()) wheel.StickyClick(pointer);
+            yield return s.Seconds(1f);
+            s.Check(!Locked(), "taking it again unlocks it");
+            wheel.UnStickyClick();
+            yield return s.WaitUntil(Engaged, 7f, "let go by left click, the pilot takes the wheel");
+
+            s.Step("Captain Response off");
+            mgr.Settings.Pilot.TakesHelmBack = false;
+            wheel.StickyClick(pointer);
+            yield return s.Seconds(1f);
+            wheel.UnStickyClick();
+            yield return s.Seconds(8f);
+            s.Check(!Engaged(), "the pilot stays off the helm");
+            s.Check(mgr.ActivePilotTask != null && Hands() == "None", "at their post with their hands off the wheel (" + Hands() + ")");
+
+            mgr.Settings.Pilot.TakesHelmBack = true;
+            mgr.StopPilot();
+        }
+    }
 }

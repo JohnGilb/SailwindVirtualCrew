@@ -688,9 +688,23 @@ namespace SailwindVirtualCrew
             if (actor.BeginRole(task, station.ProjectedLocalStand, GetBowRotation(), "pilot helm='" + station.Id + "'"))
             {
                 _actorsByOwner[task] = actor;
-                if (station.Control)
-                    actor.SetBodyAction(CrewBodyAction.Helm, station.Control.transform);
+                // Their hands go on it once they steer (SetPilotHandsOnWheel).
+                _pilotWheel = station.Control ? station.Control.transform : null;
             }
+        }
+
+        // The wheel the pilot stands at.
+        private Transform _pilotWheel;
+
+        /// <summary>
+        /// The pilot at the helm holds the wheel only while they steer; else they stand by it with their hands at their
+        /// sides. Called every frame by the autopilot.
+        /// </summary>
+        internal void SetPilotHandsOnWheel(PilotTask task, bool steering)
+        {
+            if (task == null || _pilotStandingAside == task || !_actorsByOwner.TryGetValue(task, out var actor))
+                return;
+            actor.KeepBodyAction(steering ? CrewBodyAction.Helm : CrewBodyAction.None, _pilotWheel);
         }
 
         // The pilot post whose body has stepped back from the wheel to their rest spot while the Captain steers.
@@ -2380,6 +2394,13 @@ namespace SailwindVirtualCrew
                 _bodyAction = target ? action : CrewBodyAction.None;
                 _bodyActionTarget = target;
                 _bodyActionTask = null;
+            }
+
+            /// <summary>As <see cref="SetBodyAction"/>, for calling every frame.</summary>
+            internal void KeepBodyAction(CrewBodyAction action, Transform target)
+            {
+                if (_bodyAction != (target ? action : CrewBodyAction.None) || _bodyActionTarget != target)
+                    SetBodyAction(action, target);
             }
 
             internal void SetCustomPose(CustomPoseRequest pose) => _customPose = pose;

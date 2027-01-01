@@ -215,6 +215,7 @@ namespace SailwindVirtualCrew
                 helmBalance.Reset();
                 ForgetTack();
             }
+            CrewNavigationCoordinator.Instance?.SetPilotHandsOnWheel(VirtualCrewManager.Instance.ActivePilotTask, autopilotEngaged);
             PublishOrderIfChanged();
         }
 
@@ -296,6 +297,7 @@ namespace SailwindVirtualCrew
             autopilotEngaged = false;
             // Ordered off: a destination left standing without a pilot no longer engages the next one.
             destinationAwaitingPilot = false;
+            _captain.Forget();
             PublishOrderIfChanged();
         }
 
@@ -485,29 +487,63 @@ namespace SailwindVirtualCrew
             helmBalance.Sample(CrewReactions.GameHoursNow, controller.TargetHeading.Value, bearAway);
         }
 
-        // How long the Captain must have let go of the wheel before the pilot takes it back, so a brief release
-        // (re-gripping, a glance at a chart) does not send them walking back and forth.
-        private const float CaptainReleaseDelay = 4f;
-        private float _captainLastAtHelmTime = float.NegativeInfinity;
+        private readonly CaptainAtHelm _captain = new CaptainAtHelm();
 
         /// <summary>
         /// The pilot steps back from the wheel to their rest spot while the Captain steers, and returns to it once the
-        /// Captain has let go for a moment or orders the autopilot on again.
+        /// Captain has let go for a moment or orders the autopilot on again. Under the Captain Response policy they then
+        /// take the wheel (<see cref="TakeHelmBack"/>), else they stand by it until told to resume. A wheel the Captain left
+        /// locked (right click) stays the Captain's: they are holding a turn.
         /// </summary>
         private void TickCaptainAtHelm()
         {
             var task = VirtualCrewManager.Instance.ActivePilotTask;
             if (task == null || steeringWheel == null)
+            {
+                _captain.Forget();
                 return;
+            }
 
             bool holding = steeringWheel.IsCliked() || steeringWheel.IsStickyClicked();
-            if (holding)
-                _captainLastAtHelmTime = Time.time;
+            // Steering, the pilot holds the wheel by the game's lock too: only without them is it the Captain's.
+            bool locked = !autopilotEngaged && WheelHeld(steeringWheel);
+            if (_captain.Tick(holding, locked, Time.time))
+                TakeHelmBack();
 
             bool captainHasHelm = holding
-                || (!autopilotEngaged && Time.time - _captainLastAtHelmTime < CaptainReleaseDelay)
+                || (!autopilotEngaged && _captain.Steering)
                 || _helmHeldBy != null;
             CrewNavigationCoordinator.Instance?.SetPilotStandAside(task, captainHasHelm);
+        }
+
+        /// <summary>
+        /// The Captain has let go of the wheel: the pilot takes it, for the heading the ship is on or what the Captain ordered
+        /// while steering. Not while there is nothing to steer for (moored, at anchor, in a shipyard), or when someone else
+        /// sees to the helm.
+        /// </summary>
+        private void TakeHelmBack()
+        {
+            var manager = VirtualCrewManager.Instance;
+            if (autopilotEngaged || !manager.Settings.Pilot.TakesHelmBack)
+                return;
+            string why = GameState.currentlyLoading || GameState.currentShipyard != null ? "in a shipyard or loading"
+                : _helmHeldBy != null ? "another mod has the helm"
+                : KedgeOperation.Current != null && !KedgeOperation.Current.Over ? "kedging"
+                : PutToSeaOrder.Current?.Active ?? false ? "putting to sea"
+                : VirtualCrewManager.IsCurrentBoatMooredOrAnchored() ? "moored or at anchor"
+                : null;
+            if (why != null)
+            {
+                CrewDebugLog.Debug("Piloting", "The Captain let go of the wheel; the pilot leaves it: " + why + ".");
+                return;
+            }
+            CrewDebugLog.Info("Piloting", "The Captain let go of the wheel; the pilot takes it"
+                + (_captain.Ordered && hasPlayerSelection ? " and follows the order given meanwhile." : " and holds her present heading."));
+            var source = CommandSource.Crew("pilot");
+            if (_captain.Ordered && hasPlayerSelection)
+                CrewCommands.EngageAutopilot(source);
+            else
+                CrewCommands.TakeHelmBack(source);
         }
 
         private string _helmHeldBy;
@@ -910,6 +946,8 @@ namespace SailwindVirtualCrew
             holdWindAngle         = false;
             ClearDestination();
             pilotHeadingError     = ComputePilotError();
+            if (captains)
+                _captain.NoteOrder();
             NoteHelmOrder();
             NewHeadingOrder();
             BeginManoeuvre(manoeuvre);
@@ -928,6 +966,7 @@ namespace SailwindVirtualCrew
             holdWindAngle           = true;
             ClearDestination();
             ClearWindResponse();
+            _captain.NoteOrder();
             NoteHelmOrder();
             pilotHeadingError       = ComputePilotError();
             NoteIfCloseToWind(captains: true);
@@ -940,6 +979,7 @@ namespace SailwindVirtualCrew
             // A manual nudge takes the helm off the destination and holds the adjusted heading.
             bool wasDestination = holdDestination;
             ClearDestination();
+            _captain.NoteOrder();
             NoteHelmOrder();
             if (holdWindAngle)
             {
@@ -1112,6 +1152,7 @@ namespace SailwindVirtualCrew
             _avoidSide           = 0;
             holdDestination      = true;
             _dockingHeading      = null;
+            _captain.NoteOrder();
             NoteHelmOrder();
             destinationBeating   = false;
             ClearWindResponse();

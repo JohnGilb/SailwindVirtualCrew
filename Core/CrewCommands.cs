@@ -597,6 +597,19 @@ namespace SailwindVirtualCrew
             }
         }
 
+        /// <summary>The pilot takes the wheel the Captain let go of (Captain Response) and holds the heading she is on.</summary>
+        internal static bool TakeHelmBack(CommandSource source)
+        {
+            float heading = Ap.GetCurrentHeading();
+            using (Begin(source, "autopilot.take_back", Format(PilotController.Normalize(heading + 90f))))
+            {
+                // One AutopilotOrderChanged for both, which the pilot answers ("steady on ...").
+                Ap.OrderHeading(heading, HeadingManoeuvre.None, captains: false);
+                Ap.Engage();
+                return true;
+            }
+        }
+
         internal static bool DisengageAutopilot(CommandSource source)
         {
             using (var cmd = Begin(source, "autopilot.disengage"))

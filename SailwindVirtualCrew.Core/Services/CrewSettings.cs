@@ -361,6 +361,12 @@ namespace SailwindVirtualCrew.Core
         public void RestorePolicies(int windResponsePoints, int oldDestinationPoints = 0) =>
             SetWindResponsePoints(windResponsePoints <= WindResponseIgnore && oldDestinationPoints > 0 && oldDestinationPoints != DefaultClosestWindPoints
                 ? oldDestinationPoints : windResponsePoints);
+
+        /// <summary>
+        /// Captain Response: once the Captain lets go of the wheel, the pilot takes it and holds the heading the ship is on
+        /// (the default). Off, they stay off the helm until told to resume.
+        /// </summary>
+        public bool TakesHelmBack { get; set; } = true;
     }
 
     public sealed class LookoutSettings

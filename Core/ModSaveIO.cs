@@ -37,7 +37,7 @@ namespace SailwindVirtualCrew
                     "supercargoLoadDirection", "supercargoHireDockhands", "supercargoLayerEnclosedHolds", "supercargoStandFirstLayer",
                     "supercargoTradeWeightLimit", "supercargoTradeHoldShare", "supercargoTradeNote",
                     "supercargoTradeOrder", "supercargoTradeAutomatic", "supercargoSellAutomatic", "supercargoSalaryReserveDays",
-                    "pilotWindResponsePoints", "lookoutRingBellForShips", "lookoutLeaveShipsOut", "lookoutNearestOnly", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
+                    "pilotWindResponsePoints", "pilotStaysOffHelm", "lookoutRingBellForShips", "lookoutLeaveShipsOut", "lookoutNearestOnly", "lookoutSightingPolicies", "navigatorDisallowedInstruments", "navigatorDisallowedInstrumentIds",
                     "maintenanceSettingsVersion", "maintenanceBailOneDeckhandThresholdPercent",
                     "maintenanceBailTwoDeckhandsThresholdPercent", "maintenanceBailAllDeckhandsThresholdPercent",
                     "maintenanceLanternAutoEnabled", "maintenanceLanternRefillEnabled",
@@ -165,6 +165,7 @@ namespace SailwindVirtualCrew
                 supercargoSalaryReserveDays = mgr.Settings.Supercargo.SalaryReserveDays,
                 tradePriceBook = mgr.PriceBook.Snapshot(),
                 pilotWindResponsePoints = mgr.PilotWindResponsePoints,
+                pilotStaysOffHelm = !mgr.Settings.Pilot.TakesHelmBack,
                 lookoutRingBellForShips = mgr.Settings.Lookout.RingBellForShips,
                 lookoutLeaveShipsOut = mgr.Settings.Lookout.LeaveShipsOut,
                 lookoutNearestOnly = mgr.Settings.Lookout.NearestOnly,
@@ -280,6 +281,7 @@ namespace SailwindVirtualCrew
             TradeErrand.Clear();
             VirtualCrewManager.Instance.PriceBook.Restore(data.tradePriceBook);
             VirtualCrewManager.Instance.Settings.Pilot.RestorePolicies(data.pilotWindResponsePoints, data.firstOfficerDestinationWindPoints);
+            VirtualCrewManager.Instance.Settings.Pilot.TakesHelmBack = !data.pilotStaysOffHelm;
             VirtualCrewManager.Instance.Settings.Lookout.RingBellForShips = data.lookoutRingBellForShips;
             VirtualCrewManager.Instance.Settings.Lookout.LeaveShipsOut = data.lookoutLeaveShipsOut;
             VirtualCrewManager.Instance.Settings.Lookout.NearestOnly = data.lookoutNearestOnly;

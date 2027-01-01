@@ -18,7 +18,9 @@ Or use the **Piloting window** (B, then **PL**):
 1. **Assign freshest Pilot** sends your most rested pilot to the helm.
 2. Click the heading you want on the compass.
 
-Take the wheel yourself at any time and the pilot lets go.
+Take the wheel yourself at any time and the pilot lets go. A few seconds after you let go they take it again and hold the
+heading she is on, unless you've told them not to (**Captain Response**, below). A pilot with their hands at their sides isn't
+steering.
 
 ## The Piloting window
 
@@ -42,6 +44,18 @@ You can still order her closer than that. The pilot does it at once, tacking if 
 off to your usual limit.
 
 Or have them ignore the wind and hold your headings whatever it does. Then 3 points is used wherever the crew pick the course.
+
+**Captain Response:** what the pilot does after you let go of the wheel.
+
+- **Take the wheel and follow the ship's current heading** (the default). This replaces the order they had, a destination
+  included, so give it again if you still want it. An order you give while you have the wheel is followed instead. They leave
+  the wheel alone while she's moored or at anchor.
+
+  Let go with **left click** to hand it over. Let go with **right click**, which locks the wheel, and the pilot leaves it
+  locked, so you can hold a turn. To give it back after the turn, take the wheel again and let go with left click, or give the
+  pilot an order.
+- **Stay off the helm until I tell you to resume.** Use **Engage Autopilot** in the Piloting window: they go back to the order
+  they had.
 
 ## Tuning
 

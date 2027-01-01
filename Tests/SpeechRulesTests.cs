@@ -171,7 +171,7 @@ namespace SailwindVirtualCrew.Tests
                 "bark.helm.take", "bark.helm.hand_over", "bark.helm.small_turn", "bark.helm.large_turn", "bark.helm.reroute",
                 "bark.helm.arrived", "bark.helm.irons", "bark.helm.tack", "bark.helm.bear_away", "bark.helm.steady",
                 "bark.helm.headed", "bark.helm.freed", "bark.helm.land", "bark.helm.close", "bark.helm.close_about", "bark.helm.fall_off",
-                "pilot.policy.ask", "pilot.policy.cancel", "pilot.policy.wind.ask", "pilot.policy.wind.set",
+                "pilot.policy.ask", "pilot.policy.cancel", "pilot.policy.wind.ask", "pilot.policy.wind.set", "pilot.policy.captain.ask", "pilot.policy.captain.set",
                 "bark.helm.drowsy", "bark.helm.doze", "bark.helm.jolt", "bark.helm.poked",
                 "bark.nav.noon_sight", "bark.nav.star_sight", "bark.nav.blocked", "bark.nav.plot_island", "bark.nav.fix", "bark.nav.line",
                 "bark.nav.eta", "bark.nav.lost", "bark.nav.course",

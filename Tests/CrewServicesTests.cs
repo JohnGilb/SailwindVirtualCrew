@@ -179,6 +179,48 @@ namespace SailwindVirtualCrew.Tests
         }
 
         [Test]
+        public void ThePilotTakesTheHelmOnceTheCaptainHasLetGo()
+        {
+            Assert.That(new PilotSettings().TakesHelmBack, Is.True, "the default");
+
+            var c = new CaptainAtHelm();
+            Assert.That(c.Tick(false, false, 100), Is.False, "the Captain never had the wheel");
+            c.Tick(true, false, 101);
+            Assert.That((c.Tick(false, false, 103), c.Steering), Is.EqualTo((false, true)), "only just let go");
+            c.Tick(true, false, 104);
+            Assert.That(c.Tick(false, false, 107.9), Is.False, "gripped again: counted from the last touch");
+            Assert.That((c.Tick(false, false, 108), c.Steering), Is.EqualTo((true, false)));
+            Assert.That(c.Tick(false, false, 109), Is.False, "once");
+        }
+
+        [Test]
+        public void AnOrderGivenAtTheWheelIsKeptAndOneOrderedOffIsNotTakenBack()
+        {
+            var c = new CaptainAtHelm();
+            c.NoteOrder();
+            c.Tick(true, false, 10);
+            Assert.That(c.Ordered, Is.False, "ordered before the Captain took the wheel");
+            c.NoteOrder();
+            Assert.That((c.Tick(false, false, 14), c.Ordered), Is.EqualTo((true, true)));
+            c.Tick(true, false, 20);
+            Assert.That(c.Ordered, Is.False, "a new turn at the wheel");
+            c.Forget();
+            Assert.That(c.Tick(false, false, 30), Is.False, "ordered off meanwhile");
+        }
+
+        [Test]
+        public void AWheelTheCaptainLockedStaysTheirsUntilTheyTakeItAgainAndLetGo()
+        {
+            var c = new CaptainAtHelm();
+            Assert.That((c.Tick(false, true, 5), c.Steering), Is.EqualTo((false, false)), "locked, but not by the Captain");
+            c.Tick(true, false, 10);
+            Assert.That((c.Tick(false, true, 11), c.Tick(false, true, 300), c.Steering), Is.EqualTo((false, false, true)));
+            c.Tick(true, false, 301);
+            Assert.That(c.Tick(false, false, 304), Is.False, "only just let go");
+            Assert.That(c.Tick(false, false, 305), Is.True);
+        }
+
+        [Test]
         public void NavigatorInstrumentsAreAllAllowedByDefaultAndToggleAlone()
         {
             var methods = Instruments.All;

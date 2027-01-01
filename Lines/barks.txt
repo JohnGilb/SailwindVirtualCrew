@@ -778,6 +778,23 @@ When the wind's against us, Captain, how close do we point?
 (changed=yes, closeness=free) {points} off the wind. I'll bear well off and keep her moving.
 (changed=yes, closeness=off, cha<=2) Hold the heading. Fine.
 
+# Captain Response: what the pilot does once the Captain lets go of the wheel.
+#   response       take (the wheel, holding the ship's heading) or off (stay off the helm until told)
+#   changed        yes, or no when the Captain kept the standing one
+[pilot.policy.captain.ask]
+@cooldown 0s
+After you let go of the wheel, what should I do?
+When you're done with the wheel, Captain, what should I do?
+
+[pilot.policy.captain.set]
+@cooldown 0s
+(changed=no) As we were, Captain.
+(changed=yes, response=take) When you let go, I'll take her and hold her as she heads.
+(changed=yes, response=take) She'll never want for a hand on the wheel, Captain.
+(changed=yes, response=off) I'll keep my hands off her until you say so.
+(changed=yes, response=off) Aye. Tell me when you want me to steer again.
+(changed=yes, response=off, cha<=2) Hands off. Fine.
+
 ## ---------------------------------------------------------------- lookout: policies (the Policies conversation)
 # Looking at a lookout and pressing the policies key (Crew - Secondary, K). Ship Bell: whether they ring the bell, and wake the Captain,
 # for a new ship as they do for land.
