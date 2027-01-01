@@ -55,8 +55,10 @@ namespace SailwindVirtualCrew
             /// <summary>A day name on the track (kept clear of the track's dots, unlike island names).</summary>
             public bool IsTrack;
             public Color Color;
-            /// <summary>Other points the name may go beside when there's no room by <see cref="Box"/> (a zone's far ends).</summary>
+            /// <summary>Other points the name may go beside when there's no room by <see cref="Box"/> (a zone's far ends, outside a fix's ring or triangle).</summary>
             public Rect[] Alternates;
+            /// <summary>Left off within this many pixels of the day name lettered before it; 0: never.</summary>
+            public float Spacing;
         }
 
         private static readonly List<Label> _labels = new List<Label>();
@@ -463,7 +465,6 @@ namespace SailwindVirtualCrew
             float labelSpacing = dense ? 200f : 130f;
             Vector2? last = null;
             NavigatorMapDrawnFix before = null;
-            Vector2 lastLabel = new Vector2(-1000f, -1000f);
             for (int i = 0; i < fixes.Count; i++)
             {
                 var f = fixes[i];
@@ -478,8 +479,9 @@ namespace SailwindVirtualCrew
                 before = f;
             }
             // Their lines go under every dot.
-            foreach (var f in fixes)
-                DrawMarks(map, f, toPx);
+            var extents = new Rect?[fixes.Count];
+            for (int i = 0; i < fixes.Count; i++)
+                extents[i] = DrawMarks(map, fixes[i], toPx);
             for (int i = 0; i < fixes.Count; i++)
             {
                 var f = fixes[i];
@@ -514,19 +516,22 @@ namespace SailwindVirtualCrew
                     _trackOccupied.Add(box);
                 }
                 bool lastOne = i == fixes.Count - 1;
-                if (lastOne || (p - lastLabel).magnitude > labelSpacing)
+                _labels.Add(new Label
                 {
-                    _labels.Add(new Label { Text = f.name ?? "D" + f.localDay, Size = dense ? 16 : 18, Anchor = p, Box = box, Color = TrackInk, IsTrack = true });
-                    lastLabel = p;
-                }
+                    Text = f.name ?? "D" + f.localDay, Size = dense ? 16 : 18, Anchor = p, Box = box, Color = TrackInk, IsTrack = true,
+                    Spacing = lastOne ? 0f : labelSpacing,
+                    // No room by the dot, as inside its own ring or triangle: outside that.
+                    Alternates = f.kind == NavigatorMapFixKind.Position && extents[i].HasValue ? new[] { extents[i].Value } : null,
+                });
             }
         }
 
-        // A fix's lines, as SightDrawing has them, as far as they lie on the sheet.
-        private static void DrawMarks(NavigatorMapSaveData map, NavigatorMapDrawnFix fix, Func<float, float, Vector2> toPx)
+        // A fix's lines, as SightDrawing has them, as far as they lie on the sheet. Returns what they take up there; null: nothing.
+        private static Rect? DrawMarks(NavigatorMapSaveData map, NavigatorMapDrawnFix fix, Func<float, float, Vector2> toPx)
         {
             if (fix.marks == null)
-                return;
+                return null;
+            Rect? extent = null;
             float pxPerDegree = (_h - 2f * Margin) / Mathf.Max(1e-3f, map.spanDegrees);
             var drawing = SightDrawing.Of(fix, 1.0 / pxPerDegree);
             var frame = new Rect(Margin, Margin, _w - 2f * Margin, _h - 2f * Margin);
@@ -542,6 +547,11 @@ namespace SailwindVirtualCrew
                 if (Mathf.Abs(d.y) < 0.75f) a.y = b.y = Mathf.Round((a.y + b.y) * 0.5f);
                 if (Mathf.Abs(d.x) < 0.75f) a.x = b.x = Mathf.Round((a.x + b.x) * 0.5f);
                 Line(a, b, 2f, TrackInk);
+                // With the same 3 pixels to spare as the boxes below.
+                var box = UnityEngine.Rect.MinMaxRect(Mathf.Min(a.x, b.x) - 3f, Mathf.Min(a.y, b.y) - 3f, Mathf.Max(a.x, b.x) + 3f, Mathf.Max(a.y, b.y) + 3f);
+                extent = extent.HasValue
+                    ? UnityEngine.Rect.MinMaxRect(Mathf.Min(extent.Value.xMin, box.xMin), Mathf.Min(extent.Value.yMin, box.yMin), Mathf.Max(extent.Value.xMax, box.xMax), Mathf.Max(extent.Value.yMax, box.yMax))
+                    : box;
                 // Names keep clear of them.
                 int steps = Mathf.CeilToInt((b - a).magnitude / 8f);
                 for (int i = 0; i <= steps; i++)
@@ -565,6 +575,7 @@ namespace SailwindVirtualCrew
                     before = at;
                 }
             }
+            return extent;
         }
 
         // ------------------------------------------------------------------ dead reckoning
@@ -1051,17 +1062,24 @@ namespace SailwindVirtualCrew
         private static void PlaceLabels(List<TextDraw> texts)
         {
             var frame = new Rect(Margin + 4f, Margin + 4f, _w - 2f * Margin - 8f, _h - 2f * Margin - 8f);
+            // The last day name lettered: one left off keeps no other away.
+            Vector2? lastDay = null;
             // Island names first: day names take what space is left.
             foreach (var l in _labels.OrderBy(x => x.IsTrack ? 1 : 0))
             {
                 if (!frame.Contains(l.Anchor))
+                    continue;
+                if (l.IsTrack && lastDay.HasValue && (l.Anchor - lastDay.Value).magnitude <= l.Spacing)
                     continue;
                 var boxes = new List<Rect> { l.Box };
                 if (l.Alternates != null)
                     boxes.AddRange(l.Alternates);
                 foreach (var candidate in boxes)
                     if (TryPlace(l, candidate, frame, texts))
+                    {
+                        if (l.IsTrack) lastDay = l.Anchor;
                         break;
+                    }
             }
         }
 
