@@ -10,11 +10,11 @@ namespace SailwindVirtualCrew.Api
     {
         /// <summary>
         /// Names sails where the player hasn't named them in Virtual Crew. Given a sail, return what to call it, or null to leave
-        /// it alone; of several mods, the first with a name is heard. It is only what the crew and our windows show: groups, orders
-        /// and saves go on knowing the sail by its mast's object name, so that one should stay the same. Dispose the result to end it.
+        /// it alone; of several mods, the first with a name is heard. It is only what the crew and our windows show, and never saved.
+        /// Dispose the result to end it.
         /// </summary>
         /// <param name="id">Your mod's id, a dot and a name: "mymod.sails".</param>
-        /// <param name="name">What to call a sail now, or null. It is given the object with the game's <c>Sail</c> on it.</param>
+        /// <param name="name">What to call a sail now, or null: one line without tags, of which 40 characters are shown. It is given the object with the game's <c>Sail</c> on it.</param>
         /// <remarks>Asked about a sail at most once a second, while something shows its name.</remarks>
         public static IDisposable AddNames(string id, Func<GameObject, string> name) => Names.Add(id, name);
 
@@ -33,12 +33,15 @@ namespace SailwindVirtualCrew.Api
             if (Names.Count == 0 || !sail)
                 return null;
             Asked asked = Known.GetOrCreateValue(sail);
-            if (Time.unscaledTime < asked.At + 1f)
-                return asked.Name;
+            return Time.unscaledTime < asked.At + 1f ? asked.Name : Ask(sail, asked);
+        }
+
+        // Apart from the above, which is called a lot: the lambda would cost memory there even when nothing is asked.
+        private static string Ask(Sail sail, Asked asked)
+        {
             asked.At = Time.unscaledTime;
-            string name = Names.Through<string>(null, (ask, found) => found ?? ask(sail.gameObject));
-            name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-            if (name != asked.Name) // the one that the rest of the log and the save may use
+            string name = Names.Through<string>(null, (ask, found) => found ?? ModText.Name(ask(sail.gameObject)));
+            if (name != asked.Name) // the rest of the log may only have the new one
                 CrewDebugLog.Info("CrewApi", "The sail " + sail.sailName + " on " + (sail.transform.parent ? sail.transform.parent.name : "no mast")
                     + (name == null ? " has no name from a mod any more" : " is called \"" + name + "\" by a mod"));
             return asked.Name = name;

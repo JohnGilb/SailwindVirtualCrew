@@ -62,7 +62,7 @@ namespace SailwindVirtualCrew
                 sailColor = realSail.activeColor,
                 scaleY = realSail.GetScaleY(),
                 scaleZ = realSail.GetScaleZ(),
-                sailName = Api.CrewSails.NameOf(realSail) ?? realSail.sailName, // only shown
+                sailName = realSail.sailName,
                 friendlyName = sail.FriendlyName
             };
         }

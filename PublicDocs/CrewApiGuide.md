@@ -1187,8 +1187,8 @@ CrewSails.AddNames("mymod.sails", sail => MyNames.Of(sail.GetComponent<Sail>()))
 New in API 1.4: check `VirtualCrewApi.ApiVersion >= new Version(1, 4)` first, and call it from a method of its own. It is asked about
 a sail at most once a second, while something shows its name. A name that the player gives a sail in our Ship window wins over yours.
 
-It only changes what is shown. Sail groups, orders and saves go by the sail's height and the object name of its mast, so never rename
-the mast object itself: the sail would lose them all.
+One line, without tags: `<` and `>` are left out, and so is anything past 40 characters. It only changes what is shown, and we never save
+it. Don't rename the game's own mast and sail objects instead: a sail could lose its groups and orders.
 
 ## 24. Not possible yet
 
