@@ -181,6 +181,36 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(FollowRules.Passing(10f, 150f, rules.Steer, 2.5f, 0f, 0f, 0f, 4f, 0f), Is.GreaterThan(84f));
         }
 
+        /// <summary>How fast the swell throws the flagship sideways (m/s): short waves over longer ones, as a large dhow was recorded in them.</summary>
+        private static float Sway(float t, float most) => most * (0.7f * (float)Math.Sin(t * 2 * Math.PI / 5.3) + 0.3f * (float)Math.Sin(t * 2 * Math.PI / 11));
+
+        private static SeaShip InSwell(float heading, float speed, float t, float most)
+        {
+            var ship = Ship(0f, 0f, heading, speed);
+            ship.VelocityX += Sway(t, most) * C(heading);
+            ship.VelocityZ -= Sway(t, most) * S(heading);
+            return ship;
+        }
+
+        [TestCase(-40f, -365f, 5.3f)]
+        [TestCase(-100f, -150f, 4.8f)]
+        public void TheSwellIsNoTurnOfTheFlagships(float x, float z, float speed)
+        {
+            // A player's report (2027-01-01): far astern of a flagship sailing straight on, a follower went about to get out of her way.
+            var rules = new FollowRules();
+            float least = 180f, most = -180f;
+            for (float t = 0f; t < 300f; t += 1f)
+            {
+                rules.UpdateWedge(Ship(x, z, 0f, speed), InSwell(0f, 4.6f, t, 1.8f), 4.6f, 0f, 1, 138f, false, 270f, 1f);
+                Assert.That(rules.State, Is.Not.EqualTo(FollowState.Sheer), "at " + t + " s");
+                if (t < 60f)
+                    continue;
+                least = Math.Min(least, RemoteCourse.Delta(0f, rules.Steer));
+                most = Math.Max(most, RemoteCourse.Delta(0f, rules.Steer));
+            }
+            Assert.That(most - least, Is.LessThan(6f), "nor does she steer after every wave");
+        }
+
         // ------------------------------------------------------------------ five ships at sea
 
         private static SpeedTable Table(float share = 1f)
@@ -236,6 +266,8 @@ namespace SailwindVirtualCrew.Tests
             internal FlotillaFormation SwitchTo;
             /// <summary>Every 200 s, so many seconds pass with nothing looked at, then are made up at once.</summary>
             internal int Stall;
+            /// <summary>The swell throws the flagship sideways by so much (m/s).</summary>
+            internal float Swell;
             internal float Seconds = 1200f;
             /// <summary>Every second from and to these is logged in full.</summary>
             internal float TraceFrom = -1f, TraceTo = -1f;
@@ -246,6 +278,8 @@ namespace SailwindVirtualCrew.Tests
             internal float Least = float.MaxValue, LeastFlagship = float.MaxValue, WorstPlace;
             internal string LeastPair = "";
             internal bool InShoal, FoldedEver;
+            /// <summary>Seconds that a follower spent getting out of the flagship's way, all of them together.</summary>
+            internal int Sheering;
             internal readonly List<string> Log = new List<string>();
             public override string ToString() => "least " + Least.ToString("F0") + " (" + LeastPair + "), from the flagship " + LeastFlagship.ToString("F0") + ", worst place " + WorstPlace.ToString("F0")
                 + (InShoal ? ", IN THE SHOAL" : "") + "\n" + string.Join("\n", Log.Skip(Math.Max(0, Log.Count - 12)));
@@ -325,8 +359,8 @@ namespace SailwindVirtualCrew.Tests
                 flag.Heading = RemoteCourse.Compass(flag.Heading + Math.Max(-4f, Math.Min(4f, RemoteCourse.Delta(flag.Heading, want))));
                 float offWind = Math.Abs(RemoteCourse.Delta(flag.Heading, v.WindFrom));
                 flagSpeed = Math.Min(v.FlagshipSpeed * Math.Max(0.3f, Math.Min(1f, (offWind - 20f) / 30f)), flagSpeed + 0.1f);
-                flag.VelocityX = flagSpeed * S(flag.Heading);
-                flag.VelocityZ = flagSpeed * C(flag.Heading);
+                flag.VelocityX = flagSpeed * S(flag.Heading) + Sway(t, v.Swell) * C(flag.Heading);
+                flag.VelocityZ = flagSpeed * C(flag.Heading) - Sway(t, v.Swell) * S(flag.Heading);
                 flag.X += flag.VelocityX;
                 flag.Z += flag.VelocityZ;
                 owed += 1f;
@@ -441,6 +475,7 @@ namespace SailwindVirtualCrew.Tests
                 foreach (var s in live)
                 {
                     o.InShoal |= shallow((float)s.Hull.X, (float)s.Hull.Z);
+                    o.Sheering += s.Rules.State == FollowState.Sheer ? 1 : 0;
                     if (t >= placeAfter && wedge)
                         o.WorstPlace = Math.Max(o.WorstPlace, SeaRules.Far(s.Rules.StationX - (float)s.Hull.X, s.Rules.StationZ - (float)s.Hull.Z));
                 }
@@ -475,6 +510,24 @@ namespace SailwindVirtualCrew.Tests
             var o = Sail(new Voyage { StartHeading = course, Heading = t => course, Seconds = 900f });
             Assert.That(o.WorstPlace, Is.LessThan(Kept), o.ToString());
             Safe(o);
+        }
+
+        [Test]
+        public void InASwellTheyKeepTheirPlacesToo()
+        {
+            var o = Sail(new Voyage { Swell = 1.8f, Seconds = 900f });
+            Assert.That(o.Sheering, Is.Zero, o.ToString());
+            Assert.That(o.WorstPlace, Is.LessThan(Kept), o.ToString());
+            Safe(o);
+        }
+
+        [TestCase(90f)]
+        [TestCase(-90f)]
+        public void InASwellNobodyComesNearThroughAQuarterTurn(float turn)
+        {
+            var o = Sail(new Voyage { Swell = 1.8f, StartHeading = 180f, Heading = t => t < 300f ? 180f : RemoteCourse.Compass(180f + turn), Seconds = 1500f }, placeAfter: 1300f);
+            Safe(o);
+            Assert.That(o.WorstPlace, Is.LessThan(Kept), o.ToString());
         }
 
         [Test]

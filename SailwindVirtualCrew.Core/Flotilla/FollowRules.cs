@@ -173,7 +173,7 @@ namespace SailwindVirtualCrew.Core
 
         public void Reset()
         {
-            _flagshipCourse = null;
+            _flagshipHeading = _flagshipLeeway = null;
             _flagshipTurn = 0f;
             _at = -1f;
             _still = _moving = 0f;
@@ -333,7 +333,9 @@ namespace SailwindVirtualCrew.Core
 
         /// <summary>The flagship is turning, degrees a second.</summary>
         private const float TurningRate = 1f;
-        private float? _flagshipCourse;
+        /// <summary>The swell throws her sideways every few seconds: how far her course lies off her heading is averaged over this long.</summary>
+        private const float LeewaySeconds = 15f;
+        private float? _flagshipHeading, _flagshipLeeway;
         private float _flagshipTurn;
 
         /// <summary>
@@ -357,11 +359,22 @@ namespace SailwindVirtualCrew.Core
             FormationRules.Station(flagship.X, flagship.Z, axis, place, spacing, out float sx, out float sz);
             StationX = sx;
             StationZ = sz;
-            float course = flagship.Speed > FormationAxis.Moving ? SeaRules.Bearing(flagship.VelocityX, flagship.VelocityZ) : flagship.Heading;
-            // Which way she is turning, degrees a second, smoothed: a ship ahead keeps out of the turn.
-            if (_flagshipCourse.HasValue && dt > 0f)
-                _flagshipTurn += (RemoteCourse.Delta(_flagshipCourse.Value, course) / dt - _flagshipTurn) * Math.Min(1f, dt / 5f);
-            _flagshipCourse = course;
+            // Her course without the swell in it: at 4 m/s a wave swings it by 20 degrees while her bow stays where it is. Taken for
+            // a turn, that has the whole wedge get out of the way of a flagship sailing straight on.
+            if (flagship.Speed > FormationAxis.Moving)
+            {
+                float leeway = RemoteCourse.Delta(flagship.Heading, SeaRules.Bearing(flagship.VelocityX, flagship.VelocityZ));
+                _flagshipLeeway = _flagshipLeeway.HasValue
+                    ? RemoteCourse.Delta(0f, _flagshipLeeway.Value + RemoteCourse.Delta(_flagshipLeeway.Value, leeway) * (1f - (float)Math.Exp(-dt / LeewaySeconds)))
+                    : leeway;
+            }
+            else
+                _flagshipLeeway = null;
+            float course = RemoteCourse.Compass(flagship.Heading + (_flagshipLeeway ?? 0f));
+            // Which way she is turning, degrees a second, by her bow, smoothed: a ship ahead keeps out of the turn.
+            if (_flagshipHeading.HasValue && dt > 0f)
+                _flagshipTurn += (RemoteCourse.Delta(_flagshipHeading.Value, flagship.Heading) / dt - _flagshipTurn) * Math.Min(1f, dt / 5f);
+            _flagshipHeading = flagship.Heading;
             float sin = SeaRules.Sin(course), cos = SeaRules.Cos(course);
             float dx = sx - me.X, dz = sz - me.Z, direct = SeaRules.Far(dx, dz);
             float along = dx * sin + dz * cos, across = dx * cos - dz * sin;
