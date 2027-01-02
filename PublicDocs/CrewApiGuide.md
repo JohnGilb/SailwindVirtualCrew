@@ -36,7 +36,8 @@ stores and trade. This guide shows how. Your mod keeps working for players who d
 20. [Downtime: furniture and pastimes](#20-downtime-furniture-and-pastimes)
 21. [An instrument for the navigator](#21-an-instrument-for-the-navigator)
 22. [Beds and seats that move](#22-beds-and-seats-that-move)
-23. [Not possible yet](#23-not-possible-yet)
+23. [Names for sails](#23-names-for-sails)
+24. [Not possible yet](#24-not-possible-yet)
 
 ## 1. Setting up
 
@@ -1175,7 +1176,21 @@ static class CrewSide // only touched once Virtual Crew is known to be loaded
   A seated body follows the seat's place and direction but sits upright.
 - Without Player Model, the crew's plain figures lie still.
 
-## 23. Not possible yet
+## 23. Names for sails
+
+If your mod lets the player name masts or sails, have the crew use those names:
+
+```csharp
+CrewSails.AddNames("mymod.sails", sail => MyNames.Of(sail.GetComponent<Sail>())); // null: leave it alone
+```
+
+New in API 1.4: check `VirtualCrewApi.ApiVersion >= new Version(1, 4)` first, and call it from a method of its own. It is asked about
+a sail at most once a second, while something shows its name. A name that the player gives a sail in our Ship window wins over yours.
+
+It only changes what is shown. Sail groups, orders and saves go by the sail's height and the object name of its mast, so never rename
+the mast object itself: the sail would lose them all.
+
+## 24. Not possible yet
 
 - Sending the pilot to a sighting (`CanBeMarked` has no effect yet).
 - Giving the pilot or navigator orders: `CrewPilot` and `CrewNavigator` only read, but for that.

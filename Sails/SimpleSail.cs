@@ -30,7 +30,7 @@ namespace SailwindVirtualCrew
             sheetWinchPower = 0f;
         }
 
-        public string getSailName() => string.IsNullOrEmpty(FriendlyName) ? defaultIdentifier : FriendlyName;
+        public string getSailName() => string.IsNullOrEmpty(FriendlyName) ? Api.CrewSails.NameOf(realSail) ?? defaultIdentifier : FriendlyName;
         public string getDefaultIdentifier() => defaultIdentifier;
 
         public Sail getRealSail()

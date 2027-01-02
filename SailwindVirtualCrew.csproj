@@ -540,6 +540,7 @@
     <Compile Include="Api\CrewHiring.cs" />
     <Compile Include="Api\CrewStores.cs" />
     <Compile Include="Api\CrewTrade.cs" />
+    <Compile Include="Api\CrewSails.cs" />
     <Compile Include="Api\CrewUpkeep.cs" />
     <Compile Include="Api\Lookout.cs" />
     <Compile Include="Api\CrewNavigator.cs" />

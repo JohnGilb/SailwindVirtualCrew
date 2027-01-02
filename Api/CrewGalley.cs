@@ -113,6 +113,7 @@ namespace SailwindVirtualCrew.Api
             CrewStores.NewGame();
             CrewTrade.NewGame();
             CrewUpkeep.NewGame();
+            CrewSails.NewGame();
             CrewGalley.NewGame();
             ModInstruments.NewGame();
         }
