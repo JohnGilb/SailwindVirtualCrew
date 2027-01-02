@@ -153,6 +153,43 @@ namespace SailwindVirtualCrew.Tests
             TestContext.WriteLine(fixture + ": " + json.Length + " characters of JSON");
         }
 
+        /// <summary>Standing orders saved by sail (up to 0.4.8) become the sail groups', every sail keeping what it had.</summary>
+        [TestCaseSource(typeof(ModSaveTests), nameof(ModSaveTests.FixtureModSaves))]
+        public void StandingOrdersBySailMoveToTheGroups(string fixture)
+        {
+            int checkedOrders = 0;
+            foreach (var vessel in LoadLegacy(fixture).vessels)
+            {
+                var record = vessel.Value;
+                if (record.standingOrders == null)
+                    continue;
+                var groups = VesselRecords.GroupsOf(record.sailGroups);
+                var old = record.standingOrders.Where(c => c.trigger == null)
+                    .SelectMany(c => c.sails.Select(o => new { c.windState, o.sailIdentifier, Targets = StandingOrderTargets.FromSaveData(o) })).ToList();
+                string KindOf(string id)
+                {
+                    var all = old.Where(o => o.sailIdentifier == id).Select(o => o.Targets).ToList();
+                    return all.Any(t => t.HasSimpleSheet) ? Core.StandingOrderSail.OneSheet : all.Any(t => t.HasPortSheet) ? "dual:Jib" : null;
+                }
+                var sails = old.Select(o => o.sailIdentifier).Distinct().ToDictionary(id => id, id => new Core.StandingOrderSail(id, KindOf(id)));
+                var book = new Core.StandingOrderBook(() => record.standingOrders, () => groups, () => sails.Values);
+                foreach (var order in old)
+                {
+                    string where = vessel.Key + " " + order.windState + " " + order.sailIdentifier;
+                    bool any = book.TryGet(order.windState, sails[order.sailIdentifier], out var now);
+                    Assert.That(any, Is.EqualTo(order.Targets.HasAny), where);
+                    if (!any)
+                        continue;
+                    Assert.That(now.Except(order.Targets).HasAny || order.Targets.Except(now).HasAny, Is.False, where + ": other settings");
+                    Assert.That(now.SharedWith(order.Targets).Except(order.Targets).HasAny, Is.False, where);
+                    Assert.That(order.Targets.Except(now.SharedWith(order.Targets)).HasAny, Is.False, where + ": other values");
+                    checkedOrders++;
+                }
+                Assert.That(record.standingOrders.All(c => c.sails.Count == 0), Is.True, vessel.Key + ": nothing left by sail");
+            }
+            TestContext.WriteLine(fixture + ": " + checkedOrders + " orders");
+        }
+
         [Test]
         public void LookoutsMarkRoundTripsAndOlderSavesHaveNone()
         {

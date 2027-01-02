@@ -58,7 +58,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             tack = Services.Read(mgr, "Tack");
             yield return s.WaitUntil(() => Services.Read(autopilot, "steeringWheel") as UnityEngine.Object != null, 60f, "the pilot has the wheel");
             mgr.SetFirstOfficerAutoTrimEnabled(false);
-            ClearOrders(mgr, sails);
+            OrderKit.ClearAll(mgr);
             mgr.SetFirstOfficerStandingOrdersEnabled(true);
             yield return s.Cmd("wind", new { from = rb.rotation.eulerAngles.y - Angle, speed = WindSpeed });
             s.Check(Command("SetWindAngle", CommandSource.Harness, -Angle), "wind angle ordered");
@@ -105,7 +105,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
 
             // ---------------------------------------------------------- no orders
             s.Step("a tack with no orders saved");
-            ClearOrders(mgr, sails);
+            OrderKit.ClearAll(mgr);
             bool began = false;
             Command("SetWindAngle", CommandSource.Harness, -Angle);
             yield return s.WaitUntil(() => { began |= Active; return Mathf.Abs(Mathf.DeltaAngle(course, Heading)) > 15f; }, 60f, "the helm goes over at once");
@@ -113,13 +113,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
         }
 
         private static void Save(VirtualCrewManager mgr, StandingOrderWindState state, ICommonSailActions sail, float halyard) =>
-            mgr.StandingOrders.Save(state, sail.getDefaultIdentifier(), new StandingOrderTargets { HasHalyard = true, Halyard = halyard });
-
-        private static void ClearOrders(VirtualCrewManager mgr, List<ICommonSailActions> sails)
-        {
-            foreach (var sail in sails)
-                mgr.StandingOrders.ClearSail(sail.getDefaultIdentifier());
-        }
+            OrderKit.Save(mgr, state, sail, new StandingOrderTargets { HasHalyard = true, Halyard = halyard });
 
         private static bool Command(string method, params object[] args)
         {
@@ -172,7 +166,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             tack = Services.Read(mgr, "Tack");
             yield return s.WaitUntil(() => Services.Read(autopilot, "steeringWheel") as UnityEngine.Object != null, 60f, "the pilot has the wheel");
             mgr.SetFirstOfficerAutoTrimEnabled(false);
-            foreach (var sail in sails) mgr.StandingOrders.ClearSail(sail.getDefaultIdentifier());
+            OrderKit.ClearAll(mgr);
             yield return s.Cmd("wind", new { from = rb.rotation.eulerAngles.y - Angle, speed = WindSpeed });
             s.Check(Command("SetWindAngle", CommandSource.Harness, -Angle), "wind angle ordered");
             s.Check(Command("EngageAutopilot", CommandSource.Harness), "autopilot engaged");
@@ -187,7 +181,7 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             var all = new SailGroup("harness", isAllSails: true);
             s.Check(mgr.SetStandingOrdersAsNow(StandingOrderWindState.PortClose, all) == sails.Count, "Close saved for every sail");
             foreach (var square in squares)
-                mgr.StandingOrders.Save(StandingOrderWindState.PortInIrons, square.getDefaultIdentifier(),
+                OrderKit.Save(mgr, StandingOrderWindState.PortInIrons, square,
                     new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.5f, HasStarboardSheet = true, StarboardSheet = 0.5f });
             mgr.MirrorPortStandingOrdersToStarboard();
             mgr.SetFirstOfficerStandingOrdersEnabled(true);
@@ -210,9 +204,9 @@ namespace SailwindVirtualCrew.Harness.Scenarios
             s.Step("the other tack, stopped the same way, without");
             foreach (var square in squares)
             {
-                mgr.StandingOrders.Clear(StandingOrderWindState.StbdInIrons, square.getDefaultIdentifier());
+                OrderKit.Clear(mgr, StandingOrderWindState.StbdInIrons, square);
                 // Something for the tack, or there is no sequence to watch: the halyard as it is.
-                mgr.StandingOrders.Save(StandingOrderWindState.StbdPreTack, square.getDefaultIdentifier(), new StandingOrderTargets { HasHalyard = true, Halyard = 1f });
+                OrderKit.Save(mgr, StandingOrderWindState.StbdPreTack, square, new StandingOrderTargets { HasHalyard = true, Halyard = 1f });
             }
             yield return StopInTheWind(-1);
             since = Time.time;

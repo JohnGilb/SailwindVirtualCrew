@@ -50,12 +50,15 @@ B, then **SG**. A group is a set of sails you command together: all the jibs, th
 
 - **All Sails** is always there.
 - **New Group** makes another. **Rename** it, or click **X** to delete it.
-- Add sails to a group from Deck Orders. **Show Group Members** lists them, with **−** to take one out.
+- **Show Group Members** lists every sail on the ship. Tick the ones that belong in the group. Deck Orders can add or remove a sail too.
 - The group's orders go to every sail in it that can take them.
 - **Store Sails** and **Restore Sails** put the group's staysails in the locker, or take them out.
 
-Groups are saved per ship, and they're what [standing orders](../Roles/FirstOfficer.md#standing-orders) and favorites are built
-from.
+Groups are saved per ship. [Standing orders](../Roles/FirstOfficer.md#standing-orders) and favorites belong to the group, not to its
+sails: a sail you add is under them from then on, and one you take out no longer is.
+
+If you change a sail at the shipyard, or another mod replaces one, it may count as a new sail. Group Members then shows the old one
+under **No longer on this ship**. Tick the new one and its standing orders and favorites work again; **−** clears the old one.
 
 ## Favorite actions
 

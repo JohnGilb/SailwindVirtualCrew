@@ -284,14 +284,16 @@ namespace SailwindVirtualCrew.Tests
         {
             var orders = new List<StandingOrderConditionSaveData>();
             var book = new StandingOrderBook(() => orders);
-            book.Save(StandingOrderWindState.PortPreTack, "jib", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.2f });
-            book.Save(StandingOrderWindState.StbdPostTack, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f });
-            book.Save(StandingOrderWindState.PortInIrons, "jib", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0f });
-            book.MirrorPortToStarboard(id => id == "jib");
-            Assert.That(book.TryGet(StandingOrderWindState.StbdInIrons, "jib", out var backed) && backed.HasStarboardSheet && !backed.HasPortSheet, Is.True);
-            Assert.That(book.TryGet(StandingOrderWindState.StbdPreTack, "jib", out var jib) && jib.HasStarboardSheet && !jib.HasPortSheet, Is.True);
-            Assert.That(book.TryGet(StandingOrderWindState.PortPostTack, "main", out var main) && main.Halyard == 0.5f, Is.True, "after the opposite tack");
-            Assert.That(book.TryGet(StandingOrderWindState.StbdPostTack, "main", out main) && main.Halyard == 0.5f, Is.True, "the tack copied from is left alone");
+            const string all = StandingOrderBook.AllSailsId;
+            var jib = new StandingOrderSail("jib", "dual:Jib");
+            book.Set(StandingOrderWindState.PortPreTack, all, new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.2f }, "dual:Jib");
+            book.Set(StandingOrderWindState.StbdPostTack, all, new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f });
+            book.Set(StandingOrderWindState.PortInIrons, all, new StandingOrderTargets { HasPortSheet = true, PortSheet = 0f }, "dual:Jib");
+            book.MirrorPortToStarboard();
+            Assert.That(book.TryGet(StandingOrderWindState.StbdInIrons, jib, out var backed) && backed.HasStarboardSheet && !backed.HasPortSheet, Is.True);
+            Assert.That(book.TryGet(StandingOrderWindState.StbdPreTack, jib, out var pre) && pre.HasStarboardSheet && !pre.HasPortSheet, Is.True);
+            Assert.That(book.TryGet(StandingOrderWindState.PortPostTack, jib, out var post) && post.Halyard == 0.5f, Is.True, "after the opposite tack");
+            Assert.That(book.TryGet(StandingOrderWindState.StbdPostTack, jib, out post) && post.Halyard == 0.5f, Is.True, "the tack copied from is left alone");
         }
 
         [Test]

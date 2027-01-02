@@ -239,7 +239,7 @@ namespace SailwindVirtualCrew.Tests
         {
             var orders = new List<StandingOrderConditionSaveData>();
             var triggers = new StandingOrderTriggers();
-            var book = new StandingOrderBook(() => orders, triggers);
+            var book = new StandingOrderBook(() => orders, triggers: triggers);
             triggers.Register(new TriggerDefinition { Id = "dw.battle", DisplayName = "Battle" });
             var battle = triggers.StateFor("dw.battle");
             book.SetOperation(battle, "dw.clear_for_action", true);

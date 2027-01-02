@@ -55,7 +55,9 @@ new point. Looking at the First Officer, **L** turns it on or off. To do it from
   braced square, or a jib hauled to the wrong side) and it pushes her astern while the pilot steers her round. She gets one
   try of up to two minutes, and never while docking or putting to sea. Set the same sails again in **After** or Close, or they
   stay backed.
-- **As Now** saves how the group's sails are set at this moment, each sail its own (halyard, sheets and, with Breathing Lateens, yard
+- **Sails in several groups** follow the smaller group where the two disagree, and **All Sails** gives way to every other group. So you
+  can set All Sails to Full and the jibs to 1/2. **Sails Then** shows the result.
+- **As Now** saves how the group's sails are set at this moment, each sail its own where they differ (halyard, sheets and, with Breathing Lateens, yard
   pitch, sheet ease and which side of the mast the yard is on).
 - A reefed sail is left alone unless its order sets the sail. A sail that starts to deploy gets the orders for the present heading.
 - **Special triggers** fire once when she heels past 20°, 30° or 40°, or takes on more than 30% water. Reefing to cut the heel is

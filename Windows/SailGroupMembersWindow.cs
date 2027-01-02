@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using SailwindVirtualCrew.UI;
 using UnityEngine;
@@ -6,6 +7,10 @@ using UnityEngine.UI;
 
 namespace SailwindVirtualCrew
 {
+    /// <summary>
+    /// The selected group's sails: a check box for every sail on the ship, and the members that are no longer on her (sold,
+    /// or replaced by a shipyard or another mod), to take out.
+    /// </summary>
     public sealed class SailGroupMembersWindow : KitWindow
     {
         public override string WindowKey => "SailGroupMembersWindow";
@@ -15,12 +20,11 @@ namespace SailwindVirtualCrew
 
         private KitLabel _header;
         private SailGroup _builtGroup;
-        private readonly List<KitLabel> _memberLabels = new List<KitLabel>();
-        private readonly List<ICommonSailActions> _members = new List<ICommonSailActions>();
+        private readonly List<KeyValuePair<ICommonSailActions, KitToggle>> _toggles = new List<KeyValuePair<ICommonSailActions, KitToggle>>();
 
         private static VirtualCrewManager Manager => VirtualCrewManager.Instance;
 
-        // Rebuilt when the selected group, its member count or the vessel's sails change.
+        // Rebuilt when the selected group, its member count or the vessel's sails (or their names) change.
         protected override int StructureVersion
         {
             get
@@ -31,14 +35,17 @@ namespace SailwindVirtualCrew
                     return -1;
                 if (group.IsAllSails)
                     return -2;
-                return RuntimeHelpers.GetHashCode(group) ^ (group.MemberIdentifiers.Count * 7919) ^ (manager.AllSails.Count * 104729);
+                int hash = RuntimeHelpers.GetHashCode(group) * 31 + group.MemberIdentifiers.Count;
+                var sails = manager.AllSails;
+                for (int i = 0; i < sails.Count; i++)
+                    hash = (hash * 31 + RuntimeHelpers.GetHashCode(sails[i])) * 31 + (sails[i].FriendlyName?.GetHashCode() ?? 0);
+                return hash;
             }
         }
 
         protected override void Build(KitPanel body)
         {
-            _memberLabels.Clear();
-            _members.Clear();
+            _toggles.Clear();
             _header = null;
             var manager = Manager;
             var group = manager.SelectedGroup;
@@ -59,16 +66,29 @@ namespace SailwindVirtualCrew
                 return;
             }
 
-            foreach (var member in group.GetMembers(manager.AllSails))
+            foreach (var sail in manager.AllSails)
             {
-                var sail = member;
+                var s = sail;
+                _toggles.Add(new KeyValuePair<ICommonSailActions, KitToggle>(s, body.Toggle(s.getSailName(), group.Contains(s), on =>
+                {
+                    if (on) Manager.AddSailToGroup(group, s);
+                    else Manager.RemoveSailFromGroup(group, s);
+                })));
+            }
+
+            var missing = group.MissingMembers(manager.AllSails).ToList();
+            if (missing.Count == 0)
+                return;
+            body.Space(4);
+            body.Label("No longer on this ship:");
+            foreach (string identifier in missing)
+            {
+                string id = identifier;
                 var row = body.Row();
                 row.Go.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
-                var label = row.Label(sail.getSailName(), KitTextStyle.Body, TextAnchor.MiddleLeft);
-                label.Size(flexibleWidth: 1f);
-                _memberLabels.Add(label);
-                _members.Add(sail);
-                row.Button("−", () => Manager.RemoveSailFromGroup(group, sail), 28f);
+                row.Label(manager.Vessels.TryGetSailName(id, out string name) ? name : id, KitTextStyle.Body, TextAnchor.MiddleLeft)
+                    .Size(flexibleWidth: 1f);
+                row.Button("−", () => Manager.RemoveSailFromGroup(group, id), 28f);
             }
         }
 
@@ -77,8 +97,8 @@ namespace SailwindVirtualCrew
             if (_builtGroup == null || _header == null)
                 return;
             _header.Set("Members: " + _builtGroup.Name);
-            for (int i = 0; i < _memberLabels.Count; i++)
-                _memberLabels[i].Set(_members[i].getSailName());
+            foreach (var toggle in _toggles)
+                toggle.Value.Value = _builtGroup.Contains(toggle.Key);
         }
     }
 }

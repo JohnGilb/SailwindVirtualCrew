@@ -9,15 +9,52 @@ namespace SailwindVirtualCrew.Tests
     [TestFixture]
     public class StandingOrderBookTests
     {
+        private const string All = StandingOrderBook.AllSailsId, Jib = "dual:Jib", Square = "dual:Square", Simple = StandingOrderSail.OneSheet;
+        private const StandingOrderWindState Close = StandingOrderWindState.PortClose, Beam = StandingOrderWindState.PortBeam;
+
+        private sealed class Group : IStandingOrderGroup
+        {
+            public readonly HashSet<string> Sails;
+            public Group(string id, params string[] sails) { Id = id; Sails = new HashSet<string>(sails); }
+            public string Id { get; }
+            public int Size => Sails.Count;
+            public bool HasMember(string sailId) => Sails.Contains(sailId);
+        }
+
         private List<StandingOrderConditionSaveData> _orders;
+        private List<Group> _groups;
+        private List<StandingOrderSail> _aboard;
         private StandingOrderBook _book;
 
         [SetUp]
         public void SetUp()
         {
             _orders = new List<StandingOrderConditionSaveData>();
-            _book = new StandingOrderBook(() => _orders);
+            _groups = new List<Group>();
+            _aboard = new List<StandingOrderSail>();
+            _book = new StandingOrderBook(() => _orders, () => _groups, () => _aboard);
         }
+
+        private static StandingOrderSail Sail(string id, string kind = Simple) => new StandingOrderSail(id, kind);
+        private static StandingOrderTargets Halyard(float h) => new StandingOrderTargets { HasHalyard = true, Halyard = h };
+        private static StandingOrderTargets Sheet(float s) => new StandingOrderTargets { HasSimpleSheet = true, SimpleSheet = s };
+        private static StandingOrderTargets Sheets(float port, float starboard, float? halyard = null) => new StandingOrderTargets
+        {
+            HasHalyard = halyard.HasValue, Halyard = halyard ?? 0f,
+            HasPortSheet = true, PortSheet = port, HasStarboardSheet = true, StarboardSheet = starboard
+        };
+        private static KeyValuePair<StandingOrderSail, StandingOrderTargets> Now(StandingOrderSail sail, StandingOrderTargets t) =>
+            new KeyValuePair<StandingOrderSail, StandingOrderTargets>(sail, t);
+
+        private string Orders(StandingOrderWindState state, StandingOrderSail sail) => _book.TryGet(state, sail, out var t) ? Text(t) : "";
+
+        private static string Text(StandingOrderTargets t) => string.Join(" ", new[]
+        {
+            t.HasHalyard ? "H" + N(t.Halyard) : null, t.HasSimpleSheet ? "S" + N(t.SimpleSheet) : null,
+            t.HasPortSheet ? "P" + N(t.PortSheet) : null, t.HasStarboardSheet ? "B" + N(t.StarboardSheet) : null,
+            t.HasPitch ? "Y" + N(t.Pitch) : null, t.HasDipSide ? "D" + t.DipSide : null
+        }.Where(x => x != null));
+        private static string N(float v) => System.Math.Round(v * 100).ToString();
 
         [Test]
         public void WakeCaptainIsKeptWithoutOrdersAndOnlyForHeel()
@@ -25,8 +62,8 @@ namespace SailwindVirtualCrew.Tests
             _book.SetWakesCaptain(StandingOrderWindState.HeelAbove30, true);
             Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove30), Is.True);
             Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove20), Is.False);
-            _book.Save(StandingOrderWindState.HeelAbove30, "main", Halyard(0f));
-            _book.Clear(StandingOrderWindState.HeelAbove30, "main");
+            _book.Set(StandingOrderWindState.HeelAbove30, All, Halyard(0f));
+            _book.Clear(StandingOrderWindState.HeelAbove30, All);
             Assert.That(_book.WakesCaptain(StandingOrderWindState.HeelAbove30), Is.True, "clearing the sails leaves it");
             _book.SetWakesCaptain(StandingOrderWindState.HeelAbove30, false);
             Assert.That(_orders, Is.Empty, "nothing left to save");
@@ -36,104 +73,174 @@ namespace SailwindVirtualCrew.Tests
             Assert.That(_orders, Is.Empty);
         }
 
-        private static StandingOrderTargets Halyard(float h) => new StandingOrderTargets { HasHalyard = true, Halyard = h };
-
         [Test]
         public void SavesClampedTargetsAndDropsEmptyConditions()
         {
-            _book.Save(StandingOrderWindState.PortBeam, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 1.7f });
-            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "main", out var t) && t.Halyard == 1f, Is.True);
-            Assert.That(_book.TryGet(StandingOrderWindState.PortRun, "main", out _), Is.False);
-            _book.Clear(StandingOrderWindState.PortBeam, "main");
+            _book.Set(Beam, All, Halyard(1.7f));
+            Assert.That(Orders(Beam, Sail("main")), Is.EqualTo("H100"));
+            Assert.That(Orders(StandingOrderWindState.PortRun, Sail("main")), Is.Empty);
+            _book.Clear(Beam, All);
             Assert.That(_orders, Is.Empty, "the empty condition goes");
-            _book.Save(StandingOrderWindState.None, "main", Halyard(1f));
+            _book.Set(StandingOrderWindState.None, All, Halyard(1f));
             Assert.That(_orders, Is.Empty, "no orders for no state");
         }
 
         [Test]
-        public void ClearingASailRemovesItFromEveryState()
+        public void ASailIsUnderItsGroupsOrdersAsSoonAsItIsInIt()
         {
-            _book.Save(StandingOrderWindState.PortBeam, "main", Halyard(0.5f));
-            _book.Save(StandingOrderWindState.StbdRun, "main", Halyard(0.5f));
-            _book.Save(StandingOrderWindState.StbdRun, "jib", Halyard(0.2f));
-            _book.ClearSail("main");
-            Assert.That(_orders.Select(c => c.windState), Is.EqualTo(new[] { StandingOrderWindState.StbdRun }));
-            Assert.That(_orders[0].sails.Select(s => s.sailIdentifier), Is.EqualTo(new[] { "jib" }));
-        }
+            var jibs = new Group("jibs", "fore");
+            _groups.Add(jibs);
+            _book.Set(Close, "jibs", Sheets(1f, 0f, 1f), Jib);
+            Assert.That(Orders(Close, Sail("fore", Jib)), Is.EqualTo("H100 P100 B0"));
+            Assert.That(Orders(Close, Sail("new", Jib)), Is.Empty);
 
-        [Test]
-        public void AnAddedSailInheritsFromAMatchingMemberOrJustTheHalyard()
-        {
-            var main = new StandingOrderSail("main", "dual:Lateen", true);
-            var jib = new StandingOrderSail("jib", "simple", false);
-            var mizzen = new StandingOrderSail("mizzen", "dual:Lateen", true);
-            var staysail = new StandingOrderSail("stay", "simple", false);
-            _book.Save(StandingOrderWindState.PortBeam, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 0.8f, HasPortSheet = true, PortSheet = 0.3f });
-            _book.Save(StandingOrderWindState.PortBeam, "jib", new StandingOrderTargets { HasSimpleSheet = true, SimpleSheet = 0.6f });
+            jibs.Sails.Add("new");
+            Assert.That(Orders(Close, Sail("new", Jib)), Is.EqualTo("H100 P100 B0"));
+            jibs.Sails.Add("spanker");
+            Assert.That(Orders(Close, Sail("spanker")), Is.EqualTo("H100"), "another rig: no jib's sheets");
+            jibs.Sails.Add("topsail");
+            Assert.That(Orders(Close, Sail("topsail", Square)), Is.EqualTo("H100"));
 
-            _book.Inherit(mizzen, new[] { main, jib, mizzen });
-            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "mizzen", out var m) && m.HasPortSheet && m.PortSheet == 0.3f, Is.True, "same rig: everything");
-
-            _book.Inherit(staysail, new[] { main, staysail });
-            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "stay", out var s), Is.True);
-            Assert.That((s.HasHalyard, s.Halyard, s.HasPortSheet), Is.EqualTo((true, 0.8f, false)), "different sheets: the halyard only");
-        }
-
-        [Test]
-        public void AnAddedSailTakesOnlyWhatAllMatchingMembersShare()
-        {
-            var bow = new StandingOrderSail("bow", "dual:Jib", true);
-            var amidships = new StandingOrderSail("amidships", "dual:Jib", true);
-            var lateen = new StandingOrderSail("lateen", "simple", false);
-            var front = new StandingOrderSail("front", "dual:Jib", true);
-            StandingOrderTargets Sheets(float port, float starboard, float halyard) => new StandingOrderTargets
+            // Every sail replaced: the orders wait for the new ones.
+            foreach (string id in jibs.Sails.ToList())
             {
-                HasHalyard = true, Halyard = halyard,
-                HasPortSheet = true, PortSheet = port, HasStarboardSheet = true, StarboardSheet = starboard
-            };
-            // Only one jib is reefed to tack, with the lateen: that is no order for the group, nor for its halyards.
-            _book.Save(StandingOrderWindState.StbdPreTack, "amidships", Halyard(0f));
-            _book.Save(StandingOrderWindState.StbdPreTack, "lateen", Halyard(0f));
-            _book.Save(StandingOrderWindState.PortClose, "bow", Sheets(1f, 0f, 1f));
-            _book.Save(StandingOrderWindState.PortClose, "amidships", Sheets(1f, 0f, 1f));
-            // Same halyard, and only one sheet of the pair the same.
-            _book.Save(StandingOrderWindState.PortBeam, "bow", Sheets(1f, 0.25f, 1f));
-            _book.Save(StandingOrderWindState.PortBeam, "amidships", Sheets(1f, 0.5f, 1f));
+                jibs.Sails.Remove(id);
+                _book.RemoveSail("jibs", id);
+            }
+            Assert.That(Orders(Close, Sail("fore", Jib)), Is.Empty);
+            jibs.Sails.Add("clone");
+            Assert.That(Orders(Close, Sail("clone", Jib)), Is.EqualTo("H100 P100 B0"));
 
-            _book.Inherit(front, new[] { bow, amidships, lateen });
-
-            Assert.That(_book.TryGet(StandingOrderWindState.StbdPreTack, "front", out _), Is.False, "one jib's own order");
-            Assert.That(_book.TryGet(StandingOrderWindState.PortClose, "front", out var close), Is.True);
-            Assert.That((close.Halyard, close.PortSheet, close.StarboardSheet), Is.EqualTo((1f, 1f, 0f)), "shared: everything");
-            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "front", out var beam), Is.True);
-            Assert.That((beam.HasHalyard, beam.HasPortSheet, beam.HasStarboardSheet), Is.EqualTo((true, false, false)), "the halyard only");
+            _book.ClearGroup("jibs");
+            Assert.That(_orders, Is.Empty);
         }
 
         [Test]
-        public void AnAddedSailKeepsItsOwnOrdersWhereTheGroupSharesNone()
+        public void TheSmallerGroupCountsAndAllSailsGivesWay()
         {
-            var main = new StandingOrderSail("main", "simple", false);
-            var mizzen = new StandingOrderSail("mizzen", "simple", false);
-            _book.Save(StandingOrderWindState.PortBeam, "main", Halyard(0.5f));
-            _book.Save(StandingOrderWindState.PortBeam, "mizzen", new StandingOrderTargets { HasHalyard = true, Halyard = 1f, HasSimpleSheet = true, SimpleSheet = 0.4f });
+            _groups.Add(new Group("jibs", "fore", "aft"));
+            _groups.Add(new Group("front", "fore", "aft", "main"));
+            _book.Set(Close, "jibs", Halyard(0.25f));
+            _book.Set(Close, "front", new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f, HasSimpleSheet = true, SimpleSheet = 0.75f });
+            _book.Set(Close, All, new StandingOrderTargets { HasHalyard = true, Halyard = 1f, HasPitch = true, Pitch = 0.5f });
+            Assert.That(Orders(Close, Sail("fore")), Is.EqualTo("H25 S75 Y50"), "each setting from the smallest group that has it");
+            Assert.That(Orders(Close, Sail("main")), Is.EqualTo("H50 S75 Y50"));
+            Assert.That(Orders(Close, Sail("mizzen")), Is.EqualTo("H100 Y50"));
+            _book.Clear(Close, "jibs");
+            Assert.That(Orders(Close, Sail("fore")), Is.EqualTo("H50 S75 Y50"));
+        }
 
-            _book.Inherit(mizzen, new[] { main });
+        [Test]
+        public void AsNowKeepsWhatTheSailsShareForTheGroupAndTheRestForEach()
+        {
+            _groups.Add(new Group("g", "a", "b", "c", "stowed"));
+            StandingOrderSail a = Sail("a", Jib), b = Sail("b", Jib), c = Sail("c");
+            _book.Set(Close, "g", Halyard(0.5f));
+            _book.SetEach(Close, "g", new[] { Now(a, Sheets(1f, 0f, 1f)), Now(b, Sheets(1f, 0f, 1f)), Now(c, Sheet(0.3f)), Now(Sail("stowed", null), null) });
+            Assert.That(Orders(Close, a), Is.EqualTo("H100 P100 B0"));
+            Assert.That(Orders(Close, c), Is.EqualTo("H50 S30"), "what wasn't read stays");
+            Assert.That(Orders(Close, Sail("stowed", Jib)), Is.EqualTo("H50"), "as does a sail that wasn't there");
 
-            Assert.That(_book.TryGet(StandingOrderWindState.PortBeam, "mizzen", out var m), Is.True);
-            Assert.That((m.Halyard, m.HasSimpleSheet, m.SimpleSheet), Is.EqualTo((0.5f, true, 0.4f)), "the group's halyard, its own sheet");
+            _groups[0].Sails.Add("new");
+            Assert.That(Orders(Close, Sail("new", Jib)), Is.EqualTo("H100 P100 B0"), "what the sails like it agree on");
+            Assert.That(Orders(Close, Sail("new", Square)), Is.Empty, "no halyard all have, and no square to go by");
+
+            _book.Set(Close, "g", Halyard(0.25f));
+            Assert.That(Orders(Close, a), Is.EqualTo("H25 P100 B0"), "a group order replaces each sail's own");
+            Assert.That(Orders(Close, c), Is.EqualTo("H25 S30"));
+
+            _book.SetEach(Beam, "g", new[] { Now(a, Sheets(1f, 0f, 1f)), Now(b, Sheets(1f, 0f, 1f)) });
+            Assert.That(_book.TryGetGroup(Beam, "g", out var shared, out var own) && shared.hasPortSheet, Is.True);
+            Assert.That(own, Is.Empty, "all alike: the group's orders");
+        }
+
+        [Test]
+        public void TheLastSailWithItsOwnOrdersLeavesThemToTheGroup()
+        {
+            _groups.Add(new Group("g", "a", "b"));
+            _book.SetEach(Close, "g", new[] { Now(Sail("a"), Sheet(0.3f)), Now(Sail("b"), Sheet(0.6f)) });
+            Assert.That(Orders(Close, Sail("new")), Is.Empty);
+            _groups[0].Sails.Add("new");
+            Assert.That(Orders(Close, Sail("new")), Is.Empty, "they differ");
+            _book.RemoveSail("g", "a");
+            Assert.That(Orders(Close, Sail("new")), Is.EqualTo("S60"));
+            _book.RemoveSail("g", "b");
+            Assert.That(Orders(Close, Sail("new")), Is.EqualTo("S60"), "its replacement takes them up");
         }
 
         [Test]
         public void MirroringSwapsTwoSheetSailsAndReplacesTheStarboardOrders()
         {
-            _book.Save(StandingOrderWindState.PortClose, "main", new StandingOrderTargets { HasPortSheet = true, PortSheet = 0.2f, HasStarboardSheet = true, StarboardSheet = 0.9f });
-            _book.Save(StandingOrderWindState.PortClose, "jib", new StandingOrderTargets { HasSimpleSheet = true, SimpleSheet = 0.4f });
-            _book.Save(StandingOrderWindState.StbdRun, "old", Halyard(1f));
-            _book.MirrorPortToStarboard(id => id == "main");
+            _groups.Add(new Group("g", "main", "jib"));
+            StandingOrderSail main = Sail("main", Jib), jib = Sail("jib");
+            _book.SetEach(Close, "g", new[] { Now(main, Sheets(0.2f, 0.9f)), Now(jib, Sheet(0.4f)) });
+            _book.Set(StandingOrderWindState.StbdRun, All, Halyard(1f));
+            _book.MirrorPortToStarboard();
 
-            Assert.That(_book.TryGet(StandingOrderWindState.StbdClose, "main", out var main) && main.PortSheet == 0.9f && main.StarboardSheet == 0.2f, Is.True);
-            Assert.That(_book.TryGet(StandingOrderWindState.StbdClose, "jib", out var jib) && jib.SimpleSheet == 0.4f, Is.True);
-            Assert.That(_book.TryGet(StandingOrderWindState.StbdRun, "old", out _), Is.False, "no port run orders: starboard run cleared");
+            Assert.That(Orders(StandingOrderWindState.StbdClose, main), Is.EqualTo("P90 B20"));
+            Assert.That(Orders(StandingOrderWindState.StbdClose, jib), Is.EqualTo("S40"));
+            Assert.That(Orders(Close, main), Is.EqualTo("P20 B90"));
+            Assert.That(Orders(StandingOrderWindState.StbdRun, main), Is.Empty, "no port run orders: starboard run cleared");
+        }
+
+        // ------------------------------------------------------------------ saves up to 0.4.8, by sail
+
+        private void SaveOld(StandingOrderWindState state, string sailId, StandingOrderTargets targets)
+        {
+            var condition = _orders.FirstOrDefault(c => c.windState == state);
+            if (condition == null)
+                _orders.Add(condition = new StandingOrderConditionSaveData { windState = state });
+            var saved = new StandingOrderSailSaveData { sailIdentifier = sailId };
+            targets.ApplyTo(saved);
+            condition.sails.Add(saved);
+        }
+
+        [Test]
+        public void AnOlderSavesOrdersGoToTheGroupsThatShareThem()
+        {
+            _groups.Add(new Group("jibs", "a", "b"));
+            StandingOrderSail a = Sail("a", Jib), b = Sail("b", Jib), main = Sail("main");
+            SaveOld(Close, "a", Sheets(1f, 0f, 1f));
+            SaveOld(Close, "b", Sheets(1f, 0f, 1f));
+            SaveOld(Close, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 1f, HasSimpleSheet = true, SimpleSheet = 0.25f });
+
+            Assert.That(Orders(Close, a), Is.Empty, "her sails aren't known yet");
+            Assert.That(_orders[0].sails.Count, Is.EqualTo(3), "so the save is left alone");
+            _aboard.AddRange(new[] { a, b, main });
+
+            Assert.That(Orders(Close, a), Is.EqualTo("H100 P100 B0"));
+            Assert.That(Orders(Close, main), Is.EqualTo("H100 S25"));
+            Assert.That(_orders[0].sails, Is.Empty);
+            Assert.That(_book.TryGetGroup(Close, All, out var all, out _) && all.hasHalyard && !all.hasPortSheet, Is.True, "set for every sail");
+            Assert.That(_book.TryGetGroup(Close, "jibs", out var jibs, out var own) && jibs.hasPortSheet && own.Count == 0, Is.True);
+            _groups[0].Sails.Add("new");
+            Assert.That(Orders(Close, Sail("new", Jib)), Is.EqualTo("H100 P100 B0"));
+        }
+
+        [Test]
+        public void EverySailKeepsExactlyTheOrdersOfAnOlderSave([Range(1, 400)] int seed)
+        {
+            var random = new System.Random(seed);
+            float Step() => random.Next(random.Next(2) == 0 ? 2 : 5) / 4f;
+            bool Often() => random.Next(4) > 0;
+            var sails = Enumerable.Range(0, random.Next(1, 8)).Select(i => Sail("s" + i, new[] { Simple, Jib, Square }[random.Next(3)])).ToList();
+            for (int g = random.Next(4); g > 0; g--)
+                _groups.Add(new Group("g" + g, sails.Where(_ => random.Next(2) == 0).Select(s => s.Id).ToArray()));
+            var expected = new Dictionary<string, string>();
+            foreach (var sail in sails)
+            {
+                var t = new StandingOrderTargets();
+                if (Often()) { t.HasHalyard = true; t.Halyard = Step(); }
+                if (Often() && sail.SheetKind == Simple) { t.HasSimpleSheet = true; t.SimpleSheet = Step(); }
+                if (Often() && sail.SheetKind != Simple) { t.HasPortSheet = t.HasStarboardSheet = true; t.PortSheet = Step(); t.StarboardSheet = Step(); }
+                if (t.HasAny) SaveOld(Close, sail.Id, t);
+                expected[sail.Id] = Text(t);
+            }
+            _aboard.AddRange(sails.Where(_ => random.Next(8) > 0)); // one may be gone
+            if (_aboard.Count == 0) _aboard.AddRange(sails);
+            // One that is gone and had no orders is like any new sail if she gets it back.
+            foreach (var sail in sails.Where(s => _aboard.Contains(s) || expected[s.Id] != ""))
+                Assert.That(Orders(Close, sail), Is.EqualTo(expected[sail.Id]), sail.Id + " " + sail.SheetKind);
         }
 
         [Test]
@@ -150,12 +257,12 @@ namespace SailwindVirtualCrew.Tests
         {
             var order = new StandingOrderTargets { HasDipSide = true, DipSide = -1 };
             Assert.That(order.HasAny, Is.True);
-            _book.Save(StandingOrderWindState.PortClose, "lateen", order);
-            Assert.That(_book.TryGet(StandingOrderWindState.PortClose, "lateen", out var saved) && saved.HasDipSide, Is.True);
+            _book.Set(Close, All, order);
+            Assert.That(_book.TryGet(Close, Sail("lateen"), out var saved) && saved.HasDipSide, Is.True);
             Assert.That(saved.DipSide, Is.EqualTo(-1));
 
-            _book.MirrorPortToStarboard(_ => false);
-            Assert.That(_book.TryGet(StandingOrderWindState.StbdClose, "lateen", out var mirrored), Is.True);
+            _book.MirrorPortToStarboard();
+            Assert.That(_book.TryGet(StandingOrderWindState.StbdClose, Sail("lateen"), out var mirrored), Is.True);
             Assert.That((mirrored.HasDipSide, mirrored.DipSide), Is.EqualTo((true, 1)));
 
             Assert.That(saved.SharedWith(mirrored).HasDipSide, Is.False, "different sides");
@@ -169,9 +276,9 @@ namespace SailwindVirtualCrew.Tests
         public void NoVesselMeansNoOrders()
         {
             var none = new StandingOrderBook(() => null);
-            none.Save(StandingOrderWindState.PortBeam, "main", Halyard(1f));
-            Assert.That(none.TryGet(StandingOrderWindState.PortBeam, "main", out _), Is.False);
-            Assert.DoesNotThrow(() => none.MirrorPortToStarboard(_ => false));
+            none.Set(Beam, All, Halyard(1f));
+            Assert.That(none.TryGet(Beam, Sail("main"), out _), Is.False);
+            Assert.DoesNotThrow(() => { none.MirrorPortToStarboard(); none.ClearGroup(All); none.RemoveSail(All, "main"); });
         }
 
         [Test]

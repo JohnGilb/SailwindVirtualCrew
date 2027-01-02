@@ -97,12 +97,15 @@ namespace SailwindVirtualCrew
         }
 
         /// <summary>The current vessel's groups, rebuilt from its record.</summary>
-        public List<SailGroup> LoadGroups()
+        public List<SailGroup> LoadGroups() => TryGetCurrent(out var d) ? GroupsOf(d.sailGroups) : new List<SailGroup>();
+
+        /// <summary>Any vessel's saved groups (without "All Sails").</summary>
+        internal static List<SailGroup> GroupsOf(List<SailGroupSaveData> saved)
         {
             var groups = new List<SailGroup>();
-            if (!TryGetCurrent(out var d) || d.sailGroups == null)
+            if (saved == null)
                 return groups;
-            foreach (var gd in d.sailGroups)
+            foreach (var gd in saved)
             {
                 if (gd == null)
                     continue;

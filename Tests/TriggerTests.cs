@@ -109,9 +109,9 @@ namespace SailwindVirtualCrew.Tests
         public void OrdersAreSavedByIdAndKeptForAMissingMod()
         {
             var orders = new List<StandingOrderConditionSaveData>();
-            var book = new StandingOrderBook(() => orders, _triggers);
+            var book = new StandingOrderBook(() => orders, triggers: _triggers);
             var state = Register("dw.grappled");
-            book.Save(state, "main", new StandingOrderTargets { HasHalyard = true, Halyard = 0f });
+            book.Set(state, StandingOrderBook.AllSailsId, new StandingOrderTargets { HasHalyard = true, Halyard = 0f });
             Assert.That(orders.Single().trigger, Is.EqualTo("dw.grappled"));
             Assert.That(orders.Single().windState, Is.EqualTo(StandingOrderWindState.None));
 
@@ -120,9 +120,9 @@ namespace SailwindVirtualCrew.Tests
             var loaded = JsonData.Deserialize<List<StandingOrderConditionSaveData>>(json);
             var later = new StandingOrderTriggers();
             later.StateFor("other.first");
-            var book2 = new StandingOrderBook(() => loaded, later);
-            Assert.That(book2.TryGet(later.StateFor("dw.grappled"), "main", out var t) && t.HasHalyard && t.Halyard == 0f, Is.True);
-            Assert.That(book2.TryGet(StandingOrderWindState.PortBeam, "main", out _), Is.False, "not the wind's");
+            var book2 = new StandingOrderBook(() => loaded, triggers: later);
+            Assert.That(book2.TryGet(later.StateFor("dw.grappled"), new StandingOrderSail("main", "simple"), out var t) && t.HasHalyard && t.Halyard == 0f, Is.True);
+            Assert.That(book2.TryGet(StandingOrderWindState.PortBeam, new StandingOrderSail("main", "simple"), out _), Is.False, "not the wind's");
             Assert.That(JsonData.Serialize(loaded), Is.EqualTo(json), "written back as it was");
         }
 

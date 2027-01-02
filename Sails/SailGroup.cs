@@ -3,9 +3,9 @@ using System.Linq;
 
 namespace SailwindVirtualCrew
 {
-    public class SailGroup
+    public class SailGroup : Core.IStandingOrderGroup
     {
-        public const string AllSailsId = "all-sails";
+        public const string AllSailsId = Core.StandingOrderBook.AllSailsId;
 
         public string Id { get; }
         public string Name { get; set; }
@@ -13,6 +13,9 @@ namespace SailwindVirtualCrew
 
         private readonly HashSet<string> memberIdentifiers = new HashSet<string>();
         public IReadOnlyCollection<string> MemberIdentifiers => memberIdentifiers;
+
+        int Core.IStandingOrderGroup.Size => memberIdentifiers.Count;
+        public bool HasMember(string identifier) => IsAllSails || memberIdentifiers.Contains(identifier);
 
         public SailGroup(string name, bool isAllSails = false, string id = null)
         {
@@ -38,6 +41,13 @@ namespace SailwindVirtualCrew
 
         public void AddIdentifier(string id) =>
             memberIdentifiers.Add(id);
+
+        public void RemoveIdentifier(string id) =>
+            memberIdentifiers.Remove(id);
+
+        /// <summary>Members that are not on the ship: sold, or changed by a shipyard or another mod.</summary>
+        public IEnumerable<string> MissingMembers(IReadOnlyList<ICommonSailActions> allSails) =>
+            memberIdentifiers.Where(id => allSails.All(s => s.getDefaultIdentifier() != id));
 
         public SailCapability GetCommonCapabilities(IReadOnlyList<ICommonSailActions> allSails)
         {

@@ -40,7 +40,10 @@ namespace SailwindVirtualCrew
     [Serializable]
     public class StandingOrderSailSaveData
     {
+        /// <summary>The sail; null in what a group's sails share.</summary>
         public string sailIdentifier;
+        /// <summary>What sheets the settings are for (StandingOrderSail.SheetKind), or null when not known.</summary>
+        [OptionalField] public string sheetKind;
         public bool hasHalyard;
         public float halyard;
         public bool hasSimpleSheet;
@@ -59,6 +62,23 @@ namespace SailwindVirtualCrew
         [OptionalField] public int dipSide;
     }
 
+    /// <summary>
+    /// A sail group's orders for one condition. They belong to the group: whatever sails are in it when the orders are
+    /// given take them.
+    /// </summary>
+    [Serializable]
+    public class StandingOrderGroupSaveData
+    {
+        public string groupId;
+        /// <summary>The orders for every sail in the group, or null.</summary>
+        public StandingOrderSailSaveData shared;
+        /// <summary>
+        /// Where the sails differ ("As Now"): each one's own settings, over the shared ones. One with no settings has none
+        /// of its own; a sail not listed here joined later and takes what those like it agree on.
+        /// </summary>
+        public List<StandingOrderSailSaveData> sails = new List<StandingOrderSailSaveData>();
+    }
+
     [Serializable]
     public class StandingOrderConditionSaveData
     {
@@ -69,7 +89,12 @@ namespace SailwindVirtualCrew
         [OptionalField] public List<string> operations;
         /// <summary>The trigger also rings the bell and wakes the Captain, when asleep (heel triggers only).</summary>
         [OptionalField] public bool wakeCaptain;
+        /// <summary>
+        /// Orders by sail, as saved up to 0.4.8. The book turns them into <see cref="groups"/> once the ship's sails are known.
+        /// </summary>
         public List<StandingOrderSailSaveData> sails = new List<StandingOrderSailSaveData>();
+        /// <summary>Orders by sail group, or null.</summary>
+        [OptionalField] public List<StandingOrderGroupSaveData> groups;
     }
 
     /// <summary>What one standing order (or favorite) sets on a sail: each target 0-1, or not set.</summary>

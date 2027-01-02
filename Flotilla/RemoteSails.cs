@@ -65,12 +65,27 @@ namespace SailwindVirtualCrew
             {
                 var r = _record();
                 return r.standingOrders ?? (r.standingOrders = new List<StandingOrderConditionSaveData>());
-            });
+            }, Groups, () => _sails.Select(StandingOrderSails.Of));
             var saved = _record();
             HeelList.Restore(_stiffness, saved);
             _stiffness.TargetHeel = LearnForHeel;
             _savedWindows = _stiffness.Windows;
         }
+
+        // Her sail groups, read again when her record gets new ones (the Captain was aboard).
+        private IEnumerable<IStandingOrderGroup> Groups()
+        {
+            var saved = _record().sailGroups;
+            if (_groups == null || !ReferenceEquals(saved, _groupsSaved))
+            {
+                _groupsSaved = saved;
+                _groups = VesselRecords.GroupsOf(saved);
+            }
+            return _groups;
+        }
+
+        private List<SailGroupSaveData> _groupsSaved;
+        private List<SailGroup> _groups;
 
         /// <summary>Everything is to come in (Stop).</summary>
         internal bool Struck { get; private set; }
@@ -169,7 +184,7 @@ namespace SailwindVirtualCrew
             {
                 _tackOrders = tack;
                 foreach (var sail in _sails)
-                    if (_book.TryGet(tack, sail.getDefaultIdentifier(), out var targets))
+                    if (_book.TryGet(tack, StandingOrderSails.Of(sail), out var targets))
                         Carry(sail, targets);
                 _nextPlanAt = 0f;
             }
@@ -234,7 +249,7 @@ namespace SailwindVirtualCrew
             foreach (var sail in _sails)
             {
                 string id = sail.getDefaultIdentifier();
-                if (!_book.TryGet(trigger, id, out var targets))
+                if (!_book.TryGet(trigger, StandingOrderSails.Of(sail), out var targets))
                     continue;
                 // Nothing else in hand matters as much.
                 if (_held.Count == 0)
@@ -258,7 +273,7 @@ namespace SailwindVirtualCrew
                     return held.Key;
                 _held.Remove(id);
             }
-            return _book.TryGet(_windOrders, id, out var targets) ? targets : null;
+            return _book.TryGet(_windOrders, StandingOrderSails.Of(sail), out var targets) ? targets : null;
         }
 
         private void Carry(ICommonSailActions sail, StandingOrderTargets order)

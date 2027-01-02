@@ -284,129 +284,37 @@ namespace SailwindVirtualCrew
             return hash;
         }
 
+        // What this group itself orders; a sail in it may have more from its other groups (the picture shows the sum).
         private string GetStandingOrderSummary(VirtualCrewManager manager, SailGroup group)
         {
-            var members = group.GetMembers(manager.AllSails).ToList();
-            if (members.Count == 0)
+            if (!manager.StandingOrders.TryGetGroup(_selectedState, group.Id, out var shared, out var own))
                 return "";
 
             var parts = new List<string>();
-            string halyard = GetAggregateHalyardLabel(manager, members);
-            if (!string.IsNullOrEmpty(halyard))
-                parts.Add("[H:" + halyard + "]");
-
-            string sheet = GetAggregateSheetLabel(manager, members);
-            if (!string.IsNullOrEmpty(sheet))
-                parts.Add("[S:" + sheet + "]");
-
-            string pitch = GetAggregateLateenLabel(manager, members,
-                t => t.HasPitch ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, t.Pitch) : null);
-            if (!string.IsNullOrEmpty(pitch))
-                parts.Add("[P:" + pitch + "]");
-            string ease = GetAggregateLateenLabel(manager, members,
-                t => t.HasEase ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, t.Ease) : null);
-            if (!string.IsNullOrEmpty(ease))
-                parts.Add("[E:" + ease + "]");
-            string dip = GetAggregateLateenLabel(manager, members, t => !t.HasDipSide ? null : t.DipSide < 0 ? "Dipped" : "Undipped");
-            if (!string.IsNullOrEmpty(dip))
-                parts.Add("[Yard:" + dip + "]");
-
+            void Part(string name, System.Func<StandingOrderSailSaveData, string> labelOf)
+            {
+                string label = own.Any(s => labelOf(s) != null) ? "Mixed" : shared != null ? labelOf(shared) : null;
+                if (label != null)
+                    parts.Add("[" + name + ":" + label + "]");
+            }
+            Part("H", s => s.hasHalyard ? FormatHalyardTarget(s.halyard) : null);
+            Part("S", GetSheetLabel);
+            Part("P", s => s.hasPitch ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Pitch, s.pitch) : null);
+            Part("E", s => s.hasEase ? KitSailCommandPalette.FormatLateen(LateenSetTask.Control.Ease, s.ease) : null);
+            Part("Yard", s => !s.hasDipSide ? null : s.dipSide < 0 ? "Dipped" : "Undipped");
             return parts.Count == 0 ? "" : " " + string.Join(" ", parts.ToArray());
         }
 
-        /// <summary>The group's order for one Breathing Lateens setting: one value, "Mixed", or null when none.</summary>
-        private string GetAggregateLateenLabel(VirtualCrewManager manager, List<ICommonSailActions> members,
-                                               System.Func<StandingOrderTargets, string> labelOf)
+        private static string GetSheetLabel(StandingOrderSailSaveData order)
         {
-            int configured = 0;
-            string label = null;
-            bool mixed = false;
-            foreach (var member in members)
-            {
-                string current = manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets)
-                    ? labelOf(targets) : null;
-                if (current == null)
-                    continue;
-                configured++;
-                if (label == null)
-                    label = current;
-                else if (label != current)
-                    mixed = true;
-            }
-            if (configured == 0)
+            bool dual = order.hasPortSheet || order.hasStarboardSheet;
+            if (order.hasSimpleSheet)
+                return dual ? "Mixed" : FormatSimpleSheetTarget(order.simpleSheet);
+            if (!dual)
                 return null;
-            return mixed || configured != members.Count ? "Mixed" : label;
-        }
-
-        private string GetAggregateHalyardLabel(VirtualCrewManager manager, List<ICommonSailActions> members)
-        {
-            int configured = 0;
-            string label = null;
-            bool mixed = false;
-
-            foreach (var member in members)
-            {
-                if (!manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets)
-                    || !targets.HasHalyard)
-                    continue;
-
-                configured++;
-                string current = FormatHalyardTarget(targets.Halyard);
-                if (label == null)
-                    label = current;
-                else if (label != current)
-                    mixed = true;
-            }
-
-            if (configured == 0)
-                return null;
-
-            return mixed || configured != members.Count ? "Mixed" : label;
-        }
-
-        private string GetAggregateSheetLabel(VirtualCrewManager manager, List<ICommonSailActions> members)
-        {
-            int configured = 0;
-            string label = null;
-            bool mixed = false;
-
-            foreach (var member in members)
-            {
-                if (!manager.TryGetStandingOrderTargets(_selectedState, member, out StandingOrderTargets targets))
-                    continue;
-
-                string current = GetSheetLabel(member, targets);
-                if (string.IsNullOrEmpty(current))
-                    continue;
-
-                configured++;
-                if (current == "Mixed")
-                    mixed = true;
-                else if (label == null)
-                    label = current;
-                else if (label != current)
-                    mixed = true;
-            }
-
-            if (configured == 0)
-                return null;
-
-            return mixed || configured != members.Count ? "Mixed" : label;
-        }
-
-        private static string GetSheetLabel(ICommonSailActions sail, StandingOrderTargets targets)
-        {
-            if (sail is SimpleSail && targets.HasSimpleSheet)
-                return FormatSimpleSheetTarget(targets.SimpleSheet);
-
-            var dual = sail as DualSheetSail;
-            if (dual == null || (!targets.HasPortSheet && !targets.HasStarboardSheet))
-                return null;
-
-            if (!targets.HasPortSheet || !targets.HasStarboardSheet)
+            if (!order.hasPortSheet || !order.hasStarboardSheet)
                 return "Mixed";
-
-            return FormatDualSheetTarget(dual.getSubtype(), targets.PortSheet, targets.StarboardSheet);
+            return FormatDualSheetTarget(order.sheetKind, order.portSheet, order.starboardSheet);
         }
 
         private static string FormatHalyardTarget(float target)
@@ -429,15 +337,15 @@ namespace SailwindVirtualCrew
             return FormatPercent(target);
         }
 
-        private static string FormatDualSheetTarget(DualSheetSail.DualSheetSailSubtype subtype,
+        private static string FormatDualSheetTarget(string sheetKind,
                                                     float portTarget, float starboardTarget)
         {
-            if (subtype == DualSheetSail.DualSheetSailSubtype.Square)
+            if (sheetKind == StandingOrderSails.Kind(DualSheetSail.DualSheetSailSubtype.Square))
             {
                 string name = SailwindVirtualCrew.Core.SailPictures.SquareLabel(portTarget, starboardTarget);
                 if (name != null) return name;
             }
-            else
+            else if (sheetKind != null)
             {
                 if (Approximately(portTarget, 0.00f) && Approximately(starboardTarget, 1.00f)) return "Full Port";
                 if (Approximately(portTarget, 0.25f) && Approximately(starboardTarget, 1.00f)) return "3/4 Port";

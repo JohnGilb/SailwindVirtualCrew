@@ -127,7 +127,7 @@ namespace SailwindVirtualCrew
             string rig = "[" + string.Join(",", sails.Select((s, i) => DiagnosticRecorder.DescribeSail(i, s, c.Top)).ToArray()) + "]";
             string crew = "[" + string.Join(",", FlotillaShips.PostedTo(c.Key).Select((m, i) => DiagJson.Object().Int("i", i).Str("id", m.Id).Str("n", m.Name)
                 .Str("r", m.Role.ToString()).Str("sh", m.Shift.DisplayName()).ToString()).ToArray()) + "]";
-            string orders = DiagnosticRecorder.DescribeStandingOrders((state, sail) => c.Sails.Orders.TryGet(state, sail.getDefaultIdentifier(), out var t) ? t : null, sails);
+            string orders = DiagnosticRecorder.DescribeStandingOrders((state, sail) => c.Sails.Orders.TryGet(state, StandingOrderSails.Of(sail), out var t) ? t : null, sails);
             string body = r.Name + rig + crew + orders;
             if (body == r.Header)
                 return;

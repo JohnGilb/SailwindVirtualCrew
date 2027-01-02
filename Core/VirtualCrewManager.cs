@@ -93,7 +93,13 @@ namespace SailwindVirtualCrew
         public Dictionary<string, VesselSaveData> AllVesselsData
         {
             get => Vessels.All;
-            set => Vessels.All = value ?? new Dictionary<string, VesselSaveData>();
+            set
+            {
+                Vessels.All = value ?? new Dictionary<string, VesselSaveData>();
+                // The groups in hand were the old records': the next store would put them over the loaded ones.
+                if (CurrentVesselKey != null)
+                    LoadSailGroups();
+            }
         }
         public string CurrentVesselKey => Vessels.CurrentKey;
         /// <summary>What the lookout remembers about islands (step 6: a core service).</summary>
@@ -183,7 +189,8 @@ namespace SailwindVirtualCrew
             SailGroups = new List<SailGroup>();
             Roster = new CrewRoster(rng);
             Roster.SetPostings(c => Vessels?.PostedVessel(c.Id), () => CurrentVesselKey);
-            StandingOrders = new StandingOrderBook(() => GetCurrentVesselData()?.standingOrders);
+            StandingOrders = new StandingOrderBook(() => GetCurrentVesselData()?.standingOrders, () => SailGroups,
+                () => _sailsMapped ? allSails.Select(StandingOrderSails.Of) : Enumerable.Empty<StandingOrderSail>());
             PortPools = new Core.PortCrewPools(() => GameState.day, GenerateRandomCrewman, IsLegendaryCrewOnShip);
             Reset();
             Sun.OnNewDay += OnNewDay;
@@ -237,6 +244,7 @@ namespace SailwindVirtualCrew
             Vessels.SetCurrent(key);
             if (previousKey != key)
             {
+                _sailsMapped = false; // the sails in hand are the other ship's until the scan
                 // Another vessel: its crew come aboard and the rest stay off, frozen (Ship Management). Applied by
                 // the scan, or the next tick when the key was set in passing (callers may be walking the crew list).
                 // Those without a rest spot on it are given one once the scan has mapped its deck.
@@ -244,7 +252,12 @@ namespace SailwindVirtualCrew
                 _fillRestSpotsAfterScan = previousKey != null;
             }
 
-            // Restore user-created groups for this vessel (AllSails is always rebuilt by Reset).
+            LoadSailGroups();
+        }
+
+        // Restore user-created groups for this vessel (AllSails is always rebuilt by Reset).
+        private void LoadSailGroups()
+        {
             SailGroups.RemoveAll(g => !g.IsAllSails);
             SelectedGroup = null;
             SailGroups.AddRange(Vessels.LoadGroups());
@@ -262,7 +275,7 @@ namespace SailwindVirtualCrew
             if (group == null || sail == null || group.IsAllSails || group.Contains(sail))
                 return;
 
-            InheritStandingOrdersForAddedGroupSail(group, sail);
+            // The group's standing orders and favorites are the group's: they hold for this sail from now on.
             group.AddSail(sail);
         }
 
@@ -271,16 +284,23 @@ namespace SailwindVirtualCrew
             if (group == null || sail == null || group.IsAllSails || !group.Contains(sail))
                 return;
 
-            group.RemoveSail(sail);
-            ClearStandingOrdersForSail(sail);
+            RemoveSailFromGroup(group, sail.getDefaultIdentifier());
+        }
+
+        /// <summary>Takes a sail out by its identifier, so one that is no longer on the ship can go too.</summary>
+        public void RemoveSailFromGroup(SailGroup group, string identifier)
+        {
+            if (group == null || group.IsAllSails)
+                return;
+            group.RemoveIdentifier(identifier);
+            StandingOrders.RemoveSail(group.Id, identifier);
         }
 
         public void DeleteSailGroup(SailGroup group)
         {
             if (!group.IsAllSails)
             {
-                foreach (var sail in group.GetMembers(AllSails).ToList())
-                    ClearStandingOrdersForSail(sail);
+                StandingOrders.ClearGroup(group.Id);
                 if (SelectedGroup == group) SelectedGroup = null;
                 SailGroups.Remove(group);
                 RemoveFavoriteActionsForGroup(group.Id);
@@ -462,6 +482,7 @@ namespace SailwindVirtualCrew
             dualSheetSails = new List<DualSheetSail>();
             squareSails = new List<DualSheetSail>();
             allSails = new List<ICommonSailActions>();
+            _sailsMapped = false;
             AnchorWinches = new List<GPButtonRopeWinch>();
             RebuildAllSailsGroup();
         }
@@ -485,6 +506,7 @@ namespace SailwindVirtualCrew
         {
             AddStowedSailsForCurrentVessel();
             RebuildAllSailsGroup();
+            _sailsMapped = true;
             if (_fillRestSpotsAfterScan)
             {
                 _fillRestSpotsAfterScan = false;
@@ -492,6 +514,9 @@ namespace SailwindVirtualCrew
                     EnsureRestSpotAboard(c);
             }
         }
+
+        // The current vessel's sails are all known: a scan has finished since the last reset or change of vessel.
+        private bool _sailsMapped;
 
         private void AddStowedSailsForCurrentVessel()
         {
@@ -999,129 +1024,77 @@ namespace SailwindVirtualCrew
             return Vessels.Current;
         }
 
-        // The standing orders are a core service (step 6: StandingOrderBook over the vessel's save record); these
-        // map the windows' groups and sails onto it.
-        public void SetStandingOrderHalyard(StandingOrderWindState state, SailGroup group, float target)
-        {
-            foreach (var sail in GetEditableStandingOrderMembers(group))
-            {
-                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
-                targets.HasHalyard = true;
-                targets.Halyard = Mathf.Clamp01(target);
-                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
-            }
-        }
+        // The standing orders are a core service (step 6: StandingOrderBook over the vessel's save record). They belong to
+        // the sail groups; these map the windows' orders and sails onto it.
+        public void SetStandingOrderHalyard(StandingOrderWindState state, SailGroup group, float target) =>
+            SetStandingOrder(state, group, new StandingOrderTargets { HasHalyard = true, Halyard = Mathf.Clamp01(target) });
 
-        public void SetStandingOrderSimpleSheet(StandingOrderWindState state, SailGroup group, float target)
-        {
-            foreach (var sail in GetEditableStandingOrderMembers(group).OfType<SimpleSail>())
-            {
-                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
-                targets.HasSimpleSheet = true;
-                targets.SimpleSheet = Mathf.Clamp01(target);
-                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
-            }
-        }
+        public void SetStandingOrderSimpleSheet(StandingOrderWindState state, SailGroup group, float target) =>
+            SetStandingOrder(state, group, new StandingOrderTargets { HasSimpleSheet = true, SimpleSheet = Mathf.Clamp01(target) });
 
         public void SetStandingOrderDualSheet(StandingOrderWindState state, SailGroup group,
                                               DualSheetSail.DualSheetSailSubtype subtype,
-                                              float portTarget, float starboardTarget)
-        {
-            foreach (var sail in GetEditableStandingOrderMembers(group).OfType<DualSheetSail>()
-                         .Where(s => s.getSubtype() == subtype))
+                                              float portTarget, float starboardTarget) =>
+            SetStandingOrder(state, group, new StandingOrderTargets
             {
-                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
-                targets.HasPortSheet = true;
-                targets.PortSheet = Mathf.Clamp01(portTarget);
-                targets.HasStarboardSheet = true;
-                targets.StarboardSheet = Mathf.Clamp01(starboardTarget);
-                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
-            }
-        }
+                HasPortSheet = true,
+                PortSheet = Mathf.Clamp01(portTarget),
+                HasStarboardSheet = true,
+                StarboardSheet = Mathf.Clamp01(starboardTarget)
+            }, StandingOrderSails.Kind(subtype));
 
         /// <summary>A Breathing Lateens yard pitch or sheet ease (0-1) for the group's lateens in this standing order.</summary>
-        public void SetStandingOrderLateen(StandingOrderWindState state, SailGroup group, LateenSetTask.Control what, float target)
+        public void SetStandingOrderLateen(StandingOrderWindState state, SailGroup group, LateenSetTask.Control what, float target) =>
+            SetStandingOrder(state, group, what == LateenSetTask.Control.Pitch
+                ? new StandingOrderTargets { HasPitch = true, Pitch = Mathf.Clamp01(target) }
+                : new StandingOrderTargets { HasEase = true, Ease = Mathf.Clamp01(target) });
+
+        private void SetStandingOrder(StandingOrderWindState state, SailGroup group, StandingOrderTargets settings, string sheetKind = null)
         {
-            foreach (var sail in GetEditableStandingOrderMembers(group).OfType<SimpleSail>().Where(BreathingLateens.Handles))
-            {
-                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
-                if (what == LateenSetTask.Control.Pitch)
-                {
-                    targets.HasPitch = true;
-                    targets.Pitch = Mathf.Clamp01(target);
-                }
-                else
-                {
-                    targets.HasEase = true;
-                    targets.Ease = Mathf.Clamp01(target);
-                }
-                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
-            }
+            if (group != null)
+                StandingOrders.Set(state, group.Id, settings, sheetKind);
         }
 
         /// <summary>
-        /// Saves how each of the group's sails is set now as its orders: every setting that can be read, each sail its own.
-        /// A sail that isn't there (stowed) keeps the orders it had. Returns how many sails were read.
+        /// Saves how each of the group's sails is set now as the group's orders: every setting that can be read, each sail its
+        /// own where they differ. A sail that isn't there (stowed) keeps the orders it had. Returns how many sails were read.
         /// </summary>
         public int SetStandingOrdersAsNow(StandingOrderWindState state, SailGroup group)
         {
+            if (group == null)
+                return 0;
             int read = 0;
-            foreach (var sail in GetEditableStandingOrderMembers(group))
+            var settings = new List<KeyValuePair<StandingOrderSail, StandingOrderTargets>>();
+            foreach (var sail in group.GetMembers(AllSails))
             {
                 var now = PresentSettings.Read(sail);
+                settings.Add(new KeyValuePair<StandingOrderSail, StandingOrderTargets>(StandingOrderSails.Of(sail), now.HasAny ? now : null));
                 if (!now.HasAny)
                     continue;
-                var targets = StandingOrders.GetOrNew(state, sail.getDefaultIdentifier());
-                targets.Add(now);
-                StandingOrders.Save(state, sail.getDefaultIdentifier(), targets);
                 CrewDebugLog.Debug("StandingOrders", "Saved '" + sail.getSailName() + "' as now for "
                     + WindAngleUtils.GetStateLabel(state) + ": " + FormatStandingOrderTargets(now));
                 read++;
             }
+            if (read > 0)
+                StandingOrders.SetEach(state, group.Id, settings);
             return read;
         }
 
         public void ClearStandingOrdersForGroup(StandingOrderWindState state, SailGroup group)
         {
-            foreach (var sail in GetEditableStandingOrderMembers(group))
-                StandingOrders.Clear(state, sail.getDefaultIdentifier());
+            if (group != null)
+                StandingOrders.Clear(state, group.Id);
         }
 
+        /// <summary>What the sail's groups order for it, together.</summary>
         public bool TryGetStandingOrderTargets(StandingOrderWindState state, ICommonSailActions sail,
                                                out StandingOrderTargets targets)
         {
             targets = null;
-            return sail != null && StandingOrders.TryGet(state, sail.getDefaultIdentifier(), out targets);
+            return sail != null && StandingOrders.TryGet(state, StandingOrderSails.Of(sail), out targets);
         }
 
-        public void MirrorPortStandingOrdersToStarboard() =>
-            StandingOrders.MirrorPortToStarboard(id => AllSails.FirstOrDefault(s => s.getDefaultIdentifier() == id) is DualSheetSail);
-
-        private IEnumerable<ICommonSailActions> GetEditableStandingOrderMembers(SailGroup group)
-        {
-            if (group == null)
-                return Enumerable.Empty<ICommonSailActions>();
-
-            return group.GetMembers(AllSails);
-        }
-
-        private void ClearStandingOrdersForSail(ICommonSailActions sail)
-        {
-            if (sail != null)
-                StandingOrders.ClearSail(sail.getDefaultIdentifier());
-        }
-
-        private void InheritStandingOrdersForAddedGroupSail(SailGroup group, ICommonSailActions addedSail) =>
-            StandingOrders.Inherit(ToStandingOrderSail(addedSail), group.GetMembers(AllSails).Select(ToStandingOrderSail));
-
-        // Sails with the same sheets take the same orders: one sheet, or two sheets of one rig.
-        private static StandingOrderSail ToStandingOrderSail(ICommonSailActions sail)
-        {
-            string kind = sail is SimpleSail ? "simple"
-                : sail is DualSheetSail dual ? "dual:" + dual.getSubtype()
-                : null;
-            return new StandingOrderSail(sail.getDefaultIdentifier(), kind, sail is DualSheetSail);
-        }
+        public void MirrorPortStandingOrdersToStarboard() => StandingOrders.MirrorPortToStarboard();
 
         private static bool TryGetCargoInstanceId(ShipItem item, out int instanceId)
         {
@@ -1155,6 +1128,7 @@ namespace SailwindVirtualCrew
             dualSheetSails = new List<DualSheetSail>();
             squareSails = new List<DualSheetSail>();
             allSails = new List<ICommonSailActions>();
+            _sailsMapped = false;
             _stewardTuckInSuppressedUntilGameHours = -1f;
             _nextStewardTuckInBedScanRealtime = 0f;
             _rouseAlarm.Reset();

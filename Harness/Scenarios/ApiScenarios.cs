@@ -833,7 +833,6 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 yield return s.WaitUntil(() => sail.getRealSail().currentUnroll > 0.9f, 60f, "the sail is set");
                 mgr.SetFirstOfficerAutoTrimEnabled(false);
                 mgr.SetFirstOfficerStandingOrdersEnabled(true);
-                string id = sail.getDefaultIdentifier();
                 if (!fo.Triggers.Any(t => t.Id == "vc_scenario.battle"))
                 {
                     fo.RegisterTrigger(new TriggerDefinition { Id = "vc_scenario.battle", DisplayName = "Battle", Group = "Scenario" });
@@ -844,8 +843,8 @@ namespace SailwindVirtualCrew.Harness.Scenarios
                 var battle = triggers.StateFor("vc_scenario.battle");
                 var grappled = triggers.StateFor("vc_scenario.grappled");
                 s.Note("states", battle + ", " + grappled);
-                mgr.StandingOrders.Save(battle, id, new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f });
-                mgr.StandingOrders.Save(grappled, id, new StandingOrderTargets { HasHalyard = true, Halyard = 0f });
+                OrderKit.Save(mgr, battle, sail, new StandingOrderTargets { HasHalyard = true, Halyard = 0.5f });
+                OrderKit.Save(mgr, grappled, sail, new StandingOrderTargets { HasHalyard = true, Halyard = 0f });
                 var vessel = typeof(VirtualCrewManager).GetMethod("GetCurrentVesselData", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(mgr, null);
                 var saved = (List<StandingOrderConditionSaveData>)vessel.GetType().GetField("standingOrders").GetValue(vessel);
                 s.Check(saved.Any(c => c.trigger == "vc_scenario.grappled" && c.windState == StandingOrderWindState.None), "saved by id");
